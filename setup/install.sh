@@ -107,14 +107,25 @@ done
 head_ "cursors ->  ~/.icons"
 link_children "$REPO/icons" "$HOME/.icons"
 
-# the agents' shared skills: a private repo of their own (projects clone puts it in ~/code/skills),
-# each skill linked into every agent's user skills folder (Claude Code's other accounts link to ~/.claude)
-head_ "agent skills (~/code/skills)  ->  Claude Code, Codex, opencode"
-for skill in "$HOME"/code/skills/*/SKILL.md; do
-  [[ -e "$skill" ]] || continue
-  skill="$(dirname "$skill")"
-  for agent in "$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.config/opencode/skills"; do
-    link "$skill" "$agent/$(basename "$skill")"
+# the agents' shared skills: a private repo of their own (projects clone puts it in ~/code/skills).
+# Every skill is a folder of its skills/; only those named in its in-use.txt are linked into each agent's
+# user skills folder (Claude Code's other accounts link to ~/.claude). A link of ours to a skill no longer
+# in use (or moved) is removed, never backed up: the skill itself stays in the repo.
+head_ "agent skills (~/code/skills, in-use.txt)  ->  Claude Code, Codex, opencode"
+SKILLS="$HOME/code/skills"
+in_use=()
+[[ -f "$SKILLS/in-use.txt" ]] && while read -r name _; do
+  [[ -z "$name" || "$name" == \#* ]] && continue
+  [[ -f "$SKILLS/skills/$name/SKILL.md" ]] && in_use+=("$name") || say "no such skill: $name (in-use.txt)"
+done < "$SKILLS/in-use.txt"
+for agent in "$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.config/opencode/skills"; do
+  for dst in "$agent"/*; do
+    [[ -L "$dst" && "$(readlink "$dst")" == "$SKILLS"/* ]] || continue
+    [[ " ${in_use[*]} " == *" $(basename "$dst") "* && "$dst" -ef "$SKILLS/skills/$(basename "$dst")" ]] && continue
+    if (( DRY )); then say "would unlink ${dst/#$HOME/\~}"; else rm "$dst"; say "unlinked ${dst/#$HOME/\~}"; fi
+  done
+  for name in "${in_use[@]}"; do
+    link "$SKILLS/skills/$name" "$agent/$name"
   done
 done
 

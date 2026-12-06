@@ -358,10 +358,12 @@ back on a new PC or after losing the SSD. The Projects panel browses them: works
 not in a folder. A folder holds only the repos of one project (`potherbazar/frontend`, `potherbazar/backend`).
 Besides those: `templates/`, `notes`, and `inbox/` (scratch: not recorded, not backed up).
 
-**The agents' skills** are a project too: `~/code/skills` (the private `skills` repo), one folder per
-skill (a `SKILL.md` and the files it needs). `setup/install.sh`, and so every `dotsync`, links each one
-into `~/.claude/skills`, `~/.codex/skills` and `~/.config/opencode/skills`, so Claude Code (every
-account), Codex and opencode all have them; a new skill is a new folder there. `project-readme` writes a
+**The agents' skills** are a project too: `~/code/skills` (the private `skills` repo), every skill a
+folder of its `skills/` (a `SKILL.md` and the files it needs). Only those named in its `in-use.txt` are
+used: `setup/install.sh`, and so every `dotsync`, links each of them into `~/.claude/skills`,
+`~/.codex/skills` and `~/.config/opencode/skills`, so Claude Code (every account), Codex and opencode all
+have them, and unlinks one taken off the list (the skill stays in the repo). A new skill is a new folder
+there plus its name in the list. `project-readme` writes a
 project's README in the one format all of them share, with a live preview exactly as GitHub shows it.
 
 **The list** is `~/code/.projects/projects.json`, a git repo of its own, **private** on GitHub
