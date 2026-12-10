@@ -309,7 +309,9 @@ class Clipboard(View):
             self.detail.append(label(it["path"], "dim", ellipsize=True))
         else:
             text = it["text"] if len(it["text"]) < 20000 else it["text"][:20000] + "\n…"
-            body = label(text, "clip-text", wrap=True)
+            # tabs as spaces: Pango can't wrap at a tab stop, so a spreadsheet row (cells copied as tabs)
+            # asked for 1000 px and the window grew past its size rule; spaces wrap, the columns still line up
+            body = label(text.expandtabs(8), "clip-text", wrap=True)
             body.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
             body.set_selectable(True)
             body.set_focusable(False)   # selectable labels take the focus (and the keys) otherwise
