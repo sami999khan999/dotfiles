@@ -13,6 +13,11 @@ import os, subprocess, sys, tempfile, textwrap
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
 from term import PAD, App, Line, entry, fit, header, rule, width
+sys.path.insert(0, os.path.expanduser("~/.local/lib/tokens"))
+try:
+    import tokenlib   # the project's tokens today / this week, from the usage db (tokens)
+except ImportError:   # not linked yet (setup/install.sh)
+    tokenlib = None
 
 AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
 GLYPH = {"working": ("◐", "green"), "idle": ("✳", "accent"), "shell": ("$", "muted")}
@@ -43,6 +48,7 @@ class Home(App):
         self.h = next((i for i, (k, _) in enumerate(self.harnesses) if k == last), 0)
         self.sel = -1          # -1: the prompt; 0…: a row of the list (a thread, or an agent)
         self.ys = {}
+        self.usage = (None, "")   # ((project, db mtime), the line) — read again when either changes
         self.load()
 
     def load(self):
@@ -107,6 +113,9 @@ class Home(App):
             body = [[("✻ ", "accent", True), ("Welcome to agentmux", "text", True)], [("", "text", False)],
                     [("  " + lib.project_name(self.project), "text", True)],
                     [("  " + self.project.replace(lib.HOME, "~"), "muted", False)]]
+            used = self.usage_line()
+            if used:
+                body.append([("  " + used, "muted", False)])
         else:
             body = [[("✻ ", "accent", True), ("Welcome to agentmux", "text", True)], [("", "text", False)],
                     [("  No project open.  ", "sub", False), ("Ctrl+Alt+O", "amber", False), (" opens one", "sub", False)]]
@@ -156,6 +165,27 @@ class Home(App):
         top = len(lines)
         self.cursor = (top + len(rows), x + 4 + width(rows[-1])) if focused else None
         return lines + bottom
+
+    def usage_line(self):
+        """ "today 1.2M · 7 days 8.4M tokens": the project's work as the Tokens panel counts it (Super +
+        Ctrl + Y), read again only when the project or the usage db changed (render runs on every key)."""
+        if not tokenlib or not self.project:
+            return ""
+        try:
+            key = (self.project, os.stat(tokenlib.DB).st_mtime)
+        except OSError:
+            return ""
+        if self.usage[0] != key:
+            try:
+                name = tokenlib.Projects().name(self.project)
+                rs = tokenlib.rows(since=tokenlib.day_start(6), where="project = ?", args=(name,))
+                today = sum(tokenlib.work(r) for r in rs if r["hour"] * 3600 >= tokenlib.day_start())
+                week = sum(tokenlib.work(r) for r in rs)
+                line = f"today {tokenlib.human(today)} · 7 days {tokenlib.human(week)} tokens" if week else ""
+            except Exception:   # the db mid-write, or older: no line this time
+                line = ""
+            self.usage = (key, line)
+        return self.usage[1]
 
     # ---- acting ----
     def submit(self):

@@ -1406,6 +1406,8 @@ def notify(args):
         return
     if state == "done" and subagents(name) > 0:
         state = "background"   # the turn ended but subagents still run: not done yet
+    if state in ("done", "error", "background"):   # its tokens, read before the sidebars redraw for the state
+        count_tokens()
     lib.agents("set-option", "-t", f"={name}:", "@agent_state", state)
     if state in ("working", "done", "background"):   # it moved on: "needs your input" / an error is old news
         clear_notices(name)
@@ -1424,6 +1426,17 @@ def notify(args):
             if harness in lib.ACCOUNT_AGENTS:
                 subprocess.Popen([SELF, "usage", harness, account or "main"], start_new_session=True,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def count_tokens():
+    """The turn's tokens into the usage db (local/lib/tokens/tokenlib.py: the Tokens panel, the sidebar's
+    count per thread). Prints nothing, so the agent's context gets nothing from it."""
+    sys.path.insert(0, os.path.expanduser("~/.local/lib/tokens"))
+    try:
+        import tokenlib
+    except ImportError:   # a PC where setup/install.sh hasn't linked it yet
+        return
+    tokenlib.after_turn()
 
 
 def subagents(name, change="", agent_id=""):

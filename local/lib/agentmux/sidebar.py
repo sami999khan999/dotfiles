@@ -22,6 +22,11 @@ import lib
 sys.path.insert(0, os.path.expanduser("~/.local/lib/panels"))
 import usage   # a thread's CPU, from its pane's cgroup (each tmux pane is one): file reads only
 from term import CLOSE, PAD, App, Line, fit, header, is_close, is_fold, rule, width
+sys.path.insert(0, os.path.expanduser("~/.local/lib/tokens"))
+try:
+    import tokenlib   # a thread's tokens so far, from the usage db its hook keeps (tokens)
+except ImportError:   # not linked yet (setup/install.sh): no count
+    tokenlib = None
 
 AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
 FS, RS = "\x1f", "\x1e"   # field / record separators inside the subscription value
@@ -100,6 +105,7 @@ class Sidebar(App):
         self.drag = None      # (the item held, the pointer's last row on screen) while a row is dragged
         self.last_state = {}  # thread -> its state on the previous update (to see work finish)
         self.cpu = {}         # thread -> (pct, busiest command, (usec, time) of the reading)
+        self.tokens = {}, 0   # session id -> work so far; the usage db's mtime they were read at
         self.working = False  # a thread of the shown project is working (its CPU is followed)
         self.ticks = usage.Sampler()   # its per-process ticks name what's busy
         self.ctl, self.buf, self.seen = None, "", None   # seen: the subscription's last value
@@ -333,7 +339,9 @@ class Sidebar(App):
                             fill = round(used / 100 * LIMIT_BAR)
                             line += [("━" * fill, fg), ("━" * (LIMIT_BAR - fill), "line"),
                                      (f" {used:.0f}%", fg), (f" {limit[0]}", "muted"), (" · ", "line")]
-                        detail.append(line + [(model, "sub")])
+                        tok = self.thread_tokens(rec)
+                        # its tokens before the model: a narrow sidebar cuts the model's name, already known
+                        detail.append(line + ([(f"{tok} tok", "muted"), (" · ", "line")] if tok else []) + [(model, "sub")])
                     rows.append(Row(title, ("show", t["name"]), glyph, gfg, "text" if cur else "sub",
                                     "#" + t["name"].rsplit(lib.SEP, 1)[-1], bold=cur, detail=detail))
                 if not mine:
@@ -767,6 +775,23 @@ class Sidebar(App):
                 self.sel = i
                 return
             i += d
+
+    def thread_tokens(self, rec):
+        """A thread's work so far (input + cache writes + output, as the Tokens panel counts it), "" if
+        none: read again only once the usage db changed (the hook writes it as each turn ends)."""
+        if not tokenlib or not rec or not rec.get("id"):
+            return ""
+        try:
+            mtime = os.stat(tokenlib.DB).st_mtime
+        except OSError:
+            return ""
+        cache, at = self.tokens
+        if mtime != at:
+            cache, at = {}, mtime
+            self.tokens = cache, at
+        if rec["id"] not in cache:
+            cache[rec["id"]] = tokenlib.session_work(rec["id"])
+        return tokenlib.human(cache[rec["id"]]) if cache[rec["id"]] else ""
 
     def thread_cpu(self, t):
         """(% of one core, what's busiest) of a thread since its last reading, at most every 2 s (a
