@@ -12,6 +12,8 @@
 # open; once the last one closes it carries on by itself. Then agentmux quits (its threads come back next
 # time), and the rest is systemd's: listed (your services, Docker's containers), stopped gracefully by it.
 # What was open is saved first (sessionlib.save): after the next login, restoregui.py offers to open it again.
+# Token usage syncs with the other PCs while the apps close (`tokens sync`, the network is still up), and
+# the system waits for it, at most SYNC_WAIT s, so the last turns of the day reach the other PCs.
 # Esc (or closing the panel) cancels: what's closed stays closed. No backdrop: the apps closing, and a save dialog, stay in view.
 import os, signal, subprocess, sys, threading, time
 
@@ -24,7 +26,9 @@ ACTIONS = {"poweroff": ("Shutdown", "shutting down", "\U000f0425", ["systemctl",
            "reboot": ("Restart", "restarting", "\U000f0709", ["systemctl", "reboot"]),
            "logout": ("Log out", "logging out", "\U000f0343", ["uwsm", "stop"])}
 WAIT = 15   # seconds the apps get to close (Chrome and VS Code take 1–3)
+SYNC_WAIT = 30   # seconds the token-usage sync may hold the end (a push and a pull take 1–3)
 AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
+TOKENS = os.path.expanduser("~/.local/bin/tokens")
 USER_UNITS = os.path.expanduser("~/.config/systemd/user/")
 CSS = """
 .end-row { padding: 5px 2px; border-bottom: 1px solid alpha(#c0caf5, .04); }
@@ -114,6 +118,10 @@ class SessionEnd(View):
             self.list.append(rule_heading("Agent threads", str(len(self.threads)), spaced=True))
             self.threads_row = Row("agentmux", ", ".join(self.threads))
             self.list.append(self.threads_row.widget)
+        self.list.append(rule_heading("Sync", spaced=True))
+        self.sync_row = Row("Token usage", "to the other PCs, through the project list")
+        self.list.append(self.sync_row.widget)
+        self.synced, self.waiting = False, False
         self.list.append(rule_heading("Then systemd", spaced=True))
         self.later = box(True, 0)   # filled from a thread: systemctl and docker take a moment
         self.list.append(self.later)
@@ -171,6 +179,7 @@ class SessionEnd(View):
     def start(self):
         # what's open, for the next login to offer again (restoregui.py), before anything closes
         sessionlib.save(windows(), self.threads, self.action)
+        self.sync_tokens()
         events = False
         if self.apps:
             events = hypr_events(self.window, (b"closewindow>>",), self.window_closed)
@@ -302,7 +311,37 @@ class SessionEnd(View):
         self.threads_row.set("done", "ended · back next time")
         return self.go()
 
+    def sync_tokens(self):
+        """`tokens sync` in a thread, beside the apps closing; go() waits for it."""
+        self.sync_row.set("busy", "syncing…")
+
+        def sync():
+            try:
+                out = subprocess.run([TOKENS, "sync"], capture_output=True, text=True, timeout=SYNC_WAIT)
+                problem = out.stderr.strip()
+            except subprocess.TimeoutExpired:
+                problem = "took too long"
+            except OSError as e:
+                problem = str(e)
+            GLib.idle_add(self.tokens_synced, problem)
+        threading.Thread(target=sync, daemon=True).start()
+
+    def tokens_synced(self, problem):
+        self.synced = True
+        if problem:   # the end never waits on a statistic: the next login syncs what's left
+            self.sync_row.set("stuck", "not synced · next login")
+            self.sync_row.status.set_tooltip_text(problem)
+        else:
+            self.sync_row.set("done", "synced")
+        if self.waiting:
+            self.go()
+        return False
+
     def go(self):
+        if not self.synced:
+            self.waiting = True
+            self.set_subtitle("syncing token usage")
+            return False
         self.set_subtitle(f"{self.going_text}…")
         self.hints = []
         self.host.show_hints()
