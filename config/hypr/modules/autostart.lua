@@ -25,6 +25,9 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd("python3 ~/.local/lib/panels/settingslib.py restore")
     -- the private project list (~/code/.projects) follows ~/code: record what changed, push it
     hl.exec_cmd("~/.local/bin/projects scan")
+    -- token usage: what the agents' logs gained, this PC's pushed to that same repo, the other PCs' pulled
+    -- (after the scan, so the two don't commit at once; at low priority: a first run reads every log)
+    hl.exec_cmd("sh -c 'sleep 90; exec nice -n 19 ~/.local/bin/tokens sync --quiet'")
     -- the Control Center, on whichever workspace workspaces.conf gives it (10 by default: Super + Ctrl + 0)
     hl.exec_cmd("~/.local/bin/wsgroups launch " .. (workspaceOfClass("sami.controlcenter") or "10") .. " --background")
     -- what was open before the last Log out / Restart / Shutdown: a panel asks whether to open it again

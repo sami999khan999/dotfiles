@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+# tokens — token usage per project across the agent harnesses; what it does is in
+# local/lib/tokens/tokenlib.py (`tokens help`). Only a launcher: agentmux's hook runs it after a turn
+# (a module is compiled once, a script on every run).
+import os, sys
+
+sys.path.insert(0, os.path.expanduser("~/.local/lib/tokens"))
+import tokenlib
+
+tokenlib.main(sys.argv[1:])
