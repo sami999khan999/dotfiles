@@ -1012,6 +1012,57 @@ ones are listed under *Already clean*:
 It deletes only inside `~/.cache` and `node_modules` folders in `~/code`; never `/mnt/data` (codesync's
 `.code-trash` is codesync's).
 
+## Token usage
+
+`Super + Ctrl + Y` (`panels/tokensgui.py`): where the coding agents' tokens go, per project, per day and per
+hour, by model, harness and account, every PC together. Nothing calls a model to find out: `local/lib/tokens/tokenlib.py`
+reads what each harness already writes to disk, as it's written:
+- **Claude Code**: its transcripts (`~/.claude/projects/*/*.jsonl`, subagents included, shared by every
+  agentmux account); a reply spread over several lines counts once (by its message id).
+- **Codex**: `~/.codex/sessions/…/*.jsonl` (`token_count` events; its input counts the cached part, kept
+  apart here). An agentmux account with its own `CODEX_HOME` too.
+- **opencode**: its SQLite db (each assistant message's tokens, and its own cost).
+- **Antigravity**: each conversation's transcript, its folder from `conversation_summaries.db` (its logs name
+  no model: "antigravity").
+
+The project is the git repo the session started in, named by its remote as in the project list
+(`~/code/.projects/projects.json`), so a repo is one project on every PC whatever its path; outside a repo,
+the folder (`~`, `~/scratch/x`; anything outside home, an agent's test in `/tmp`, is just `/tmp`). A
+Claude session's account is the login it ran on, from its own transcript (a `session-owner` line with the
+account's id), so the same account used at home and at the office is one: named as in agentmux's Accounts
+panel, with its plan (*claude 2 (Pro)*). Each PC's names go with its usage (`usage/<pc>/accounts.json`), so
+a PC names an account it never logged in to. Other harnesses' accounts come from agentmux's threads.
+
+**Work** (read + written + saved to cache) is the measure in the chart and the tables. The boxes: **Read** (input), **Written** (output, thinking included), **Saved to cache** (cache writes), **Read from cache** (cache reads, left out of Work: on a long
+session they're most of the raw count, at a tenth of the price or less). **API cost** is what it would cost at
+API prices (`config/tokens/prices.json`, kept by hand from Anthropic's pricing page, with the date it was
+last checked: per model, input, 5-minute and 1-hour cache writes, cache reads, output); a subscription pays
+none of it. Each box (input, output, cache writes, cache reads) shows what that kind cost; its tooltip has
+each model's rate. Haiku 5.5's 5× rate for prompts over 100K tokens isn't applied (the logs are summed per hour). Codex and Antigravity have no price
+there ("unpriced"); opencode keeps its own (0 for its free models).
+
+The panel: the range's totals; a bar per day (per hour for **Today**) stacked by project, harness, model or account
+(`g`, the header's second dropdown), the hovered bar's breakdown beside it; **When**, hour × weekday; the split by the
+other kinds (a table each: work, share, cost; *N more* shows the rest); then every project. `Enter` (or a click) opens a project: its days stacked by model, its sessions
+(started, agent, account, model, work, cost), `Backspace` back. `1`–`5`: today, 7 / 30 / 90 days, all time.
+`F5` reads the logs again and syncs. It opens with the range, stacking and PC last picked (`~/.local/state/tokens/panel.json`), on what's kept, then reads what's new and syncs in a thread. A range with more days than fit (90 days, all time) scrolls sideways, opened on the newest: drag the bars, scroll sideways (touchpad, Shift + wheel) or use the scrollbar; the wheel scrolls the page.
+
+`tokens` (the command, `tokens help`) says the same in a terminal: today / 7 / 30 days and the week's top
+projects; `tokens projects [-d N]`, `tokens project NAME [-d N]`, each with `--json` (for an agent asked
+"how much did this project use?").
+
+**Kept and synced.** In `~/.local/share/tokens/usage.db`, as hourly buckets (hour × harness × session × project
+× model). Claude Code deletes its old transcripts after a month, so this db and the synced files are what
+keep the history: a row is never dropped because its log went. Each PC writes only its own
+`~/code/.projects/usage/<pc>/<YYYY-MM>.jsonl` (numbers and project names, never what was said), committed and
+pushed with the project list's own helpers and pulled from the others, so git never has two PCs editing one
+file; the panel shows every PC together (the header's PC filter, once there are two). When: after each
+agent turn the agentmux hook reads the logs in place (prints nothing: the agent's context gets nothing
+from it) and syncs in the background at most every 30 minutes; at login (after `projects scan`, at low priority:
+a new PC's first run reads every log, a few seconds); when the panel opens; `tokens sync`. Another PC's latest
+hours show once it has synced. `tokens rebuild` starts the db afresh: every log read again, the history whose
+logs are gone and the other PCs' back from the sync files.
+
 ## App hotkeys (AutoHotkey-style)
 
 `config/hypr/apps.conf` maps keys to apps, one per line:
@@ -1420,6 +1471,10 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   is set to start with). Read from files, and again only once they change. The usage is asked again
   live when a thread finishes a turn or stops on an error (`agentmux usage`, at most once a minute
   per account), and whenever the Accounts panel is open.
+- **A thread's tokens:** `━━━━━━ 2% 5h · 335K tok · Opus 5.5`: its work so far (input + cache writes +
+  output, as the Tokens panel counts it, `Super + Ctrl + Y`), before the model so a narrow sidebar cuts the
+  model's name instead. The home screen's welcome box has the project's: `today 370K · 7 days 2.4M tokens`.
+  Read from the usage db, which the agents' hook updates as each turn ends, and again only once it changed.
 - **Synced with the VS Code kittys.** Every thread is a session on a separate tmux server
   (`tmux -L agents`). The kitty beside a VS Code window starts in one (kitty-pair), and agentmux's
   middle pane attaches to the same one: one agent, two live views, nothing restarted or copied. A
