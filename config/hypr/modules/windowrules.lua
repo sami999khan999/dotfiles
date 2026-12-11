@@ -166,6 +166,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.sysagent
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.ports)$" }, size = { 900, 560 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.storage)$" }, size = { 900, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.updates)$" }, size = { 900, 640 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.tokens)$" }, size = { 1120, 700 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.env)$" }, size = { 1000, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.runsetup)$" }, size = { 820, 600 } })
 -- a program in a terminal popup (termgui.py: the Docker panel's logs, shell, lazydocker)

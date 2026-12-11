@@ -62,6 +62,7 @@ bind("SUPER + CTRL + J",             panels .. "downloadsgui.py") -- Downloads: 
 bind("SUPER + CTRL + O",             panels .. "portsgui.py") -- Ports: what listens on this PC (dev servers, containers); open or stop it
 bind("SUPER + CTRL + F",             panels .. "storagegui.py") -- Storage: what fills the disks, and cleaning what can go (Docker, caches, Trash)
 bind("SUPER + CTRL + U",             panels .. "updatesgui.py") -- Updates: what pacman / paru would update, what to watch, snapshots to go back to
+bind("SUPER + CTRL + Y",             panels .. "tokensgui.py") -- Tokens: every agent's token usage per project, per day and hour, model and account (synced between PCs)
 bind("SUPER + CTRL + K",             panels .. "envgui.py") -- .env files: every project's keys, what its example has that it lacks, synced encrypted to the other PC
 bind("SUPER + CTRL + E",             "walker -m symbols --nohints")
 bind("SUPER + V",                    panels .. "clipgui.py") -- Clipboard: history, pinned tab, search, preview; pin, delete, paste, edit, send to phone
