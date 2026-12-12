@@ -781,6 +781,8 @@ def scan(dry=False, quiet=False):
             moved.append((e["path"], urls[e["url"]]))  # the same repo, somewhere else now
         else:
             kept.append(e)                            # not on this PC: still listed
+    kept, renamed = follow_renames(kept, found)
+    moved += renamed
     new = {**old, "projects": list(found.values()) + kept,
            "local_only": [{"path": p, "git": is_repo(f"{ROOT}/{p}")} for p in local]}
     # pins follow a project that moved, and go with one that's no longer listed
@@ -838,6 +840,27 @@ def save_seen(found):
     os.makedirs(os.path.dirname(SEEN), exist_ok=True)
     with open(SEEN, "w") as f:
         json.dump({norm_url(e["url"]): rel for rel, e in found.items()}, f, indent=1)
+
+
+def follow_renames(kept, found):
+    """Repos renamed on GitHub and moved here too: the folder's gone and its remote URL changed, so the
+    URL doesn't match. Asks GitHub only about those this PC had at its last scan, and only when a repo
+    turned up whose URL the list doesn't know. Returns (still kept, [(old path, new path)])."""
+    seen = load_seen()
+    listed = {norm_url(e["url"]) for e in kept}
+    fresh = {rel: e["url"] for rel, e in found.items() if norm_url(e["url"]) not in seen}
+    gone = [e for e in kept if norm_url(e["url"]) in seen and "github.com" in e["url"]]
+    if not fresh or not gone:
+        return kept, []
+    with ThreadPoolExecutor(8) as pool:
+        now = dict(zip((e["path"] for e in gone), pool.map(gh_current_url, (e["url"] for e in gone))))
+    renamed = []
+    for e in gone:
+        rel = next((r for r, u in fresh.items() if now[e["path"]] and same_repo(u, now[e["path"]])
+                    and norm_url(u) not in listed), None)
+        if rel:
+            renamed.append((e["path"], rel))
+    return [e for e in kept if e["path"] not in {a for a, _ in renamed}], renamed
 
 
 def follow_list(old, found, dry):
