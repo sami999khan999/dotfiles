@@ -4,19 +4,21 @@
 # A tile's letter (L S O R P), ←→ and Enter, or a click; Log out, Restart and Shutdown ask once
 # (the tile turns red: the same key, Enter or a click again within 3 s does it).
 # Before Suspend, Log out, Restart or Shutdown, work only this PC has (uncommitted changes, commits not
-# pushed) in ~/dotfiles or a project in ~/code turns the popup into a warning: each repo and what it has,
-# Sync (dotfiles: dotsync) or Commit… (commitgui.py), and the same key or "… anyway" to go regardless.
+# pushed) in a project in ~/code turns the popup into a warning: each project and what it has, Commit…
+# (commitgui.py), and the same key or "… anyway" to go regardless. What's shared with the other PCs (the
+# dotfiles, the project list, token usage: endsync.py) is pushed without asking: Suspend here, the
+# others in the session-end panel.
 import importlib.machinery, importlib.util, os, subprocess, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import endsync
 from gtkkit import Gdk, GLib, Gtk, View, box, button, label, rule_heading, run, scrolled
 
 _loader = importlib.machinery.SourceFileLoader("projects", os.path.expanduser("~/.local/bin/projects"))
 pj = importlib.util.module_from_spec(importlib.util.spec_from_loader("projects", _loader))
 _loader.exec_module(pj)
-DOTFILES = os.path.expanduser("~/dotfiles")
 
 # (key, name, icon, command, asks first); Log out, Restart and Shutdown close every app first, in a panel
 # that shows each one closing (sessionendgui.py)
@@ -60,14 +62,13 @@ def unsaved_in(path):
 
 
 def unsaved():
-    """[(name, project path under ~/code or None for the dotfiles, phrases)] of every repo with work only
-    this PC has: ~/dotfiles and each project in the list that's here."""
+    """[(project path under ~/code, phrases)] of every project in the list that's here with work only
+    this PC has."""
     data = pj.load()
     rels = sorted(e["path"] for e in data["projects"] + data["local_only"] if pj.is_repo(f"{pj.ROOT}/{e['path']}"))
-    repos = [("dotfiles", None, DOTFILES)] + [(rel, rel, f"{pj.ROOT}/{rel}") for rel in rels]
     with ThreadPoolExecutor(8) as pool:
-        found = list(pool.map(lambda r: unsaved_in(r[2]), repos))
-    return [(name, rel, what) for (name, rel, _path), what in zip(repos, found) if what]
+        found = list(pool.map(lambda rel: unsaved_in(f"{pj.ROOT}/{rel}"), rels))
+    return [(rel, what) for rel, what in zip(rels, found) if what]
 
 
 def uptime():
@@ -90,7 +91,8 @@ class Power(View):
         super().__init__()
         self.subtitle = uptime()
         self.armed, self.armed_timer = None, 0
-        self.unsaved = None       # [(name, rel, phrases)] once checked
+        self.unsaved = None       # [(rel, phrases)] once checked
+        self.syncing = False      # Suspend: endsync first
         self.waiting = None       # the action pressed before the check was done
         self.warned = None        # the action the warning is up for (its key again goes anyway)
         threading.Thread(target=self.check, daemon=True).start()
@@ -154,12 +156,11 @@ class Power(View):
             self.warning.remove(child)
             child = self.warning.get_first_child()
         rows = box(True, 0)
-        for repo, rel, what in self.unsaved:
-            act = (button("Sync", self.dotsync, "flat", tooltip="dotsync: commit, pull, push") if rel is None else
-                   button("Commit…", lambda r=rel: self.commit(r), "flat"))
+        for rel, what in self.unsaved:
+            act = button("Commit…", lambda r=rel: self.commit(r), "flat")
             detail = label(" · ".join(what), "amber", ellipsize=True)
             detail.set_hexpand(True)
-            rows.append(box(False, 10, label(repo, "sub"), detail, act, classes=("unsaved-row",)))
+            rows.append(box(False, 10, label(rel, "sub"), detail, act, classes=("unsaved-row",)))
         n = len(self.unsaved)
         self.warning.append(rule_heading("Not committed", f"{n} repo{'s' * (n != 1)}"))
         self.warning.append(scrolled(rows))
@@ -181,25 +182,6 @@ class Power(View):
         self.hints = type(self).hints
         self.host.show_hints()
         self.tiles["l"].grab_focus()
-
-    def dotsync(self):
-        """Commit, pull and push the dotfiles here, then look again."""
-        self.say("dotsync…", "ok", 30)
-
-        def run_it():
-            try:
-                r = subprocess.run([os.path.expanduser("~/.local/bin/dotsync")], capture_output=True, text=True,
-                                   timeout=120)
-                ok, said = r.returncode == 0, pj.last_line(r.stdout + r.stderr, "dotsync failed")
-            except (OSError, subprocess.TimeoutExpired) as e:
-                ok, said = False, f"dotsync: {e}"
-            GLib.idle_add(lambda: self.synced(ok, said) and False)
-        threading.Thread(target=run_it, daemon=True).start()
-
-    def synced(self, ok, said):
-        self.say(said, "ok" if ok else "bad", 8)
-        threading.Thread(target=self.check, daemon=True).start()
-        return False
 
     def commit(self, rel):
         """The project's Commit popup, in place of this one (the power menu again when it's done)."""
@@ -229,9 +211,24 @@ class Power(View):
 
     def go(self, key):
         cmd = next(a[3] for a in ACTIONS if a[0] == key)
+        if key == "s" and not self.syncing:   # the PC may sleep for days: the other PC gets today's work first
+            return self.sync_then(key)
         self.close()
         # after the popup is gone (the lock screen mustn't show it, a restart needn't wait for it)
         subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def sync_then(self, key):
+        """endsync, the popup saying so (Esc cancels), then the action; a part that fails doesn't stop it."""
+        self.back()
+        self.syncing, left = True, {p for p, *_ in endsync.PARTS}
+        self.note.set_text("syncing with the other PCs: dotfiles, project list, token usage…")
+
+        def synced(part, problem):
+            left.discard(part)
+            if not left and self.syncing:
+                self.go(key)
+            return False
+        endsync.sync(lambda part, problem: GLib.idle_add(synced, part, problem))
 
     def disarm(self):
         if self.armed_timer:
@@ -247,6 +244,11 @@ class Power(View):
 
     def key(self, keyval, state):
         name = Gdk.keyval_name(Gdk.keyval_to_lower(keyval)) or ""
+        if self.syncing:   # before Suspend: only Esc, which cancels it
+            if keyval == Gdk.KEY_Escape:
+                self.syncing = False
+                self.close()
+            return True
         if self.warned:   # the warning: only its own key (go anyway); the buttons have the rest
             if name == self.warned and not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
                 self.go(name)
