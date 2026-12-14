@@ -222,6 +222,8 @@ class Power(View):
         self.back()
         self.syncing, left = True, {p for p, *_ in endsync.PARTS}
         self.note.set_text("syncing with the other PCs: dotfiles, project list, token usage…")
+        self.hints = [("Esc", "cancel")]
+        self.host.show_hints()
 
         def synced(part, problem):
             left.discard(part)
