@@ -1057,7 +1057,10 @@ projects; `tokens projects [-d N]`, `tokens project NAME [-d N]`, each with `--j
 keep the history: a row is never dropped because its log went. Each PC writes only its own
 `~/code/.projects/usage/<pc>/<YYYY-MM>.jsonl` (numbers and project names, never what was said), committed and
 pushed with the project list's own helpers and pulled from the others, so git never has two PCs editing one
-file; the panel shows every PC together (the header's PC filter, once there are two). When: after each
+file; the panel shows every PC together (the header's PC filter, once there are two). `<pc>` is the hostname, so
+**every PC needs its own** (`sudo hostnamectl set-hostname …`): two with one name write one folder, and each hides
+the other's sessions as its own. A renamed PC moves its rows to the new name at its next run, the old folder
+keeping the other PC's (or a `moved` note, so the others drop it). When: after each
 agent turn the agentmux hook reads the logs in place (prints nothing: the agent's context gets nothing
 from it) and syncs in the background at most every 30 minutes; at login (after `projects scan`, at low priority:
 a new PC's first run reads every log, a few seconds); before Suspend, Log out, Restart and Shutdown (with the

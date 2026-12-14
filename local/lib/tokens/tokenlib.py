@@ -10,6 +10,9 @@
 # names only, never what was said. Claude Code deletes old transcripts, so the db and the synced files
 # are what keeps the history: rows are never dropped because their source went.
 #
+# A PC is its hostname. Renamed, it takes its rows out of the old name's folder by itself
+# (follow_rename): two PCs once shared one name, and each knows which of the mixed rows are its own.
+#
 # Used by `tokens` (local/bin/tokens, main() below), the Tokens panel (panels/tokensgui.py), and agentmux:
 # its notify hook calls update() after each turn, its home and sidebar read totals.
 import fcntl, glob, json, os, re, socket, sqlite3, sys, time
@@ -519,6 +522,7 @@ def update(wait=True, sync_after=True):
         return None
     with lock:
         db = connect()
+        follow_rename(db)
         projects = Projects()
         out, owners = Buckets(), {}
         read_claude(db, out, projects, owners)
@@ -617,6 +621,48 @@ def export(db, months):
                 f.write(json.dumps(d, separators=(",", ":")) + "\n")
 
 
+def follow_rename(db):
+    """This PC was renamed (its hostname): its rows go under the new name, in the db and from the old
+    name's sync files to its own (export, at the next sync). The old folder keeps the rows that weren't this
+    PC's (another PC had the same name); left with none, it gets a `moved` note naming the new one, so the
+    other PCs drop what they read from it. Called before anything reads or writes rows."""
+    old = meta(db, "pc")
+    if old is None:   # a db from before names were kept: one name in it, not this one, was this PC's
+        names = [n for (n,) in db.execute("SELECT DISTINCT pc FROM usage")]
+        old = names[0] if len(names) == 1 else PC
+    if old == PC:
+        if meta(db, "pc") is None:
+            set_meta(db, "pc", PC)
+            db.commit()
+        return
+    db.execute("UPDATE OR REPLACE usage SET pc = ? WHERE pc = ?", (PC, old))
+    mine = set(db.execute("SELECT hour, harness, session FROM usage WHERE pc = ?", (PC,)))
+    folder, months = f"{SYNC_DIR}/{old}", set()
+    for path in glob.glob(f"{folder}/*.jsonl"):
+        rows = read_file(path)
+        rest = [r for r in rows if (r[0], r[1], r[2]) not in mine]
+        if len(rest) == len(rows):
+            continue
+        months.add(os.path.basename(path)[:-6])
+        if not rest:
+            os.unlink(path)
+            continue
+        with open(path, "w") as f:   # in place
+            for r in rest:
+                d = {"h": r[0], "x": r[1], "s": r[2], "p": r[3], "m": r[4], "a": r[5]}
+                d.update({SHORT[k]: v for k, v in zip(SUMS, r[6:]) if v})
+                f.write(json.dumps(d, separators=(",", ":")) + "\n")
+    if os.path.isdir(folder) and not glob.glob(f"{folder}/*.jsonl"):
+        for name in os.listdir(folder):
+            os.unlink(f"{folder}/{name}")
+        with open(f"{folder}/moved", "w") as f:
+            f.write(PC + "\n")
+    set_meta(db, "dirty", sorted(set(meta(db, "dirty", [])) | months))
+    set_meta(db, "renamed", sorted(set(meta(db, "renamed", [])) | {old}))   # its folder goes with the next commit
+    set_meta(db, "pc", PC)
+    db.commit()
+
+
 def import_files(db, own=False):
     """Read the other PCs' sync files that changed into the db, each month replacing what was kept of
     that PC's month. own: also this PC's own files, adding only the session-hours the db lacks (a db
@@ -632,6 +678,9 @@ def import_files(db, own=False):
     set_meta(db, "logins", names)
     for folder in sorted(glob.glob(f"{SYNC_DIR}/*/")):
         pc = os.path.basename(folder.rstrip("/"))
+        if os.path.exists(f"{folder}moved"):   # that PC is under another name now (follow_rename)
+            db.execute("DELETE FROM usage WHERE pc = ?", (pc,))
+            continue
         if pc == PC and not own:
             continue
         for path in sorted(glob.glob(f"{folder}*.jsonl")):
@@ -670,6 +719,7 @@ def sync(collect=True):
         return f"{LIST_DIR} isn't a git repo (projects init / projects clone): usage stays on this PC"
     with locked(True):
         db = connect()
+        follow_rename(db)
         problem = ""
         try:
             projects = projects_module()
@@ -679,12 +729,14 @@ def sync(collect=True):
             import_files(db, own=True)
             set_meta(db, "restored", True)
             db.commit()
-        dirty = meta(db, "dirty", [])
-        if dirty:
+        dirty, renamed = meta(db, "dirty", []), meta(db, "renamed", [])
+        if dirty or renamed:
             export(db, dirty)
-            problem = projects.commit(f"usage: {PC}", (f"usage/{PC}",))
+            problem = projects.commit(f"usage: {PC}" + "".join(f" (was {n})" for n in renamed),
+                                      (f"usage/{PC}", *(f"usage/{n}" for n in renamed)))
             if not problem or "push" in problem:   # committed: a push that failed goes with the next one
                 set_meta(db, "dirty", [])
+                set_meta(db, "renamed", [])
         pulled = projects.list_pull()
         problem = problem or pulled
         import_files(db)
