@@ -215,6 +215,8 @@ class Picker(View):
             self.move(10)
         elif keyval == Gdk.KEY_Page_Up:
             self.move(-10)
+        elif keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):   # the search line isn't focused (a click beside it)
+            self.choose_selected()
         elif keyval == Gdk.KEY_Escape:
             if self.search.get_text():
                 self.search.set_text("")

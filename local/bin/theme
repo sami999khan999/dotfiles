@@ -13,7 +13,7 @@ A theme is config/themes/<id>/theme.json: one colour for every role of Tokyo Nig
 the repo's files are written in. The files programs read are made from those files by swapping each
 Tokyo Night colour for the theme's (local/lib/theme/themelib.py recolor) into config/themes/current/
 (gitignored), and each program has one line that reads its file after its own colours:
-  kitty, alacritty, btop, qt6ct, GTK 3 / 4 apps, waybar, walker, swayosd, mako, hyprlock,
+  kitty, alacritty, btop, qt6ct, GTK 3 / 4 apps, waybar, walker, swayosd, swaync, hyprlock,
   Hyprland's borders, agentmux's tmux, starship.
 The GTK panels and agentmux's screens recolor their own text at start (themelib). With Tokyo Night
 active every file made is the original's bytes or empty: nothing changes. The login screen takes the theme
@@ -28,7 +28,7 @@ import themelib as T
 
 # output file -> (the files it's made from, how)
 #   full   the whole file, recolored: a theme file the program reads instead of its own
-#   lines  only the lines (a tmux / lua / mako / hyprlang command each) that change
+#   lines  only the lines (a tmux / lua / hyprlang command each) that change
 #   css    only the top-level statements ({} rules, @define-color lines) that change
 # and the comment syntax of a file that may come out empty
 TARGETS = {
@@ -41,7 +41,7 @@ TARGETS = {
     "waybar.css": (["config/waybar/style.css"], "css", "/*"),
     "walker.css": (["config/walker/themes/omarchy-default/style.css"], "css", "/*"),
     "swayosd.css": (["config/swayosd/style.css"], "css", "/*"),
-    "mako": (["config/mako/config"], "lines", "#"),
+    "swaync.css": (["config/swaync/style.css"], "css", "/*"),
     "hyprlock.conf": (["config/hypr/hyprlock.conf"], "lines", "#"),
     "hypr.lua": (["config/hypr/modules/colors.lua"], "lines", "--"),
     "tmux-app.conf": (["config/agentmux/app.conf"], "lines", "#"),
@@ -173,7 +173,7 @@ def pids(name):
 def reload_running():
     """Make everything that's up use the new files. Each step on its own: one failing leaves the rest."""
     sh("hyprctl", "reload")                       # borders and the lua colours
-    sh("makoctl", "reload")
+    sh("swaync-client", "-sw", "--reload-css")
     for pid in pids("kitty"):                     # kitty reloads its config on SIGUSR1: every terminal
         try:
             os.kill(pid, 10)

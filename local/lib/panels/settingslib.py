@@ -9,7 +9,7 @@
 #                        modules. Per-PC values (monitor modes) go to settings.local.json ->
 #                        modules/settings_local.lua (gitignored, like codesync/machine.json).
 #   everything else      line edits of the known keys in that tool's own file (hypridle.conf,
-#                        mako/config, waybar/config.jsonc, mimeapps.list, variables.lua…).
+#                        swaync/config.json, waybar/config.jsonc, mimeapps.list, variables.lua…).
 # Every file is rewritten in place (open(path, "w")): config/* are symlinks into the dotfiles repo
 # and a write-to-temp-then-rename would replace the link with a plain file.
 import glob, json, os, re, shutil, subprocess
@@ -687,61 +687,55 @@ def power_set(profile):
     return None if rc == 0 else out
 
 
-# ---- notifications (mako) ----------------------------------------------------------------------
-MAKO = f"{CFG}/mako/config"
+# ---- notifications (swaync) --------------------------------------------------------------------
+SWAYNC = f"{CFG}/swaync/config.json"
 CORNERS = [("top-left", "Top left"), ("top-center", "Top centre"), ("top-right", "Top right"),
            ("bottom-left", "Bottom left"), ("bottom-center", "Bottom centre"), ("bottom-right", "Bottom right")]
 
 
-def _mako_global(text):
-    """The lines before the first [section]."""
-    lines = text.splitlines()
-    end = next((i for i, l in enumerate(lines) if l.startswith("[")), len(lines))
-    return lines, end
+def _swaync_save(conf):
+    write(SWAYNC, json.dumps(conf, indent=2, ensure_ascii=False) + "\n")
+    sh("swaync-client", "-sw", "--reload-config")
 
 
-def mako_get():
-    text = read(MAKO)
-    lines, end = _mako_global(text)
-    vals = dict(l.split("=", 1) for l in lines[:end] if "=" in l and not l.startswith("#"))
-    hidden = re.findall(r"^\[app-name=([^\]\s]+)\]\s*\ninvisible=(?:1|true)", text, re.M)
-    rc, mode = sh("makoctl", "mode")
-    return {"anchor": vals.get("anchor", "top-right"), "timeout": int(vals.get("default-timeout", 5000)),
-            "hidden": hidden, "dnd": "do-not-disturb" in mode.split()}
+def notif_get():
+    conf = load(SWAYNC)
+    rules = conf.get("notification-visibility", {})
+    return {"corner": f"{conf.get('positionY', 'top')}-{conf.get('positionX', 'right')}", "timeout": conf.get("timeout", 5),
+            "hidden": [k[len("hide-"):] for k in rules if k.startswith("hide-")],
+            "dnd": sh("swaync-client", "-sw", "--get-dnd")[1] == "true"}
 
 
-def mako_set(key, value):
-    text = read(MAKO)
-    lines, end = _mako_global(text)
-    for i in range(end):
-        if lines[i].startswith(f"{key}="):
-            lines[i] = f"{key}={value}"
-            break
-    else:
-        lines.insert(end, f"{key}={value}")
-    write(MAKO, "\n".join(lines) + "\n")
-    sh("makoctl", "reload")
+def notif_corner_set(corner):
+    conf = load(SWAYNC)
+    conf["positionY"], conf["positionX"] = corner.split("-")
+    _swaync_save(conf)
 
 
-def mako_hidden_set(apps):
-    """The apps whose notifications never show ([app-name=X] invisible=1 blocks)."""
-    if sorted(apps) == sorted(mako_get()["hidden"]):
+def notif_timeout_set(seconds):
+    """0: until dismissed. Critical ones always stay (timeout-critical)."""
+    conf = load(SWAYNC)
+    conf["timeout"] = conf["timeout-low"] = seconds
+    _swaync_save(conf)
+
+
+def notif_hidden_set(apps):
+    """The apps whose notifications never show: a hide-<app> rule each, before the others (the first
+    that matches counts)."""
+    if sorted(apps) == sorted(notif_get()["hidden"]):
         return
-    text = re.sub(r"^\[app-name=[^\]\s]+\]\s*\ninvisible=(?:1|true)\s*\n\n?", "", read(MAKO), flags=re.M)
-    lines, end = _mako_global(text)
-    head = "\n".join(lines[:end]).rstrip("\n") + "\n\n"
-    blocks = "".join(f"[app-name={a}]\ninvisible=1\n\n" for a in apps)
-    rest = text[text.index(lines[end]):] if end < len(lines) else ""
-    write(MAKO, head + blocks + rest)
-    sh("makoctl", "reload")
+    conf = load(SWAYNC)
+    rest = {k: v for k, v in conf.get("notification-visibility", {}).items() if not k.startswith("hide-")}
+    conf["notification-visibility"] = {f"hide-{a}": {"state": "ignored", "app-name": f"^{re.escape(a)}$"} for a in apps} | rest
+    _swaync_save(conf)
 
 
-def mako_dnd(on):
-    if on != mako_get()["dnd"]:
+def notif_dnd(on):
+    if on != notif_get()["dnd"]:
         spawn(f"{SCRIPTS}/toggle.sh", "notifications")
 
 
-def mako_test():
+def notif_test():
     sh("notify-send", "Settings", "This is how a notification looks.")
 
 

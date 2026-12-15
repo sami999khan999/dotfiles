@@ -1,0 +1,43 @@
+{
+  "$schema": "/etc/xdg/swaync/configSchema.json",
+  "cssPriority": "user",
+  "positionX": "right",
+  "positionY": "top",
+  "layer": "overlay",
+  "timeout": 5,
+  "timeout-low": 5,
+  "timeout-critical": 0,
+  "notification-window-width": 460,
+  "image-visibility": "when-available",
+  "relative-timestamps": true,
+  "transition-time": 150,
+  "notification-2fa-action": false,
+  "notification-inline-replies": false,
+  "widgets": [
+    "title",
+    "notifications"
+  ],
+  "script-fail-notify": false,
+  "scripts": {
+    "log": {
+      "exec": "~/.config/hypr/scripts/notifications.py log",
+      "app-name": ".*"
+    }
+  },
+  "notification-action-filter": {
+    "chrome-settings": {
+      "app-name": "Google Chrome",
+      "id-matcher": "settings"
+    }
+  },
+  "notification-visibility": {
+    "hide-Spotify": {
+      "state": "ignored",
+      "app-name": "^Spotify$"
+    },
+    "popup-only": {
+      "state": "transient",
+      "app-name": ".*"
+    }
+  }
+}

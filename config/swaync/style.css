@@ -1,0 +1,110 @@
+/* swaync (notifications, with their buttons) in the panels' look (gtkkit.py): their #16161e, a 1px
+   #3b4261 line, JetBrains Mono 10, square corners, a bright bold title over the softer body.
+   Loaded after swaync's own stylesheet, so this only says what differs. config.json can't hold comments:
+   every notification is "popup-only" there (swaync keeps none: the history is our panel's,
+   scripts/notifications.py), and critical ones stay until you act on them. */
+:root {
+  --border-radius: 0;
+  --notification-icon-size: 32px;
+  --font-size-summary: 10pt;
+  --font-size-body: 10pt;
+}
+
+.notification-row, .notification-row button {
+  font-family: "JetBrainsMono Nerd Font";
+  font-size: 10pt;
+}
+
+.floating-notifications .notification-row .notification-background {
+  padding: 8px 20px 0 20px;
+}
+
+.notification-row:focus {
+  background: none;
+}
+
+.notification-row .notification-background .notification {
+  background: alpha(#16161e, 0.94);
+  border: 1px solid #3b4261;
+  border-radius: 0;
+}
+
+/* needs you: it stays up until you act */
+.notification-row .notification-background .notification.critical {
+  border-left: 2px solid #f7768e;
+}
+
+.notification-row .notification-background .notification .notification-default-action {
+  padding: 12px 16px;
+}
+
+.notification-row .notification-background .notification .notification-default-action:hover {
+  background: alpha(#292e42, 0.6);
+}
+
+.notification-row .notification-background .notification .notification-default-action .notification-content .image {
+  border-radius: 0;
+  margin: 0 12px 0 0;
+}
+
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {
+  color: #c0caf5;
+}
+
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .body {
+  color: #a9b1d6;
+}
+
+/* always "Now" on a popup */
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .time {
+  font-size: 0;
+  margin: 0;
+}
+
+/* the buttons: one row under the text, parted by lines */
+.notification-row .notification-background .notification .notification-alt-actions {
+  padding: 0;
+  border-top: 1px solid #3b4261;
+}
+
+.notification-row .notification-background .notification .notification-action {
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+}
+
+.notification-row .notification-background .notification .notification-action:not(:last-child) {
+  border-right: 1px solid #3b4261;
+}
+
+.notification-row .notification-background .notification .notification-action > button {
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 8px 12px;
+  font-weight: normal;
+  color: #6b8fe0;
+}
+
+.notification-row .notification-background .notification .notification-action > button:hover {
+  background: #292e42;
+  color: #c0caf5;
+}
+
+.close-button {
+  background: #292e42;
+  color: #a9b1d6;
+  border-radius: 0;
+  min-width: 20px;
+  min-height: 20px;
+  margin: 16px 28px 0 0;
+}
+
+.close-button:hover {
+  background: #3b4261;
+  color: #c0caf5;
+}
+
+/* the colour theme (local/bin/theme): its colours after these, which stay when it's missing */
+@import url("../themes/current/swaync.css");

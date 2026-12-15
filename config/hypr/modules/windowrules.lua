@@ -209,7 +209,7 @@ hl.window_rule({
 -- since Hyprland skips this rule for a GTK 4 surface that asks for blur itself)
 hl.layer_rule({
   name = "omarchy-stack",
-  match = { namespace = "^(waybar|notifications|swayosd)$" },
+  match = { namespace = "^(waybar|swaync-notification-window|swayosd)$" },
   blur = true,
   ignore_alpha = 0.5,
 })

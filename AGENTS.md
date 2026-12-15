@@ -1,7 +1,7 @@
 # AGENTS.md — working on these dotfiles
 
 CachyOS + Hyprland desktop config for one user (sami), shared between PCs through GitHub.
-Riced after Omarchy (waybar, walker, mako, swayosd, hyprlock, hypridle; awww for the wallpaper), Tokyo Night,
+Riced after Omarchy (waybar, walker, swaync, swayosd, hyprlock, hypridle; awww for the wallpaper), Tokyo Night,
 plus custom tools: workspace groups, a Control Center, and `codesync` (code backup SSD → HDD).
 `MANUAL.md` is the user manual (`README.md` is GitHub's front page: screenshots, an overview, links
 into the manual); this file is what an agent needs to change things safely.
@@ -120,6 +120,9 @@ Screenshots: `grim -g "0,0 1366x34" out.png` (the bar; the screen is 1366×768),
   13 characters at most while something plays (`wintitle.py` `MAX`); silent, it may run on into the gap,
   GTK cuts it (max-length). Its threads share
   one lock: Pango isn't thread-safe (two at once aborted the script). See the `waybar` skill.
+- swaync (notifications): critical ones ignore its do not disturb and any timeout, and a notification it
+  doesn't show never gets "closed", so a sender waiting for an answer hangs: `notifications.py log` closes
+  those itself. `config.json` takes no comments, and swaync keeps nothing (`popup-only` = transient).
 - `mpris` tooltips are plain text (markup shows raw).
 - waybar/GTK prefers ellipsizing a label over moving the centre island, so the window title is
   truncated in `scripts/wintitle.py`, not with `max-length`.
@@ -161,6 +164,10 @@ their password: they run it themselves in a terminal, never through `!` or a pro
   Fix — Chrome uninstalls and reinstalls it cleanly:
   `sudo sh -c 'd=/etc/opt/chrome/policies; mv $d/managed/downloads.json $d/downloads.json.off && sleep 20 && mv $d/downloads.json.off $d/managed/downloads.json'`
   (first `downloads enable`, so the extension served is the current one).
+
+- **swaync instead of mako** (notifications, with their buttons). Check: `pacman -Q swaync >/dev/null 2>&1 && ! pacman -Q mako >/dev/null 2>&1 && echo ok || echo NEEDED`.
+  Fix: `sudo pacman -S --needed swaync && sudo pacman -Rns mako`, then (no password)
+  `pkill -x mako; systemctl --user daemon-reload; systemctl --user start swaync`, and remove a dangling `~/.config/mako` link.
 
 ## Safety
 

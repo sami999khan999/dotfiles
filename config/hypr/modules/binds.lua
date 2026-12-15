@@ -1,5 +1,5 @@
 -- Keybindings, after Omarchy's default/hypr/bindings/*.lua
--- omarchy-* helper scripts are replaced with plain tools (swayosd, makoctl, walker, grim/slurp).
+-- omarchy-* helper scripts are replaced with plain tools (swayosd, swaync-client, walker, grim/slurp).
 
 local launch  = "uwsm app -- " -- if you are not using UWSM, make this empty (e.g. "")
 local scripts = "~/.config/hypr/scripts/"
@@ -397,10 +397,10 @@ bind("SUPER + ALT + B",              scripts .. "visualizer.py cycle") -- bar: t
 -------------------
 
 -- Notifications
-bind("SUPER + comma",                "makoctl dismiss")
-bind("SUPER + SHIFT + comma",        "makoctl dismiss --all")
-bind("SUPER + ALT + comma",          "makoctl invoke")
-bind("SUPER + SHIFT + ALT + comma",  "makoctl restore")
+bind("SUPER + comma",                "swaync-client -sw --close-latest") -- Dismiss notification
+bind("SUPER + SHIFT + comma",        "swaync-client -sw --hide-all") -- Dismiss all notifications
+bind("SUPER + ALT + comma",          "swaync-client -sw --action-default") -- Open notification action
+bind("SUPER + SHIFT + ALT + comma",  scripts .. "notifications.py restore") -- Bring back last notification
 bind("SUPER + CTRL + comma",         scripts .. "toggle.sh notifications") -- Do not disturb
 bind("SUPER + period",               panels .. "notifgui.py") -- Notifications (history, do not disturb)
 

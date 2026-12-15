@@ -1244,7 +1244,7 @@ def send_notification(name, summary, body, urgent=False):
     os.setsid()
     if os.fork():
         os._exit(0)
-    # urgent (needs you, an error): stays until you act on it, past mako's default timeout, and goes
+    # urgent (needs you, an error): stays until you act on it, (critical ones have no timeout in swaync), and goes
     # once it's no longer true (clear_notices: its id, printed first by -p, is kept for that)
     p = subprocess.Popen(["notify-send", "-p", "-a", "agentmux", "-u", "critical" if urgent else "normal",
                           *(["-t", "0"] if urgent else []), "-A", "default=Open", summary, body],
@@ -1292,7 +1292,8 @@ def clear_notices(name):
     """Thread name no longer needs you (you opened it, answered, or it ended): its "needs your input"
     / error notifications go away instead of waiting on screen."""
     for nid in _notice_ids(name):
-        subprocess.run(["makoctl", "dismiss", "-n", nid], capture_output=True)
+        subprocess.run(["busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                        "org.freedesktop.Notifications", "CloseNotification", "u", nid], capture_output=True)
         _notice_ids(name, drop=nid)
 
 

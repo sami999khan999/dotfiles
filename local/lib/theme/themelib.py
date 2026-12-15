@@ -10,7 +10,7 @@
 #     r, g, b = rgbf("#6b8fe0")   # a colour for cairo
 #
 # With Tokyo Night active, recolor() returns its text untouched (no map, no work): the original look
-# is the same bytes it was before themes existed. The files other programs read (kitty, waybar, mako…)
+# is the same bytes it was before themes existed. The files other programs read (kitty, waybar, swaync…)
 # are made from the same map by `theme apply` into config/themes/current/ (local/bin/theme).
 import json, os, re
 

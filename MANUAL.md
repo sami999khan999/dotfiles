@@ -1,7 +1,7 @@
 # dotfiles: the manual
 
 CachyOS + Hyprland desktop configuration, riced after [Omarchy](https://github.com/basecamp/omarchy)
-(its classic v3 stack: waybar, walker, mako, swayosd, hyprlock, hypridle; awww for the wallpaper) in Tokyo Night.
+(its classic v3 stack: waybar, walker, swaync, swayosd, hyprlock, hypridle; awww for the wallpaper) in Tokyo Night.
 
 This is the full manual: what everything does and how it's put together. For screenshots and a
 short overview, see the [README](README.md).
@@ -92,7 +92,7 @@ A theme is `config/themes/<id>/theme.json`: one colour for each of Tokyo Night's
 overlay, line, muted, text, accent, alert, green…; the reference is `tokyo-night/theme.json`) and a
 `preview.png` (a screenshot of the Control Center in it). `theme apply <id>` (`local/bin/theme`) makes
 each app's file by swapping every Tokyo Night colour for the theme's colour of the same role, into
-`config/themes/current/` (gitignored), and reloads what's running (Hyprland, waybar, mako, kitty,
+`config/themes/current/` (gitignored), and reloads what's running (Hyprland, waybar, swaync, kitty,
 walker, swayosd, agentmux, and the workspace panels: Control Center, Docker, Projects; one busy with
 git, a restore cloning, is left to take it when it next starts). Each app reads that file after its own
 colours, with one line:
@@ -100,8 +100,7 @@ colours, with one line:
 | App | Its line | Made from |
 |---|---|---|
 | Hyprland borders | `colors.lua`: `dofile …/hypr.lua` | `modules/colors.lua` |
-| waybar, walker, swayosd | `@import` at the end of their `style.css` | the statements that change |
-| mako | `include=` | `mako/config` |
+| waybar, walker, swayosd, swaync | `@import` at the end of their `style.css` | the statements that change |
 | hyprlock | `source =` | `hyprlock.conf` |
 | kitty, alacritty | `include` / `import` | `themes/tokyo-night.*` |
 | btop | `color_theme = "current"` (a link in `btop/themes/`) | `themes/tokyo-night.theme` |
@@ -1298,13 +1297,20 @@ The bell beside the clock shows them: a plain bell, blue with a dot when somethi
 last looked, crossed out (red) while **do not disturb** is on. Click it for the panel; right-click it, `Super + Ctrl + ,` or the panel's switch for do not disturb (nothing
 pops up; everything is still kept for the panel). The panel lists every notification, newest first,
 by day, with its time; the new ones have a blue edge. Click one to open what it's about (an agentmux
-one shows its thread; one still on screen runs its own action); `×` (or `Delete`) takes it out,
+one shows its thread, any other the window of the app that sent it); `×` (or `Delete`) takes it out,
 Clear all empties it. At the bottom, what notifies at all: **Apps** (Settings → Power & bar →
 Notifications: hide an app's notifications, the corner, how long they stay) and **Agents**
 (agentmux's settings: needs you / finished / error / agent quit, each on or off). `Super + ,`
-dismisses the newest on screen, `Super + Shift + ,` all of them.
-How: mako runs `scripts/notifications.py log` for every notification (`on-notify` in
-`config/mako/config`), which keeps the last 200 with their time in `~/.local/state/notifications.json`
+dismisses the newest on screen, `Super + Shift + ,` all of them, `Super + Alt + ,` opens the newest,
+`Super + Shift + Alt + ,` shows the last one again (its text only).
+
+On the popup: its buttons are under the text (a break reminder's *Keep watching* / *Go to work*…); a click
+on the text does its main action, a right- or middle-click dismisses it, and it stays while the mouse is on it.
+One with a red edge is urgent: it stays until you act on it. While do not disturb is on, an urgent one
+may flash for a moment before it's taken away. Do not disturb stays on over a restart.
+
+How: swaync draws the popups (`config/swaync/`: `config.json`, `style.css`) and runs `scripts/notifications.py log`
+for every notification (`scripts` in `config.json`), which keeps the last 200 with their time in `~/.local/state/notifications.json`
 and signals the bell (waybar signal 10). Nothing polls.
 
 ### Clipboard
@@ -1435,7 +1441,7 @@ is only the layout):
   up; where they stand the other way round on the desk, give each a `"position"` (`"0x0"`,
   `"1920x0"`) in `settings.local.json` → `monitors`.
 - **Everything else** in its own file, by line edits of the known keys: `hypridle.conf`,
-  `mako/config`, `waybar/config.jsonc`, `variables.lua` (+ `uwsm/env`, `kdeglobals`),
+  `swaync/config.json`, `waybar/config.jsonc`, `variables.lua` (+ `uwsm/env`, `kdeglobals`),
   `mimeapps.list`, `gtk-3.0/settings.ini`, `xsettingsd.conf`, `qt6ct.conf`, plus gsettings.
 - Key mapping: press a key or mouse button in the box (it shows its name, and what already uses it),
   pick an action, Add. Saved as `remaps` in settings.json; `modules/settings.lua` gets an `hl.bind`

@@ -2,9 +2,9 @@
 # notifgui.py — the notification panel (GTK, Tokyo Night): the bell beside the clock, or Super + Ctrl + N.
 # Running it again closes it. Opens in the middle, like every panel (modules/windowrules.lua).
 #
-# Every notification since the log began (config/hypr/scripts/notifications.py keeps it: mako logs each
+# Every notification since the log began (config/hypr/scripts/notifications.py keeps it: swaync logs each
 # one), newest first, by day; the new ones (since the panel last opened) have the blue edge. A click on
-# one opens what it's about (an agentmux one: its thread; one still on screen: its own action); × takes
+# one opens what it's about (an agentmux one: its thread; else the app's window); × takes
 # it out. At the top: do not disturb, Clear all. At the bottom: what notifies at all (Settings: hide
 # an app's notifications; agentmux's settings: which agent events).
 #
@@ -12,7 +12,7 @@
 import datetime, importlib.machinery, importlib.util, os, re, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import GLib, Gdk, Gtk, Pango, View, box, button, label, rule_heading, run, scrolled, switch
+from gtkkit import GLib, Gdk, Gtk, Pango, View, box, button, hypr_query, hypr_socket, label, rule_heading, run, scrolled, switch
 
 _loader = importlib.machinery.SourceFileLoader("notifications", os.path.expanduser("~/.config/hypr/scripts/notifications.py"))
 notes = importlib.util.module_from_spec(importlib.util.spec_from_loader("notifications", _loader))
@@ -61,6 +61,13 @@ def agentmux_thread(item):
     if item["app"] != "agentmux" or not m:
         return None
     return re.sub(r"[.:]", "_", m[1]).lstrip("_") + "·" + m[2]
+
+
+def app_window(app):
+    """The address of the app's most recently used window ("Google Chrome" -> class google-chrome), or None."""
+    plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    found = [c for c in hypr_query("clients") or [] if plain(app) and plain(c.get("class", "")) == plain(app)]
+    return min(found, key=lambda c: c["focusHistoryID"])["address"] if found else None
 
 
 class Notifications(View):
@@ -169,7 +176,8 @@ class Notifications(View):
 
     # ---- acting ----
     def open(self, item):
-        """What the notification is about: an agentmux thread, else its own action if it's still up."""
+        """What the notification is about: an agentmux thread, else the window of the app that sent it (its own
+        action and buttons are on the popup only: swaync runs those for the newest one, not for any one)."""
         if not item:
             return
         thread = agentmux_thread(item)
@@ -179,8 +187,8 @@ class Notifications(View):
             subprocess.Popen([FOCUS, "agentmux", "kitty", "--config", os.path.expanduser("~/.config/kitty/agentmux.conf"),
                               "--class", "agentmux", "-e", AGENTMUX], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif item["id"] in notes.on_screen() and "default" in item.get("actions", []):
-            notes.mako("invoke", "-n", str(item["id"]), "default")
+        elif (window := app_window(item["app"])):
+            hypr_socket(f'dispatch hl.dsp.focus({{ window = "address:{window}" }})')
         else:
             self.say("Nothing to open: it was only a message")
             return

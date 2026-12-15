@@ -1,4 +1,4 @@
--- Auto-start config: the classic Omarchy stack (waybar, walker, mako, swayosd, hypridle; awww draws the wallpaper)
+-- Auto-start config: the classic Omarchy stack (waybar, walker, swaync, swayosd, hypridle; awww draws the wallpaper)
 -- if you dont use UWSM add your auto start programs here, otherwise use XDG autostart https://wiki.archlinux.org/title/XDG_Autostart
 
 local launch = "uwsm app -- "
@@ -9,7 +9,7 @@ hl.on("hyprland.start", function ()
 
     -- the packaged user service (Restart=on-failure): waybar comes back by itself if it crashes
     hl.exec_cmd("systemctl --user start waybar.service")
-    hl.exec_cmd(launch .. "mako")
+    hl.exec_cmd("systemctl --user start swaync.service")   -- notifications (its packaged service, like waybar's)
     hl.exec_cmd(launch .. "swayosd-server")
     hl.exec_cmd(launch .. "hypridle")
     -- elephant through its guard, which restarts it when the clipboard history freezes (local/bin/elephant-guard)

@@ -465,7 +465,7 @@
     "return-type": "json"
   },
   // the bell beside the clock: new notifications (a dot), do not disturb (crossed out). Click: the
-  // notification panel; right-click: do not disturb. Refreshed by mako's on-notify (signal 10)
+  // notification panel; right-click: do not disturb. Refreshed by swaync's log script (signal 10)
   "custom/notifications": {
     "exec": "~/.config/hypr/scripts/notifications.py bar",
     "on-click": "~/.local/lib/panels/notifgui.py",

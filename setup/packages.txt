@@ -132,7 +132,6 @@ logrotate
 lsb-release
 lsscsi
 lvm2
-mako
 man-db
 man-pages
 mdadm
@@ -209,6 +208,7 @@ snapper
 sof-firmware
 starship
 sudo
+swaync
 swayosd
 sysfsutils
 texinfo

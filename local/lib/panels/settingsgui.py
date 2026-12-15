@@ -76,7 +76,7 @@ class Settings(View):
             Section("Power & bar", "power", "", "Power profile",
                     "performance balanced power saver energy", self.page_power),
             Section("Power & bar", "notifications", "", "Notifications",
-                    "mako position corner timeout do not disturb dnd hide apps", self.page_notifications),
+                    "swaync position corner timeout do not disturb dnd hide apps", self.page_notifications),
             Section("Power & bar", "bar", "", "Top bar",
                     "waybar position bottom height cpu memory temperature modules", self.page_bar),
             Section("System", "apps", "", "Default apps",
@@ -744,17 +744,17 @@ class Settings(View):
             p.append(label("Performance isn't offered by this processor's driver.", "setting-sub"))
 
     def page_notifications(self, p):
-        m = S.mako_get()
+        m = S.notif_get()
         self.heading(p, "Where and how long")
         p.append(setting_row("Position", None,
-                             dropdown(S.CORNERS, m["anchor"], lambda v: (S.mako_set("anchor", v), self.done("mako/config")))))
+                             dropdown(S.CORNERS, m["corner"], lambda v: (S.notif_corner_set(v), self.done("swaync/config.json")))))
         p.append(setting_row("Stay on screen for", None,
-                             dropdown([(3000, "3 s"), (5000, "5 s"), (8000, "8 s"), (10000, "10 s"), (15000, "15 s"),
+                             dropdown([(3, "3 s"), (5, "5 s"), (8, "8 s"), (10, "10 s"), (15, "15 s"),
                                        (0, "Until dismissed")], m["timeout"],
-                                      lambda v: (S.mako_set("default-timeout", v), self.done("mako/config")))))
+                                      lambda v: (S.notif_timeout_set(v), self.done("swaync/config.json")))))
         p.append(setting_row("Do not disturb", "Hide notifications until switched off (Super + Ctrl + ,)",
-                             switch(m["dnd"], lambda v: (S.mako_dnd(v), self.say("Do not disturb " + ("on" if v else "off"))))))
-        p.append(setting_row("Try it", None, button("Send a test notification", S.mako_test)))
+                             switch(m["dnd"], lambda v: (S.notif_dnd(v), self.say("Do not disturb " + ("on" if v else "off"))))))
+        p.append(setting_row("Try it", None, button("Send a test notification", S.notif_test)))
         self.heading(p, "Hidden apps")
         hidden = list(m["hidden"])
         holder = box(True, 0)
@@ -762,8 +762,8 @@ class Settings(View):
 
         def save(apps):
             hidden[:] = apps
-            S.mako_hidden_set(apps)
-            self.done("mako/config")
+            S.notif_hidden_set(apps)
+            self.done("swaync/config.json")
             show()
 
         def show():
