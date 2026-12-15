@@ -8,7 +8,8 @@
 # ~/code/.projects/usage/<pc>/<YYYY-MM>.jsonl (so git never conflicts), committed and pushed with
 # `projects`' own helpers, and reads the other PCs' files into the same table. Numbers and project
 # names only, never what was said. Claude Code deletes old transcripts, so the db and the synced files
-# are what keeps the history: rows are never dropped because their source went.
+# are what keeps the history: rows are never dropped because their source went. Only a start date drops
+# any: config/tokens/settings.json "since" (local midnight, every PC's), nothing before it is kept (forget_old).
 #
 # A PC is its hostname. Renamed, it takes its rows out of the old name's folder by itself
 # (follow_rename): two PCs once shared one name, and each knows which of the mixed rows are its own.
@@ -24,6 +25,7 @@ LIST_DIR = os.path.expanduser(os.environ.get("PROJECTS_DIR", f"{CODE}/.projects"
 SYNC_DIR = f"{LIST_DIR}/usage"
 DB = os.path.expanduser(os.environ.get("TOKENS_DB", "~/.local/share/tokens/usage.db"))
 LOCK = os.path.expanduser("~/.local/state/tokens/lock")
+SETTINGS = os.path.expanduser("~/.config/tokens/settings.json")
 PRICES = os.path.expanduser("~/.config/tokens/prices.json")
 ACCOUNTS = os.path.expanduser("~/.config/agentmux/accounts.json")
 AGENTMUX_STATE = f"{os.environ.get('XDG_STATE_HOME', HOME + '/.local/state')}/agentmux/state.json"
@@ -52,6 +54,17 @@ CREATE INDEX IF NOT EXISTS usage_session ON usage (session);
 CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, ino INTEGER, off INTEGER, ctx TEXT);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 """
+
+
+def start_hour():
+    """The first hour counted (settings.json "since", a local date), or 0: everything."""
+    try:
+        return int(datetime.fromisoformat(json.load(open(SETTINGS))["since"]).timestamp()) // 3600
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
+START = start_hour()
 
 
 # ---- the db ---------------------------------------------------------------------------------------
@@ -97,7 +110,7 @@ class Buckets:
         self.rows = {}
 
     def add(self, hour, harness, session, project, model, account="", **n):
-        if hour is None:
+        if hour is None or hour < START:
             return
         key = (hour, harness, session or "", project, model or "?")
         row = self.rows.get(key)
@@ -523,6 +536,7 @@ def update(wait=True, sync_after=True):
     with lock:
         db = connect()
         follow_rename(db)
+        forget_old(db)
         projects = Projects()
         out, owners = Buckets(), {}
         read_claude(db, out, projects, owners)
@@ -582,6 +596,8 @@ def read_file(path):
                 d = json.loads(line)
             except ValueError:
                 continue
+            if d["h"] < START:
+                continue
             rows.append((d["h"], d["x"], d.get("s", ""), d.get("p", ""), d.get("m", "?"), d.get("a", ""),
                          *(d.get(SHORT[k], 0) for k in SUMS)))
     except OSError:
@@ -613,6 +629,8 @@ def export(db, months):
         path = f"{folder}/{month}.jsonl"
         rows += [r for r in read_file(path) if (r[0], r[1], r[2]) not in have]
         if not rows:
+            if os.path.exists(path):   # all of it from before the start date
+                os.unlink(path)
             continue
         with open(path, "w") as f:   # in place
             for r in sorted(rows, key=lambda r: (r[0], r[1], r[2], r[3], r[4])):
@@ -660,6 +678,19 @@ def follow_rename(db):
     set_meta(db, "dirty", sorted(set(meta(db, "dirty", [])) | months))
     set_meta(db, "renamed", sorted(set(meta(db, "renamed", [])) | {old}))   # its folder goes with the next commit
     set_meta(db, "pc", PC)
+    db.commit()
+
+
+def forget_old(db):
+    """The start date changed: the rows before it go, from the db now and from this PC's sync files at the
+    next sync (every month of them is marked dirty). Another PC's files are its own to clean: what's still
+    in them is skipped (read_file)."""
+    if meta(db, "start", 0) == START:
+        return
+    db.execute("DELETE FROM usage WHERE hour < ?", (START,))
+    months = {os.path.basename(p)[:-6] for p in glob.glob(f"{SYNC_DIR}/{PC}/*.jsonl")}
+    set_meta(db, "dirty", sorted(set(meta(db, "dirty", [])) | months))
+    set_meta(db, "start", START)
     db.commit()
 
 
@@ -720,6 +751,7 @@ def sync(collect=True):
     with locked(True):
         db = connect()
         follow_rename(db)
+        forget_old(db)
         problem = ""
         try:
             projects = projects_module()

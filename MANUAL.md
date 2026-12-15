@@ -1067,6 +1067,11 @@ dotfiles and the project list: `endsync.py`); when the panel opens; `tokens sync
 hours show once it has synced. `tokens rebuild` starts the db afresh: every log read again, the history whose
 logs are gone and the other PCs' back from the sync files.
 
+**Starting fresh.** `config/tokens/settings.json` `"since"` is the first day counted (local midnight, shared by every
+PC): each PC drops its rows before it, and from its sync files, at its next run, and never reads them back from the
+logs. Set to 2026-12-15: until then two PCs with one name had mixed their rows. To start again, put a new date there;
+the old sync files stay in the project list's git history.
+
 ## App hotkeys (AutoHotkey-style)
 
 `config/hypr/apps.conf` maps keys to apps, one per line:
