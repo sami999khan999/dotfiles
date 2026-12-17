@@ -1498,7 +1498,9 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   round: opening a project in VS Code that agentmux already has threads in, its kitty opens with a tab
   on each of them (a fresh thread only when there are none); a VS Code window switching to such a
   project adds the ones its kitty doesn't show yet. The agent
-  redraws at the size of the view you last typed in. A VS Code kitty's session is listed as a thread
+  redraws at the size of the view you last typed in. Pictures an agent draws (Claude Code's thumbnail of
+  a pasted image) show in both; the middle pane's go through `imgrelay.py`, as it is a tmux inside a tmux.
+  A picture goes only to the views open when it's drawn. A VS Code kitty's session is listed as a thread
   only while an agent runs in it (`claude`, `opencode`, `codex`, `agy` typed there): a dev server,
   tests or a plain shell in it stay that kitty's terminal (`lib.runs_agent`).
   `Ctrl+Shift+T` in a VS Code kitty opens the new tab where the shown tab is (its shell's directory,

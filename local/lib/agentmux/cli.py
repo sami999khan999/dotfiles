@@ -125,9 +125,33 @@ def pane(role):
 def nested(name, hint=True):
     """Command for a pane that shows a thread: a client of the agents server (TMUX unset, so tmux
     allows the nesting). hint: when the thread ends the pane shows the keys instead of closing
-    (the middle pane); without it the pane closes (the terminals column)."""
+    (the middle pane); without it the pane closes (the terminals column). The middle pane's client runs
+    in imgrelay.py, which gets the agents' pictures through this second tmux."""
     attach = " ".join(shlex.quote(a) for a in lib.AGENTS + ["attach", "-t", f"={name}"])
-    return f"env -u TMUX -u TMUX_PANE {attach}" + (f"; {idle_cmd()}" if hint else "")
+    relay = f"python3 -IS {HERE}/imgrelay.py " if hint else ""
+    return f"env -u TMUX -u TMUX_PANE {relay}{attach}" + (f"; {idle_cmd()}" if hint else "")
+
+
+def client_in(tty):
+    """The agents server's client shown on a pane's tty (its name, for switch-client), or None: the
+    client itself, or imgrelay.py with the client on a pty of its own."""
+    rc, out = lib.agents("list-clients", "-F", "#{client_tty} #{client_pid}")
+    clients = [c.split() for c in out.splitlines()] if rc == 0 and tty else []
+    clients = [c for c in clients if len(c) == 2]   # a control-mode client (the sidebars') has no tty
+    for name, _ in clients:
+        if name == tty:
+            return name
+    for name, pid in clients:
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                parent = f.read().rsplit(")", 1)[1].split()[1]
+            with open(f"/proc/{parent}/cmdline") as f:
+                relay = "imgrelay.py" in f.read()
+            if relay and os.readlink(f"/proc/{parent}/fd/0") == tty:
+                return name
+        except (OSError, IndexError):
+            pass
+    return None
 
 
 def swap_client(role, session):
@@ -138,10 +162,10 @@ def swap_client(role, session):
     if not p:
         return False
     tty = lib.app("display-message", "-p", "-t", p, "#{pane_tty}")[1]
-    rc, ttys = lib.agents("list-clients", "-F", "#{client_tty}")
-    if rc != 0 or not tty or tty not in ttys.split():
+    client = client_in(tty)
+    if not client:
         return False
-    return lib.agents("switch-client", "-c", tty, "-t", f"={session}")[0] == 0
+    return lib.agents("switch-client", "-c", client, "-t", f"={session}")[0] == 0
 
 
 def idle_cmd():
@@ -315,8 +339,9 @@ def attach():
 
 
 # ---- actions ----------------------------------------------------------------------------------
-def show(name):
-    """The thread in the middle pane (a fresh nested client; the agent itself is untouched)."""
+def show(name, fresh=False):
+    """The thread in the middle pane (the agent itself is untouched). fresh: start its nested client
+    again even if one is running there (a reload)."""
     clear_notices(name)   # you're looking at it
     threads = {t["name"]: t for t in lib.threads()}
     t = threads.get(name)
@@ -325,7 +350,7 @@ def show(name):
     main = pane("main")
     if main is None:
         return
-    if not swap_client("main", name):
+    if fresh or not swap_client("main", name):
         lib.app("respawn-pane", "-k", "-t", main, nested(name))
     lib.app("set-option", "-p", "-t", main, "@label", f"{t['harness'] or 'shell'} · {name}")
     s = lib.load_state()
@@ -1193,7 +1218,7 @@ def reload():
     project = s.get("project", "")
     thread = s.get("threads", {}).get(project)
     if thread and any(t["name"] == thread for t in lib.threads()):
-        show(thread)
+        show(thread, fresh=True)
     elif pane("main"):
         lib.app("respawn-pane", "-k", "-t", pane("main"), idle_cmd())
     if pane("terms") and project:
