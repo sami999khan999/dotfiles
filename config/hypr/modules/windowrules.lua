@@ -130,7 +130,7 @@ hl.window_rule({ match = { class = "^(panels\\..*)$", title = "negative:^(panels
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.workspaces)$" }, size = { 900, 560 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.system)$" }, size = { 980, 680 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.audio)$" }, size = { 900, 520 } })
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.network)$" }, size = { 680, 590 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.network)$" }, size = { 680, 690 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.connections)$" }, size = { 900, 620 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.launcher)$" }, size = { 640, 560 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.bluetooth)$" }, size = { 760, 560 } })

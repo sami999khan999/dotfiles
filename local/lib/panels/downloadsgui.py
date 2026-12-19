@@ -331,7 +331,7 @@ class Downloads(View):
     def fill_nets(self, nets):
         """The Networks strip, only with two networks or more: a card each, the main one first."""
         self.nets.set_visible(len(nets) > 1)
-        shown = [(n["iface"], n["name"], n["kind"], n["main"], n["on"], n["routed"]) for n in nets]
+        shown = [(n["iface"], n["name"], n["kind"], n["main"], n["on"], n["routed"], n.get("tunnel")) for n in nets]
         if shown != self.nets_shown:
             self.nets_shown = shown
             clear(self.nets_box)
@@ -348,8 +348,9 @@ class Downloads(View):
                     sw = switch(n["on"], lambda on, name=n["name"]: self.request({"op": "net", "name": name, "on": on}))
                     sw.set_valign(Gtk.Align.CENTER)
                     sw.set_focusable(False)
-                    sw.set_sensitive(n["routed"])
-                    sw.set_tooltip_text("Download over this network too" if n["routed"] else
+                    sw.set_sensitive(n["routed"] and not n.get("tunnel"))
+                    sw.set_tooltip_text("Off while 1.1.1.1 (WARP) is on: everything goes through its tunnel"
+                                        if n.get("tunnel") else "Download over this network too" if n["routed"] else
                                         "Needs the one-time root step below")
                     card.append(sw)
                 self.nets_box.append(card)
@@ -362,7 +363,8 @@ class Downloads(View):
                 if unrouted else "")
             self.nets_fix.set_visible(unrouted)
         for n in nets:   # the state, then the numbers (a card is half the width: the rest can be cut off)
-            parts = ["main"] if n["main"] else ["not set up yet"] if not n["routed"] else [] if n["on"] else ["off"]
+            parts = ["main"] if n["main"] else ["not set up yet"] if not n["routed"] else [] if n["on"] \
+                else ["off while WARP is on"] if n.get("tunnel") else ["off"]
             if n["on"] and n.get("speed"):
                 parts.append(f"{human(n['speed'])}/s")
             if not n["main"] and n.get("used"):

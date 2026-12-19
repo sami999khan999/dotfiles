@@ -27,8 +27,9 @@ root or a choice, once per PC (`install.sh` prints the list at the end):
 pkexec ~/dotfiles/system/greeter/install.sh   # login screen: greetd + the lock screen's look
 pkexec ~/dotfiles/system/boot-splash.sh       # loading screen instead of boot text
 pkexec ~/dotfiles/system/swap-setup.sh        # SSD swapfile after zram (the root btrfs)
-pkexec ~/dotfiles/system/root-setup.sh        # Chrome policies (Memory Saver; the download manager's extension); dev servers at normal priority and kept in RAM; LocalSend and Mirror through the firewall; snapshots listable, 10 kept; Docker closed to the network + its on/off switch; downloads over two networks at once; the data drive, where it's attached
+pkexec ~/dotfiles/system/root-setup.sh        # Chrome policies (Memory Saver; the download manager's extension); dev servers at normal priority and kept in RAM; LocalSend and Mirror through the firewall; snapshots listable, 10 kept; Docker closed to the network + its on/off switch; downloads over two networks at once; the 1.1.1.1 service; the data drive, where it's attached
 pkexec ~/dotfiles/system/dokploy-setup.sh     # Dokploy (deploy dashboard, localhost:23300), off at boot
+warp-cli registration new                     # 1.1.1.1 (after root-setup.sh): accept Cloudflare's terms
 codesync enable                               # code backup (asks where the code is)
 gh auth login && projects clone               # every project back into ~/code, with its branches
 ```
@@ -1229,7 +1230,7 @@ new one starts after each popup. Started at login; by hand: `panel --spare`. Wit
 | Workspaces (`wsgui.py`) | `Super + Ctrl + G`, waybar groups icon | above |
 | System (`sysgui.py`) | `Super + Ctrl + T`, waybar CPU / memory, the busy warning | tabs (`1`–`5`): **Overview** (CPU, memory, GPU — a 90 s graph and the details: temperature, clocks, swap, video memory, power…), **Apps** (CPU by what caused it: each app, service, Docker container and agentmux thread, with what in it is busy — `vitest 150%` — and the new processes a minute. From the cgroups systemd gives each of them, so the short processes a list never catches count too: a test runner's helper commands, Docker's health checks. `Enter`: its processes, or the Docker panel for a container. 100% is one whole core), **Processes** (every process; sort by a column, `/` search, End process / Kill on a second click), **Storage** (each drive: SSD / HDD, read / write now, each partition's usage), **Ports** (`4`: what's listening — port, *this PC* or *network*, the program, its project in `~/code`, how long it's been up; Docker ports show their container. Open / Copy URL / Process, and **Close port** (`Delete`, click twice: stops what holds it, `docker stop` for a container; Kill forces it). *Show all* adds UDP, the system's, and the random high ports apps open for themselves). In Processes a program's ports follow its name (`node · :3100`); `Enter` on it opens them in Ports |
 | Audio (`audiogui.py`) | `Super + Ctrl + A`, waybar volume | outputs, inputs, what's playing: volume, mute, make default; the Wiremix button opens wiremix |
-| Network (`netgui.py`) | `Super + Ctrl + W`, waybar network | connection, traffic graph, addresses; "Manage connections" (`Enter`) opens Connections |
+| Network (`netgui.py`) | `Super + Ctrl + W`, waybar network | connection, traffic graph, the 1.1.1.1 switch (`v`, see below), addresses; "Manage connections" (`Enter`) opens Connections |
 | Connections (`connectionsgui.py`) | the Network panel's "Manage connections" | in place of nmtui. **Wi-Fi** in range, strongest first (Connect asks a new secured one's password; enterprise / WEP ones aren't supported), **Hidden network** to join one by name, **Saved** (wired, VPN, Wi-Fi out of range), **This PC** (the hostname: asks for your password). A saved one's **Settings**: name, connect automatically, IPv4 automatic or a fixed address, DNS servers (replace the network's own), the Wi-Fi password; Save applies them at once if it's up. `Enter` connect / disconnect, `f` forget (twice), `r` scan, `w` Wi-Fi on / off. A wrong password on a new network removes it again; passwords go to NetworkManager over D-Bus, never on a command line |
 | Bluetooth (`btgui.py`) | `Super + Ctrl + B`, waybar Bluetooth | your paired devices (Connect / Disconnect, battery, Forget on a second click) and the ones nearby: it scans while open, and Pair pairs, trusts and connects in one go. A device that shows a code (phone, keyboard) has it on the status line. The switch (`p`) turns Bluetooth on / off, unblocking rfkill if needed; `s` stops / starts the scan |
 | Shortcuts (`keysgui.py`) | `Super + K`, waybar keyboard icon | every shortcut, live from the config; type to fuzzy-search |
@@ -1247,6 +1248,23 @@ naming what causes it (`󰍛 starter-kits·1`: an agentmux thread; a container, 
 three with what they run, a click opens System on Apps. It goes once the CPU has been calm for 30 s.
 `config/hypr/scripts/loadwatch.py` reads `/proc/stat` every 5 s and the cgroups only while busy (no
 process started); it tells the visualizer, which makes room.
+
+### 1.1.1.1 (Cloudflare WARP)
+
+The Network panel (`Super + Ctrl + W`) has a switch for it (`v`), and so has the bar's hub: its *1.1.1.1* row shows
+the state, right-click turns it on / off. Two modes:
+
+- **WARP:** everything to the internet goes through Cloudflare's tunnel, encrypted as far as Cloudflare; sites see
+  one of its addresses, not yours. It isn't for changing country: there's none to pick.
+- **DNS only:** just the name lookups, encrypted, to 1.1.1.1; no tunnel.
+
+It stays as you left it, on or off, after a reboot. The local network (LocalSend, Mirror, the router) and Docker's
+own networks stay outside the tunnel. Downloads go through it, over the main network only: two networks at once
+pauses while the tunnel is up, and comes back after.
+
+It's Cloudflare's client (`cloudflare-warp-bin`, the `warp-svc` system service) driven through `warp-cli` by
+`local/lib/hypr/warplib.py`; its own tray app is masked by `setup/install.sh`. Once per PC: `system/root-setup.sh`
+(the service), then `warp-cli registration new` (Cloudflare's terms; no account needed).
 
 ### Lock screen
 
@@ -1837,7 +1855,7 @@ title with details on the right, a blue-then-grey underline, and its own key hin
 | System | CPU, memory, disk, GPU (bar in green / amber / red), the biggest apps; load in the footer | — |
 | Shortcuts | search and every shortcut | type to search, `esc` clear |
 | Audio | outputs, inputs, what's playing; ● marks the default | `←→` volume, `m` mute, Enter default, `w` wiremix |
-| Network | the connection, down / up with the last minute as bars, the details | Enter manage connections |
+| Network | the connection, down / up with the last minute as bars, the details, 1.1.1.1 | Enter manage connections, `v` 1.1.1.1 on / off |
 
 Click a card (or Tab into it) to focus it — blue border; keys go to it. It starts at login in the
 background (`wsgroups launch 10 --background` in `autostart.lua`); `Super + Ctrl + 0` goes there.

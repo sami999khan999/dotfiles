@@ -113,7 +113,15 @@ systemctl enable --now hwinfo.timer
 systemctl start hwinfo.service
 echo "   /run/hwinfo: smart-<drive>.json, memory.txt (at boot, then every 30 min)"
 
-echo "== 8. Mount the data HDD at /mnt/data at every boot (system/fstab-data)"
+echo "== 8. 1.1.1.1 (Cloudflare WARP): its service, switched from the Network panel"
+if command -v warp-svc >/dev/null; then
+  systemctl enable --now warp-svc
+  echo "   warp-svc runs; once, as you: warp-cli registration new"
+else
+  echo "   no cloudflare-warp-bin: skipped"
+fi
+
+echo "== 9. Mount the data HDD at /mnt/data at every boot (system/fstab-data)"
 uuid=$(grep -o '^UUID=[^ ]*' "$REPO/system/fstab-data")
 if [ ! -e "/dev/disk/by-uuid/${uuid#UUID=}" ]; then
   echo "   that drive isn't in this PC: skipped"

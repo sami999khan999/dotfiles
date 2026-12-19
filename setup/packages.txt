@@ -44,6 +44,7 @@ cachyos-zsh-config
 cantarell-fonts
 cava
 chwd
+cloudflare-warp-bin
 cmake
 cpupower
 cryptsetup

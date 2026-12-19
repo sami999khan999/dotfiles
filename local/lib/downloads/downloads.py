@@ -378,9 +378,11 @@ class Service:
         """The networks as they are now; aria2 restarted (by follow) if the ones to use changed."""
         with self.net_lock:
             nets = networks()
-            use = [n for n in nets if n["main"] or (n["routed"] and n["name"] not in self.off)]
+            # through WARP's tunnel nothing bound to a network's own address gets out: just the main way
+            tunnel = os.path.exists(f"/sys/class/net/{TUNNEL}")
+            use = [n for n in nets if n["main"] or (n["routed"] and n["name"] not in self.off and not tunnel)]
             for n in nets:
-                n["on"] = n in use
+                n["on"], n["tunnel"] = n in use, tunnel
                 if n["iface"] not in self.rx:
                     rx = rx_bytes(n["iface"])
                     self.rx[n["iface"]] = (rx, rx, time.monotonic())
@@ -610,6 +612,9 @@ def networks():
                      "kind": "phone" if metered else "wifi" if kind == "wifi" else "ethernet",
                      "main": not nets, "routed": addrs[iface] in ruled})
     return nets
+
+
+TUNNEL = "CloudflareWARP"   # 1.1.1.1's interface (local/lib/hypr/warplib.py), there only while its tunnel is up
 
 
 def rx_bytes(iface):

@@ -40,7 +40,7 @@ window#waybar {
 
 /* ---- every module: same chip size, same hover ------------------------------------------ */
 #custom-clock, #custom-wsgroups, #custom-hub, #custom-setups, #custom-sysagent, #custom-keys, #custom-settings,
-#bluetooth, #network, #pulseaudio, #cpu, #battery, #memory, #temperature, #custom-fps,
+#bluetooth, #network, #custom-warp, #pulseaudio, #cpu, #battery, #memory, #temperature, #custom-fps,
 #custom-memory, #custom-storage, #custom-gpu, #custom-cpu,
 #custom-idle-indicator, #custom-notifications, #custom-load,
 #custom-window, #mpris, #custom-power, #custom-codesync, #custom-downloads, #custom-mirror, #custom-lsend, #custom-visualizer {
@@ -51,7 +51,7 @@ window#waybar {
 }
 
 #custom-clock:hover, #custom-wsgroups:hover, #custom-hub:hover, #custom-setups:hover, #custom-sysagent:hover, #custom-keys:hover, #custom-settings:hover,
-#bluetooth:hover, #network:hover, #pulseaudio:hover, #cpu:hover, #battery:hover,
+#bluetooth:hover, #network:hover, #custom-warp:hover, #pulseaudio:hover, #cpu:hover, #battery:hover,
 #memory:hover, #temperature:hover, #custom-fps:hover, #custom-memory:hover, #custom-storage:hover, #custom-gpu:hover, #custom-cpu:hover, #mpris:hover, #custom-codesync:hover, #custom-downloads:hover, #custom-mirror:hover, #custom-lsend:hover,
 #custom-visualizer:hover, #custom-load:hover {
   background: @overlay;
@@ -250,7 +250,7 @@ window#waybar {
   padding: 0 10px;
 }
 
-#custom-hub, #custom-setups, #custom-sysagent, #custom-keys, #custom-settings, #bluetooth, #network {
+#custom-hub, #custom-setups, #custom-sysagent, #custom-keys, #custom-settings, #bluetooth, #network, #custom-warp {
   color: @muted;
 }
 

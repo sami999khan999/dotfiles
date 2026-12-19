@@ -4,13 +4,15 @@
 #
 #   Enter / "Manage connections"   the Connections panel over this one (connectionsgui.py: Wi-Fi, saved
 #                                  connections and their settings, the hostname)
+#   v                              1.1.1.1 (Cloudflare WARP) on / off
 #
-# The readings are netpanel.py's (nmcli, ip, /sys/class/net); this only draws them.
-import os, subprocess, sys
+# The readings are netpanel.py's (nmcli, ip, /sys/class/net) and warplib.py's (1.1.1.1); this only draws them.
+import os, subprocess, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, label, rgbf, rule_heading, run
+from gtkkit import Gdk, GLib, Gtk, View, box, button, dropdown, label, rgbf, rule_heading, run, setting_row, switch
 import netpanel
+import warplib   # local/lib/hypr, on the path through gtkkit
 
 CSS = ".red { color: #f7768e; }"
 ACCENT, TRACK = rgbf("#6b8fe0"), rgbf("#292e42")
@@ -41,7 +43,7 @@ def graph(values, height=34, colour=ACCENT):
 class Network(View):
     title = "Network"
     interval = netpanel.INTERVAL
-    hints = [("Enter", "manage connections"), ("Esc", "close")]
+    hints = [("Enter", "manage connections"), ("v", "1.1.1.1 on / off"), ("Esc", "close")]
     css = CSS
 
     def __init__(self):
@@ -49,6 +51,8 @@ class Network(View):
         self.net = netpanel.NetworkPanel()   # keeps the traffic history between readings
         self.net.on_details = lambda: GLib.idle_add(lambda: self.update() and False)   # nmcli in a thread
         self.rows = None   # the details' keys as drawn: their labels are only rebuilt when these change
+        self.has_warp = warplib.installed()
+        self.warp, self.warp_mode, self.warp_follow = None, "", None   # its state: None until first read
 
     @property
     def icon(self):
@@ -61,7 +65,7 @@ class Network(View):
     def build_card(self):
         """The Control Center card, as the terminal one: the connection, down / up with their last
         minute as bars (cyan, purple), and the details."""
-        self.hints = [("enter", "manage connections")]
+        self.hints = [("enter", "manage connections")] + ([("v", "1.1.1.1")] if self.has_warp else [])
         self.dot, self.conn = label("\u25cf"), label("", "bold", ellipsize=True)
         self.state = label("", xalign=1.0)
         traffic = Gtk.Grid(column_spacing=12, row_spacing=4)
@@ -79,6 +83,7 @@ class Network(View):
         details.set_margin_top(12)
         page = box(True, 0, box(False, 10, self.dot, self.conn, self.state), traffic, details)
         self.update()
+        self.follow_warp()
         return page
 
     def build(self):
@@ -112,6 +117,12 @@ class Network(View):
             traffic.attach(g, 1, i, 1, 1)
         page.append(traffic)
 
+        if self.has_warp:
+            page.append(rule_heading("1.1.1.1", spaced=True))
+            page.append(self.build_warp())
+        else:
+            self.hints = [h for h in self.hints if h[0] != "v"]
+
         self.details = Gtk.Grid(column_spacing=16, row_spacing=6)
         page.append(rule_heading("Details", spaced=True))
         page.append(self.details)
@@ -120,7 +131,65 @@ class Network(View):
         page.append(spacer)
         page.append(box(False, 0, button("Manage connections", self.manage, tooltip="Wi-Fi, saved connections, hostname (Enter)")))
         self.update()
+        self.follow_warp()
         return page
+
+    # ---- 1.1.1.1 ----
+    def build_warp(self):
+        self.warp_switch = switch(False, self.set_warp)
+        self.warp_pick = dropdown(warplib.MODES, "warp", self.pick_warp_mode)
+        for w in (self.warp_switch, self.warp_pick):
+            w.set_sensitive(False)   # until its state is known
+        row = setting_row("Cloudflare WARP", "", self.warp_pick, self.warp_switch)
+        self.warp_sub = label("Checking\u2026", "setting-sub")
+        row.get_first_child().append(self.warp_sub)
+        return row
+
+    def follow_warp(self):
+        if self.has_warp and not self.warp_follow:
+            self.warp_follow = warplib.Follow(lambda *now: GLib.idle_add(self.warp_changed, *now))
+
+    def warp_changed(self, state, mode):
+        self.warp, self.warp_mode = state, mode
+        self.update()
+        if self.compact:
+            return False
+        on, what = warplib.is_on(state), warplib.WHAT.get(mode, f"Mode: {mode}")
+        for w in (self.warp_switch, self.warp_pick):
+            w.set_sensitive(bool(state))
+        self.warp_switch.quiet = True
+        self.warp_switch.set_active(on)
+        self.warp_switch.quiet = False
+        modes = [m for m, _ in warplib.MODES]
+        if mode in modes:
+            self.warp_pick.set_selected(modes.index(mode))
+        self.warp_sub.set_text("Not available: its service (warp-svc) isn't running" if not state else
+                               f"Connected \u00b7 {what}" if state == "Connected" else
+                               f"Off \u00b7 {what} when on" if state == "Disconnected" else f"{state}\u2026")
+        self.warp_sub.remove_css_class("green")
+        if state == "Connected":
+            self.warp_sub.add_css_class("green")
+        return False
+
+    def warp_do(self, fn, value):
+        """A warp-cli command in a thread; the state it leads to comes through follow_warp()."""
+        def work():
+            error = fn(value)
+            if error:
+                GLib.idle_add(self.warp_failed, error)
+        threading.Thread(target=work, daemon=True).start()
+
+    def warp_failed(self, error):
+        self.warp_changed(self.warp or "", self.warp_mode)   # the switch back to what is
+        self.say(error, "bad", 8)
+        return False
+
+    def set_warp(self, on):
+        self.warp_do(warplib.switch, on)
+
+    def pick_warp_mode(self, mode):
+        if mode != self.warp_mode:   # not when warp_changed() shows the current one
+            self.warp_do(warplib.set_mode, mode)
 
     def refresh(self):
         self.net.tick()
@@ -150,7 +219,14 @@ class Network(View):
         self.rates["down_graph"].queue_draw()
         self.rates["up_graph"].queue_draw()
 
+        if self.warp == "Connected" and self.warp_mode in warplib.WHAT:   # both modes answer DNS themselves
+            dns = "1.1.1.1, encrypted"
         kv = [("IP", ip), ("Gateway", gw), ("DNS", dns)] + ([("Wi-Fi", wifi)] if wifi else [])
+        if self.compact and self.has_warp:
+            kv.append(("1.1.1.1", "Off" if self.warp == "Disconnected" else "\u2026" if self.warp is None else
+                       "Not available" if not self.warp else
+                       dict(warplib.MODES).get(self.warp_mode, self.warp_mode) if self.warp == "Connected" else
+                       f"{self.warp}\u2026"))
         kv += [("Received", netpanel.total(n.prev[0])), ("Sent", netpanel.total(n.prev[1]))]
         keys = [k for k, _ in kv]
         if keys != self.rows:   # (Wi-Fi came or went) built again; otherwise only their text changes
@@ -177,6 +253,9 @@ class Network(View):
         if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and not self.typing():
             self.manage()
             return True
+        if keyval == Gdk.KEY_v and self.warp and not self.typing():
+            self.set_warp(not warplib.is_on(self.warp))
+            return True
         return False
 
 
@@ -186,7 +265,7 @@ def make():
 
 
 def main():
-    run(make(), "panels.network", (680, 590))
+    run(make(), "panels.network", (680, 690))
 
 
 if __name__ == "__main__":

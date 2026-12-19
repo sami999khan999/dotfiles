@@ -50,6 +50,7 @@
       "custom/settings",
       "bluetooth",
       "network",
+      "custom/warp",
       "pulseaudio"
     ]
   },
@@ -427,6 +428,13 @@
     "escape": true,
     "on-click": "~/.local/bin/wsgroups",
     "on-click-right": "hyprctl eval 'toggleWindowMode()'"
+  },
+  // 1.1.1.1 (Cloudflare WARP): a row in the hub, hidden where it isn't installed
+  "custom/warp": {
+    "exec": "python3 ~/.local/lib/hypr/warplib.py bar",
+    "return-type": "json",
+    "on-click": "~/.local/lib/panels/netgui.py",
+    "on-click-right": "python3 ~/.local/lib/hypr/warplib.py toggle"
   },
   "custom/setups": {
     "format": "󰠔",

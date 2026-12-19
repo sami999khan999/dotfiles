@@ -102,6 +102,8 @@ link "$REPO/setup/systemd/tmux-pane-memory.conf" "$HOME/.config/systemd/user/tmu
 for slice in app app-graphical; do
   link "$REPO/setup/systemd/app-memory.conf" "$HOME/.config/systemd/user/$slice.slice.d/memory.conf"
 done
+head_ "1.1.1.1 (Cloudflare WARP): its own tray app off, the Network panel switches it"
+link /dev/null "$HOME/.config/systemd/user/warp-taskbar.service"
 (( DRY )) || systemctl --user daemon-reload
 
 head_ "cursors ->  ~/.icons"
@@ -174,8 +176,9 @@ Once on a new PC, to make it the same as the others (MANUAL.md "Bootstrap a new 
   pkexec ~/dotfiles/system/greeter/install.sh   login screen (greetd + the lock screen's look)
   pkexec ~/dotfiles/system/boot-splash.sh       loading screen at boot and shutdown
   pkexec ~/dotfiles/system/swap-setup.sh        SSD swapfile after zram
-  pkexec ~/dotfiles/system/root-setup.sh        Chrome policy, LocalSend through the firewall, dev servers at normal priority + kept in RAM, snapshots listable + 10 kept, Docker closed to the network + its on/off switch, downloads over two networks, drive health + memory sticks for the bar (hwinfo), the data drive where it's attached
+  pkexec ~/dotfiles/system/root-setup.sh        Chrome policy, LocalSend through the firewall, dev servers at normal priority + kept in RAM, snapshots listable + 10 kept, Docker closed to the network + its on/off switch, downloads over two networks, drive health + memory sticks for the bar (hwinfo), the 1.1.1.1 service, the data drive where it's attached
   pkexec ~/dotfiles/system/dokploy-setup.sh     Dokploy (deploy dashboard on localhost:23300), off at boot
+  warp-cli registration new                     1.1.1.1 (after root-setup.sh; asks you to accept Cloudflare's terms)
   codesync enable                               code backup (asks where the code is)
   sign in: VS Code Settings Sync, Chrome, claude / codex / opencode / agy
 EOF
