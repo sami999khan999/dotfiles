@@ -445,6 +445,22 @@ def is_open(item, clients, counts):
     return False
 
 
+def came_along(item, before, opened):
+    """The window an earlier item of this restore brought up for this one (Docker's process opens Dokploy's
+    as well), or None: opening it again only raises that window, and the wait for a new one ran out.
+    before: the addresses open when the restore started; opened: those that stand for an item already."""
+    if item["kind"] != "app":
+        return None
+    return next((c for c in query("clients") or [] if c["class"] == item["class"]
+                 and c["address"] not in before and c["address"] not in opened), None)
+
+
+def to_workspace(win, ws):
+    if win["workspace"]["name"] != ws:
+        wsgroups.dispatch(f'hl.dsp.window.move({{ workspace = "{ws}", follow = false, '
+                          f'window = "address:{win["address"]}" }})')
+
+
 def before_open(item):
     """What its window needs once it's up: a Chrome window's pinned tabs, left in REGROUP for the extension
     (Chrome's command line can't pin). A Chrome window that starts Chrome: its own last session set aside first."""
@@ -516,9 +532,7 @@ def open_gently(item, stop, held=None, opened=None, timeout=30, calm=0.5, settle
     took = time.monotonic() - start
     if opened is not None:
         opened.append(new["address"])
-    if new["workspace"]["name"] != item["workspace"]:
-        wsgroups.dispatch(f'hl.dsp.window.move({{ workspace = "{item["workspace"]}", follow = false, '
-                          f'window = "address:{new["address"]}" }})')
+    to_workspace(new, item["workspace"])
     # a window that came up elsewhere anyway (an app that switches by itself): back to where you were
     now = (query("activeworkspace") or {}).get("name")
     if home and now != home and now in (new["workspace"]["name"], item["workspace"]):
@@ -563,6 +577,7 @@ def open_items(items, stop, progress):
         if c["class"] == "kitty":
             key = ("kitty", shell_cwd(c["pid"]))
             counts[key] = counts.get(key, 0) + 1
+    before = {c["address"] for c in clients}
     held, opened, home = {}, [], (query("activeworkspace") or {}).get("name")
     try:
         for i, item in enumerate(items):
@@ -571,6 +586,12 @@ def open_items(items, stop, progress):
             if is_open(item, clients, counts):
                 after_open(item)
                 progress(i, "done", "already open")
+                continue
+            along = came_along(item, before, opened)
+            if along:
+                opened.append(along["address"])
+                to_workspace(along, item["workspace"])
+                progress(i, "done", "open")
                 continue
             progress(i, "busy", "opening…")
             took = open_gently(item, stop, held, opened)
