@@ -457,6 +457,11 @@ ACCOUNT_SHARED = {"claude": ["settings.json", "CLAUDE.md", "keybindings.json", "
 # /login fills those in), but the look, the MCP servers and each folder's trust and permissions
 ACCOUNT_SEED = {"claude": (f"{HOME}/.claude.json", ".claude.json", ["theme", "mcpServers", "projects", "editorMode"])}
 ACCOUNT_KEYRING = {"agy": ["service", "gemini", "username", "antigravity"]}   # agy's own entry
+# and its second: a login made with Google's newer sign-in ("unified": true in it) is kept apart, and
+# agy reads that one first, the plain one only when it's missing
+AGY_UNIFIED = ["service", "gemini", "username", "antigravity-unified"]
+# in the login keyring, where agy (go-keyring) reads it: secret-tool stores into the default one, and a
+# copy there was never seen by agy, which went on as the account it was last logged in as
 ACCOUNT_AGENTS = ["claude", "codex", "agy"]   # the agents that can have several accounts, in the panel's order
 
 
@@ -546,12 +551,13 @@ def login_command(harness, account):
 
 def agy_token(j):
     """A login agy saved, as its keyring entry holds it: {"token": {access_token, token_type,
-    refresh_token, expiry}, "auth_method", "id_token"} (a flat token is put in that shape). None if it isn't one."""
+    refresh_token, expiry}, "auth_method", "id_token_email" (or before 1.6 "id_token")} (a flat token is put in that shape). None if it isn't one."""
     if isinstance(j.get("token"), dict) and j["token"].get("refresh_token"):
         return json.dumps(j)
     if j.get("refresh_token") and j.get("access_token"):
         token = {k: j[k] for k in ("access_token", "token_type", "refresh_token", "expiry") if k in j}
-        return json.dumps({"token": token, "auth_method": j.get("auth_method", "consumer"), "id_token": j.get("id_token", "")})
+        return json.dumps({"token": token, "auth_method": j.get("auth_method", "consumer"), "id_token": j.get("id_token", ""),
+                           "id_token_email": j.get("id_token_email", ""), "unified": bool(j.get("unified"))})
     return None
 
 
@@ -565,18 +571,26 @@ def agy_login(account):
     home = tempfile.mkdtemp(prefix="agy-login-", dir=os.environ.get("XDG_RUNTIME_DIR"))
     shim = f"{home}/bin"
     os.makedirs(shim)
+    # agy finds its folders through the XDG_* variables before HOME (1.6 keeps its login file in
+    # $XDG_CONFIG_HOME/antigravity): they all point into the throwaway home too, and back for the browser
+    xdg = ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME")
+    real = {k: os.environ[k] for k in xdg if k in os.environ}
     with open(f"{shim}/xdg-open", "w") as f:
         f.write(f'#!/bin/sh\nDBUS_SESSION_BUS_ADDRESS={shlex.quote(os.environ.get("DBUS_SESSION_BUS_ADDRESS", ""))} '
-                f'HOME={shlex.quote(HOME)} exec /usr/bin/xdg-open "$@"\n')
+                f'HOME={shlex.quote(HOME)} ' + "".join(f"{k}={shlex.quote(v)} " for k, v in real.items())
+                + 'exec /usr/bin/xdg-open "$@"\n')
     os.chmod(f"{shim}/xdg-open", 0o755)
     env = dict(os.environ, HOME=home, DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent",
-               PATH=f"{shim}:{os.environ.get('PATH', '')}")
+               PATH=f"{shim}:{os.environ.get('PATH', '')}",
+               XDG_CONFIG_HOME=f"{home}/.config", XDG_DATA_HOME=f"{home}/.local/share",
+               XDG_STATE_HOME=f"{home}/.local/state", XDG_CACHE_HOME=f"{home}/.cache")
     agy = subprocess.Popen([HARNESSES["agy"][1]], env=env, cwd=home)
     secret = None
     try:
         while agy.poll() is None and not secret:
             time.sleep(1)
-            for root, _, files in os.walk(f"{home}/.gemini"):
+            for root, dirs, files in os.walk(home):   # wherever this version keeps it
+                dirs[:] = [d for d in dirs if d not in ("bin", "builtin", "crashes", "log")]
                 for name in files:
                     try:
                         raw = open(os.path.join(root, name), "rb").read(65536).decode()
@@ -591,9 +605,10 @@ def agy_login(account):
         shutil.rmtree(home, ignore_errors=True)
     if not secret:
         return None
-    where = ACCOUNT_KEYRING["agy"] if load_state().get("agy_loaded", "main") == account else agy_slot(account)
-    label = "Password for 'antigravity' on 'gemini'" if where == ACCOUNT_KEYRING["agy"] else f"agentmux: agy account {account}"
-    keyring("store", f"--label={label}", *where, secret=secret)
+    if load_state().get("agy_loaded", "main") == account:
+        agy_entry_store(secret)
+    else:
+        keyring("store", f"--label=agentmux: agy account {account}", *agy_slot(account), secret=secret)
     return account_login("agy", account).get("email", "logged in")
 
 
@@ -715,10 +730,33 @@ def agy_slot(account):
     return ["service", "agentmux-agy", "account", account]
 
 
+def agy_live():
+    """The login agy runs with: its unified entry if there is one, else its plain one."""
+    return keyring("lookup", *AGY_UNIFIED) or keyring("lookup", *ACCOUNT_KEYRING["agy"])
+
+
+def agy_entry_clear():
+    for entry in (AGY_UNIFIED, ACCOUNT_KEYRING["agy"]):   # every copy, so a lookup can't find a stale one
+        keyring("clear", *entry)
+
+
+def agy_entry_store(secret):
+    """A login into agy's own entries: the one copy, in the login keyring (ACCOUNT_KEYRING), in the entry
+    of its kind; the other emptied, or agy would go on with the unified one it reads first."""
+    try:
+        unified = bool(json.loads(secret).get("unified"))
+    except (ValueError, AttributeError):
+        unified = False
+    entry = AGY_UNIFIED if unified else ACCOUNT_KEYRING["agy"]
+    agy_entry_clear()
+    keyring("store", "--collection=/org/freedesktop/secrets/aliases/login",
+            f"--label=Password for '{entry[3]}' on 'gemini'", *entry, secret=secret)
+
+
 def agy_secret(account):
-    """The account's agy token as stored: in agy's own entry if it's the one loaded, else its slot."""
+    """The account's agy token as stored: in agy's own entries if it's the one loaded, else its slot."""
     loaded = load_state().get("agy_loaded", "main")
-    return keyring("lookup", *(ACCOUNT_KEYRING["agy"] if account == loaded else agy_slot(account)))
+    return agy_live() if account == loaded else keyring("lookup", *agy_slot(account))
 
 
 def agy_load(account):
@@ -727,14 +765,14 @@ def agy_load(account):
     loaded = load_state().get("agy_loaded", "main")
     if account == loaded:
         return
-    live = keyring("lookup", *ACCOUNT_KEYRING["agy"])
+    live = agy_live()
     if live:
         keyring("store", f"--label=agentmux: agy account {loaded}", *agy_slot(loaded), secret=live)
     want = keyring("lookup", *agy_slot(account))
     if want:
-        keyring("store", "--label=Password for 'antigravity' on 'gemini'", *ACCOUNT_KEYRING["agy"], secret=want)
+        agy_entry_store(want)
     else:
-        keyring("clear", *ACCOUNT_KEYRING["agy"])
+        agy_entry_clear()
     s = load_state()
     s["agy_loaded"] = account
     save_state(s)
@@ -754,7 +792,8 @@ def account_login(harness, account):
                 return {}
             expiry = re.sub(r"(\.\d{6})\d+", r"\1", t.get("expiry", ""))   # Go's nanoseconds: Python takes 6 digits
             return {"token": t["access_token"], "expires": datetime.fromisoformat(expiry).timestamp() if expiry else 0,
-                    "email": jwt_claims(j.get("id_token", "")).get("email", "logged in"), "org": "", "plan": "Google"}
+                    # agy 1.6 keeps the email itself (id_token_email), before only in the id token
+                    "email": j.get("id_token_email") or jwt_claims(j.get("id_token", "")).get("email", "logged in"), "org": "", "plan": "Google"}
         if harness == "claude":
             c = json.load(open(f"{folder}/.credentials.json")).get("claudeAiOauth") or {}
             if not c.get("accessToken"):
@@ -781,10 +820,27 @@ def account_login(harness, account):
 
 
 # what each agent's own /usage (/status) reads; undocumented, so a change there shows "not known"
-USAGE_URL = {"claude": "https://api.anthropic.com/api/oauth/usage", "codex": "https://chatgpt.com/backend-api/wham/usage",
-             "agy": "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"}
-# agy's quota is per group of models (Gemini; Claude and GPT), asked for the account's own project
-AGY_PROJECT_URL = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
+USAGE_URL = {"claude": "https://api.anthropic.com/api/oauth/usage", "codex": "https://chatgpt.com/backend-api/wham/usage"}
+# agy's is its own `agy usage --json` (a quota per group of models, each naming the models it covers):
+# the client asks, with the login it renews itself, so agentmux never calls Google for agy. Only for
+# the account agy is on; the others show their last reading. A few seconds' run: after a turn at most
+# every AGY_USAGE_EVERY seconds
+AGY_USAGE_EVERY = 300
+AGY_SPAN = {"5h": "5-hour", "weekly": "weekly", "daily": "daily", "monthly": "monthly"}
+
+
+def agy_window_name(name):
+    """agy's windows as "<group> · <span>" ("Gemini · weekly", "Claude and GPT · 5-hour"): a group per
+    kind of model, each with its own limits (a weekly one; a 5-hour one too on a paid plan). Readings from
+    before were "Gemini Models" (its weekly) or "Claude and GPT models · 5h"."""
+    group, _, span = name.partition(" · ")
+    group = re.sub(r"\s+models$", "", group.strip(), flags=re.I)
+    return f"{group} · {AGY_SPAN.get(span.strip(), span.strip() or 'weekly')}"
+
+
+def window_span(name):
+    """A window's span ("5-hour", "weekly"…), whatever group it's of (agy's "Gemini · weekly")."""
+    return name.rpartition(" · ")[2]
 USAGE_CACHE = f"{os.environ.get('XDG_CACHE_HOME', HOME + '/.cache')}/agentmux/usage.json"
 
 
@@ -815,6 +871,15 @@ def account_usage(harness, account, live=False):
         if saved.get("fetchedAtMs", 0) / 1000 > at:
             windows, at = None, saved["fetchedAtMs"] / 1000
             raw = saved.get("utilization") or {}
+    if live and harness == "agy" and load_state().get("agy_loaded", "main") == account:
+        try:
+            out = subprocess.run([HARNESSES["agy"][1], "usage", "--json"], capture_output=True, text=True,
+                                 timeout=60).stdout
+            data = (json.loads(out).get("command") or {}).get("data") or {}
+            if isinstance(data.get("groups"), list):
+                windows, at, raw = None, time.time(), data
+        except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+            pass
     login = account_login(harness, account)
     if live and login.get("token") and login.get("expires", 0) > time.time() + 60 and harness in USAGE_URL:
         import urllib.request
@@ -823,18 +888,6 @@ def account_usage(harness, account, live=False):
             head["anthropic-beta"] = "oauth-2025-04-20"
         elif harness == "codex":
             head.update({"ChatGPT-Account-Id": login.get("id", ""), "originator": "codex_cli_rs"})
-        else:   # agy: a POST naming the account's project (asked once, kept with its usage)
-            head.update({"Content-Type": "application/json", "User-Agent": "antigravity"})   # refused without it
-            project = cache.get(key, {}).get("project")
-            if not project:
-                ask = json.dumps({"metadata": {"ideType": "ANTIGRAVITY", "pluginType": "GEMINI"}}).encode()
-                try:
-                    with urllib.request.urlopen(urllib.request.Request(AGY_PROJECT_URL, data=ask, headers=head),
-                                                timeout=8) as r:
-                        project = json.load(r).get("cloudaicompanionProject", "")
-                except (OSError, ValueError):
-                    project = ""
-            body = json.dumps({"project": project}).encode()
         try:
             with urllib.request.urlopen(urllib.request.Request(USAGE_URL[harness], data=body, headers=head), timeout=8) as r:
                 windows, at, raw = None, time.time(), json.load(r)
@@ -856,16 +909,21 @@ def account_usage(harness, account, live=False):
                 covers = (g.get("description") or "").replace("Models within this group: ", "")
                 buckets = g.get("buckets") or []
                 for b in buckets:
-                    if b.get("remainingFraction") is None:
+                    left, when = b.get("remaining_fraction"), b.get("reset_time")
+                    if left is None:
                         continue
                     try:   # a full quota's reset is just "a week from now", moving on every ask (agy itself
                         # says "Quota available"): its week only starts with the first use
-                        reset = datetime.fromisoformat(b["resetTime"].replace("Z", "+00:00")).timestamp() \
-                            if b.get("resetTime") and float(b["remainingFraction"]) < 1 else 0
+                        reset = datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp() \
+                            if when and float(left) < 1 else 0
                     except ValueError:
                         reset = 0
-                    name = g.get("displayName", "") + (f" · {b.get('window', '')}" if len(buckets) > 1 else "")
-                    windows.append((name, round((1 - float(b["remainingFraction"])) * 100, 1), reset, covers))
+                    name = agy_window_name(f"{g.get('name', '')} · {b.get('window', '')}")
+                    windows.append((name, round((1 - float(left)) * 100, 1), reset, covers))
+            spans = list(AGY_SPAN.values())   # in a group: 5-hour, then weekly (as Claude's)
+            windows.sort(key=lambda w: spans.index(window_span(w[0])) if window_span(w[0]) in spans else len(spans))
+            groups = list(dict.fromkeys(w[0].partition(" · ")[0] for w in windows))   # groups in agy's order
+            windows.sort(key=lambda w: groups.index(w[0].partition(" · ")[0]))
         else:
             limits = raw.get("rate_limit") or {}
             for field in ("primary_window", "secondary_window"):
@@ -883,14 +941,15 @@ def account_usage(harness, account, live=False):
                 except (OSError, ValueError):
                     cache = {}
                 old = cache.get(key, {})
-                cache[key] = {"windows": windows, "at": at, "day": day_start(old, windows, at),
-                              **({"project": project} if harness == "agy" else {})}
+                cache[key] = {"windows": windows, "at": at, "day": day_start(old, windows, at)}
                 with open(USAGE_CACHE, "w") as f:
                     json.dump(cache, f)
     if not windows:
         return {}
     now = time.time()
     windows = [(list(w) + [""])[:4] for w in windows]   # a cache from before "what it covers"
+    if harness == "agy":
+        windows = [(agy_window_name(n), p, r, c) for n, p, r, c in windows]
     day = (cache.get(key, {}).get("day") or {}).get("start", {})
     return {"windows": [(n, 0.0, 0, c) if r and r < now else (n, p, r, c) for n, p, r, c in windows], "at": at,
             "today": {n: day[n] for n, _, r, _ in windows if n in day and same_day(day[n], r, now)}}
@@ -1037,18 +1096,39 @@ def configured_model(harness):
 
 def thread_limit(harness, account, model=""):
     """(window, percent used) of the thread's account, or None: its shortest window (5-hour, else
-    weekly, else monthly…); agy's for the model's group (Gemini, or Claude and GPT)."""
+    weekly, else monthly…); agy's the tightest of the model's group's (Gemini, or Claude and GPT)."""
     paths = [USAGE_CACHE] + ([account_config(harness, account)] if harness == "claude" else [])
     use = memoized(("usage", harness, account), paths, lambda: account_usage(harness, account))
     windows = use.get("windows") if use else None
     if not windows:
         return None
-    if harness == "agy" and model:
-        gemini = "gemini" in model.lower()
-        windows = [w for w in windows if ("gemini" in w[0].lower()) == gemini] or windows
+    if harness == "agy":   # the thread's model's group, its tightest limit
+        if model:
+            gemini = "gemini" in model.lower()
+            windows = [w for w in windows if w[0].lower().startswith("gemini") == gemini] or windows
+        name, pct = max(windows, key=lambda w: w[1])[:2]
+        return {"5-hour": "5h", "weekly": "wk", "daily": "day"}.get(window_span(name), "wk"), pct
     order = ["5-hour", "weekly", "monthly"]
     name, pct = min(windows, key=lambda w: order.index(w[0]) if w[0] in order else len(order))[:2]
-    return {"5-hour": "5h", "weekly": "wk", "monthly": "mo"}.get(name, "wk" if harness == "agy" else name), pct
+    return {"5-hour": "5h", "weekly": "wk", "monthly": "mo"}.get(name, name), pct
+
+
+def switch_refusal(name, ts=None):
+    """Why thread name can't go onto another account now, or None: it's in a turn, or (agy: every agy
+    thread restarts with it, one account at a time) another agy thread is."""
+    ts = threads() if ts is None else ts
+    t = next((t for t in ts if t["name"] == name), None)
+    if not t or not t["harness"]:
+        return "No agent thread to switch"
+    if state_of(t) == "working":
+        return f"{name} is working: switch it once it stops"
+    if t["harness"] in ACCOUNT_KEYRING:
+        busy = [o["name"] for o in ts if o["harness"] == t["harness"] and o["name"] != name
+                and o["command"] not in SHELLS and state_of(o) == "working"]
+        if busy:
+            return (f"{', '.join(busy)} {'is' if len(busy) == 1 else 'are'} working, and agy switches all its "
+                    f"threads at once: switch once {'it stops' if len(busy) == 1 else 'they stop'}")
+    return None
 
 
 def set_account(name, account):
@@ -1062,11 +1142,12 @@ def set_account(name, account):
     harness = t["harness"]
     if account not in accounts(harness):
         return f"No account {account} for {HARNESSES.get(harness, (harness,))[0]}"
+    err = switch_refusal(name, ts)
+    if err:
+        return err
     ensure_account(harness, account)
-    if harness in ACCOUNT_KEYRING:   # one account at a time: every agy thread goes, so none may be working
+    if harness in ACCOUNT_KEYRING:   # one account at a time: every agy thread goes
         mine = [o for o in ts if o["harness"] == harness and o["command"] not in SHELLS]
-        if any(state_of(o) == "working" for o in mine):
-            return f"An {HARNESSES[harness][0]} thread is working: switch once they've all stopped"
         agy_load(account)
         for o in mine:
             if o["name"] != name:
