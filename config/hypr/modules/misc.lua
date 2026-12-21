@@ -35,6 +35,10 @@ hl.config({
     },
     render = {
         direct_scanout = 2,
+        -- never switch a screen to HDR for a fullscreen app: the XEC monitors' EDID claims HDR, but the
+        -- Intel GPU has no HDR_OUTPUT_METADATA, so the switch was a failed modeset — the screen went
+        -- black ("HDMI" / no signal) whenever a video or game went fullscreen
+        cm_auto_hdr = 0,
         -- Use the option below if you find games constantly black screening for a couple seconds whenever direct scanout enables/disables
         -- non_shader_cm = 0,
     },
