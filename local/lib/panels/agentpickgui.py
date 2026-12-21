@@ -64,6 +64,8 @@ CSS = """
 .acct-note { margin-left: 28px; margin-top: 8px; }
 .acct-add { padding: 6px 18px; }
 .usage { margin-left: 28px; margin-top: 6px; }
+.usage.agy-group { margin-top: 12px; }   /* a group of agy's models, its windows under it */
+.usage.agy-group + .usage { margin-top: 4px; }
 .usage.today { margin-top: 12px; padding-top: 10px; border-top: 1px solid alpha(#3b4261, .7); }
 .usage levelbar trough { background: #292e42; border: none; padding: 0; min-height: 8px; }
 .usage levelbar block { min-height: 8px; border: none; }
@@ -457,11 +459,20 @@ class Account(Picker):
         when it resets."""
         top = box(False, 8, label(name, "sub", ellipsize=True), label(f"{pct:.0f}% used", level(pct), "bold"))
         top.get_first_child().set_hexpand(True)
-        when = f"{100 - pct:.0f}% left · resets {until(reset)}" if reset else "full · starts counting with the next use"
+        when = ("used up · back " if pct >= 99.95 else f"{100 - pct:.0f}% left · resets ") + until(reset) if reset \
+            else "full · starts counting with the next use"
         col = box(True, 6, top, *([label(covers, "setting-sub", ellipsize=True)] if covers else []),
                   self.bar(pct, 100, level(pct)), label(when, "setting-sub", ellipsize=True))
         col.set_hexpand(True)
         return col
+
+    def windows_rows(self, card, ws):
+        """Usage windows in two columns, lined up card to card."""
+        for i in range(0, len(ws), 2):
+            cols = [self.window(*w) for w in ws[i:i + 2]]
+            row = box(False, 28, *cols, *([Gtk.Box()] if len(cols) == 1 else []), classes=("usage",))
+            row.set_homogeneous(True)
+            card.append(row)
 
     def today(self, name, pct, reset, start):
         """A day's share of a long window, to make it last to the reset, and how much today (from the
@@ -522,17 +533,31 @@ class Account(Picker):
         use = self.usage.get((h, a), {})
         if email and use:
             ws = use["windows"]
-            for i in range(0, len(ws), 2):   # two columns, lined up card to card
-                cols = [self.window(*w) for w in ws[i:i + 2]]
-                row = box(False, 28, *cols, *([Gtk.Box()] if len(cols) == 1 else []), classes=("usage",))
-                row.set_homogeneous(True)
-                card.append(row)
-            for name, pct, reset, _ in ws:   # the weekly (or monthly) limit, spread to its reset
-                if name in ("weekly", "monthly") and reset:
-                    card.append(self.today(name, pct, reset, use.get("today", {}).get(name)))
-                    break
+            if h == "agy":   # a block per group of models (Gemini; Claude and GPT on a paid plan): what it
+                # covers, then its windows (a weekly one; 5-hour and weekly on a paid plan) and the weekly's budget
+                groups = {}
+                for w in ws:
+                    groups.setdefault(w[0].partition(" · ")[0], []).append(w)
+                for group, gws in groups.items():
+                    top = box(False, 10, label(group, "bold"), label(gws[0][3], "setting-sub", ellipsize=True),
+                              classes=("usage", "agy-group"))
+                    card.append(top)
+                    self.windows_rows(card, [(lib.window_span(n), p, r, "") for n, p, r, _ in gws])
+                    for name, pct, reset, _ in gws:
+                        if lib.window_span(name) == "weekly" and reset and pct < 99.95:
+                            card.append(self.today(name, pct, reset, use.get("today", {}).get(name)))
+            else:
+                self.windows_rows(card, ws)
+                for name, pct, reset, _ in ws:   # the weekly (or monthly) limit, spread to its reset
+                    if name in ("weekly", "monthly") and reset:
+                        card.append(self.today(name, pct, reset, use.get("today", {}).get(name)))
+                        break
             if time.time() - use["at"] > 600:   # what was read last; its token too old to ask now
-                why = "login expired: Log in again, or it updates once a thread runs on it" if self.expired(h, a) else "Update (F5) asks now"
+                if h == "agy" and lib.load_state().get("agy_loaded", "main") != a:   # agy asks for its own account only
+                    why = "updates once agy is on this account again"
+                else:
+                    why = "login expired: Log in again, or it updates once a thread runs on it" if self.expired(h, a) \
+                        else "Update (F5) asks now"
                 card.append(label(f"as of {ago(use['at'])} · {why}", "dim", "acct-note"))
         elif email:
             card.append(label("usage not known yet · shows once a thread has run on it", "dim", "acct-note"))
@@ -742,6 +767,9 @@ class Account(Picker):
             return self.login(h, a)
         if self.current and self.current[0] == h:
             if a != self.current[1]:
+                err = lib.switch_refusal(self.thread)   # said here, the panel left open: not after it's gone
+                if err:
+                    return self.say(err, "bad", 8)
                 self.done("account", "switch", self.thread, a)
         else:
             self.make_default(h, a)

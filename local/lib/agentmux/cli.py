@@ -492,7 +492,7 @@ def new_thread(harness=None, prompt_file=None, account=None):
 def refresh_usage(harness, account):
     """An account's usage asked live (after a thread's turn), at most once a minute, then the sidebars
     redraw their bars."""
-    if time.time() - lib.account_usage(harness, account).get("at", 0) < 60:
+    if time.time() - lib.account_usage(harness, account).get("at", 0) < (lib.AGY_USAGE_EVERY if harness == "agy" else 60):
         return
     lib.account_usage(harness, account, live=True)
     poke()
@@ -516,7 +516,7 @@ def usage_timer():
     for h in lib.ACCOUNT_AGENTS:
         for a in lib.accounts(h):
             for name, _, reset, _ in lib.account_usage(h, a).get("windows", []):
-                if name in ("weekly", "monthly"):
+                if lib.window_span(name) in ("weekly", "monthly"):
                     at = time.localtime(round(reset / 60) * 60 + 30) if reset else None
                     times.add(f"{at.tm_hour:02}:{at.tm_min:02}:30" if at else "00:00:30")
     return ("[Unit]\nDescription=agentmux usage as each account's day begins\n\n[Timer]\n"
@@ -675,8 +675,6 @@ def account(args):
             return say(f"{lib.HARNESSES.get(t['harness'], (t['harness'],))[0]} has one account · agentmux account add <name> adds one")
         cur = t["account"] or "main"
         to = rest[1] if len(rest) > 1 else names[(names.index(cur) + 1) % len(names) if cur in names else 0]
-        if lib.state_of(t) == "working":
-            return say(f"{name} is working: switch it once it stops")
         err = lib.set_account(name, to)
         if err:
             return say(err)
