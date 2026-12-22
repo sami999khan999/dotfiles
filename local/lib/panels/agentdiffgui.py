@@ -191,7 +191,9 @@ class AgentDiff(View):
                 "branch": "on this branch"}.get(source, f"since turn {source[3:]} began")
         self.summary.set_text(f"{len(rows)} file{'s' * (len(rows) != 1)} changed {what}" if base else
                               "Nothing to compare against" if now else "Not a git repository")
-        self.rewind_btn.set_sensitive(source == "turn" or source.startswith("cp:"))
+        on_turn = source == "turn" or source.startswith("cp:")
+        self.rewind_btn.set_sensitive(on_turn)
+        self.rewind_btn.set_visible(on_turn)   # a disabled red button still looked like one to press
         self.rewind_btn.set_label("Rewind" if source == "turn" else f"Rewind to turn {source[3:]}"
                                   if source.startswith("cp:") else "Rewind")
         self.disarm()
