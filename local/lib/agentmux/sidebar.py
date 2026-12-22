@@ -302,6 +302,10 @@ class Sidebar(App):
                         if st == "working" and self.seen.get(t["name"], "working") != "working":
                             subprocess.Popen([AGENTMUX, "checkpoint", t["name"]], start_new_session=True,
                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        elif st in ("idle", "done") and self.seen.get(t["name"]) == "working" \
+                                and lib.queued(t["name"], state):   # its turn ended: your next queued message
+                            subprocess.Popen([AGENTMUX, "queue", "send", t["name"]], start_new_session=True,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                         self.seen[t["name"]] = st
                 for t in mine:
                     st = look(t)
@@ -335,6 +339,9 @@ class Sidebar(App):
                     subs = lib.subagents_of(t)
                     if subs:
                         info.append((f" · {subs} agent{'s' * (subs > 1)}", "green"))
+                    waiting = len(lib.queued(t["name"], state))
+                    if waiting:   # messages you queued for it (Ctrl+Alt+J), typed in as its turns end
+                        info.append((f" · \u29d7 {waiting} queued", "accent"))
                     # the least needed last, each only if it fits whole (a narrow sidebar cut it mid-word)
                     up = ago(t["created"])
                     room = self.width - (PAD + 1) - 1

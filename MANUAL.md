@@ -1672,6 +1672,13 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   thread stays *working* ("· 2 agents") while its subagents or background agents run, even after its
   own turn ended, and notifies *done* when the last one finishes (SubagentStart / SubagentStop hooks,
   Claude's `◯ <agent> <task>` rows on screen, agy's `fullyIdle`).
+- **Queue (`Ctrl+Alt+J`):** write the shown thread's next message while it works. Enter queues it, and it's typed in
+  once the thread finishes its turn (pasted, then Enter, as you would). An idle thread gets it at once. Queue
+  several: one goes in per finished turn, oldest first, never while the thread asks you something or after an
+  error. The popup lists what's queued: a click takes one back into the line to edit, `×` drops it. The thread's row
+  says `⧗ 2 queued`. Claude Code, Codex and agy: their Stop hook; opencode: its screen going idle (seen by the
+  Threads sidebar). Closing the thread drops its queue. Only your text goes in: nothing is added, and nothing is
+  sent on a timer (`agentmux queue add <thread> <text>` from a script).
 - **Checkpoints:** with them on for a project (`agentmux checkpoints on [dir]`; `off` stops them), each turn
   starts by saving the project's files as they are: a commit object of the whole working tree (untracked files
   too, ignored ones not) under `refs/agentmux/<thread>/<n>`, made with a copy of the index, so the agent's index,

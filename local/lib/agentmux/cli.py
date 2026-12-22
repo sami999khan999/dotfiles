@@ -46,6 +46,8 @@
                                is open (nothing selected: play / pause)
   agentmux diff [thread]       the diff panel (Ctrl+Alt+G): what the thread (the shown one) changed, per turn;
                                rewind a turn's files, Commit…, VS Code
+  agentmux queue [thread]      the queue (Ctrl+Alt+J): messages for a thread (the shown one), typed in one at a
+                               time as it finishes a turn; queue add <thread> <text>, queue send <thread>
   agentmux checkpoints on|off [dir] | [thread]
                                checkpoints as each turn starts, on / off for a project; or list a thread's
   agentmux settings            the settings panel (Ctrl+Alt+S): shortcuts, notifications, options
@@ -1471,6 +1473,9 @@ def notify(args):
     else:
         if state == "done":
             lib.mark_finished([name], True)   # the sidebars show it "done" until it's looked at
+            if lib.queued(name):   # your next queued message, once it's back at its prompt
+                subprocess.Popen(["sh", "-c", 'sleep 1; exec "$0" queue send "$1"', SELF, name], start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         notice(name, state, note)
         if state in ("done", "error"):   # a turn used some of its account's limit (or hit it): the bar
             harness, account = lib.agents("display-message", "-p", "-t", f"={name}:",
@@ -1501,6 +1506,34 @@ def start_checkpoint(name):
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         log_error()
+
+
+def queue_cmd(args):
+    """agentmux queue [thread]: the queue popup for the thread (the shown one); queue add <thread> <text>:
+    queue a message (sent at once if the thread is idle); queue send <thread>: its next one, if it's idle."""
+    s = lib.load_state()
+    shown = s.get("threads", {}).get(s.get("project", ""), "")
+    if args[:1] == ["add"] and len(args) >= 3:
+        lib.set_queue(args[1], lib.queued(args[1]) + [" ".join(args[2:])])
+        return send_queued(args[1])
+    if args[:1] == ["send"] and len(args) >= 2:
+        return send_queued(args[1])
+    name = args[0] if args else shown
+    if not name:
+        return msg("No thread shown: open one first")
+    popup("queue", name)
+
+
+def send_queued(name):
+    """The thread's next queued message typed in, if it's idle: not while it works, asks you something,
+    stopped on an error, or isn't an agent."""
+    t = next((t for t in lib.threads() if t["name"] == name), None)
+    if not t or lib.state_of(t) != "idle" or not lib.queued(name):
+        return
+    text = lib.queue_pop(name)
+    if text:
+        lib.type_message(name, text)
+        poke()
 
 
 def diff_panel(args):
@@ -2079,6 +2112,7 @@ def main(argv):
         "checkpoint": lambda: lib.checkpoint(args[0], lib.wants_checkpoints(args[0])) if lib.wants_checkpoints(args[0]) else None,
         "checkpoints": lambda: checkpoints_cmd(args),
         "diff": lambda: diff_panel(args),
+        "queue": lambda: queue_cmd(args),
     }
     if cmd not in actions:
         sys.exit(__doc__)

@@ -140,12 +140,26 @@ def save_state(state):
                 current.pop(k, None)
             elif k not in base or base[k] != state[k]:
                 current[k] = state[k]
-        tmp = f"{STATE}.{os.getpid()}.tmp"
-        with open(tmp, "w") as f:
-            json.dump(current, f, indent=1)
-        os.replace(tmp, STATE)   # STATE is a plain file in ~/.local/state, not a dotfiles symlink
+        _write_state(current)
     if isinstance(state, State):
         state.loaded = copy.deepcopy(current)
+
+
+def _write_state(current):
+    tmp = f"{STATE}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(current, f, indent=1)
+    os.replace(tmp, STATE)   # STATE is a plain file in ~/.local/state, not a dotfiles symlink
+
+
+def edit_state(fn):
+    """fn(state dict) run on the file's current content and written back, all under the lock: for what two
+    processes may change at once inside one key (the queue). Returns what fn returns."""
+    with _state_lock():
+        current = _read_state()
+        out = fn(current)
+        _write_state(current)
+    return out
 
 
 def update_state(**changes):
@@ -344,6 +358,7 @@ ACTIONS = [
     ("accounts", "Accounts: usage, the default one, the thread on another (same conversation)", "account pick", "C-M-k"),
     ("open-project", "Open project", "open", "C-M-o"),
     ("diff", "Changes: what the thread changed, per turn (rewind, commit)", "diff", "C-M-g"),
+    ("queue", "Queue a message for the thread: typed in when its turn ends", "queue", "C-M-j"),
     ("new-terminal", "New terminal", "term", "C-M-t"),
     ("split-terminal", "Split terminal", "split-term", "C-M-d"),
     ("next-thread", "Next thread (Projects focused: next project)", "next-thread 1", "C-Tab"),
@@ -1406,6 +1421,8 @@ def forget_thread(name):
     folder = thread_dir(name)
     if folder:
         drop_checkpoints(name, folder)
+    if queued(name):   # what was queued for it goes with it
+        set_queue(name, [])
     worktree = (load_state().get("sessions", {}).get(name) or {}).get("worktree")
     if worktree:   # once its agent is gone: the worktree goes if nothing would be lost (tidy_worktree)
         subprocess.Popen(["sh", "-c", 'sleep 2; exec "$0" worktree-tidy "$1"', BIN, worktree], start_new_session=True,
@@ -1785,6 +1802,50 @@ def merge_worktree(folder):
         git(main, "merge", "--abort")
         return False, f"{branch} doesn't merge cleanly into {into}: merge it by hand"
     return True, f"{branch} merged into {into}"
+
+
+# ---- the message queue: what you wrote for a thread while it worked, typed in once it's idle ----------
+# state "queue": thread -> [texts], oldest first. One goes in each time the thread finishes a turn (its
+# Stop hook; opencode: its screen, seen by the Threads sidebar), never while it asks you something or
+# after an error. Only your own text: agentmux adds nothing to it.
+def queued(name, state=None):
+    return list((state or load_state()).get("queue", {}).get(name, []))
+
+
+def set_queue(name, items):
+    def change(s):
+        q = s.setdefault("queue", {})
+        if items:
+            q[name] = list(items)
+        else:
+            q.pop(name, None)
+    edit_state(change)
+
+
+def queue_pop(name):
+    """The thread's oldest queued message, taken off the queue (None: none)."""
+    def take(s):
+        q = s.get("queue", {})
+        items = q.get(name) or []
+        if not items:
+            return None
+        first = items.pop(0)
+        if not items:
+            q.pop(name, None)
+        return first
+    return edit_state(take)
+
+
+def type_message(name, text):
+    """text into the thread's agent as you'd type it: pasted (bracketed, so its new lines don't send it
+    early), then Enter."""
+    try:
+        subprocess.run(AGENTS + ["load-buffer", "-b", "agentmux-queue", "-"], input=text.encode(), timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    agents("paste-buffer", "-p", "-d", "-b", "agentmux-queue", "-t", f"={name}:")
+    time.sleep(0.3)   # the agent takes the paste in before the Enter that sends it
+    return agents("send-keys", "-t", f"={name}:", "Enter")[0] == 0
 
 
 def drop_checkpoints(name, path):

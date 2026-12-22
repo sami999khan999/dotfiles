@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "agentmux"))
-from gtkkit import (Gdk, Gio, GLib, Gtk, View, box, button, clear, debounced, label, level, recolor, rule_heading, run,
+from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, box, button, clear, debounced, label, level, recolor, rule_heading, run,
                     scrolled, setting_row, switch)
 try:   # the Accounts panel's Log in page is a terminal (vte4, setup/packages.txt); without it, a kitty
     import gi
@@ -1043,6 +1043,73 @@ class Quit(View):
         return True
 
 
+# ---- Queue: messages for a thread, typed in one at a time as it finishes a turn --------------------
+class Queue(View):
+    """Ctrl+Alt+J: a line to write the thread's next message in (Enter queues it: typed in when its turn
+    ends, at once if it's idle), over what's queued already, oldest first: a click on one takes it back
+    into the line to edit, its × drops it. Only your text goes in, nothing added."""
+    title = "Queue"
+    icon = "\U000f0c05"   # tray-full
+    interval = 0
+    hints = [("Enter", "queue"), ("Esc", "close")]
+    css = CSS
+
+    def __init__(self, name):
+        super().__init__()
+        self.name = name
+        t = next((t for t in lib.threads() if t["name"] == name), None)
+        self.subtitle = (lib.clean_title(t["title"]) if t else "") or f"thread #{name.rsplit(lib.SEP, 1)[-1]}"
+        self.items = lib.queued(name)
+
+    def build(self):
+        self.entry = Gtk.Entry(placeholder_text="the next message, sent when its turn ends", hexpand=True)
+        self.entry.connect("activate", lambda *_: self.add())
+        self.list = box(True, 4)
+        self.note = label("", "dim")
+        page = box(True, 10, self.entry, self.note, scrolled(self.list))
+        for edge in ("start", "end", "top", "bottom"):
+            getattr(page, f"set_margin_{edge}")(18)
+        self.paint()
+        GLib.idle_add(lambda: self.entry.grab_focus() and False)
+        return page
+
+    def paint(self):
+        clear(self.list)
+        self.note.set_text(f"{len(self.items)} queued, oldest first: a click edits one" if self.items else
+                           "Nothing queued.")
+        for i, text in enumerate(self.items):
+            edit = button(text.replace("\n", " ⏎ "), lambda i=i: self.edit(i), "flat")
+            edit.get_child().set_xalign(0.0)
+            edit.get_child().set_ellipsize(Pango.EllipsizeMode.END)
+            edit.set_hexpand(True)
+            self.list.append(box(False, 6, label(f"{i + 1}", "dim", "pick-glyph"), edit,
+                                 button("\u00d7", lambda i=i: self.drop(i), "flat", tooltip="drop it")))
+
+    def save(self):
+        lib.set_queue(self.name, self.items)
+
+    def add(self):
+        text = self.entry.get_text().strip()
+        if not text:
+            return
+        self.items = lib.queued(self.name) + [text]   # a turn may have taken one meanwhile
+        self.save()
+        subprocess.Popen([AGENTMUX, "queue", "send", self.name], start_new_session=True)   # idle: now
+        self.close()
+
+    def edit(self, i):
+        self.entry.set_text(self.items.pop(i))
+        self.save()
+        self.paint()
+        self.entry.grab_focus()
+        self.entry.set_position(-1)
+
+    def drop(self, i):
+        self.items.pop(i)
+        self.save()
+        self.paint()
+
+
 def main():
     kind = sys.argv[1] if len(sys.argv) > 1 else "project"
     if kind == "harness":
@@ -1051,6 +1118,8 @@ def main():
         run(Account(sys.argv[2] if len(sys.argv) > 2 else ""), "panels.agentaccounts", (1040, 700))
     elif kind == "quit":
         run(Quit(sys.argv[2:]), "panels.quitagentmux", (560, 300))
+    elif kind == "queue":
+        run(Queue(sys.argv[2]), "panels.agentqueue", (620, 380))
     else:
         run(Project(), "panels.openproject", (820, 600))
 

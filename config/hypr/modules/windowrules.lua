@@ -154,6 +154,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentmux
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.newthread)$" }, size = { 620, 440 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.openproject)$" }, size = { 820, 600 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.quitagentmux)$" }, size = { 560, 300 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentqueue)$" }, size = { 620, 380 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentaccounts)$" }, size = { 1040, 700 } })
 -- agentmux's diff panel (agentdiffgui.py): the files and the selected one's diff side by side
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentdiff)$" }, size = { "monitor_w*0.80", "monitor_h*0.86" } })
