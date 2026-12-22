@@ -8,7 +8,7 @@
 #             agentmux attaches to the same one from its middle pane: two clients, one process.
 #   agentmux  (tmux -L agentmux)  the workspace itself: projects pane, agents pane, the nested client
 #             showing the thread, the terminals column. Only layout; nothing runs here for long.
-import contextlib, copy, fcntl, json, os, re, shlex, shutil, subprocess, time
+import contextlib, copy, fcntl, json, os, re, shlex, shutil, subprocess, tempfile, time
 
 HOME = os.path.expanduser("~")
 HOSTNAME = os.uname().nodename   # socket.gethostname(), without importing socket
@@ -1285,6 +1285,49 @@ def thread_context(harness, rec):
         return {}
 
 
+def last_reply(harness, rec):
+    """The thread's last answer as text (what a subthread reports to its parent), from the agent's own
+    conversation file; "" when unknown. Its final text only: no tool calls, no thinking."""
+    if not rec or not rec.get("id"):
+        return ""
+    sid, project = rec["id"], rec.get("worktree") or rec.get("project", "")
+    try:
+        if harness == "claude":
+            def text(d):
+                m = d.get("message") or {}
+                return "\n".join(c.get("text", "") for c in m.get("content") or []
+                                 if isinstance(c, dict) and c.get("type") == "text").strip()
+            d = last_json(conversation_file(harness, project, sid), b'"assistant"',
+                          lambda d: d.get("type") == "assistant" and not d.get("isSidechain") and text(d))
+            return text(d) if d else ""
+        if harness == "codex":   # each turn ends with task_complete, which carries the final message
+            path = conversation_file(harness, project, sid)
+            d = path and last_json(path, b'"last_agent_message"',
+                                   lambda d: (d.get("payload") or {}).get("last_agent_message"))
+            return d["payload"]["last_agent_message"].strip() if d else ""
+        if harness == "agy":
+            import glob
+            path = next(iter(glob.glob(f"{HOME}/.gemini/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl")
+                             + glob.glob(f"{ACCOUNTS}/agy/*/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl")), None)
+            d = path and last_json(path, b'"PLANNER_RESPONSE"', lambda d: d.get("type") == "PLANNER_RESPONSE"
+                                   and str(d.get("content") or "").strip())
+            return str(d["content"]).strip() if d else ""
+        if harness == "opencode":
+            import sqlite3
+            db = sqlite3.connect(f"file:{HOME}/.local/share/opencode/opencode.db?mode=ro", uri=True, timeout=0.5)
+            rows = db.execute("SELECT data FROM session_message WHERE session_id = ? AND type = 'assistant' "
+                              "ORDER BY rowid DESC LIMIT 20", (sid,)).fetchall()
+            db.close()
+            for (data,) in rows:
+                content = json.loads(data).get("content") or []
+                said = "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text").strip()
+                if said:
+                    return said
+    except Exception:   # unreadable: the report says so, and you can look at the thread
+        return ""
+    return ""
+
+
 CONFIGURED_MODEL = {"claude": f"{HOME}/.claude/settings.json", "agy": f"{HOME}/.gemini/antigravity-cli/settings.json"}
 
 
@@ -1474,6 +1517,7 @@ def forget_thread(name):
         set_queue(name, [])
     if marks(name):
         set_mark(name, pin=None, snooze=None, settle=None, zstep=None)
+    drop_subthread(name)
     archive(name)
     worktree = (load_state().get("sessions", {}).get(name) or {}).get("worktree")
     if worktree:   # once its agent is gone: the worktree goes if nothing would be lost (tidy_worktree)
@@ -1540,7 +1584,7 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
     script = agent_script(harness, account, prompt_file, resume, session)
     new_session(name, cwd or path, "agent", harness, ["sh", "-c", script, "agentmux", prompt_file or ""],
                 project=path, account=account)
-    if cwd:   # a worktree thread: its folder kept with its conversation, so it reopens there
+    if cwd and branch:   # a worktree thread: its folder kept with its conversation, so it reopens there
         remember_session(name, path, harness, session or "", account, worktree=cwd, branch=branch)
     elif session:   # its conversation, to reopen after a restart (the others report theirs: agentmux notify)
         remember_session(name, path, harness, session, account)
@@ -1923,9 +1967,25 @@ def queue_pop(name):
     return edit_state(take)
 
 
+# any dialog of any agent, wherever it's drawn: a startup one (Claude's "Trust this folder?") sits at the top
+# of a tall pane, above the rows ASKS looks at
+DIALOG = re.compile(r"esc to cancel|enter to confirm|trust this folder|press a number to choose|"
+                    r"implement this plan|permission required|\u2191/\u2193 navigate", re.I)
+
+
+def shows_dialog(name):
+    """True if the thread's screen shows a dialog (or can't be read): nothing is typed into it then, as
+    its Enter would answer the dialog."""
+    rc, screen = agents("capture-pane", "-p", "-t", f"={name}:")
+    rows = [r for r in screen.splitlines() if r.strip()][-10:]   # a dialog is the last thing drawn
+    return rc != 0 or bool(DIALOG.search("\n".join(rows)))
+
+
 def type_message(name, text):
     """text into the thread's agent as you'd type it: pasted (bracketed, so its new lines don't send it
-    early), then Enter."""
+    early), then Enter. Not while a dialog is on its screen (False)."""
+    if shows_dialog(name):
+        return False
     try:
         subprocess.run(AGENTS + ["load-buffer", "-b", "agentmux-queue", "-"], input=text.encode(), timeout=5)
     except (OSError, subprocess.SubprocessError):
@@ -1933,6 +1993,132 @@ def type_message(name, text):
     agents("paste-buffer", "-p", "-d", "-b", "agentmux-queue", "-t", f"={name}:")
     time.sleep(0.3)   # the agent takes the paste in before the Enter that sends it
     return agents("send-keys", "-t", f"={name}:", "Enter")[0] == 0
+
+
+# ---- subthreads: one agent hands a task to another (agentmux spawn), listed under it --------------
+# state "subthreads": child -> {"parent": thread, "report": its reply still owed to the parent};
+# "spawned": parent -> times of its spawn / tell requests (the hourly limit). Loops can't happen: a
+# subthread can't spawn (depth 1), each request is reported once, and reports never ask for more.
+SUB_WAITING, SUB_PER_HOUR = 3, 10
+REPLIES = f"{CACHE}/replies"
+
+
+def parent_of(name, state=None):
+    return ((state or load_state()).get("subthreads", {}).get(name) or {}).get("parent", "")
+
+
+def subthreads_of(name, state=None, ts=None):
+    """The open threads name handed tasks to, oldest first."""
+    live = {t["name"] for t in (threads() if ts is None else ts)}
+    return [c for c, r in (state or load_state()).get("subthreads", {}).items()
+            if r.get("parent") == name and c in live]
+
+
+def sub_refusal(parent, state, ts):
+    """Why parent can't hand out a task now (None: it can)."""
+    if parent_of(parent, state):
+        return "a subthread can't hand tasks on: put what you need in your reply instead"
+    owed = [c for c in subthreads_of(parent, state, ts) if state["subthreads"][c].get("report")]
+    if len(owed) >= SUB_WAITING:
+        return f"{SUB_WAITING} subthreads are still working for you: wait for their replies, or ask the user"
+    recent = [x for x in state.get("spawned", {}).get(parent, []) if x > time.time() - 3600]
+    if len(recent) >= SUB_PER_HOUR:
+        return f"{SUB_PER_HOUR} tasks handed out in the last hour: ask the user before giving out more"
+    return None
+
+
+def owe_reply(parent, child):
+    """child now works on a task from parent: its next finished turn is reported (once)."""
+    def change(s):
+        now = time.time()
+        spawned = s.setdefault("spawned", {})
+        spawned[parent] = [x for x in spawned.get(parent, []) if x > now - 3600] + [now]
+        s.setdefault("subthreads", {})[child] = {"parent": parent, "report": True}
+    edit_state(change)
+
+
+def spawn(parent, harness, text, worktree=False):
+    """A new thread of harness working on text for thread parent, in its folder (worktree: one of its
+    own): (name, None), or (None, why not). The agent is its own interactive CLI, as any thread."""
+    ts = threads()
+    p = next((t for t in ts if t["name"] == parent), None)
+    if not p:
+        return None, "not in an agentmux thread"
+    if harness not in dict(installed_harnesses()):
+        return None, f"{harness} isn't installed: " + ", ".join(k for k, _ in installed_harnesses())
+    why = sub_refusal(parent, load_state(), ts)
+    if why:
+        return None, why
+    project, branch = p["project"], ""
+    cwd = thread_dir(parent) or project
+    if worktree:
+        cwd, branch, err = new_worktree(project)
+        if err:
+            return None, f"no worktree: {err}"
+    prompt_file = None
+    if PROMPT_ARGS.get(harness, '"$p"') is not None:   # given on its command line (new_thread removes the file)
+        os.makedirs(RUN, exist_ok=True)
+        fd, prompt_file = tempfile.mkstemp(prefix="prompt-", dir=RUN)
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+    name = new_thread(project, harness, prompt_file, cwd=None if cwd == project else cwd, branch=branch)
+    agents("set-option", "-t", f"={name}:", "@parent", parent)
+    owe_reply(parent, name)
+    if prompt_file is None:   # no prompt flag (agy): pasted in once it's up, so new lines don't send it early
+        wait_started(name, harness, 5)
+        time.sleep(2.5)
+        type_message(name, text)
+    return name, None
+
+
+def report(child, error=""):
+    """child's turn ended: if a reply is owed, it goes to a file and one line into the parent's queue
+    (typed in when the parent is idle). The parent, or None if nothing was owed."""
+    def take(s):
+        r = s.get("subthreads", {}).get(child)
+        if not r or not r.get("report"):
+            return None
+        r["report"] = False
+        return r["parent"]
+    parent = edit_state(take)
+    if not parent:
+        return None
+    rec = load_state().get("sessions", {}).get(child) or {}
+    harness = rec.get("harness") or agents("display-message", "-p", "-t", f"={child}:", "#{@harness}")[1]
+    head = f"[agentmux] subthread #{child.rsplit(SEP, 1)[-1]} ({harness})"
+    if error:
+        line = f"{head} stopped with an error: {' '.join(error.split())[:200]}"
+    else:
+        text = last_reply(harness, rec) if rec.get("id") else ""
+        if text:
+            os.makedirs(REPLIES, exist_ok=True)
+            path = f"{REPLIES}/{child}.md"
+            with open(path, "w") as f:
+                f.write(text.rstrip() + "\n")
+            line = f"{head} finished. Its reply ({len(text.split())} words): {path}"
+        else:
+            line = f"{head} finished, but its reply couldn't be read: the user can show you thread #{child.rsplit(SEP, 1)[-1]}"
+    set_queue(parent, queued(parent) + [line])
+    return parent
+
+
+def drop_subthread(name):
+    """A thread closed: as a child, its owed reply and reply file go; as a parent, its children stay
+    as ordinary threads."""
+    def change(s):
+        subs = s.get("subthreads", {})
+        subs.pop(name, None)
+        for c in [c for c, r in subs.items() if r.get("parent") == name]:
+            subs.pop(c)
+        s.get("spawned", {}).pop(name, None)
+    st = load_state()
+    kids = [c for c, r in st.get("subthreads", {}).items() if r.get("parent") == name]
+    for c in kids:   # their mark goes: they're ordinary threads now, free to hand out tasks
+        agents("set-option", "-u", "-t", f"={c}:", "@parent")
+    if name in st.get("subthreads", {}) or kids:
+        edit_state(change)
+    with contextlib.suppress(OSError):
+        os.remove(f"{REPLIES}/{name}.md")
 
 
 def drop_checkpoints(name, path):

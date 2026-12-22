@@ -48,6 +48,12 @@
                                rewind a turn's files, Commit…, VS Code
   agentmux queue [thread]      the queue (Ctrl+Alt+J): messages for a thread (the shown one), typed in one at a
                                time as it finishes a turn; queue add <thread> <text>, queue send <thread>
+  agentmux spawn <claude|codex|agy|opencode> <prompt file | -> [--worktree]
+                               (from inside a thread) hand a task to another agent: it opens as this thread's
+                               subthread, and its reply is typed back here once, when it finishes
+  agentmux tell <n> <prompt file | ->
+                               more work for subthread #n (when it's at its prompt), reported back the same way
+  agentmux result <n>          where subthread #n's last reply was saved
   agentmux mark pin|settle|snooze|wake [thread]
                                pin a thread (listed first), settle it (done for now: dimmed, last), snooze it
                                (30 min, 2 h, tomorrow 9:00: folded away; it wakes early if it needs you)
@@ -1484,6 +1490,11 @@ def notify(args):
                 subprocess.Popen(["sh", "-c", 'sleep 1; exec "$0" queue send "$1"', SELF, name], start_new_session=True,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         notice(name, state, note)
+        if state in ("done", "error"):   # a subthread that owes its parent a reply: sent (once)
+            try:
+                reported(lib.report(name, note if state == "error" else ""))
+            except Exception:
+                log_error()
         if state in ("done", "error"):   # a turn used some of its account's limit (or hit it): the bar
             harness, account = lib.agents("display-message", "-p", "-t", f"={name}:",
                                           "#{@harness}\t#{@account}")[1].partition("\t")[::2]
@@ -1535,12 +1546,88 @@ def send_queued(name):
     """The thread's next queued message typed in, if it's idle: not while it works, asks you something,
     stopped on an error, or isn't an agent."""
     t = next((t for t in lib.threads() if t["name"] == name), None)
-    if not t or lib.state_of(t) != "idle" or not lib.queued(name):
+    if not t or lib.state_of(t) != "idle" or not lib.queued(name) or lib.shows_dialog(name):
         return
     text = lib.queue_pop(name)
     if text:
         lib.type_message(name, text)
         poke()
+
+
+# ---- subthreads: run by an agent in its thread (the hint hook tells it how), or by you -------------
+AGENT_WORDS = {"claude": "claude", "codex": "codex", "agy": "agy", "antigravity": "agy", "opencode": "opencode"}
+
+
+def read_prompt(arg):
+    """A task's text: a file (left where it is: the agent may want it) or - for stdin."""
+    try:
+        text = sys.stdin.read() if arg == "-" else open(os.path.expanduser(arg)).read()
+    except OSError as e:
+        sys.exit(f"agentmux: can't read the prompt: {e}")
+    if not text.strip():
+        sys.exit("agentmux: the prompt is empty")
+    return text
+
+
+def spawn_cmd(args):
+    """agentmux spawn <agent> <prompt file | -> [--worktree]: a subthread of the thread it runs in."""
+    rest = [a for a in args if a != "--worktree"]
+    if len(rest) != 2 or rest[0].lower() not in AGENT_WORDS:
+        sys.exit("usage: agentmux spawn <claude|codex|agy|opencode> <prompt file | -> [--worktree]")
+    parent = thread_of_hook()
+    if not parent:
+        sys.exit("agentmux spawn: run it from inside an agentmux thread")
+    harness = AGENT_WORDS[rest[0].lower()]
+    name, err = lib.spawn(parent, harness, read_prompt(rest[1]), "--worktree" in args)
+    if err:
+        sys.exit(f"agentmux spawn: {err}")
+    poke()
+    num = name.rsplit(lib.SEP, 1)[-1]
+    print(f"Opened subthread #{num} ({harness}). Its reply will be sent to you when it finishes: "
+          f"don't wait or poll for it. More work for it later: agentmux tell {num} <prompt file>")
+
+
+def tell_cmd(args):
+    """agentmux tell <n> <prompt file | ->: more work for a subthread of this thread, reported back
+    when done. Only when it's at its prompt: one task at a time, each reported once."""
+    if len(args) != 2:
+        sys.exit("usage: agentmux tell <subthread number> <prompt file | ->")
+    parent = thread_of_hook()
+    if not parent:
+        sys.exit("agentmux tell: run it from inside an agentmux thread")
+    child = args[0] if lib.SEP in args[0] else parent.rsplit(lib.SEP, 1)[0] + lib.SEP + args[0].lstrip("#")
+    s, ts = lib.load_state(), lib.threads()
+    if child not in lib.subthreads_of(parent, s, ts):
+        sys.exit(f"agentmux tell: #{args[0]} isn't one of your subthreads (agentmux spawn starts one)")
+    if s["subthreads"][child].get("report"):
+        sys.exit(f"agentmux tell: #{args[0]} is still on your last task: its reply comes when it's done")
+    t = next(t for t in ts if t["name"] == child)
+    if lib.state_of(t) != "idle":
+        sys.exit(f"agentmux tell: #{args[0]} is busy ({lib.state_of(t)}): ask the user")
+    why = lib.sub_refusal(parent, s, ts)
+    if why:
+        sys.exit(f"agentmux tell: {why}")
+    text = read_prompt(args[1])
+    if not lib.type_message(child, text):
+        sys.exit(f"agentmux tell: #{args[0]} shows a dialog: ask the user to answer it first")
+    lib.owe_reply(parent, child)
+    poke()
+    print(f"Sent to subthread #{args[0]}: its reply will be sent to you when it finishes.")
+
+
+def result_cmd(args):
+    """agentmux result <n>: where a subthread's last reported reply is."""
+    parent = thread_of_hook() or ""
+    child = args[0] if args and lib.SEP in args[0] else parent.rsplit(lib.SEP, 1)[0] + lib.SEP + (args or ["?"])[0].lstrip("#")
+    path = f"{lib.REPLIES}/{child}.md"
+    print(path if os.path.exists(path) else f"no reply from {child} yet")
+
+
+def reported(parent):
+    """A report was queued for parent: typed in once it's at its prompt (now, if it is)."""
+    if parent:
+        subprocess.Popen(["sh", "-c", 'sleep 1; exec "$0" queue send "$1"', SELF, parent], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def mark(args):
@@ -2162,6 +2249,10 @@ def main(argv):
         "diff": lambda: diff_panel(args),
         "queue": lambda: queue_cmd(args),
         "mark": lambda: msg(mark(args) or ""),
+        "spawn": lambda: spawn_cmd(args),
+        "tell": lambda: tell_cmd(args),
+        "result": lambda: result_cmd(args),
+        "report": lambda: reported(lib.report(args[0])),
         "reopen": lambda: reopen(args[0]),
     }
     if cmd not in actions:
