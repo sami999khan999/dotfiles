@@ -1680,6 +1680,17 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   open). A turn that changed nothing adds none. The last 50 per thread are kept, and they go when the thread is
   closed. `agentmux checkpoints [thread]` lists them. A worktree thread always has them. They are what the diff
   panel's *last turn* and its rewind work from. 0 tokens: the agent never hears of them.
+- **Worktree threads:** in a git project, the New thread picker has **In a worktree** (`Tab` flips it;
+  `agentmux new-thread <agent> --worktree`). The thread runs in a git worktree of its own, on a new branch
+  `am/<repo>-<n>` from the project's HEAD, so it can't trip over the project's other threads. The folder is
+  `~/.local/share/agentmux/worktrees/<repo>-<id>/<n>`, outside `~/code`, so the project list and codesync don't
+  take it for a project, and its uncommitted work isn't in the code backup until committed. It's listed under its
+  project with its branch (` demo-1`), has checkpoints by itself, and reopens in its folder after a restart. It
+  doesn't open in the VS Code kitty, which shows the project's own folder. **Merge** in Changes merges its
+  committed work into the project's current branch: it asks once, and is refused while either side has
+  uncommitted changes or a thread is working in the project. A conflict is undone, to merge by hand. Closing the
+  thread removes the worktree and branch only when nothing would be lost (no uncommitted change, the branch
+  merged); otherwise both stay, and the status bar says where.
 - **Changes (`Ctrl+Alt+G`, the diff panel):** what the shown thread changed in its folder, a popup like every panel
   (`agentdiffgui.py`). The dropdown picks what to compare against: **Last turn** (the checkpoint made as its last
   turn began), **Since turn N**, **Uncommitted** (HEAD) or **Branch** (where it left the base branch: the remote's
@@ -1690,7 +1701,7 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   shows as the newest turn and can itself be rewound. It's refused while the thread works or another thread works in
   the same folder. The conversation isn't touched (Claude Code's `/rewind` does that). The index and branch aren't
   touched either: what was staged stays staged. **Commit…** opens Commit on the folder, wherever it is;
-  **VS Code** opens it. With no checkpoints yet it shows what's uncommitted and offers **Turn on for this project**.
+  **VS Code** opens it; a worktree thread's has **Merge** too. With no checkpoints yet it shows what's uncommitted and offers **Turn on for this project**.
 - **A browser for every agent**, to test the project it works on: ask it to "open localhost:3000 and
   check the sign-up form" and it opens pages, clicks and types, takes screenshots, reads the console
   and network requests, runs Lighthouse or a performance trace. It's the `browser` MCP server

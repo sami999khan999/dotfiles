@@ -321,6 +321,9 @@ class Sidebar(App):
                     info = [] if title == label or st == "shell" else [(short, "sub"), (" · ", "line")]
                     if t["harness"] in lib.ACCOUNT_AGENTS:   # which login it's on
                         info += [(lib.account_label(t["harness"], t["account"]), "accent"), (" · ", "line")]
+                    branch = (sessions.get(t["name"]) or {}).get("branch")
+                    if branch:   # a worktree thread: its own branch and folder
+                        info += [("\ue0a0 " + branch.removeprefix("am/"), "green"), (" · ", "line")]
                     pct, busy = self.thread_cpu(t)
                     if pct >= BUSY_CPU:   # its CPU, a full core or more in amber: it's what slows the PC.
                         # In place of "working" (the spinner says so): a narrow sidebar cuts the line's end

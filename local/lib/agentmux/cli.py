@@ -4,10 +4,11 @@
   agentmux                     open the workspace (builds it the first time, then reattaches)
   agentmux project <dir>       switch to a project (opens it if it isn't yet)
   agentmux show <thread>       show a thread in the middle
-  agentmux new-thread [h] [--account a]
+  agentmux new-thread [h] [--account a] [--worktree]
                                new agent thread in the current project (h: claude, opencode, agy, codex;
                                without it a picker asks; a: on that account, not the default), also
-                               opened in the project's VS Code kitty
+                               opened in the project's VS Code kitty; --worktree: in a git worktree of its own
+                               on a new branch am/<repo>-<n> (not in the kitty)
   agentmux new                 Super + N on its workspace: a new thread, or agentmux itself if it isn't open
   agentmux open                project picker (a folder browser; the first time it asks for the
                                projects folder, then opens there)
@@ -429,11 +430,17 @@ def resume_project(path, quiet=False):
         harness, sid = r.get("harness"), r.get("id")
         if harness not in installed or harness in in_kitty or sid in running:
             continue
-        if sid and lib.session_exists(path, harness, sid):
-            started.append((lib.new_thread(path, harness, session=sid, name=name, account=r.get("account", "main")), harness))
-        elif harness not in continued:   # its conversation is gone: the latest one there, once
+        cwd = r.get("worktree")   # a worktree thread reopens in its folder (its conversation is kept there)
+        if cwd and not os.path.isdir(cwd):
+            continue
+        where = dict(cwd=cwd, branch=r.get("branch", "")) if cwd else {}
+        if sid and lib.session_exists(cwd or path, harness, sid):
+            started.append((lib.new_thread(path, harness, session=sid, name=name, account=r.get("account", "main"),
+                                           **where), harness))
+        elif harness not in continued or cwd:   # its conversation is gone: the latest one there, once
             continued.add(harness)
-            started.append((lib.new_thread(path, harness, resume=True, name=name, account=r.get("account", "main")), harness))
+            started.append((lib.new_thread(path, harness, resume=True, name=name, account=r.get("account", "main"),
+                                           **where), harness))
     if not mine and not started:   # nothing remembered thread by thread: the agents used here
         for harness in lib.project_agents(path):
             if harness in installed and harness not in in_kitty and lib.has_history(path, harness):
@@ -475,7 +482,8 @@ def new_from_desktop():
                        "--class", "agentmux", "-e", SELF])
 
 
-def new_thread(harness=None, prompt_file=None, account=None):
+def new_thread(harness=None, prompt_file=None, account=None, worktree=False):
+    """A new thread in the shown project (worktree: in a worktree of its own, on a new branch)."""
     project = lib.load_state().get("project")
     if not project:   # nothing to start it in: pick a project first
         return popup("project")
@@ -485,10 +493,17 @@ def new_thread(harness=None, prompt_file=None, account=None):
             harness = found[0][0]
         else:
             return popup("harness")
-    name = lib.new_thread(project, harness, prompt_file, account=account)
+    folder = branch = ""
+    if worktree:
+        folder, branch, err = lib.new_worktree(project)
+        if err:
+            return msg(f"No worktree: {err}")
+    name = lib.new_thread(project, harness, prompt_file, account=account, cwd=folder or None, branch=branch)
     lib.wait_started(name, harness)   # show it running, not half-started
     show(name)
-    if lib.show_in_pair(name, project):
+    if folder:   # not in the VS Code kitty: that's the project's own folder
+        msg(f"{name} started in a worktree · {branch}")
+    elif lib.show_in_pair(name, project):
         msg(f"{name} started · also opened in the VS Code kitty")
     else:
         msg(f"{name} started")
@@ -2041,7 +2056,8 @@ def main(argv):
     actions = {
         "project": lambda: switch_project(args[0]), "show": lambda: show(args[0]),
         "new-thread": lambda: new_thread(next((a for a in args if not a.startswith("--") and a not in pfile + acct), None),
-                                         pfile[0] if pfile else None, acct[0] if acct else None),
+                                         pfile[0] if pfile else None, acct[0] if acct else None, "--worktree" in args),
+        "worktree-tidy": lambda: msg(lib.tidy_worktree(args[0]) or "worktree left as it is"),
         "open": lambda: popup("project"), "first-run": first_run, "new": new_from_desktop,
         "next-thread": lambda: next_thread(int(args[0]) if args else 1), "thread": lambda: nth_thread(int(args[0])),
         "move": lambda: move(int(args[0]) if args else 1),

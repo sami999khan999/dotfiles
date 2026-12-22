@@ -8,7 +8,8 @@
 #   right  the selected file's diff (diffview.py, as Commit draws it)
 #   bottom Rewind (on a turn: the folder's files back to how they were as it began; asks once, red; a
 #          checkpoint of now is made first, so it can be undone from the same list), Commit… (commitgui.py on
-#          the thread's folder), VS Code (opens the folder)
+#          the thread's folder), VS Code (opens the folder); a worktree thread also has Merge (its branch into
+#          the project's current branch, asks once; refused with uncommitted work on either side)
 # Checkpoints (lib.checkpoint) are made by agentmux as each turn starts, once on for the project: the button
 # at the left turns them on when there are none. Everything here is git on local files: the agent hears
 # nothing of it.
@@ -60,6 +61,7 @@ class AgentDiff(View):
         self.now = ""
         self.shown = None
         self.armed = None
+        self.worktree = (lib.load_state().get("sessions", {}).get(name) or {}).get("worktree", "")
 
     # ---- layout ---------------------------------------------------------------------------------------
     def build(self):
@@ -71,9 +73,14 @@ class AgentDiff(View):
         self.rewind_btn = button("Rewind", self.ask_rewind, "flat", "danger",
                                  tooltip="this folder's files back to how they were as that turn began (asks once)")
         self.rewind_btn.set_sensitive(False)
-        actions = box(False, 6, self.rewind_btn, box(False, 0), button("Commit…", self.commit, "flat"),
+        gap = box(False, 0)
+        gap.set_hexpand(True)
+        actions = box(False, 6, self.rewind_btn, gap, button("Commit…", self.commit, "flat"),
                       button("VS Code", self.vscode, "flat"))
-        actions.get_first_child().get_next_sibling().set_hexpand(True)
+        if self.worktree:   # a worktree thread: its branch into the main checkout's (asks once)
+            self.merge_btn = button("Merge", self.ask_merge, "flat",
+                                    tooltip="this worktree's committed work into the project's current branch")
+            actions.insert_child_after(self.merge_btn, gap)
         file_list = scrolled(self.files)
         left = box(True, 10, self.sources, self.summary, file_list, actions, classes=("side",))
         left.set_size_request(340, -1)
@@ -238,6 +245,21 @@ class AgentDiff(View):
             GLib.idle_add(lambda: self.rewound(ok, msg) and False)
         threading.Thread(target=go, daemon=True).start()
 
+    def ask_merge(self):
+        if self.armed != "merge":
+            self.disarm()
+            self.armed = "merge"
+            self.merge_btn.add_css_class("armed")
+            self.say("Press Merge again to merge this branch into the project's", "bad", ARM_SECONDS)
+            GLib.timeout_add_seconds(ARM_SECONDS, lambda: self.disarm() and False)
+            return
+        self.disarm()
+
+        def go():
+            ok, msg = lib.merge_worktree(self.worktree)
+            GLib.idle_add(lambda: (self.say(msg, "ok" if ok else "bad", 8), self.load()) and False)
+        threading.Thread(target=go, daemon=True).start()
+
     def rewound(self, ok, msg):
         self.say(msg, "ok" if ok else "bad", 6)
         self.load()
@@ -245,6 +267,8 @@ class AgentDiff(View):
     def disarm(self):
         self.armed = None
         self.rewind_btn.remove_css_class("armed")
+        if self.worktree:
+            self.merge_btn.remove_css_class("armed")
 
     def commit(self):
         """Commit (commitgui.py) on the thread's folder: its path from the projects folder, which reaches

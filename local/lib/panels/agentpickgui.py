@@ -25,7 +25,8 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "agentmux"))
-from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, debounced, label, level, recolor, rule_heading, run, scrolled
+from gtkkit import (Gdk, Gio, GLib, Gtk, View, box, button, clear, debounced, label, level, recolor, rule_heading, run,
+                    scrolled, setting_row, switch)
 try:   # the Accounts panel's Log in page is a terminal (vte4, setup/packages.txt); without it, a kitty
     import gi
     gi.require_version("Vte", "3.91")
@@ -240,6 +241,25 @@ class Harness(Picker):
     icon = "\U000f06a9"
     hints = [("Enter", "start"), ("↑↓", "move"), ("Esc", "cancel")]
 
+    def above(self):
+        """In a git project: the switch for a worktree thread (its own folder and branch; Tab flips it)."""
+        self.worktree = None
+        project = lib.load_state().get("project")
+        if not project or lib.git(project, "rev-parse", "--is-inside-work-tree")[0] != 0:
+            return []
+        self.worktree = switch(False, lambda _on: None)
+        self.hints = [("Enter", "start"), ("↑↓", "move"), ("Tab", "worktree"), ("Esc", "cancel")]
+        row = setting_row("In a worktree", "its own folder and branch (am/…), beside the project's: merge it "
+                          "from Changes (Ctrl+Alt+G)", self.worktree)
+        row.set_margin_bottom(10)
+        return [row]
+
+    def key_early(self, keyval, state):
+        if keyval == Gdk.KEY_Tab and self.worktree is not None:
+            self.worktree.set_active(not self.worktree.get_active())
+            return True
+        return False
+
     def rows(self, q):
         installed = {k for k, _ in lib.installed_harnesses()}
         last = lib.load_state().get("harness")
@@ -260,7 +280,7 @@ class Harness(Picker):
             yield k, line, on
 
     def choose(self, harness):
-        self.done("new-thread", harness)
+        self.done("new-thread", harness, *(["--worktree"] if self.worktree and self.worktree.get_active() else []))
 
 
 # ---- Accounts: usage, the default, which login a thread runs on ----------------------------------

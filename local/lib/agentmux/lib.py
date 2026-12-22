@@ -1072,7 +1072,7 @@ def pretty_model(m):
 
 def thread_model(harness, rec):
     """The model the thread's conversation last used (rec: its state "sessions" entry), "" if unknown."""
-    path = conversation_file(harness, rec.get("project", ""), rec.get("id", "")) if rec else None
+    path = conversation_file(harness, rec.get("worktree") or rec.get("project", ""), rec.get("id", "")) if rec else None
     if not path:
         return ""
 
@@ -1153,7 +1153,7 @@ def thread_context(harness, rec):
     change; nothing is asked of the agent."""
     if not rec or not rec.get("id"):
         return {}
-    sid, project = rec["id"], rec.get("project", "")
+    sid, project = rec["id"], rec.get("worktree") or rec.get("project", "")   # Claude's are per folder
     try:
         if harness == "claude":
             path = conversation_file(harness, project, sid)
@@ -1310,7 +1310,7 @@ def restart_agent(t, account):
     rec = load_state().get("sessions", {}).get(name)
     sid = rec.get("id") if rec else None
     fresh = False
-    if sid and not session_exists(t["project"], harness, sid):
+    if sid and not session_exists(thread_dir(t["name"]) or t["project"], harness, sid):
         # its id came at start (SessionStart) but nothing is on disk until the first message: --continue
         # would take the project's latest conversation, another thread's
         sid, fresh = None, True
@@ -1366,10 +1366,14 @@ def project_agents(path):
 # hooks report it (agentmux notify; Claude Code and Codex send their session id). After the agents server
 # is gone (a restart, a logout) agentmux reopens every thread on the conversation it had, under the same
 # name (agentmux restore). Closing a thread on purpose, or quitting its agent, forgets it.
-def remember_session(name, project, harness, sid, account=""):
+def remember_session(name, project, harness, sid, account="", **extra):
+    """The thread's conversation (state "sessions"), its other keys (worktree, pinned…) kept unless the
+    thread is now another agent's or another project's."""
     s = load_state()
-    want = {"project": project, "harness": harness, "id": sid, "account": account or "main"}
-    if s.get("sessions", {}).get(name) != want:
+    old = s.get("sessions", {}).get(name) or {}
+    keep = old if old.get("project") == project and old.get("harness") == harness else {}
+    want = {**keep, "project": project, "harness": harness, "id": sid, "account": account or "main", **extra}
+    if old != want:
         s.setdefault("sessions", {})[name] = want
         save_state(s)
 
@@ -1402,6 +1406,10 @@ def forget_thread(name):
     folder = thread_dir(name)
     if folder:
         drop_checkpoints(name, folder)
+    worktree = (load_state().get("sessions", {}).get(name) or {}).get("worktree")
+    if worktree:   # once its agent is gone: the worktree goes if nothing would be lost (tidy_worktree)
+        subprocess.Popen(["sh", "-c", 'sleep 2; exec "$0" worktree-tidy "$1"', BIN, worktree], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     forget_session(name)
     ts = threads()
     t = next((t for t in ts if t["name"] == name), None)
@@ -1438,12 +1446,13 @@ def agent_script(harness, account, prompt_file=None, resume=False, session=None)
     return script
 
 
-def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None):
+def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None, cwd=None, branch=""):
     """A new agent thread in path running the harness: a fresh session, (resume) the latest one of
     that agent in path, or (session) that exact conversation. prompt_file's text, if given, is its
     first message (the file is removed). Quitting the agent leaves a shell in the thread. Any number
     of threads, of any agent, per project: each is its own session named <project>·<n> (name: that
-    one, if it's free). account: the one it runs on (by default the harness's default account)."""
+    one, if it's free). account: the one it runs on (by default the harness's default account). cwd: the
+    folder it runs in when that isn't the project (a worktree thread's own, its branch named)."""
     if not name or agents("has-session", "-t", f"={name}")[0] == 0:
         name = next_name(path)
     drop_checkpoints(name, path)   # an earlier thread's of the same name
@@ -1460,8 +1469,11 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
     cmd = HARNESSES.get(harness, ("", harness))[1]
     how = PROMPT_ARGS.get(harness, '"$p"')
     script = agent_script(harness, account, prompt_file, resume, session)
-    new_session(name, path, "agent", harness, ["sh", "-c", script, "agentmux", prompt_file or ""], account=account)
-    if session:   # its conversation, to reopen after a restart (the others report theirs: agentmux notify)
+    new_session(name, cwd or path, "agent", harness, ["sh", "-c", script, "agentmux", prompt_file or ""],
+                project=path, account=account)
+    if cwd:   # a worktree thread: its folder kept with its conversation, so it reopens there
+        remember_session(name, path, harness, session or "", account, worktree=cwd, branch=branch)
+    elif session:   # its conversation, to reopen after a restart (the others report theirs: agentmux notify)
         remember_session(name, path, harness, session, account)
     if harness == "claude" and (session or resume):
         answer_owner_prompt(name)
@@ -1697,6 +1709,82 @@ def rewind(name, path, commit):
             os.unlink(os.path.join(path, rel))
             gone += 1
     return True, "files rewound" + (f", {gone} new file{'s' * (gone != 1)} removed" if gone else "")
+
+
+# ---- worktree threads: a thread in its own folder and branch (git worktree), beside the project ----
+# The folders are outside the projects folder (~/code: the project list and codesync would take them for
+# projects), one per project and thread number: ~/.local/share/agentmux/worktrees/<repo>-<id>/<n>.
+WORKTREES = f"{os.environ.get('XDG_DATA_HOME', HOME + '/.local/share')}/agentmux{_NS}/worktrees"
+
+
+def new_worktree(project):
+    """(folder to run in, branch, error): a new worktree of the project's repo on a new branch am/<repo>-<n>
+    from its HEAD (named by number: no model names it). The folder is the project's place in it (the project
+    may be a subfolder of the repo)."""
+    import hashlib
+    rc, root = git(project, "rev-parse", "--show-toplevel")
+    if rc != 0:
+        return "", "", "not a git repository"
+    repo = re.sub(r"[^A-Za-z0-9._-]", "-", os.path.basename(root))
+    home = f"{WORKTREES}/{repo}-{hashlib.sha1(root.encode()).hexdigest()[:6]}"
+    n = 1
+    while os.path.exists(f"{home}/{n}") or git(root, "rev-parse", "-q", "--verify", f"refs/heads/am/{repo}-{n}")[0] == 0:
+        n += 1
+    folder, branch = f"{home}/{n}", f"am/{repo}-{n}"
+    os.makedirs(home, exist_ok=True)
+    rc, _ = git(root, "worktree", "add", "-q", "-b", branch, folder, "HEAD", timeout=300)
+    if rc != 0:
+        return "", "", "git worktree add failed"
+    return os.path.normpath(os.path.join(folder, os.path.relpath(project, root))), branch, ""
+
+
+def worktree_root(folder):
+    """(the worktree's top folder, the main checkout's) for a folder inside a worktree."""
+    top = git(folder, "rev-parse", "--show-toplevel")[1]
+    common = git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")[1]
+    return top, os.path.dirname(common) if common else ""
+
+
+def tidy_worktree(folder):
+    """A worktree thread was closed: its worktree and branch go if nothing would be lost (no uncommitted
+    change, the branch merged into the main checkout's HEAD); else both stay. A message saying which."""
+    top, main = worktree_root(folder)
+    if not top or not main or top == main:
+        return ""
+    branch = git(top, "branch", "--show-current")[1]
+    if git(top, "status", "--porcelain")[1]:
+        return f"worktree kept (uncommitted changes): {top}"
+    if branch and git(main, "merge-base", "--is-ancestor", branch, "HEAD")[0] != 0:
+        return f"worktree kept: {branch} isn't merged ({top})"
+    if git(main, "worktree", "remove", top)[0] != 0:
+        return f"worktree kept: git couldn't remove it ({top})"
+    if branch:
+        git(main, "branch", "-d", branch)
+    return f"worktree {branch or top} removed (merged)"
+
+
+def merge_worktree(folder):
+    """The worktree's branch merged into the main checkout's current branch: (ok, message). Only committed
+    work goes; refused while the main checkout has uncommitted changes or a thread works there (its files
+    would change under it); a conflict is undone (merge --abort)."""
+    top, main = worktree_root(folder)
+    if not top or not main or top == main:
+        return False, "not a worktree"
+    branch = git(top, "branch", "--show-current")[1]
+    if git(top, "status", "--porcelain")[1]:
+        return False, "commit the worktree's changes first (Commit…)"
+    if git(main, "status", "--porcelain", "--untracked-files=no")[1]:
+        return False, "the main checkout has uncommitted changes"
+    for t in threads():
+        if runs_agent(t) and state_of(t) == "working" and thread_dir(t["name"]).startswith(main) \
+                and not thread_dir(t["name"]).startswith(WORKTREES):
+            return False, f"thread #{t['name'].rsplit(SEP, 1)[-1]} is working in the main checkout"
+    into = git(main, "branch", "--show-current")[1] or "HEAD"
+    rc, out = git(main, "merge", "--no-edit", branch, env=CKPT_ENV if not git(main, "config", "user.email")[1] else None)
+    if rc != 0:
+        git(main, "merge", "--abort")
+        return False, f"{branch} doesn't merge cleanly into {into}: merge it by hand"
+    return True, f"{branch} merged into {into}"
 
 
 def drop_checkpoints(name, path):
