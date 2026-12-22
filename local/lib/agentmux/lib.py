@@ -1100,6 +1100,126 @@ def thread_model(harness, rec):
     return memoized(("model", path), [path], read)
 
 
+def last_json(path, needle, test=lambda d: True, limit=8 << 20):
+    """The last line of a JSONL file that contains needle (bytes) and passes test, parsed; read back from
+    the end a chunk at a time (at most limit bytes), so a long conversation costs only its tail."""
+    with open(path, "rb") as f:
+        end, rest, read = os.path.getsize(path), b"", 0
+        while end > 0 and read < limit:
+            start = max(0, end - (256 << 10))
+            f.seek(start)
+            chunk = f.read(end - start) + rest
+            read += end - start
+            lines = chunk.split(b"\n")
+            rest = lines.pop(0) if start > 0 else b""   # its start is in the chunk before
+            for line in reversed(lines):
+                if needle in line:
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    if test(d):
+                        return d
+            end = start
+    return None
+
+
+def claude_window(model):
+    """A Claude model's context window: 1M from Opus / Sonnet 4.6 on, 200K before them and for Haiku 4.5
+    (platform.claude.com/docs/en/models/overview, 2026-12-22); 0 if it isn't a Claude model."""
+    m = re.match(r"claude-(?:(\d)-(?:\d-)?[a-z]+|([a-z]+)-(\d+)(?:-(\d+))?)", model or "")
+    if not m:
+        return 0
+    if m[1]:   # claude-3-…: the old naming
+        return 200_000
+    minor = int(m[4]) if m[4] and len(m[4]) <= 2 else 0   # claude-opus-4-20250514: a date, not a minor
+    version = int(m[3]) + minor / 10
+    return 200_000 if version <= 4.5 else 1_000_000
+
+
+def _iso(ts):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0
+
+
+def thread_context(harness, rec):
+    """How full the thread's context is, from its conversation's last answer: {"used": tokens it held,
+    "window": the model's window (0: unknown), "ended": when that answer came (epoch), "ttl": how long the
+    prompt cache keeps it (s)}, or {} when unknown. Read from the agent's own files, again only once they
+    change; nothing is asked of the agent."""
+    if not rec or not rec.get("id"):
+        return {}
+    sid, project = rec["id"], rec.get("project", "")
+    try:
+        if harness == "claude":
+            path = conversation_file(harness, project, sid)
+            def read():
+                d = last_json(path, b'"usage"', lambda d: not d.get("isSidechain")
+                              and isinstance((d.get("message") or {}).get("usage"), dict))
+                if not d:
+                    return {}
+                u, model = d["message"]["usage"], d["message"].get("model", "")
+                made = u.get("cache_creation") or {}
+                # the cache's lifetime: what this answer wrote it with (1 h or 5 min); all read: as before
+                ttl = 3600 if made.get("ephemeral_1h_input_tokens") else 300 if made.get("ephemeral_5m_input_tokens") \
+                    else 3600 if rec.get("ttl") == 3600 else 300
+                used = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens",
+                                                         "cache_creation_input_tokens", "output_tokens"))
+                return {"used": used, "window": claude_window(model), "ended": _iso(d.get("timestamp")), "ttl": ttl}
+        elif harness == "codex":
+            path = conversation_file(harness, project, sid)
+            if not path:
+                return {}
+            def read():
+                d = last_json(path, b'"token_count"', lambda d: ((d.get("payload") or {}).get("info") or {})
+                              .get("last_token_usage"))
+                if not d:
+                    return {}
+                info = d["payload"]["info"]
+                u = info["last_token_usage"]   # its input counts the cached part too
+                return {"used": int(u.get("input_tokens") or 0) + int(u.get("output_tokens") or 0),
+                        "window": int(info.get("model_context_window") or 0), "ended": _iso(d.get("timestamp")),
+                        "ttl": 300}
+        elif harness == "agy":   # each account keeps its own brain/; the logs name no model: no window
+            import glob
+            path = next(iter(glob.glob(f"{HOME}/.gemini/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl")
+                             + glob.glob(f"{ACCOUNTS}/agy/*/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl")), None)
+            if not path:
+                return {}
+            def read():
+                d = last_json(path, b'"input_tokens"')
+                if not d:
+                    return {}
+                used = sum(int(d.get(k) or 0) for k in ("input_tokens", "cache_read_tokens", "output_tokens"))
+                return {"used": used, "window": 0, "ended": _iso(d.get("created_at")), "ttl": 300}
+        elif harness == "opencode":
+            path = f"{HOME}/.local/share/opencode/opencode.db"
+            def read():
+                import sqlite3
+                db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.2)
+                row = db.execute("SELECT data FROM session_message WHERE session_id = ? AND type = 'assistant' "
+                                 "AND json_extract(data, '$.tokens') IS NOT NULL ORDER BY rowid DESC LIMIT 1", (sid,)).fetchone()
+                db.close()
+                d = json.loads(row[0]) if row else {}
+                t = d.get("tokens")
+                if not isinstance(t, dict):
+                    return {}
+                cache = t.get("cache") or {}
+                used = sum(int(x or 0) for x in (t.get("input"), t.get("output"), cache.get("read"), cache.get("write")))
+                created = (d.get("time") or {}).get("created") or 0
+                return {"used": used, "window": claude_window((d.get("model") or {}).get("id", "")),
+                        "ended": created / 1000, "ttl": 300}
+            return memoized(("ctx", sid), [path, path + "-wal"], read)
+        else:
+            return {}
+        return memoized(("ctx", path), [path], read) if path else {}
+    except Exception:   # a busy, odd or newer file is just unknown: never break a redraw
+        return {}
+
+
 CONFIGURED_MODEL = {"claude": f"{HOME}/.claude/settings.json", "agy": f"{HOME}/.gemini/antigravity-cli/settings.json"}
 
 

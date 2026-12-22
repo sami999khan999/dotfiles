@@ -922,6 +922,17 @@ def session_work(sid):
     return n or 0
 
 
+def session_cost(sid):
+    """A session's API-price equivalent so far in dollars (a subscription pays none of it), 0 when no
+    row of it has a known price: agentmux's thread rows and home screen."""
+    if not sid or not os.path.exists(DB):
+        return 0
+    try:
+        return sum(c for c in (cost(r) for r in rows(where="session = ?", args=(sid,))) if c)
+    except sqlite3.Error:
+        return 0
+
+
 def account_label(harness, account):
     """A login's name: a Claude account (its id) as agentmux names it with its plan, "claude 2 (Pro)", on
     whichever PC it was used; another harness's account folder by agentmux's name; "" when unknown."""

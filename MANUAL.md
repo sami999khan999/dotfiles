@@ -1509,6 +1509,16 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   output, as the Tokens panel counts it, `Super + Ctrl + Y`), before the model so a narrow sidebar cuts the
   model's name instead. The home screen's welcome box has the project's: `today 370K · 7 days 2.4M tokens`.
   Read from the usage db, which the agents' hook updates as each turn ends, and again only once it changed.
+- **How full its context is:** `ctx 21%` before the tokens: what the conversation's last answer held,
+  as a share of the model's window (Claude: 1M from Opus / Sonnet 4.6 on, 200K before them; Codex reports its own),
+  amber from 60 %, red with `compact?` from 80 % (time for `/compact` or a new thread). agy's logs name no model,
+  so its count shows as tokens (`ctx 340K`); opencode's shows as a % only on a Claude model. **`❄`** in front means the
+  thread has been idle longer than its prompt cache lasts (Claude: 5 min or 1 h, as that answer wrote it; the others
+  5 min). The next message then reads the whole context again at full price, so a big, cold thread is cheaper
+  compacted or started fresh. The sidebar wakes once, when the cache runs out, to draw it (not a poll). When the
+  sidebar is wide enough the row has the thread's **cost** at API prices (`$2.00`, an equivalent: a plan pays none
+  of it), and the home screen's line the project's (`· ≈$21.86 at API prices`). All of it is read from the agents'
+  own files and the usage db, again only once they change.
 - **Synced with the VS Code kittys.** Every thread is a session on a separate tmux server
   (`tmux -L agents`). The kitty beside a VS Code window starts in one (kitty-pair), and agentmux's
   middle pane attaches to the same one: one agent, two live views, nothing restarted or copied. A

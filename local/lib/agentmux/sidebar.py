@@ -38,6 +38,8 @@ SUB = ("#{S:" + FS.join(["#{session_name}", "#{@project}", "#{@harness}", "#{@ki
 # extra updates): its cgroup is where the thread's CPU is read
 LIMIT_BAR = 6   # columns of a thread's usage bar
 BUSY_CPU = 10   # % of one core: a thread using this much shows it, e.g. "· vitest 180%"
+CTX_WARN, CTX_FULL = 60, 80   # % of its context window: amber, then red with "compact?"
+COLD = "\u2744"   # ❄: idle past its prompt cache's lifetime, the next message reads the whole context at full price
 # needs: a permission prompt or question waits for you; working: the agent is running; done: it
 # finished since you last looked at that thread; idle: waiting for you, already seen; shell: it quit
 STATE_GLYPH = {"needs": ("!", "red"), "error": ("✗", "red"), "working": ("◐", "green"), "done": ("✓", "amber"),
@@ -107,6 +109,7 @@ class Sidebar(App):
         self.cpu = {}         # thread -> (pct, busiest command, (usec, time) of the reading)
         self.tokens = {}, 0   # session id -> work so far; the usage db's mtime they were read at
         self.working = False  # a thread of the shown project is working (its CPU is followed)
+        self.cold_at = None   # when the next shown thread's prompt cache runs out (a timer for its ❄)
         self.ticks = usage.Sampler()   # its per-process ticks name what's busy
         self.ctl, self.buf, self.seen = None, "", None   # seen: the subscription's last value
         self.lost = 0   # reconnects in a row without hearing from the server (the pause grows)
@@ -289,6 +292,7 @@ class Sidebar(App):
                 mine = lib.ordered([t for t in self.threads if t["project"] == project and lib.runs_agent(t)], state)
                 self.cpu = {k: v for k, v in self.cpu.items() if k in {t["name"] for t in mine}}
                 self.working = any(look(t) == "working" for t in mine)
+                self.cold_at, now = None, time.time()
                 for t in mine:
                     st = look(t)
                     glyph, gfg = STATE_GLYPH[st]
@@ -339,9 +343,27 @@ class Sidebar(App):
                             fill = round(used / 100 * LIMIT_BAR)
                             line += [("━" * fill, fg), ("━" * (LIMIT_BAR - fill), "line"),
                                      (f" {used:.0f}%", fg), (f" {limit[0]}", "muted"), (" · ", "line")]
-                        tok = self.thread_tokens(rec)
-                        # its tokens before the model: a narrow sidebar cuts the model's name, already known
-                        detail.append(line + ([(f"{tok} tok", "muted"), (" · ", "line")] if tok else []) + [(model, "sub")])
+                        # how full its context is (its window's %, or the tokens when the window isn't known),
+                        # ❄ once its prompt cache has run out: the next message reads all of it at full price
+                        ctx = lib.thread_context(t["harness"], rec)
+                        if ctx.get("used"):
+                            expires = ctx["ended"] + ctx["ttl"]
+                            cold = st != "working" and ctx["ended"] and now >= expires
+                            if st != "working" and ctx["ended"] and not cold:
+                                self.cold_at = min(self.cold_at or expires, expires)
+                            pct = ctx["used"] * 100 / ctx["window"] if ctx["window"] else None
+                            fg = "muted" if pct is None or pct < CTX_WARN else "amber" if pct < CTX_FULL else "red"
+                            text = f"ctx {pct:.0f}%" if pct is not None else f"ctx {tokenlib.human(ctx['used']) if tokenlib else ctx['used']}"
+                            line += ([(COLD + " ", "accent")] if cold else []) + [(text, fg)] + \
+                                ([(" compact?", "red")] if pct is not None and pct >= CTX_FULL else []) + [(" · ", "line")]
+                        tok, usd = self.thread_tokens(rec)
+                        # its tokens before the model: a narrow sidebar cuts the model's name, already known;
+                        # its API-price equivalent after them, only when it all fits
+                        line += [(f"{tok} tok", "muted"), (" · ", "line")] if tok else []
+                        room = self.width - (PAD + 1) - 1
+                        if usd >= 0.01 and sum(width(x) for x, _ in line) + width(model) + 10 <= room:
+                            line += [(f"${usd:.2f}", "muted"), (" · ", "line")]
+                        detail.append(line + [(model, "sub")])
                     rows.append(Row(title, ("show", t["name"]), glyph, gfg, "text" if cur else "sub",
                                     "#" + t["name"].rsplit(lib.SEP, 1)[-1], bold=cur, detail=detail))
                 if not mine:
@@ -777,21 +799,23 @@ class Sidebar(App):
             i += d
 
     def thread_tokens(self, rec):
-        """A thread's work so far (input + cache writes + output, as the Tokens panel counts it), "" if
-        none: read again only once the usage db changed (the hook writes it as each turn ends)."""
+        """(a thread's work so far (input + cache writes + output, as the Tokens panel counts it), "" if
+        none; its API-price equivalent in $): read again only once the usage db changed (the hook writes it
+        as each turn ends)."""
         if not tokenlib or not rec or not rec.get("id"):
-            return ""
+            return "", 0
         try:
             mtime = os.stat(tokenlib.DB).st_mtime
         except OSError:
-            return ""
+            return "", 0
         cache, at = self.tokens
         if mtime != at:
             cache, at = {}, mtime
             self.tokens = cache, at
         if rec["id"] not in cache:
-            cache[rec["id"]] = tokenlib.session_work(rec["id"])
-        return tokenlib.human(cache[rec["id"]]) if cache[rec["id"]] else ""
+            cache[rec["id"]] = tokenlib.session_work(rec["id"]), tokenlib.session_cost(rec["id"])
+        work, usd = cache[rec["id"]]
+        return (tokenlib.human(work) if work else ""), usd
 
     def thread_cpu(self, t):
         """(% of one core, what's busiest) of a thread since its last reading, at most every 2 s (a
@@ -816,7 +840,9 @@ class Sidebar(App):
         if self.role == "projects":
             return 60
         busy = self.working or any(c[0] >= BUSY_CPU for c in self.cpu.values())
-        return 5 if busy else None
+        # and once when a thread's prompt cache runs out, for its ❄ (a single wake-up, not a poll)
+        cold = max(1, int(self.cold_at - time.time()) + 1) if self.cold_at else None
+        return min(x for x in (5 if busy else None, cold) if x) if busy or cold else None
 
     def on_focus(self):
         if self.focused:

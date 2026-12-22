@@ -167,7 +167,7 @@ class Home(App):
         return lines + bottom
 
     def usage_line(self):
-        """ "today 1.2M · 7 days 8.4M tokens": the project's work as the Tokens panel counts it (Super +
+        """ "today 1.2M · 7 days 8.4M tokens · ≈$12.40 at API prices": the project's work as the Tokens panel counts it (Super +
         Ctrl + Y), read again only when the project or the usage db changed (render runs on every key)."""
         if not tokenlib or not self.project:
             return ""
@@ -181,7 +181,9 @@ class Home(App):
                 rs = tokenlib.rows(since=tokenlib.day_start(6), where="project = ?", args=(name,))
                 today = sum(tokenlib.work(r) for r in rs if r["hour"] * 3600 >= tokenlib.day_start())
                 week = sum(tokenlib.work(r) for r in rs)
-                line = f"today {tokenlib.human(today)} · 7 days {tokenlib.human(week)} tokens" if week else ""
+                usd = sum(c for c in (tokenlib.cost(r) for r in rs) if c)   # API-price equivalent: none paid on a plan
+                line = (f"today {tokenlib.human(today)} · 7 days {tokenlib.human(week)} tokens"
+                        + (f" · ≈${usd:.2f} at API prices" if usd >= 0.01 else "")) if week else ""
             except Exception:   # the db mid-write, or older: no line this time
                 line = ""
             self.usage = (key, line)
