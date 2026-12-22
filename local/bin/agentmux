@@ -5,6 +5,9 @@
 import os, sys
 
 sys.path.insert(0, os.path.expanduser("~/.local/lib/agentmux"))
-import cli
-
-cli.main(sys.argv)
+if sys.argv[1:2] == ["hint"]:   # the message hook: kept light, the agent waits for it (hint.py)
+    import hint
+    hint.main(sys.argv)
+else:
+    import cli
+    cli.main(sys.argv)

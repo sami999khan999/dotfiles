@@ -1750,6 +1750,7 @@ def notify_screen(name, kind):
 # ---- installing the hooks ------------------------------------------------------------------------
 # an absolute path: agy runs hook commands without a shell, so a ~ would never be expanded
 HOOK_CMD = os.path.expanduser("~/.local/bin/agentmux") + " notify --from {}"
+HINT_CMD = os.path.expanduser("~/.local/bin/agentmux") + " hint --from {}"   # subthreads: hint.py
 
 
 def _write_json(path, data):
@@ -1759,12 +1760,12 @@ def _write_json(path, data):
         f.write("\n")
 
 
-def _merge_hook_events(hooks, events, command, extra):
+def _merge_hook_events(hooks, events, command, extra, marker="agentmux notify"):
     """Claude / Codex style {"Event": [{"hooks": [{"type": "command", ...}]}]}: one entry per event that
-    runs command, older agentmux entries replaced, everything else kept."""
+    runs command, older agentmux entries (marker) replaced, everything else kept."""
     for event in events:
         entries = [e for e in hooks.get(event, [])
-                   if not any("agentmux notify" in (h.get("command") or "") for h in e.get("hooks", []))]
+                   if not any(marker in (h.get("command") or "") for h in e.get("hooks", []))]
         entries.append({"hooks": [{"type": "command", "command": command, **extra}]})
         hooks[event] = entries
     return hooks
@@ -1786,6 +1787,9 @@ def install_hooks():
     s["hooks"] = _merge_hook_events(s.get("hooks", {}), ("UserPromptSubmit", "Notification", "Stop", "StopFailure",
                                                          "SubagentStart", "SubagentStop", "SessionStart", "PostToolUse"),
                                     HOOK_CMD.format("claude"), {"async": True, "timeout": 10})
+    # the subthread hint: its own entry, not async (only a waited-for hook's output reaches the agent)
+    s["hooks"] = _merge_hook_events(s["hooks"], ("UserPromptSubmit",), HINT_CMD.format("claude"), {"timeout": 5},
+                                    marker="agentmux hint")
     _write_json(claude, s)
     done.append("Claude Code")
 
@@ -1797,6 +1801,8 @@ def install_hooks():
     c["hooks"] = _merge_hook_events(c.get("hooks", {}), ("UserPromptSubmit", "PreToolUse", "PermissionRequest", "Stop",
                                                          "SubagentStart", "SubagentStop", "SessionStart"),
                                     HOOK_CMD.format("codex"), {"async": True, "timeout": 10})
+    c["hooks"] = _merge_hook_events(c["hooks"], ("UserPromptSubmit",), HINT_CMD.format("codex"), {"timeout": 5},
+                                    marker="agentmux hint")
     _write_json(codex, c)
     # Codex only runs hooks.json with its codex_hooks feature on ([features] in config.toml)
     toml = f"{home}/.codex/config.toml"
@@ -1823,7 +1829,8 @@ def install_hooks():
     # matcher groups: a malformed entry makes it ignore the whole file)
     run = lambda event: [{"type": "command", "command": HOOK_CMD.format("agy") + " " + event, "timeout": 10}]
     g.pop("zzprobe-flat", None)
-    g["agentmux"] = {"enabled": True, "PreInvocation": run("PreInvocation"), "Stop": run("Stop")}
+    hint = [{"type": "command", "command": HINT_CMD.format("agy"), "timeout": 5}]   # prints injectSteps, or nothing
+    g["agentmux"] = {"enabled": True, "PreInvocation": run("PreInvocation") + hint, "Stop": run("Stop")}
     _write_json(agy, g)
     done.append("Antigravity")
 
@@ -2250,6 +2257,7 @@ def main(argv):
         "queue": lambda: queue_cmd(args),
         "mark": lambda: msg(mark(args) or ""),
         "spawn": lambda: spawn_cmd(args),
+        "hint": lambda: __import__("hint").main(argv),
         "tell": lambda: tell_cmd(args),
         "result": lambda: result_cmd(args),
         "report": lambda: reported(lib.report(args[0])),

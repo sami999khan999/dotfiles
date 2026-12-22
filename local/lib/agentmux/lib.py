@@ -450,6 +450,7 @@ OPTIONS = [
     ("notify-error", "Notifications", "When an agent stops on an error", True),
     ("notify-exited", "Notifications", "When an agent quits", True),
     ("resume-on-open", "Projects", "Opening a project resumes its agents' last sessions", True),
+    ("subthread-hint", "Threads", "Tell an agent how to hand a task to another (one line, only on messages naming one)", True),
     ("thread-numbers", "Threads", "Ctrl+1 … Ctrl+9 show the project's 1st … 9th thread (Projects focused: project)", True),
 ]
 
