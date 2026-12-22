@@ -48,6 +48,11 @@
                                rewind a turn's files, Commit…, VS Code
   agentmux queue [thread]      the queue (Ctrl+Alt+J): messages for a thread (the shown one), typed in one at a
                                time as it finishes a turn; queue add <thread> <text>, queue send <thread>
+  agentmux mark pin|settle|snooze|wake [thread]
+                               pin a thread (listed first), settle it (done for now: dimmed, last), snooze it
+                               (30 min, 2 h, tomorrow 9:00: folded away; it wakes early if it needs you)
+  agentmux reopen <conversation id>
+                               an archived (closed) thread's conversation back as a thread
   agentmux checkpoints on|off [dir] | [thread]
                                checkpoints as each turn starts, on / off for a project; or list a thread's
   agentmux settings            the settings panel (Ctrl+Alt+S): shortcuts, notifications, options
@@ -1462,6 +1467,8 @@ def notify(args):
         count_tokens()
     if state == "working":
         start_checkpoint(name)
+        if lib.marks(name).get("settle"):   # a settled thread working again isn't settled any more
+            lib.set_mark(name, settle=None)
     lib.agents("set-option", "-t", f"={name}:", "@agent_state", state)
     if state in ("working", "done", "background"):   # it moved on: "needs your input" / an error is old news
         clear_notices(name)
@@ -1534,6 +1541,47 @@ def send_queued(name):
     if text:
         lib.type_message(name, text)
         poke()
+
+
+def mark(args):
+    """agentmux mark pin|settle|snooze|wake [thread] (the shown one): pin / settle flip; snooze steps through
+    30 min, 2 h, tomorrow 9:00, awake."""
+    what = args[0] if args else ""
+    s = lib.load_state()
+    name = args[1] if len(args) > 1 else s.get("threads", {}).get(s.get("project", ""), "")
+    m = lib.marks(name, s)
+    if not name or what not in ("pin", "settle", "snooze", "wake"):
+        return print(__doc__)
+    if what == "pin":
+        lib.set_mark(name, pin=not m.get("pin"), settle=None)
+        say = "pinned" if not m.get("pin") else "unpinned"
+    elif what == "settle":
+        lib.set_mark(name, settle=not m.get("settle"), pin=None)
+        say = "settled: done for now" if not m.get("settle") else "back in the list"
+    else:
+        step = -1 if what == "wake" or not lib.snooze_until(name, s) else m.get("zstep", -1)
+        step = 3 if what == "wake" else (step + 1) % 4
+        until, words = lib.next_snooze()[step]
+        lib.set_mark(name, snooze=until, zstep=step if until else None)
+        say = f"snoozed for {words} (until {time.strftime('%a %H:%M', time.localtime(until))})" if until else "awake"
+    poke()
+    return say
+
+
+def reopen(sid):
+    """An archived thread's conversation back as a thread (the home screen's Archived): in its project, on
+    its account, in its worktree if it had one and that's still there."""
+    item = lib.unarchive(sid)
+    if not item:
+        return msg("Not in the archive any more")
+    cwd = item.get("worktree")
+    if cwd and not os.path.isdir(cwd):
+        return msg(f"Its worktree is gone ({item.get('branch') or cwd}): the conversation lived there")
+    name = lib.new_thread(item["project"], item["harness"], session=item["id"], account=item.get("account", "main"),
+                          cwd=cwd or None, branch=item.get("branch", ""))
+    lib.wait_started(name, item["harness"])
+    show(name)
+    msg(f"{name} reopened")
 
 
 def diff_panel(args):
@@ -2113,6 +2161,8 @@ def main(argv):
         "checkpoints": lambda: checkpoints_cmd(args),
         "diff": lambda: diff_panel(args),
         "queue": lambda: queue_cmd(args),
+        "mark": lambda: msg(mark(args) or ""),
+        "reopen": lambda: reopen(args[0]),
     }
     if cmd not in actions:
         sys.exit(__doc__)

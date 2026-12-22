@@ -39,6 +39,8 @@ SUB = ("#{S:" + FS.join(["#{session_name}", "#{@project}", "#{@harness}", "#{@ki
 LIMIT_BAR = 6   # columns of a thread's usage bar
 BUSY_CPU = 10   # % of one core: a thread using this much shows it, e.g. "· vitest 180%"
 CTX_WARN, CTX_FULL = 60, 80   # % of its context window: amber, then red with "compact?"
+PIN = "\uf08d"     # a pinned thread's mark, beside its number
+MARK_KEYS = {"p": "pin", "z": "snooze", "s": "settle"}   # on a thread's row in Threads
 COLD = "\u2744"   # ❄: idle past its prompt cache's lifetime, the next message reads the whole context at full price
 # needs: a permission prompt or question waits for you; working: the agent is running; done: it
 # finished since you last looked at that thread; idle: waiting for you, already seen; shell: it quit
@@ -111,6 +113,8 @@ class Sidebar(App):
         self.working = False  # a thread of the shown project is working (its CPU is followed)
         self.cold_at = None   # when the next shown thread's prompt cache runs out (a timer for its ❄)
         self.seen = {}        # opencode thread -> its last state: its turns start on screen (no hooks)
+        self.show_snoozed = False   # the snoozed threads' row opened (Enter on it)
+        self.wake_at = None   # when the next snoozed thread wakes (a timer to unfold it then)
         self.ticks = usage.Sampler()   # its per-process ticks name what's busy
         self.ctl, self.buf, self.seen = None, "", None   # seen: the subscription's last value
         self.lost = 0   # reconnects in a row without hearing from the server (the pause grows)
@@ -307,8 +311,16 @@ class Sidebar(App):
                             subprocess.Popen([AGENTMUX, "queue", "send", t["name"]], start_new_session=True,
                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                         self.seen[t["name"]] = st
+                snoozed, self.wake_at = 0, None
                 for t in mine:
                     st = look(t)
+                    grp = lib.group(t, state)   # 0 pinned, 1, 2 settled, 3 snoozed
+                    until = lib.snooze_until(t["name"], state, t) if grp == 3 else 0
+                    if until:
+                        snoozed += 1
+                        self.wake_at = min(self.wake_at or until, until)
+                        if not self.show_snoozed:
+                            continue
                     glyph, gfg = STATE_GLYPH[st]
                     if st == "working" and t["title"][:1] in lib.WORKING:
                         glyph = t["title"][:1]   # its spinner: it turns while it works
@@ -384,8 +396,17 @@ class Sidebar(App):
                         if usd >= 0.01 and sum(width(x) for x, _ in line) + width(model) + 10 <= room:
                             line += [(f"${usd:.2f}", "muted"), (" · ", "line")]
                         detail.append(line + [(model, "sub")])
-                    rows.append(Row(title, ("show", t["name"]), glyph, gfg, "text" if cur else "sub",
-                                    "#" + t["name"].rsplit(lib.SEP, 1)[-1], bold=cur, detail=detail))
+                    num = "#" + t["name"].rsplit(lib.SEP, 1)[-1]
+                    right = (f"zz {time.strftime('%H:%M', time.localtime(until))} " if until else
+                             PIN + " " if grp == 0 else "") + num
+                    settled = grp == 2 and not cur   # done for now: dimmed, at the bottom
+                    rows.append(Row(title, ("show", t["name"]), glyph, "muted" if settled else gfg,
+                                    "muted" if settled else "text" if cur else "sub", right, bold=cur,
+                                    detail=[[(x, "line" if settled else fg) for x, fg in line] for line in detail]
+                                    if settled else detail))
+                if snoozed:   # folded into one row: Enter (or a click) opens it
+                    rows.append(Row(f"{snoozed} snoozed", ("snoozed",), "▸" if not self.show_snoozed else "▾",
+                                    "muted", "muted", "hide" if self.show_snoozed else "show"))
                 if not mine:
                     rows.append(Row("No threads yet", kind="note"))
                 if self.unshared:
@@ -603,6 +624,8 @@ class Sidebar(App):
             subprocess.Popen([AGENTMUX, "show", action[1]])
         elif kind == "new":
             subprocess.Popen([AGENTMUX, "new-thread"])
+        elif kind == "snoozed":
+            self.show_snoozed = not self.show_snoozed
         elif kind == "adopt":
             _, sock, wid, title, harness = action
             detail = "It restarts in tmux, in the same kitty, with the same conversation."
@@ -676,6 +699,8 @@ class Sidebar(App):
             self.ask_close(sel)
         elif self.role == "agents" and k == "n":
             self.act(("new",))
+        elif self.role == "agents" and k in MARK_KEYS and sel and sel[0] == "show":   # pin / snooze / settle
+            subprocess.Popen([AGENTMUX, "mark", MARK_KEYS[k], sel[1]])
         elif self.role == "agents" and k == "r":
             self.scan_unshared(force=True)
             self.msg = "rescanned"
@@ -860,9 +885,9 @@ class Sidebar(App):
         if self.role == "projects":
             return 60
         busy = self.working or any(c[0] >= BUSY_CPU for c in self.cpu.values())
-        # and once when a thread's prompt cache runs out, for its ❄ (a single wake-up, not a poll)
-        cold = max(1, int(self.cold_at - time.time()) + 1) if self.cold_at else None
-        return min(x for x in (5 if busy else None, cold) if x) if busy or cold else None
+        # and once when a thread's prompt cache runs out (its ❄) or its snooze ends: single wake-ups, not a poll
+        due = [max(1, int(at - time.time()) + 1) for at in (self.cold_at, self.wake_at) if at]
+        return min([5] * busy + due) if busy or due else None
 
     def on_focus(self):
         if self.focused:

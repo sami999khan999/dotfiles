@@ -8,7 +8,7 @@
 #   type  the prompt     ↵  send     ⇧↵ / ^J / ⌥↵  new line     ⇥  change agent     ^U  clear
 #   ↑↓    a thread / an agent (prompt empty), ↵ opens it          click one to open it
 # Sleeps in select() until a key, a resize or SIGUSR1 (agentmux: the project or its threads changed).
-import os, subprocess, sys, tempfile, textwrap
+import os, subprocess, sys, tempfile, textwrap, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
@@ -21,6 +21,13 @@ except ImportError:   # not linked yet (setup/install.sh)
 
 AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 GLYPH = {"working": ("◐", "green"), "idle": ("✳", "accent"), "shell": ("$", "muted")}
+ARCHIVED_SHOWN = 5   # closed threads listed under the rest (lib.archived keeps more)
+
+
+def ago(ts):
+    s = time.time() - ts
+    return "just now" if s < 120 else f"{int(s // 60)}m ago" if s < 3600 else f"{int(s // 3600)}h ago" \
+        if s < 86400 else f"{int(s // 86400)}d ago"
 
 
 def boxed(lines, x, content, border, inner_w):
@@ -55,14 +62,19 @@ class Home(App):
         self.project = lib.load_state().get("project", "")
         self.threads = ([t for t in lib.threads() if t["project"] == self.project and lib.runs_agent(t)]
                         if self.project else [])
+        self.archived = lib.archived(self.project)[:ARCHIVED_SHOWN] if self.project else []
         self.sel = min(self.sel, len(self.rows()) - 1)
 
-    def rows(self):
-        """What the list under the welcome holds: the project's threads, or with none, the installed
-        agents (clicking one starts it)."""
+    def base(self):
+        """The list's first part: the project's threads, or with none, the installed agents."""
         if self.threads:
             return self.threads
         return self.harnesses if self.project else []
+
+    def rows(self):
+        """What the list under the welcome holds: base(), then the project's closed threads (Archived: one
+        reopens on its conversation)."""
+        return self.base() + self.archived
 
     def on_signal(self):
         self.load()
@@ -160,6 +172,24 @@ class Home(App):
                             self.ys[len(lines)] = i
                         lines.append(l)
                     lines.append(Line())
+            # the closed threads, newest first: Enter / a click reopens one on its conversation
+            first = len(self.base())
+            if self.archived and len(lines) + 3 < h - len(bottom):
+                lines.append(Line())
+                lines.append(Line().add(" " * x).add(" Archived ", "muted", bold=True).add("─" * max(col - 11, 0), "line"))
+                for j, a in enumerate(self.archived):
+                    if len(lines) + 1 >= h - len(bottom):
+                        break
+                    i = first + j
+                    sel = i == self.sel
+                    row = Line("overlay" if sel else None).add("  ").add("\u21ba", "accent" if sel else "muted").add("  ")
+                    row.add(fit(a.get("title") or lib.HARNESSES.get(a["harness"], (a["harness"],))[0], col - 30),
+                            "text" if sel else "muted")
+                    row.right(f"{a['harness']} · closed {ago(a.get('closed', 0))}", "muted", col)
+                    l = Line().add(" " * x)
+                    l.parts += row.parts
+                    self.ys[len(lines)] = i
+                    lines.append(l)
         while len(lines) < h - len(bottom):
             lines.append(Line())
         top = len(lines)
@@ -191,6 +221,10 @@ class Home(App):
 
     # ---- acting ----
     def submit(self):
+        if self.sel >= len(self.base()):   # an archived thread: back on its conversation
+            subprocess.Popen([AGENTMUX, "reopen", self.archived[self.sel - len(self.base())]["id"]])
+            self.sel = -1
+            return
         if self.sel >= 0 and self.threads:
             subprocess.Popen([AGENTMUX, "show", self.threads[self.sel]["name"]])
             return

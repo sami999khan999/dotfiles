@@ -1567,7 +1567,7 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   threads that should be running but aren't. A thread without a known conversation (one that hadn't
   heard from its agent yet) continues the latest session of its agent there instead (`--continue`,
   `codex resume --last`). Closing a thread yourself (`x`, `×`, `Ctrl+Alt+X`) or quitting its agent forgets
-  it; closing the project doesn't (reopen it and its threads come back). A project with nothing
+  it (closed, it goes to the archive: see Archive below); closing the project doesn't (reopen it and its threads come back). A project with nothing
   remembered (a new one) starts nothing: the home screen asks which agent, with the keyboard on its
   prompt. `+ thread` starts fresh. Skipped for an agent whose conversation already runs straight in
   the project's VS Code kitty. Settings → Projects switches it all off.
@@ -1672,6 +1672,15 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   thread stays *working* ("· 2 agents") while its subagents or background agents run, even after its
   own turn ended, and notifies *done* when the last one finishes (SubagentStart / SubagentStop hooks,
   Claude's `◯ <agent> <task>` rows on screen, agy's `fullyIdle`).
+- **Pin, snooze, settle** (keys on a thread's row in Threads; `agentmux mark pin|snooze|settle|wake [thread]`):
+  `p` **pins** it (listed first, `` beside its number). `z` **snoozes** it: 30 min, again 2 h, again tomorrow 9:00,
+  again awake. A snoozed thread folds into one `▸ 2 snoozed` row (Enter opens it, each with `zz 14:30`) and keeps
+  working. It comes back by itself when its time is up (the sidebar wakes once then, not a poll) or sooner when it
+  needs you or fails. `s` **settles** it: done for now, dimmed at the bottom, until its next turn. The order is also
+  the one `Ctrl+Tab` and `Ctrl+1…9` go by. Kept in `state.json` (`marks`).
+- **Archive:** a thread you close keeps its conversation in the archive (the last 40). The home screen lists the
+  project's latest five under **Archived** (`↺ title · claude · closed 2h ago`), and Enter or a click reopens one on its
+  conversation, on its account, in its worktree if it had one and that's still there (`agentmux reopen <id>`).
 - **Queue (`Ctrl+Alt+J`):** write the shown thread's next message while it works. Enter queues it, and it's typed in
   once the thread finishes its turn (pasted, then Enter, as you would). An idle thread gets it at once. Queue
   several: one goes in per finished turn, oldest first, never while the thread asks you something or after an
@@ -1750,7 +1759,7 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   `Ctrl+Alt+D` split terminal, `Ctrl+Alt+↑↓` previous / next terminal, `Ctrl+Alt+W` close terminal, `Ctrl+Alt+X` close, `Ctrl+Alt+1/2/3` panels, `Ctrl+Alt+Z` maximize, `Ctrl+Alt+←→`
   resize, `Ctrl+Alt+S` settings, `Ctrl+Alt+R` reload (configs read again, every pane restarted; agents
   and shells keep running), `Ctrl+Alt+Q` quit, `Ctrl+Alt+?` this list. In the sidebars: `↑↓`, Enter or a click, the
-  wheel; long lists scroll with the selection (`↑ more` / `↓ more`); Agents: `n` new, `a` adopt, `r` rescan.
+  wheel; long lists scroll with the selection (`↑ more` / `↓ more`); Agents: `n` new, `a` adopt, `r` rescan, `p` pin, `z` snooze, `s` settle.
 - **Closing the window only detaches:** the agents keep working (and notifying), the terminals keep
   running, and `Super + A` comes back to it as it was. **`Ctrl+Alt+Q` really quits:** a popup asks
   first (`↵` quit, `Esc` cancel), saying what's still running (agents at work or waiting on you, terminals running a

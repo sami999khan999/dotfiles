@@ -234,10 +234,59 @@ def threads():
 
 
 def ordered(ts, state=None):
-    """Threads in the Threads list's order: the ones moved by hand (state "thread_order", Shift+↑↓ or a
-    drag in the sidebar) in their places, the rest after them, oldest first (a new one goes last)."""
-    at = {n: i for i, n in enumerate((state or load_state()).get("thread_order", []))}
-    return sorted(ts, key=lambda t: (at.get(t["name"], len(at)), t["created"]))
+    """Threads in the Threads list's order: pinned ones first, settled ones then snoozed ones last (group());
+    within each, the ones moved by hand (state "thread_order", Shift+↑↓ or a drag in the sidebar) in their
+    places, the rest after them, oldest first (a new one goes last)."""
+    state = state or load_state()
+    at = {n: i for i, n in enumerate(state.get("thread_order", []))}
+    return sorted(ts, key=lambda t: (group(t, state), at.get(t["name"], len(at)), t["created"]))
+
+
+# ---- marks: pinned, snoozed, settled (state "marks": thread -> {"pin": 1, "snooze": until, "settle": 1}) ----
+# Pinned threads list first; settled ones (done for now) at the bottom, dimmed, until their next turn;
+# snoozed ones fold into one row until their time comes, or sooner when they need you or fail.
+def marks(name, state=None):
+    return dict((state or load_state()).get("marks", {}).get(name) or {})
+
+
+def set_mark(name, **changes):
+    """Set (a value) or clear (None / False / 0) a thread's marks."""
+    def change(s):
+        all_ = s.setdefault("marks", {})
+        m = {**(all_.get(name) or {}), **changes}
+        m = {k: v for k, v in m.items() if v}
+        if m:
+            all_[name] = m
+        else:
+            all_.pop(name, None)
+    edit_state(change)
+
+
+def snooze_until(name, state=None, t=None):
+    """When the thread's snooze ends (0: not snoozed): past, or it asks you something / failed, it's awake."""
+    until = marks(name, state).get("snooze", 0)
+    if until <= time.time() or (t and state_of(t) in ("needs", "error")):
+        return 0
+    return until
+
+
+def group(t, state):
+    """0 pinned, 1 the rest, 2 settled, 3 snoozed (an awake one as it was)."""
+    m = (state.get("marks", {}) or {}).get(t["name"]) or {}
+    if not m:
+        return 1
+    if snooze_until(t["name"], state, t):
+        return 3
+    return 0 if m.get("pin") else 2 if m.get("settle") else 1
+
+
+def next_snooze(now=None):
+    """The next snooze length after the one set (none → 30 min → 2 h → tomorrow 9:00 → none): (until, words)."""
+    import datetime
+    now = now or time.time()
+    morning = datetime.datetime.combine(datetime.date.fromtimestamp(now) + datetime.timedelta(days=1),
+                                        datetime.time(9)).timestamp()
+    return [(now + 1800, "30 min"), (now + 7200, "2 h"), (morning, "tomorrow 9:00"), (0, "")]
 
 
 def move_item(key, among, item, to, keep=None):
@@ -1423,6 +1472,9 @@ def forget_thread(name):
         drop_checkpoints(name, folder)
     if queued(name):   # what was queued for it goes with it
         set_queue(name, [])
+    if marks(name):
+        set_mark(name, pin=None, snooze=None, settle=None, zstep=None)
+    archive(name)
     worktree = (load_state().get("sessions", {}).get(name) or {}).get("worktree")
     if worktree:   # once its agent is gone: the worktree goes if nothing would be lost (tidy_worktree)
         subprocess.Popen(["sh", "-c", 'sleep 2; exec "$0" worktree-tidy "$1"', BIN, worktree], start_new_session=True,
@@ -1672,6 +1724,41 @@ def checkpoint(name, path):
     for old_n, _, _ in have[:max(0, len(have) + 1 - CKPT_KEEP)]:
         git(path, "update-ref", "-d", f"{ckpt_base(name)}{old_n:05d}")
     return n
+
+
+# ---- the archive: closed threads whose conversation can be reopened (state "archived", newest first) ----
+ARCHIVE_KEEP = 40
+
+
+def archive(name):
+    """A thread being closed on purpose: its conversation kept in the archive (the home screen's Archived,
+    `agentmux reopen`), if the agent told agentmux which one it was."""
+    rec = load_state().get("sessions", {}).get(name) or {}
+    if not rec.get("id") or not rec.get("harness"):
+        return
+    t = next((t for t in threads() if t["name"] == name), None)
+    item = {k: rec[k] for k in ("project", "harness", "id", "account", "worktree", "branch") if rec.get(k)}
+    item.update(title=clean_title(t["title"]) if t else "", closed=int(time.time()))
+
+    def add(s):
+        old = [a for a in s.get("archived", []) if a.get("id") != item["id"]]
+        s["archived"] = ([item] + old)[:ARCHIVE_KEEP]
+    edit_state(add)
+
+
+def archived(project, state=None):
+    return [a for a in (state or load_state()).get("archived", []) if a.get("project") == project]
+
+
+def unarchive(sid):
+    """The archived conversation sid, taken out of the archive (None: not there)."""
+    def take(s):
+        items = s.get("archived", [])
+        hit = next((a for a in items if a.get("id") == sid), None)
+        if hit:
+            s["archived"] = [a for a in items if a is not hit]
+        return hit
+    return edit_state(take)
 
 
 def thread_dir(name):
