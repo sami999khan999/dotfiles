@@ -283,6 +283,57 @@ class Harness(Picker):
         self.done("new-thread", harness, *(["--worktree"] if self.worktree and self.worktree.get_active() else []))
 
 
+# ---- Go to a thread: any project's, by typing part of its name ----------------------------------
+SWITCH_WORD = {"needs": ("!", "red", "needs you"), "error": ("\u2717", "red", "failed"), "done": ("\u2713", "amber", "finished"),
+               "working": ("\u25d0", "green", "working"), "idle": ("\u2733", "accent", "waiting"),
+               "shell": ("$", "dim", "agent exited")}
+
+
+class Switch(Picker):
+    """Ctrl+Alt+Space: every project's threads, the shown project's first; typing matches a thread's name
+    (yours, else its agent's title) and its project. Enter shows it, switching project if need be."""
+    title, subtitle = "Go to thread", "every project"
+    icon = "\U000f06a9"
+    placeholder = "a thread's name or its project"
+    hints = [("Enter", "go"), ("\u2191\u2193", "move"), ("Esc", "cancel")]
+
+    def __init__(self):
+        super().__init__()
+        s = lib.read_state()
+        here, shown = s.get("project", ""), s.get("threads", {}).get(s.get("project", ""))
+        finished, names = set(s.get("finished", [])), s.get("names", {})
+        self.threads = []
+        for t in lib.threads():
+            if not lib.runs_agent(t) or t["name"] == shown:
+                continue
+            st = lib.state_of(t)
+            st = "done" if st == "idle" and t["name"] in finished else st
+            title = names.get(t["name"]) or lib.clean_title(t["title"]) or \
+                lib.HARNESSES.get(t["harness"], (t["harness"] or "shell",))[0]
+            where = f"{lib.project_name(t['project'])} #{t['name'].rsplit(lib.SEP, 1)[-1]}"
+            self.threads.append((t["project"] != here, t["name"], st, title, where))
+        self.threads.sort(key=lambda x: x[0])   # stable: each project's own order kept
+
+    def rows(self, q):
+        found = []
+        for i, (_, name, st, title, where) in enumerate(self.threads):
+            m = fuzzy(q, title, where) if q else (0, set(), set())
+            if m:
+                found.append((-m[0], i, name, st, title, where, m[1], m[2]))
+        found.sort(key=lambda f: f[:2])
+        if not found:
+            yield None, label("No thread matches." if self.threads else "No other threads open.", "dim"), False
+        for _, _, name, st, title, where, th, wh in found:
+            glyph, fg, word = SWITCH_WORD.get(st, SWITCH_WORD["idle"])
+            text = box(True, 2, label(marked(title, th, HIT), "bold", markup=True),
+                       label(marked(where, wh, HIT) + f" · {word}", "setting-sub", markup=True))
+            text.set_hexpand(True)
+            yield name, box(False, 12, label(glyph, fg, "pick-glyph"), text), True
+
+    def choose(self, name):
+        self.done("show", name)
+
+
 # ---- Accounts: usage, the default, which login a thread runs on ----------------------------------
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")   # not strftime's: it follows the locale (সোম)
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -1153,6 +1204,8 @@ def main():
         run(Quit(sys.argv[2:]), "panels.quitagentmux", (560, 300))
     elif kind == "queue":
         run(Queue(sys.argv[2]), "panels.agentqueue", (620, 380))
+    elif kind == "switch":
+        run(Switch(), "panels.agentswitch", (620, 520))
     elif kind == "rename":
         run(Rename(sys.argv[2]), "panels.agentrename", (560, 200))
     else:

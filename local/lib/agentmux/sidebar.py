@@ -12,7 +12,8 @@
 # keys   ↑↓ / j k  move     ↵ / click  open     x or the selected row's ×: close it (asks under the
 #        row: y / ↵ / the red button closes, n / Esc / a click elsewhere cancels)
 #        projects: o open project     threads: n new · ↵ on a ⚠ row adopts it · r rescan the VS Code kittys
-#                 p pin · z snooze · s settle · e name it · R restart an agent that quit
+#                 p pin · z snooze · s settle · e name it · R restart an agent that quit · y copy its last
+#                 answer · X close the settled and finished threads (asks)
 #        c or the header's ‹: collapse to a strip of the rows' icons (› or c again: back to its width)
 #        Shift+↑↓ / K J, Alt+Shift+↑↓ (agentmux move) or a drag: move the project / thread up or down the list (the order is kept:
 #        state "order" / "thread_order")
@@ -115,6 +116,7 @@ class Sidebar(App):
         self.working = False  # a thread of the shown project is working (its CPU is followed)
         self.cold_at = None   # when the next shown thread's prompt cache runs out (a timer for its ❄)
         self.seen = {}        # opencode thread -> its last state: its turns start on screen (no hooks)
+        self.turn_at = {}     # thread -> when its current turn started (seen here; unknown after a reload)
         self.show_snoozed = False   # the snoozed threads' row opened (Enter on it)
         self.wake_at = None   # when the next snoozed thread wakes (a timer to unfold it then)
         self.ticks = usage.Sampler()   # its per-process ticks name what's busy
@@ -202,6 +204,8 @@ class Sidebar(App):
                 if tell and harness.get(n) not in lib.HOOK_DONE:
                     subprocess.Popen([AGENTMUX, "notify-screen", n, "done"], start_new_session=True)
         working = [n for n, st in now.items() if st == "working"]
+        self.turn_at = {n: self.turn_at.get(n) or (time.time() if self.last_state and was(n) != "working" else None)
+                        for n in working}
         if working:   # a new turn: done / error marks and their notices start over
             for key in ("finished", "told_done", "errored"):
                 lib.mark_finished(working, False, key=key)
@@ -348,6 +352,9 @@ class Sidebar(App):
                     # has been up (its activity time says nothing: an idle agent's screen still redraws),
                     # other views of it. Line 3: the model and how far its account is into its limit
                     what = (STATE_WORD[st], STATE_GLYPH[st][1])
+                    took = ago(self.turn_at.get(t["name"]) or 0) if st == "working" else "now"
+                    if took != "now":   # how long this turn has run (a minute in: shown from then)
+                        what = (f"{STATE_WORD[st]} {took}", STATE_GLYPH[st][1])
                     short = SHORT.get(t["harness"], t["harness"] or "shell")
                     # which agent, unless the title already says it: once the agent names the thread
                     # after the task nothing else would
@@ -733,6 +740,10 @@ class Sidebar(App):
             subprocess.Popen([AGENTMUX, "rename", sel[1]])
         elif self.role == "agents" and k == "R" and sel and sel[0] == "show":   # its agent quit: again
             subprocess.Popen([AGENTMUX, "restart", sel[1]])
+        elif self.role == "agents" and k == "y" and sel and sel[0] == "show":   # its last answer, copied
+            subprocess.Popen([AGENTMUX, "copy-reply", sel[1]])
+        elif self.role == "agents" and k == "X":   # the settled and finished ones, all at once (asks)
+            subprocess.Popen([AGENTMUX, "close-done"])
         elif self.role == "agents" and k == "r":
             self.scan_unshared(force=True)
             self.msg = "rescanned"

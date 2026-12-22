@@ -50,6 +50,8 @@
                                time as it finishes a turn; queue add <thread> <text>, queue send <thread>
   agentmux attention [--raise]  the next thread that needs you, failed or finished, in any project (Ctrl+Alt+U)
   agentmux restart [thread]    an agent that quit, again on its last conversation
+  agentmux copy-reply [thread] its agent's last answer to the clipboard
+  agentmux close-done          close the project's settled and finished threads (asks first)
   agentmux rename [thread] [name]
                                the thread's own name (none: the naming popup; empty: the agent's title again)
   agentmux spawn <claude|codex|agy|opencode> <prompt file | -> [--worktree]
@@ -373,6 +375,13 @@ def show(name, fresh=False):
     main = pane("main")
     if main is None:
         return
+    st = lib.load_state()
+    if t["project"] != st.get("project") and t["project"] in st.get("projects", []):
+        # another project's thread (Ctrl+Alt+U, the switcher): that project as a whole, its terminals too
+        lib.update_state(threads={**st.get("threads", {}), t["project"]: name})
+        switch_project(t["project"])
+        if lib.load_state().get("threads", {}).get(t["project"]) == name:
+            return
     if fresh or not swap_client("main", name):
         lib.app("respawn-pane", "-k", "-t", main, nested(name))
     lib.app("set-option", "-p", "-t", main, "@label", f"{t['harness'] or 'shell'} · {name}")
@@ -1442,7 +1451,21 @@ def notice(name, kind, note=""):
     summary, title = notify_text(name)
     if not summary:
         return
+    if kind == "done":
+        sub = lib.read_state().get("subthreads", {}).get(name) or {}
+        if sub.get("report") or sub.get("reported", 0) > time.time() - 30:
+            return   # a subthread's finished task goes to the thread that asked for it, not to you
+        if not lib.option("notify-done-quick"):   # only turns that took a while (when it's known)
+            at = lib.agents("display-message", "-p", "-t", f"={name}:", "#{@turn_at}")[1]
+            if at.isdigit() and time.time() - int(at) < 60:
+                return
     tail = f" · {title}" if title else ""
+    if kind == "done":
+        try:   # what it said, so you can tell whether to look now
+            said = lib.reply_snippet(name)
+        except Exception:
+            said = ""
+        tail += f"\n{said}" if said else ""
     body = {"needs": (note or "Needs your input") + tail, "done": "Finished" + tail,
             "error": (note or "Stopped with an error") + tail, "exited": "Agent exited" + tail}[kind]
     send_notification(name, summary, body, urgent=kind in ("needs", "error"))
@@ -1490,6 +1513,8 @@ def notify(args):
         count_tokens()
     if state == "working":
         start_checkpoint(name)
+        if lib.agents("display-message", "-p", "-t", f"={name}:", "#{@agent_state}")[1] != "working":
+            lib.agents("set-option", "-t", f"={name}:", "@turn_at", str(int(time.time())))   # its turn's start
         if lib.marks(name).get("settle"):   # a settled thread working again isn't settled any more
             lib.set_mark(name, settle=None)
     lib.agents("set-option", "-t", f"={name}:", "@agent_state", state)
@@ -1719,6 +1744,55 @@ def rename(args):
         return popup("rename", name)
     lib.set_thread_name(name, " ".join(args[1:]))
     poke()
+
+
+def copy_reply(args):
+    """agentmux copy-reply [thread] (the shown one): its agent's last answer to the clipboard (y in Threads)."""
+    s = lib.read_state()
+    name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
+    rec = s.get("sessions", {}).get(name)
+    text = lib.last_reply(rec.get("harness", ""), rec) if rec else ""
+    if not text:
+        return msg("No answer of its agent's found to copy")
+    subprocess.run(["wl-copy"], input=text, text=True)
+    msg(f"Copied its last answer ({len(text.split())} words)")
+
+
+def tidy_candidates(project):
+    """The project's threads that are done with: settled, or idle and finished. Never one that works,
+    needs you, is pinned or still owes a reply."""
+    s = lib.read_state()
+    finished, subs = set(s.get("finished", [])), s.get("subthreads", {})
+    out = []
+    for t in lib.threads():
+        if t["project"] != project or not lib.runs_agent(t) or lib.state_of(t) != "idle":
+            continue
+        m = lib.marks(t["name"], s)
+        if m.get("pin") or (subs.get(t["name"]) or {}).get("report"):
+            continue
+        if m.get("settle") or t["name"] in finished:
+            out.append(t["name"])
+    return out
+
+
+def close_done(args):
+    """agentmux close-done [--yes]: close the shown project's settled and finished threads at once (X in
+    Threads; asks first). Each goes to the archive, as a closed thread does: reopen it from home."""
+    project = lib.read_state().get("project", "")
+    names = tidy_candidates(project)
+    if not names:
+        return msg("No settled or finished threads to close")
+    if "--yes" not in args:
+        n = len(names)
+        lib.app("confirm-before", "-p", f"Close {n} settled / finished thread{'s' * (n != 1)}? They go to the archive. (y/n)",
+                f"run-shell -b {shlex.quote(f'{SELF} close-done --yes')}")
+        return
+    for name in names:
+        lib.forget_thread(name)
+        clear_notices(name)
+        lib.agents("kill-session", "-t", f"={name}")
+    switch_project(project)
+    msg(f"Closed {len(names)} thread{'s' * (len(names) != 1)}: in the archive on the home screen")
 
 
 def mark(args):
@@ -2349,7 +2423,10 @@ def main(argv):
         "mark": lambda: msg(mark(args) or ""),
         "spawn": lambda: spawn_cmd(args),
         "attention": lambda: attention(args),
-        "redraw": poke,   # a popup changed what the views show (a thread's name)
+        "redraw": poke,
+        "copy-reply": lambda: copy_reply(args),
+        "switch": lambda: popup("switch"),
+        "close-done": lambda: close_done(args),   # a popup changed what the views show (a thread's name)
         "restart": lambda: restart(args),
         "rename": lambda: rename(args),
         "hint": lambda: __import__("hint").main(argv),

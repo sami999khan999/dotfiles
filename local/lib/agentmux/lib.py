@@ -457,6 +457,7 @@ ACTIONS = [
     ("diff", "Changes: what the thread changed, per turn (rewind, commit)", "diff", "C-M-g"),
     ("queue", "Queue a message for the thread: typed in when its turn ends", "queue", "C-M-j"),
     ("attention", "Next thread that needs you, failed or finished (any project)", "attention", "C-M-u"),
+    ("switch", "Go to any thread: type part of its name or project (every project)", "switch", "C-M-Space"),
     ("new-terminal", "New terminal", "term", "C-M-t"),
     ("split-terminal", "Split terminal", "split-term", "C-M-d"),
     ("next-thread", "Next thread (Projects focused: next project)", "next-thread 1", "C-Tab"),
@@ -487,6 +488,7 @@ OPTIONS = [
     ("notify-done", "Notifications", "When an agent finishes", True),
     ("notify-error", "Notifications", "When an agent stops on an error", True),
     ("notify-exited", "Notifications", "When an agent quits", True),
+    ("notify-done-quick", "Notifications", "Also when a turn took under a minute (off: only longer ones)", True),
     ("resume-on-open", "Projects", "Opening a project resumes its agents' last sessions", True),
     ("subthread-hint", "Threads", "Tell an agent how to hand a task to another (one line, only on messages naming one)", True),
     ("thread-numbers", "Threads", "Ctrl+1 … Ctrl+9 show the project's 1st … 9th thread (Projects focused: project)", True),
@@ -1543,6 +1545,14 @@ def set_thread_name(name, text):
     edit_state(change)
 
 
+def reply_snippet(name, size=160):
+    """The start of thread name's last answer, on one line, for a notification ("" if unknown)."""
+    rec = read_state().get("sessions", {}).get(name)
+    text = last_reply((rec or {}).get("harness", ""), rec) if rec else ""
+    text = re.sub(r"[*_`#>]+", "", " ".join(text.split()))
+    return text if len(text) <= size else text[:size].rsplit(" ", 1)[0] + "…"
+
+
 def thread_title(t, state=None):
     """What a thread is called: the name you gave it, else its agent's title ("" if neither)."""
     return ((state or read_state()).get("names", {}).get(t["name"]) or clean_title(t.get("title", "")))
@@ -2166,6 +2176,7 @@ def report(child, error=""):
         if not r or not r.get("report"):
             return None
         r["report"] = False
+        r["reported"] = time.time()   # its "Finished" notification is left out: the parent got the reply
         return r["parent"]
     parent = edit_state(take)
     if not parent:
@@ -2308,9 +2319,10 @@ def bar_update(rows):
     except OSError:
         pass
     os.makedirs(RUN, exist_ok=True)
-    with open(BAR + ".tmp", "w") as f:   # runtime folder, not a dotfiles link: swapped in whole
+    tmp = f"{BAR}.{os.getpid()}"   # each its own: both sidebars may write at the same moment
+    with open(tmp, "w") as f:      # runtime folder, not a dotfiles link: swapped in whole
         f.write(text)
-    os.replace(BAR + ".tmp", BAR)
+    os.replace(tmp, BAR)
     if not NS:   # a sandbox has no bar of its own
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hypr"))
         try:
