@@ -13,10 +13,36 @@ import contextlib, copy, fcntl, json, os, re, shlex, shutil, subprocess, time
 HOME = os.path.expanduser("~")
 HOSTNAME = os.uname().nodename   # socket.gethostname(), without importing socket
 CONF = f"{HOME}/.config/agentmux"
-RUN = f"{os.environ.get('XDG_RUNTIME_DIR', '/tmp')}/agentmux"
-STATE = f"{os.environ.get('XDG_STATE_HOME', HOME + '/.local/state')}/agentmux/state.json"
-AGENTS = ["tmux", "-L", "agents", "-f", f"{CONF}/agents.conf"]
-APP = ["tmux", "-L", "agentmux", "-f", f"{CONF}/app.conf"]
+# AGENTMUX_NS=<name>: a sandbox beside the real agentmux, for working on agentmux while agents run in
+# it: its own tmux servers (agents-<name>, agentmux-<name>), state, runtime and cache folders, tmux
+# configs that call the launcher in AGENTMUX_BIN (not ~/.local/bin/agentmux, the live code), and no
+# notifications or VS Code kittys. Unset (always, outside development): the real one, as before.
+NS = re.sub(r"[^a-z0-9]", "", os.environ.get("AGENTMUX_NS", "").lower())
+_NS = f"-{NS}" if NS else ""
+BIN = (NS and os.environ.get("AGENTMUX_BIN")) or f"{HOME}/.local/bin/agentmux"
+RUN = f"{os.environ.get('XDG_RUNTIME_DIR', '/tmp')}/agentmux{_NS}"
+STATE = f"{os.environ.get('XDG_STATE_HOME', HOME + '/.local/state')}/agentmux{_NS}/state.json"
+CACHE = f"{os.environ.get('XDG_CACHE_HOME', HOME + '/.cache')}/agentmux{_NS}"
+SOCK_AGENTS, SOCK_APP = f"agents{_NS}", f"agentmux{_NS}"
+
+
+def _tmux_conf():
+    """Where the two tmux configs are read from: config/agentmux, or in a sandbox a copy of the
+    AGENTMUX_CONF folder's (the worktree's) whose commands run AGENTMUX_BIN."""
+    if not NS:
+        return CONF
+    src, out = os.environ.get("AGENTMUX_CONF", CONF), f"{RUN}/conf"
+    os.makedirs(out, exist_ok=True)
+    for name in ("app.conf", "agents.conf"):
+        text = open(f"{src}/{name}").read().replace("~/.local/bin/agentmux", BIN)
+        with open(f"{out}/{name}", "w") as f:
+            f.write(text)
+    return out
+
+
+TMUX_CONF = _tmux_conf()
+AGENTS = ["tmux", "-L", SOCK_AGENTS, "-f", f"{TMUX_CONF}/agents.conf"]
+APP = ["tmux", "-L", SOCK_APP, "-f", f"{TMUX_CONF}/app.conf"]
 SEP = "·"              # session names: "<project>·<n>", "<project>·terms" (tmux forbids . and :)
 WATCH = "_watch"       # hidden session the sidebars' control-mode clients sit on
 WORKING = "◐◓◑◒⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"   # spinner glyphs harnesses put in their title while busy
@@ -841,7 +867,7 @@ def agy_window_name(name):
 def window_span(name):
     """A window's span ("5-hour", "weekly"…), whatever group it's of (agy's "Gemini · weekly")."""
     return name.rpartition(" · ")[2]
-USAGE_CACHE = f"{os.environ.get('XDG_CACHE_HOME', HOME + '/.cache')}/agentmux/usage.json"
+USAGE_CACHE = f"{CACHE}/usage.json"
 
 
 def window_name(seconds):
@@ -1181,7 +1207,7 @@ def answer_owner_prompt(name):
     """Claude asks before going on with a conversation another account started (an account switch,
     or a thread reopened on another default): "Copy to <account> and continue" is picked for it, by
     agentmux owner-copy, which watches the thread's first seconds only."""
-    subprocess.Popen([os.path.expanduser("~/.local/bin/agentmux"), "owner-copy", name], start_new_session=True,
+    subprocess.Popen([BIN, "owner-copy", name], start_new_session=True,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -1472,8 +1498,11 @@ KRUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 
 
 def pair_kittys():
-    """[(socket, folder)] of the kittys beside VS Code windows that are still running."""
+    """[(socket, folder)] of the kittys beside VS Code windows that are still running (none to a
+    sandbox: they show the real agentmux's threads)."""
     out = []
+    if NS:
+        return out
     for sock in sorted(os.listdir(KRUN)):
         if not sock.startswith("kitty-pair-") or "." in sock:
             continue

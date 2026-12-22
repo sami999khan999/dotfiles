@@ -13,13 +13,13 @@ import os, subprocess, sys, tempfile, textwrap
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
 from term import PAD, App, Line, entry, fit, header, rule, width
-sys.path.insert(0, os.path.expanduser("~/.local/lib/tokens"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tokens"))
 try:
     import tokenlib   # the project's tokens today / this week, from the usage db (tokens)
 except ImportError:   # not linked yet (setup/install.sh)
     tokenlib = None
 
-AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
+AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 GLYPH = {"working": ("◐", "green"), "idle": ("✳", "accent"), "shell": ("$", "muted")}
 
 

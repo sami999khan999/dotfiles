@@ -19,16 +19,16 @@ import os, subprocess, sys, textwrap, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
-sys.path.insert(0, os.path.expanduser("~/.local/lib/panels"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "panels"))
 import usage   # a thread's CPU, from its pane's cgroup (each tmux pane is one): file reads only
 from term import CLOSE, PAD, App, Line, fit, header, is_close, is_fold, rule, width
-sys.path.insert(0, os.path.expanduser("~/.local/lib/tokens"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tokens"))
 try:
     import tokenlib   # a thread's tokens so far, from the usage db its hook keeps (tokens)
 except ImportError:   # not linked yet (setup/install.sh): no count
     tokenlib = None
 
-AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
+AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 FS, RS = "\x1f", "\x1e"   # field / record separators inside the subscription value
 SUB = ("#{S:" + FS.join(["#{session_name}", "#{@project}", "#{@harness}", "#{@kind}", "#{pane_title}",
                          "#{session_attached}", "#{pane_current_command}", "#{session_created}",

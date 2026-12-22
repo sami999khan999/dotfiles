@@ -85,17 +85,18 @@ both places. See local/lib/agentmux/lib.py.
 """
 import json, os, re, shlex, subprocess, sys, time   # hashlib, shutil, socket: where used (a hook starts this per tool call)
 
-sys.path.insert(0, os.path.expanduser("~/.local/lib/agentmux"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
-sys.path.insert(0, os.path.expanduser("~/.local/lib/theme"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "theme"))
 try:   # the colour theme (local/bin/theme): colours here are Tokyo Night's, recolored to the active theme's
     from themelib import recolor
 except ImportError:
     def recolor(text, tid=None):
         return text
 
-HERE = os.path.expanduser("~/.local/lib/agentmux")
-SELF = os.path.expanduser("~/.local/bin/agentmux")
+HERE = os.path.dirname(os.path.abspath(__file__))
+SELF = lib.BIN
+PANELS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "panels")
 SESSION = "main"
 WIDTHS = {"projects": 24, "agents": 32, "terms": 0.32, "termlist": 18}   # columns; terms: share of the screen
 MIN = {"projects": 20, "agents": 24, "termlist": 4}   # narrower than this, a sidebar collapses to its strip
@@ -525,7 +526,10 @@ def usage_timer():
 
 
 def usage_units():
-    """Write the timer's units where they've changed, systemd reloaded for them; True if any had."""
+    """Write the timer's units where they've changed, systemd reloaded for them; True if any had.
+    Never from a sandbox (lib.NS): the units are the real agentmux's."""
+    if lib.NS:
+        return False
     os.makedirs(UNITS, exist_ok=True)
     changed = False
     for unit, text in (("agentmux-usage.service", USAGE_SERVICE), ("agentmux-usage.timer", usage_timer())):
@@ -604,7 +608,7 @@ def account(args):
     """agentmux account [add|use|switch …]: the logins of an agent that can have several (lib.accounts)."""
     sub, rest = (args[0], args[1:]) if args else ("list", [])
     # from a key in agentmux (run-shell on its server): on its status line; typed in a shell: printed
-    from_key = not sys.stdout.isatty() and os.path.basename(os.environ.get("TMUX", "").split(",")[0]) == "agentmux"
+    from_key = not sys.stdout.isatty() and os.path.basename(os.environ.get("TMUX", "").split(",")[0]) == lib.SOCK_APP
     say = msg if from_key else print
     if sub == "list":
         for h in lib.ACCOUNT_AGENTS:
@@ -1140,7 +1144,7 @@ def popup(kind, *args):
     """A picker (project / harness / account) as a GTK popup over agentmux, the look of every panel
     (blurred backdrop, border); it runs `agentmux project …` / `new-thread …` / `account …` itself
     when you choose."""
-    subprocess.Popen([os.path.expanduser("~/.local/lib/panels/agentpickgui.py"), kind, *args],
+    subprocess.Popen([os.path.join(PANELS, "agentpickgui.py"), kind, *args],
                      start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -1178,7 +1182,7 @@ def quit_agentmux(args):
     if "--now" in args:
         return quit_now()
     if "--yes" not in args:   # the popup (agentpickgui.py quit) runs `agentmux quit --yes` on Quit
-        subprocess.Popen([os.path.expanduser("~/.local/lib/panels/agentpickgui.py"), "quit",
+        subprocess.Popen([os.path.join(PANELS, "agentpickgui.py"), "quit",
                           *still_running()], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return
     subprocess.Popen([SELF, "quit", "--now"], start_new_session=True,
@@ -1204,8 +1208,8 @@ def reload():
     workspace is started again: the sidebars, the home screen, and the clients that show the thread
     and the terminals. Those are only views: the agents and shells run on the agents server and
     carry on untouched."""
-    lib.app("source-file", os.path.expanduser("~/.config/agentmux/app.conf"))
-    lib.agents("source-file", os.path.expanduser("~/.config/agentmux/agents.conf"))
+    lib.app("source-file", f"{lib.TMUX_CONF}/app.conf")
+    lib.agents("source-file", f"{lib.TMUX_CONF}/agents.conf")
     apply_keys()
     ensure_layout()
     for role in ("projects", "agents"):
@@ -1231,7 +1235,7 @@ def thread_of_hook():
     """The agentmux thread this hook runs in (Claude Code passes its environment on), or None for a
     Claude Code that isn't running in an agentmux thread."""
     sock = os.environ.get("TMUX", "").split(",")[0]
-    if os.path.basename(sock) != "agents" or not os.environ.get("TMUX_PANE"):
+    if os.path.basename(sock) != lib.SOCK_AGENTS or not os.environ.get("TMUX_PANE"):
         return None
     rc, name = lib.agents("display-message", "-p", "-t", os.environ["TMUX_PANE"], "#{session_name}")
     return name if rc == 0 and name and not name.startswith("_") else None
@@ -1261,7 +1265,10 @@ def watching(name):
 
 def send_notification(name, summary, body, urgent=False):
     """A desktop notification for thread name; clicking it (or its Open action) shows that thread in
-    agentmux. Detached, so the hook returns at once."""
+    agentmux. Detached, so the hook returns at once. A sandbox only logs it (lib.NS)."""
+    if lib.NS:
+        print(f"notification: {summary}: {body}", file=sys.stderr)
+        return
     if os.fork():
         return
     os.setsid()
@@ -1455,7 +1462,7 @@ def notify(args):
 def count_tokens():
     """The turn's tokens into the usage db (local/lib/tokens/tokenlib.py: the Tokens panel, the sidebar's
     count per thread). Prints nothing, so the agent's context gets nothing from it."""
-    sys.path.insert(0, os.path.expanduser("~/.local/lib/tokens"))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tokens"))
     try:
         import tokenlib
     except ImportError:   # a PC where setup/install.sh hasn't linked it yet
@@ -1531,6 +1538,8 @@ def install_hooks():
     """Each agent's own hooks call `agentmux notify --from <agent>`: Claude Code (~/.claude/settings.json),
     Codex (~/.codex/hooks.json), Antigravity (~/.gemini/config/hooks.json). Safe to run again: it merges,
     never replaces what's there. (opencode: no hooks; the sidebars read its screen.)"""
+    if lib.NS:   # the hooks are the real agents': a sandbox never rewrites them
+        sys.exit("agentmux hooks: not in a sandbox (AGENTMUX_NS)")
     home = os.path.expanduser("~")
     done = []
     claude = f"{home}/.claude/settings.json"
@@ -1853,7 +1862,7 @@ def focus_next():
 
 def settings():
     """The settings window (local/lib/panels/agentmuxgui.py, like System Settings); again closes it."""
-    subprocess.Popen([os.path.expanduser("~/.local/lib/panels/agentmuxgui.py")], start_new_session=True,
+    subprocess.Popen([os.path.join(PANELS, "agentmuxgui.py")], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

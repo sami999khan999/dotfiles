@@ -8,12 +8,12 @@
 import os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.expanduser("~/.local/lib/agentmux"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, label, rule_heading, run, scrolled, setting_row, switch
 import keys
 import lib
 
-AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
+AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 DEFAULT_KEYS = {a: k for a, _, _, k in lib.ACTIONS}
 DEFAULT_OPTS = {o: d for o, _, _, d in lib.OPTIONS}
 # the shortcuts page, in groups: (heading, action ids)

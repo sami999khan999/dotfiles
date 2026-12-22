@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
 from term import CLOSE, PAD, App, Line, fit, width
 
-AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
+AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 FS, RS = "\x1f", "\x1e"
 FIELDS = ["session", "window", "window_active", "pane", "pane_active", "command", "panes", "name"]
 SUB = ("#{S:#{?#{m:*" + lib.SEP + "terms,#{session_name}},#{W:#{P:" + FS.join(

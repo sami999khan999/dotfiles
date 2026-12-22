@@ -6,7 +6,8 @@
 # of the app's own file descriptors (the sidebars' tmux control client) has something.
 import os, re, select, signal, sys, termios, time, traceback, tty, unicodedata
 
-LOG = os.path.expanduser("~/.cache/agentmux/errors.log")
+_NS = re.sub(r"[^a-z0-9]", "", os.environ.get("AGENTMUX_NS", "").lower())   # lib.NS, without importing lib
+LOG = f"{os.environ.get('XDG_CACHE_HOME', os.path.expanduser('~/.cache'))}/agentmux{'-' + _NS if _NS else ''}/errors.log"
 
 
 LOG_MAX = 256 * 1024   # bytes: past this the log starts again (its last quarter kept)
@@ -42,7 +43,7 @@ PAD = 2
 TOP = 3
 
 # the theme (AGENTS.md "Colours"; the GTK panels use the same)
-sys.path.insert(0, os.path.expanduser("~/.local/lib/theme"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "theme"))
 try:   # the colour theme (local/bin/theme): colours here are Tokyo Night's, recolored to the active theme's
     from themelib import recolor
 except ImportError:

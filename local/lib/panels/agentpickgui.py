@@ -36,7 +36,7 @@ from keys import fuzzy
 from keysgui import marked
 import lib
 
-AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
+AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 HIT = recolor("#7aa2f7")   # matched letters, as in the shortcut list
 SKIP = {"node_modules", "dist", "build", ".next", "target", ".venv", "venv", "vendor", "__pycache__"}
 SEARCH_DEPTH = 3       # how deep a query searches below the shown folder
