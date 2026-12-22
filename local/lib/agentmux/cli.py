@@ -48,6 +48,10 @@
                                rewind a turn's files, Commit…, VS Code
   agentmux queue [thread]      the queue (Ctrl+Alt+J): messages for a thread (the shown one), typed in one at a
                                time as it finishes a turn; queue add <thread> <text>, queue send <thread>
+  agentmux attention [--raise]  the next thread that needs you, failed or finished, in any project (Ctrl+Alt+U)
+  agentmux restart [thread]    an agent that quit, again on its last conversation
+  agentmux rename [thread] [name]
+                               the thread's own name (none: the naming popup; empty: the agent's title again)
   agentmux spawn <claude|codex|agy|opencode> <prompt file | -> [--worktree]
                                (from inside a thread) hand a task to another agent: it opens as this thread's
                                subthread, and its reply is typed back here once, when it finishes
@@ -1227,6 +1231,7 @@ def quit_now():
     agents server, every terminals session and every thread nobody else is viewing; what a VS Code
     kitty shows stays. Nothing is forgotten: restore() brings the threads back next time."""
     lib.app("kill-server")
+    lib.bar_update([])   # its bar icon goes with it
     time.sleep(0.5)   # its nested clients detach
     for t in lib.threads():
         if t["kind"] == "terms" or t["attached"] == 0:
@@ -1309,7 +1314,8 @@ def send_notification(name, summary, body, urgent=False):
     # urgent (needs you, an error): stays until you act on it, (critical ones have no timeout in swaync), and goes
     # once it's no longer true (clear_notices: its id, printed first by -p, is kept for that)
     p = subprocess.Popen(["notify-send", "-p", "-a", "agentmux", "-u", "critical" if urgent else "normal",
-                          *(["-t", "0"] if urgent else []), "-A", "default=Open", summary, body],
+                          *(["-t", "0"] if urgent else []), "-A", "default=Open",
+                          *(["-A", "restart=Restart"] if body.startswith("Agent exited") else []), summary, body],
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     nid = p.stdout.readline().strip()
     if urgent and nid.isdigit():
@@ -1320,10 +1326,19 @@ def send_notification(name, summary, body, urgent=False):
         _notice_ids(name, drop=nid)
     if out.strip() == "default":
         subprocess.run([SELF, "show", name], capture_output=True)
-        subprocess.run([os.path.expanduser("~/.config/hypr/scripts/focus-or-launch.sh"), "agentmux", "kitty",
-                        "--config", os.path.expanduser("~/.config/kitty/agentmux.conf"), "--class", "agentmux",
-                        "-e", SELF], capture_output=True)
+        raise_agentmux()
+    elif out.strip() == "restart":   # an agent that quit: again, on its conversation
+        subprocess.run([SELF, "restart", name], capture_output=True)
+        subprocess.run([SELF, "show", name], capture_output=True)
+        raise_agentmux()
     os._exit(0)
+
+
+def raise_agentmux():
+    """agentmux's window to the front (its workspace shown), started if it isn't running."""
+    subprocess.run([os.path.expanduser("~/.config/hypr/scripts/focus-or-launch.sh"), "agentmux", "kitty",
+                    "--config", os.path.expanduser("~/.config/kitty/agentmux.conf"), "--class", "agentmux",
+                    "-e", SELF], capture_output=True)
 
 
 NOTICES = os.path.join(lib.RUN, "notices")   # <thread>: ids of its urgent notifications still showing
@@ -1366,7 +1381,7 @@ def notify_text(name):
         return None, None
     agent = lib.HARNESSES.get(t["harness"], (t["harness"] or "Agent",))[0]
     num = name.rsplit(lib.SEP, 1)[-1]
-    return f"{agent} · {lib.project_name(t['project'])} #{num}", lib.clean_title(t["title"])
+    return f"{agent} · {lib.project_name(t['project'])} #{num}", lib.thread_title(t)
 
 
 # What each agent's hooks report, as (state, note): state working / needs / done / error, or None to
@@ -1639,6 +1654,71 @@ def reported(parent):
     if parent:
         subprocess.Popen(["sh", "-c", 'sleep 1; exec "$0" queue send "$1"', SELF, parent], start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ---- getting around: what needs you, an agent that quit, a thread's own name --------------------------
+ATTENTION = {"needs": 0, "error": 1, "done": 2}   # the order Ctrl+Alt+U goes through them
+
+
+def waiting_threads():
+    """[(state, thread)] of every project's threads that need you, failed or finished unseen: the most
+    urgent first, then the one waiting longest."""
+    s = lib.read_state()
+    finished = set(s.get("finished", []))
+    out = []
+    for t in lib.threads():
+        if not lib.runs_agent(t):
+            continue
+        st = lib.state_of(t)
+        st = "done" if st == "idle" and t["name"] in finished else st
+        if st in ATTENTION:
+            out.append((ATTENTION[st], t["activity"], st, t))
+    return [(st, t) for _, _, st, t in sorted(out, key=lambda x: x[:2])]
+
+
+def attention(args):
+    """agentmux attention [--raise]: the next thread that needs you, failed or finished, in any project
+    (again: the one after it). --raise: agentmux's window to the front too (the bar's click)."""
+    if "--raise" in args:
+        raise_agentmux()
+        for _ in range(30):   # just started: its panes come up first
+            if pane("main") is not None:
+                break
+            time.sleep(0.1)
+    names = [t["name"] for _, t in waiting_threads()]
+    if not names:
+        return msg("Nothing waiting for you")
+    s = lib.read_state()
+    now = s.get("threads", {}).get(s.get("project", ""))
+    show(names[(names.index(now) + 1) % len(names)] if now in names else names[0])
+
+
+def restart(args):
+    """agentmux restart [thread] (the shown one): an agent that quit, started again in its thread on its
+    last conversation, account and folder. Only when the thread is back at a plain shell."""
+    s = lib.read_state()
+    name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
+    t = next((t for t in lib.threads() if t["name"] == name), None)
+    if not t or not t["harness"]:
+        return msg("No agent thread to restart")
+    if lib.state_of(t) != "shell":
+        return msg(f"#{name.rsplit(lib.SEP, 1)[-1]}: its agent is still running")
+    lib.restart_agent(t, t["account"] if t["account"] in lib.accounts(t["harness"]) else lib.default_account(t["harness"]))
+    poke()
+    msg(f"#{name.rsplit(lib.SEP, 1)[-1]}: {lib.HARNESSES.get(t['harness'], (t['harness'],))[0]} started again")
+
+
+def rename(args):
+    """agentmux rename [thread] [name…]: the thread's own name (no name given: the naming popup; an empty
+    one: back to the agent's title)."""
+    s = lib.read_state()
+    name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
+    if not name:
+        return msg("No thread shown: open one first")
+    if len(args) < 2:
+        return popup("rename", name)
+    lib.set_thread_name(name, " ".join(args[1:]))
+    poke()
 
 
 def mark(args):
@@ -2268,6 +2348,10 @@ def main(argv):
         "queue": lambda: queue_cmd(args),
         "mark": lambda: msg(mark(args) or ""),
         "spawn": lambda: spawn_cmd(args),
+        "attention": lambda: attention(args),
+        "redraw": poke,   # a popup changed what the views show (a thread's name)
+        "restart": lambda: restart(args),
+        "rename": lambda: rename(args),
         "hint": lambda: __import__("hint").main(argv),
         "tell": lambda: tell_cmd(args),
         "result": lambda: result_cmd(args),

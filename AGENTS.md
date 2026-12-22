@@ -132,7 +132,7 @@ Screenshots: `grim -g "0,0 1366x34" out.png` (the bar; the screen is 1366×768),
 - waybar/GTK prefers ellipsizing a label over moving the centre island, so the window title is
   truncated in `scripts/wintitle.py`, not with `max-length`.
 - waybar signals in use: `RTMIN+8` workspace buttons, `+9` idle, `+10` notifications, `+11` codesync,
-  `+12` downloads, `+13` mirror, `+14` lsend (LocalSend).
+  `+12` downloads, `+13` mirror, `+14` lsend (LocalSend), `+15` agentmux (its threads, `lib.bar_update`).
 - **Nothing polls while unseen.** A workspace app (Control Center, Projects, Docker…) stays open on its
   workspace: gtkkit pauses its `refresh()` while that workspace isn't on a screen and calls
   `shown_changed(True)` the moment it is; a card whose graph keeps a history samples in

@@ -1672,6 +1672,20 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   thread stays *working* ("· 2 agents") while its subagents or background agents run, even after its
   own turn ended, and notifies *done* when the last one finishes (SubagentStart / SubagentStop hooks,
   Claude's `◯ <agent> <task>` rows on screen, agy's `fullyIdle`).
+- **What needs you, wherever it is:** `Ctrl+Alt+U` shows the next thread, in any project, that needs you
+  (a permission, a question, Claude's trust screen), failed, or finished while you weren't looking: the most
+  urgent first, then the one waiting longest. Press again for the one after (`agentmux attention`).
+- **On the bar:** the robot icon left of the code-backup one is agentmux's threads, seen from any workspace.
+  Red with a count when some need you or failed, amber when some finished unseen, green while agents work, hidden
+  when all are idle. Its card lists them. A click jumps to the next one (as `Ctrl+Alt+U`, and brings agentmux
+  up); a right-click just opens agentmux. The sidebars write `$XDG_RUNTIME_DIR/agentmux/bar.json` when what it shows
+  changes and signal waybar (15): nothing polls.
+- **Your own name for a thread:** `e` on its row in Threads (`agentmux rename`). The name is shown instead of the
+  agent's title, in Threads, the home screen, the bar card and its notifications, kept across restarts and into
+  the archive. Empty: the agent's title again.
+- **An agent that quit** leaves its thread a shell, its row saying `agent exited · R restarts`. `R` (or the
+  *Restart* button on the "Agent exited" notification, `agentmux restart`) starts the same agent again on its
+  last conversation, account and folder. A running agent is never restarted.
 - **Pin, snooze, settle** (keys on a thread's row in Threads; `agentmux mark pin|snooze|settle|wake [thread]`):
   `p` **pins** it (listed first, `` beside its number). `z` **snoozes** it: 30 min, again 2 h, again tomorrow 9:00,
   again awake. A snoozed thread folds into one `▸ 2 snoozed` row (Enter opens it, each with `zz 14:30`) and keeps
@@ -1779,7 +1793,7 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   `Ctrl+Alt+D` split terminal, `Ctrl+Alt+↑↓` previous / next terminal, `Ctrl+Alt+W` close terminal, `Ctrl+Alt+X` close, `Ctrl+Alt+1/2/3` panels, `Ctrl+Alt+Z` maximize, `Ctrl+Alt+←→`
   resize, `Ctrl+Alt+S` settings, `Ctrl+Alt+R` reload (configs read again, every pane restarted; agents
   and shells keep running), `Ctrl+Alt+Q` quit, `Ctrl+Alt+?` this list. In the sidebars: `↑↓`, Enter or a click, the
-  wheel; long lists scroll with the selection (`↑ more` / `↓ more`); Agents: `n` new, `a` adopt, `r` rescan, `p` pin, `z` snooze, `s` settle.
+  wheel; long lists scroll with the selection (`↑ more` / `↓ more`); Agents: `n` new, `a` adopt, `r` rescan, `p` pin, `z` snooze, `s` settle, `e` name it, `R` restart an agent that quit.
 - **Closing the window only detaches:** the agents keep working (and notifying), the terminals keep
   running, and `Super + A` comes back to it as it was. **`Ctrl+Alt+Q` really quits:** a popup asks
   first (`↵` quit, `Esc` cancel), saying what's still running (agents at work or waiting on you, terminals running a

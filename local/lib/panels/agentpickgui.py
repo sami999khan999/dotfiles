@@ -1110,6 +1110,39 @@ class Queue(View):
         self.paint()
 
 
+class Rename(View):
+    """e on a thread's row (agentmux rename): your own name for the thread, shown in Threads, the home screen
+    and its notifications instead of the agent's title, kept across restarts. Empty: the agent's title again."""
+    title = "Name the thread"
+    icon = "\U000f03eb"   # pencil
+    interval = 0
+    hints = [("Enter", "save"), ("Esc", "close")]
+    css = CSS
+
+    def __init__(self, name):
+        super().__init__()
+        self.name = name
+        t = next((t for t in lib.threads() if t["name"] == name), None)
+        self.agent_title = (lib.clean_title(t["title"]) if t else "") or f"thread #{name.rsplit(lib.SEP, 1)[-1]}"
+        self.subtitle = f"{lib.project_name(t['project'])} #{name.rsplit(lib.SEP, 1)[-1]}" if t else name
+        self.current = lib.read_state().get("names", {}).get(name, "")
+
+    def build(self):
+        self.entry = Gtk.Entry(text=self.current, placeholder_text=self.agent_title, hexpand=True)
+        self.entry.connect("activate", lambda *_: self.save())
+        note = label("Empty: back to the agent's own title.", "dim")
+        page = box(True, 10, self.entry, note)
+        for edge in ("start", "end", "top", "bottom"):
+            getattr(page, f"set_margin_{edge}")(18)
+        GLib.idle_add(lambda: self.entry.grab_focus() and False)
+        return page
+
+    def save(self):
+        lib.set_thread_name(self.name, self.entry.get_text())
+        subprocess.Popen([AGENTMUX, "redraw"], start_new_session=True)   # the sidebars and home show it now
+        self.close()
+
+
 def main():
     kind = sys.argv[1] if len(sys.argv) > 1 else "project"
     if kind == "harness":
@@ -1120,6 +1153,8 @@ def main():
         run(Quit(sys.argv[2:]), "panels.quitagentmux", (560, 300))
     elif kind == "queue":
         run(Queue(sys.argv[2]), "panels.agentqueue", (620, 380))
+    elif kind == "rename":
+        run(Rename(sys.argv[2]), "panels.agentrename", (560, 200))
     else:
         run(Project(), "panels.openproject", (820, 600))
 

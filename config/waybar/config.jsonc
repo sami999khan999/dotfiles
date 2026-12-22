@@ -29,6 +29,7 @@
     "custom/mirror",
     "custom/lsend",
     "custom/downloads",
+    "custom/agentmux",
     "custom/codesync",
     "group/hub",
     "group/stats",
@@ -117,6 +118,16 @@
     "interval": "once",
     "signal": 14,
     "on-click": "~/.local/lib/panels/lsendgui.py"
+  },
+  // agentmux's threads: red with a count when some need you, amber when some finished, green while agents
+  // work, hidden otherwise. Its sidebars write the file and signal on a change (lib.bar_update): no polling
+  "custom/agentmux": {
+    "exec": "cat \"$XDG_RUNTIME_DIR/agentmux/bar.json\" 2>/dev/null",
+    "return-type": "json",
+    "interval": "once",
+    "signal": 15,
+    "on-click": "~/.local/bin/agentmux attention --raise",
+    "on-click-right": "~/.config/hypr/scripts/focus-or-launch.sh agentmux kitty --config ~/.config/kitty/agentmux.conf --class agentmux -e ~/.local/bin/agentmux"
   },
   "custom/codesync": {
     "exec": "~/.local/bin/codesync bar",

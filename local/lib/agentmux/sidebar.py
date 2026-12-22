@@ -12,6 +12,7 @@
 # keys   ↑↓ / j k  move     ↵ / click  open     x or the selected row's ×: close it (asks under the
 #        row: y / ↵ / the red button closes, n / Esc / a click elsewhere cancels)
 #        projects: o open project     threads: n new · ↵ on a ⚠ row adopts it · r rescan the VS Code kittys
+#                 p pin · z snooze · s settle · e name it · R restart an agent that quit
 #        c or the header's ‹: collapse to a strip of the rows' icons (› or c again: back to its width)
 #        Shift+↑↓ / K J, Alt+Shift+↑↓ (agentmux move) or a drag: move the project / thread up or down the list (the order is kept:
 #        state "order" / "thread_order")
@@ -239,6 +240,9 @@ class Sidebar(App):
                 looked[t["name"]] = "done" if st == "idle" and t["name"] in finished else st
             return looked[t["name"]]
         rows = []
+        # the bar's agentmux icon (both sidebars keep it: either may be hidden; it's written only on a change)
+        lib.bar_update([(look(t), t, state.get("names", {}).get(t["name"]) or lib.clean_title(t["title"]))
+                        for t in self.threads if lib.runs_agent(t)])
         if self.role == "agents":
             # opencode has no hooks (every project's, whichever is open): its turn starts when its screen says
             # working, and its checkpoint (agentmux checkpoint, which checks whether it's wanted) starts from here, once
@@ -337,7 +341,8 @@ class Sidebar(App):
                     if st == "working" and t["title"][:1] in lib.WORKING:
                         glyph = t["title"][:1]   # its spinner: it turns while it works
                     label = lib.HARNESSES.get(t["harness"], (t["harness"],))[0] if t["harness"] else "shell"
-                    title = "shell" if st == "shell" else (lib.clean_title(t["title"]) or label)
+                    title = state.get("names", {}).get(t["name"]) or \
+                        ("shell" if st == "shell" else (lib.clean_title(t["title"]) or label))   # your name for it first
                     cur = t["name"] == shown
                     # line 2: the agent, the account, what it's doing, how long the thread
                     # has been up (its activity time says nothing: an idle agent's screen still redraws),
@@ -360,6 +365,8 @@ class Sidebar(App):
                         info += [(f"{pct:.0f}%", "amber" if pct >= 100 else "muted"), (f" {busy}", "muted")]
                     else:
                         info.append(what)
+                    if st == "shell" and t["harness"]:   # the agent quit: R starts it again on its conversation
+                        info.append((" · R restarts", "muted"))
                     subs = lib.subagents_of(t)
                     if subs:
                         info.append((f" · {subs} agent{'s' * (subs > 1)}", "green"))
@@ -722,6 +729,10 @@ class Sidebar(App):
             self.act(("new",))
         elif self.role == "agents" and k in MARK_KEYS and sel and sel[0] == "show":   # pin / snooze / settle
             subprocess.Popen([AGENTMUX, "mark", MARK_KEYS[k], sel[1]])
+        elif self.role == "agents" and k == "e" and sel and sel[0] == "show":   # your own name for it
+            subprocess.Popen([AGENTMUX, "rename", sel[1]])
+        elif self.role == "agents" and k == "R" and sel and sel[0] == "show":   # its agent quit: again
+            subprocess.Popen([AGENTMUX, "restart", sel[1]])
         elif self.role == "agents" and k == "r":
             self.scan_unshared(force=True)
             self.msg = "rescanned"

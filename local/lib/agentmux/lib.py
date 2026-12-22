@@ -234,7 +234,7 @@ ASKS = per_harness([("codex", "#{||:" + near("press a number to choose", 10) + "
                     ("opencode", near("permission required", 20)),
                     ("agy", anywhere("↑/↓ navigate")),
                     # Claude's "Trust this folder?" fills a new thread's screen from the top: not near the bottom
-                    ("claude", "#{||:" + near("esc to cancel", 6) + "," + "#{&&:" + anywhere("yes, i trust this folder") + ","
+                    ("claude", "#{||:" + near("esc to cancel", 6) + "," + "#{&&:" + anywhere("yes, i trust this") + ","
                      + anywhere("enter to confirm") + "}" + "}")],
                    near("esc to cancel", 6))
 # reported: the state the agent's hooks last reported (agentmux notify sets @agent_state); subs: how
@@ -456,6 +456,7 @@ ACTIONS = [
     ("open-project", "Open project", "open", "C-M-o"),
     ("diff", "Changes: what the thread changed, per turn (rewind, commit)", "diff", "C-M-g"),
     ("queue", "Queue a message for the thread: typed in when its turn ends", "queue", "C-M-j"),
+    ("attention", "Next thread that needs you, failed or finished (any project)", "attention", "C-M-u"),
     ("new-terminal", "New terminal", "term", "C-M-t"),
     ("split-terminal", "Split terminal", "split-term", "C-M-d"),
     ("next-thread", "Next thread (Projects focused: next project)", "next-thread 1", "C-Tab"),
@@ -1529,6 +1530,24 @@ def rec_dir(rec):
     return rec.get("worktree") or rec.get("cwd") or rec.get("project", "")
 
 
+# ---- a thread's own name (state "names": thread -> the name you gave it), shown instead of its title ----
+def set_thread_name(name, text):
+    text = " ".join(text.split())[:60]
+
+    def change(s):
+        names = s.setdefault("names", {})
+        if text:
+            names[name] = text
+        else:
+            names.pop(name, None)
+    edit_state(change)
+
+
+def thread_title(t, state=None):
+    """What a thread is called: the name you gave it, else its agent's title ("" if neither)."""
+    return ((state or read_state()).get("names", {}).get(t["name"]) or clean_title(t.get("title", "")))
+
+
 def remember_session(name, project, harness, sid, account="", **extra):
     """The thread's conversation (state "sessions"), its other keys (worktree, pinned…) kept unless the
     thread is now another agent's or another project's."""
@@ -1574,7 +1593,9 @@ def forget_thread(name):
     if marks(name):
         set_mark(name, pin=None, snooze=None, settle=None, zstep=None)
     drop_subthread(name)
-    archive(name)
+    archive(name)   # with your name for it, which then goes
+    if read_state().get("names", {}).get(name):
+        set_thread_name(name, "")
     worktree = (load_state().get("sessions", {}).get(name) or {}).get("worktree")
     if worktree:   # once its agent is gone: the worktree goes if nothing would be lost (tidy_worktree)
         subprocess.Popen(["sh", "-c", 'sleep 2; exec "$0" worktree-tidy "$1"', BIN, worktree], start_new_session=True,
@@ -1631,6 +1652,8 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
             set_queue(name, [])
         if marks(name):
             set_mark(name, pin=None, snooze=None, settle=None, zstep=None)
+        if read_state().get("names", {}).get(name):
+            set_thread_name(name, "")
     if account not in accounts(harness):
         account = default_account(harness)
     ensure_account(harness, account)
@@ -1843,7 +1866,7 @@ def archive(name):
         return
     t = next((t for t in threads() if t["name"] == name), None)
     item = {k: rec[k] for k in ("project", "harness", "id", "account", "worktree", "branch", "cwd") if rec.get(k)}
-    item.update(title=clean_title(t["title"]) if t else "", closed=int(time.time()))
+    item.update(title=thread_title(t) if t else "", closed=int(time.time()))
 
     def add(s):
         old = [a for a in s.get("archived", []) if a.get("id") != item["id"]]
@@ -2030,7 +2053,7 @@ def queue_pop(name):
 
 # any dialog of any agent, wherever it's drawn: a startup one (Claude's "Trust this folder?") sits at the top
 # of a tall pane, above the rows ASKS looks at
-DIALOG = re.compile(r"esc to cancel|enter to confirm|trust this folder|press a number to choose|"
+DIALOG = re.compile(r"esc to cancel|enter to confirm|yes, i trust this|press a number to choose|"
                     r"implement this plan|permission required|\u2191/\u2193 navigate", re.I)
 
 
@@ -2252,6 +2275,49 @@ def on_screen():
     if mine:
         return any(c.get("workspace", {}).get("id") in shown and not c.get("hidden") for c in mine)
     return bool(app("list-clients", "-F", "#{client_name}")[1].strip())   # attached in another terminal
+
+
+# ---- agentmux on the bar (waybar's custom/agentmux: cats BAR on signal BAR_SIGNAL) ---------------------
+BAR, BAR_SIGNAL = f"{RUN}/bar.json", 15
+BAR_ICON = "\U000f06a9"   # robot, as the Threads header
+BAR_WORD = {"needs": "needs you", "error": "failed", "done": "finished", "working": "working"}
+
+
+def _markup(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def bar_update(rows):
+    """The bar's agentmux icon from [(state, thread, title)] of every thread: red with a count when some
+    need you or failed, amber when some finished unseen, green while agents work, hidden otherwise. Written
+    (and waybar signalled) only when it changed: the sidebars call this on every redraw."""
+    count = {k: sum(st == k for st, _, _ in rows) for k in BAR_WORD}
+    urgent = count["needs"] + count["error"]
+    cls, n = (("needs", urgent) if urgent else ("done", count["done"]) if count["done"]
+              else ("working", count["working"]) if count["working"] else ("", 0))
+    lines = [f"<b>Agents</b>  <span alpha='55%'>Ctrl+Alt+U</span>"]
+    for st in ("needs", "error", "done", "working"):
+        for _, t, title in [r for r in rows if r[0] == st][:6]:
+            where = f"{project_name(t['project'])} #{t['name'].rsplit(SEP, 1)[-1]}"
+            lines.append(_markup(f"{BAR_WORD[st]}: {where}" + (f" · {title[:40]}" if title else "")))
+    lines.append("Click: the next one that needs you" if urgent or count["done"] else "Click: agentmux")
+    text = json.dumps({"text": f"{BAR_ICON} {n}" if n else "", "class": cls, "tooltip": "\n".join(lines)})
+    try:
+        if open(BAR).read() == text:
+            return
+    except OSError:
+        pass
+    os.makedirs(RUN, exist_ok=True)
+    with open(BAR + ".tmp", "w") as f:   # runtime folder, not a dotfiles link: swapped in whole
+        f.write(text)
+    os.replace(BAR + ".tmp", BAR)
+    if not NS:   # a sandbox has no bar of its own
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hypr"))
+        try:
+            import waybarsig
+            waybarsig.send(BAR_SIGNAL)
+        except Exception:
+            pass
 
 
 def in_vscode(path):

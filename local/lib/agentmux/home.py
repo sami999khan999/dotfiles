@@ -144,7 +144,8 @@ class Home(App):
                 for i, t in enumerate(self.threads[:room - 1]):
                     st = lib.state_of(t)
                     glyph, gfg = GLYPH.get(st, GLYPH["idle"])
-                    title = "shell" if st == "shell" else (lib.clean_title(t["title"]) or t["harness"] or "shell")
+                    title = state.get("names", {}).get(t["name"]) or \
+                        ("shell" if st == "shell" else (lib.clean_title(t["title"]) or t["harness"] or "shell"))
                     sel = i == self.sel
                     bg = "overlay" if sel else None
                     row = Line(bg).add("  ")
