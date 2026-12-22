@@ -4,7 +4,51 @@
 # all of cli.py was 20 ms of each hook call (Claude Code waits for one after every tool call).
 import os, sys
 
+
+def still_working():
+    """A hook fired on every tool call (Claude Code's PostToolUse, Codex's PreToolUse) in a thread that is
+    already working changes nothing (cli.notify returns at once): answered here, with one tmux call and
+    without importing cli (~55 ms each time). Anything else, or any doubt: cli.main, with stdin as it was."""
+    global stdin_text
+    if sys.argv[1:2] != ["notify"] or "--from" not in sys.argv:
+        return False
+    stdin_text = sys.stdin.read() if not sys.stdin.isatty() else ""
+    event = next((a for a in sys.argv[2:] if not a.startswith("--") and a != sys.argv[sys.argv.index("--from") + 1]), "")
+    if not event:   # "hook_event_name": "PostToolUse" (found by hand: importing json is ~7 ms of this)
+        at = stdin_text.find('"hook_event_name"')
+        if at < 0:
+            return False
+        rest = stdin_text[at + 17:].lstrip(" \t\n:").lstrip()
+        event = rest[1:rest.find('"', 1)] if rest.startswith('"') else ""
+    if event not in ("PostToolUse", "PreToolUse"):
+        return False
+    ns = "".join(c for c in os.environ.get("AGENTMUX_NS", "").lower() if c.isalnum())
+    sock, pane = os.environ.get("TMUX", "").split(",")[0], os.environ.get("TMUX_PANE", "")
+    if os.path.basename(sock) != ("agents-" + ns if ns else "agents") or not pane:
+        return True   # not an agentmux thread: cli.notify would do nothing either
+    try:   # tmux by fork + exec: importing subprocess is ~10 ms of this
+        r, w = os.pipe()
+        pid = os.fork()
+        if pid == 0:
+            os.dup2(w, 1)
+            os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
+            os.execvp("tmux", ["tmux", "-S", sock, "display-message", "-p", "-t", pane, "#{@agent_state}"])
+        os.close(w)
+        out = os.read(r, 64).decode(errors="replace").strip()
+        os.close(r)
+        _, status = os.waitpid(pid, 0)
+    except OSError:
+        return False
+    return status == 0 and out == "working"
+
+
+stdin_text = None
 sys.path.insert(0, os.path.expanduser("~/.local/lib/agentmux"))
+if still_working():
+    sys.exit(0)
+if stdin_text is not None:   # read above: cli.notify reads it again
+    import io
+    sys.stdin = io.StringIO(stdin_text)
 if sys.argv[1:2] == ["hint"]:   # the message hook: kept light, the agent waits for it (hint.py)
     import hint
     hint.main(sys.argv)
