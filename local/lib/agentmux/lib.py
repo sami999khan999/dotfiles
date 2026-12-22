@@ -1396,7 +1396,11 @@ def session_exists(path, harness, sid):
 
 def forget_thread(name):
     """A thread is being closed on purpose: its conversation isn't reopened after a restart, and its
-    agent is no longer one the project uses, unless another thread of it is still open there."""
+    agent is no longer one the project uses, unless another thread of it is still open there. Its
+    checkpoints go too."""
+    folder = thread_dir(name)
+    if folder:
+        drop_checkpoints(name, folder)
     forget_session(name)
     ts = threads()
     t = next((t for t in ts if t["name"] == name), None)
@@ -1441,6 +1445,7 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
     one, if it's free). account: the one it runs on (by default the harness's default account)."""
     if not name or agents("has-session", "-t", f"={name}")[0] == 0:
         name = next_name(path)
+    drop_checkpoints(name, path)   # an earlier thread's of the same name
     if account not in accounts(harness):
         account = default_account(harness)
     ensure_account(harness, account)
@@ -1553,6 +1558,113 @@ def projects(known_threads=None):
 
 
 _git = {}   # path -> (checked at, changes): git status is cached, the branch is read every time
+
+
+# ---- checkpoints: the project's files as each turn starts (agentmux checkpoint) -----------------
+# A commit object of the whole working tree (untracked files too, not ignored ones) under
+# refs/agentmux/<thread>/<n>, made with a copy of the index: the agent's index, HEAD, branch, stash
+# and files are never touched (only objects and that ref are written), and no index.lock is taken.
+# For the diff panel's "last turn" and its rewind. On for a project only once turned on (state
+# "checkpoints"), and always in a worktree thread's own folder.
+CKPT_KEEP = 50   # per thread; older ones are dropped
+CKPT_ENV = {"GIT_AUTHOR_NAME": "agentmux", "GIT_AUTHOR_EMAIL": "agentmux@localhost",
+            "GIT_COMMITTER_NAME": "agentmux", "GIT_COMMITTER_EMAIL": "agentmux@localhost"}
+
+
+def git(path, *args, env=None, timeout=60):
+    """(rc, stdout) of git in path, without optional locks (it never refreshes the real index)."""
+    try:
+        r = subprocess.run(["git", "--no-optional-locks", "-C", path, *args], capture_output=True, text=True,
+                           timeout=timeout, env={**os.environ, **(env or {})})
+        return r.returncode, r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+
+def ckpt_base(name):
+    return "refs/agentmux/" + re.sub(r"[^A-Za-z0-9._-]", "-", name) + "/"
+
+
+def checkpoints_on(path, state=None):
+    return bool((state or load_state()).get("checkpoints", {}).get(path))
+
+
+def set_checkpoints(path, on):
+    s = load_state()
+    s.setdefault("checkpoints", {})[path] = True if on else None
+    s["checkpoints"] = {k: v for k, v in s["checkpoints"].items() if v}
+    save_state(s)
+
+
+def snapshot(path):
+    """A commit of path's working tree as it is now (parent: HEAD), its id; "" if not a repo or it failed."""
+    rc, index = git(path, "rev-parse", "--path-format=absolute", "--git-path", "index")
+    if rc != 0:
+        return ""
+    os.makedirs(RUN, exist_ok=True)
+    tmp = f"{RUN}/ckpt-{os.getpid()}.index"
+    try:
+        if os.path.exists(index):   # its stat data: only changed files are read again
+            shutil.copyfile(index, tmp)
+        env = {**CKPT_ENV, "GIT_INDEX_FILE": tmp}
+        if git(path, "add", "-A", "--", ".", env=env, timeout=120)[0] != 0:
+            return ""
+        rc, tree = git(path, "write-tree", env=env)
+        if rc != 0:
+            return ""
+        rc, head = git(path, "rev-parse", "-q", "--verify", "HEAD")
+        rc, commit = git(path, "commit-tree", "--no-gpg-sign", tree, *(["-p", head] if rc == 0 else []),
+                         "-m", "agentmux checkpoint", env=CKPT_ENV)
+        return commit if rc == 0 else ""
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+
+
+def checkpoints(name, path):
+    """[(n, commit, epoch)] of a thread's checkpoints, oldest first."""
+    rc, out = git(path, "for-each-ref", "--format=%(refname:lstrip=-1) %(objectname) %(committerdate:unix)",
+                  ckpt_base(name))
+    rows = [l.split() for l in out.splitlines()] if rc == 0 else []
+    return sorted((int(n), sha, int(t)) for n, sha, t in rows if n.isdigit())
+
+
+def checkpoint(name, path):
+    """A new checkpoint of the thread's folder, unless nothing changed since its last one; its number or 0."""
+    commit = snapshot(path)
+    if not commit:
+        return 0
+    have = checkpoints(name, path)
+    if have and git(path, "rev-parse", f"{have[-1][1]}^{{tree}}")[1] == git(path, "rev-parse", f"{commit}^{{tree}}")[1]:
+        return 0
+    n = have[-1][0] + 1 if have else 1
+    git(path, "update-ref", f"{ckpt_base(name)}{n:05d}", commit)
+    for old_n, _, _ in have[:max(0, len(have) + 1 - CKPT_KEEP)]:
+        git(path, "update-ref", "-d", f"{ckpt_base(name)}{old_n:05d}")
+    return n
+
+
+def thread_dir(name):
+    """The folder a thread runs in (its session's: the project, or its worktree)."""
+    rc, out = agents("display-message", "-p", "-t", f"={name}:", "#{session_path}")
+    return out if rc == 0 else ""
+
+
+def wants_checkpoints(name, state=None):
+    """The folder to checkpoint as the thread starts a turn, "" if not: a worktree thread's own folder, or
+    the project when checkpoints are on for it."""
+    state = state or load_state()
+    rec = state.get("sessions", {}).get(name) or {}
+    if rec.get("worktree"):
+        return rec["worktree"]
+    folder = thread_dir(name)
+    return folder if folder and checkpoints_on(folder, state) else ""
+
+
+def drop_checkpoints(name, path):
+    """Forget a thread's checkpoints (it's closed, or its name is used again)."""
+    for n, _, _ in checkpoints(name, path):
+        git(path, "update-ref", "-d", f"{ckpt_base(name)}{n:05d}")
 
 
 def git_branch(path):

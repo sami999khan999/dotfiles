@@ -110,6 +110,7 @@ class Sidebar(App):
         self.tokens = {}, 0   # session id -> work so far; the usage db's mtime they were read at
         self.working = False  # a thread of the shown project is working (its CPU is followed)
         self.cold_at = None   # when the next shown thread's prompt cache runs out (a timer for its ❄)
+        self.seen = {}        # opencode thread -> its last state: its turns start on screen (no hooks)
         self.ticks = usage.Sampler()   # its per-process ticks name what's busy
         self.ctl, self.buf, self.seen = None, "", None   # seen: the subscription's last value
         self.lost = 0   # reconnects in a row without hearing from the server (the pause grows)
@@ -293,6 +294,15 @@ class Sidebar(App):
                 self.cpu = {k: v for k, v in self.cpu.items() if k in {t["name"] for t in mine}}
                 self.working = any(look(t) == "working" for t in mine)
                 self.cold_at, now = None, time.time()
+                # opencode has no hooks: its turn starts when its screen says working, and its checkpoint
+                # (agentmux checkpoint, which checks whether it's wanted) is started from here, once
+                for t in self.threads:
+                    if t["harness"] == "opencode":
+                        st = look(t)
+                        if st == "working" and self.seen.get(t["name"], "working") != "working":
+                            subprocess.Popen([AGENTMUX, "checkpoint", t["name"]], start_new_session=True,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        self.seen[t["name"]] = st
                 for t in mine:
                     st = look(t)
                     glyph, gfg = STATE_GLYPH[st]

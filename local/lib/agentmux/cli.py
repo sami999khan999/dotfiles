@@ -83,7 +83,7 @@ Threads are sessions on the agents server (tmux -L agents): the middle pane and 
 are nested clients of them, as is the kitty beside a VS Code window, so the same agent shows live in
 both places. See local/lib/agentmux/lib.py.
 """
-import json, os, re, shlex, subprocess, sys, time   # hashlib, shutil, socket: where used (a hook starts this per tool call)
+import contextlib, json, os, re, shlex, subprocess, sys, time   # hashlib, shutil, socket: where used (a hook starts this per tool call)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
@@ -1439,6 +1439,8 @@ def notify(args):
         state = "background"   # the turn ended but subagents still run: not done yet
     if state in ("done", "error", "background"):   # its tokens, read before the sidebars redraw for the state
         count_tokens()
+    if state == "working":
+        start_checkpoint(name)
     lib.agents("set-option", "-t", f"={name}:", "@agent_state", state)
     if state in ("working", "done", "background"):   # it moved on: "needs your input" / an error is old news
         clear_notices(name)
@@ -1457,6 +1459,43 @@ def notify(args):
             if harness in lib.ACCOUNT_AGENTS:
                 subprocess.Popen([SELF, "usage", harness, account or "main"], start_new_session=True,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def log_error():
+    """The exception being handled, into errors.log (as term.log_error, without importing a terminal UI)."""
+    import traceback
+    with contextlib.suppress(OSError):
+        os.makedirs(lib.CACHE, exist_ok=True)
+        with open(f"{lib.CACHE}/errors.log", "a") as f:
+            f.write(time.strftime("%F %T ") + traceback.format_exc() + "\n")
+
+
+def start_checkpoint(name):
+    """A turn starts (the thread wasn't working before): its folder's checkpoint, made by a detached
+    `agentmux checkpoint` so the hook returns at once. Prints nothing: what a UserPromptSubmit hook
+    prints goes into Claude's context. Any trouble here is only logged, never the hook's."""
+    try:
+        if lib.agents("display-message", "-p", "-t", f"={name}:", "#{@agent_state}")[1] == "working" \
+                or not lib.wants_checkpoints(name):
+            return
+        subprocess.Popen([SELF, "checkpoint", name], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        log_error()
+
+
+def checkpoints_cmd(args):
+    """agentmux checkpoints on|off [dir] (the shown project by default) | <thread>: list them."""
+    if args and args[0] in ("on", "off"):
+        folder = os.path.abspath(os.path.expanduser(args[1])) if len(args) > 1 else lib.load_state().get("project")
+        if folder:
+            lib.set_checkpoints(folder, args[0] == "on")
+            print(f"checkpoints {args[0]}: {folder}")
+        return
+    name = args[0] if args else lib.load_state().get("threads", {}).get(lib.load_state().get("project", ""), "")
+    folder = lib.thread_dir(name)
+    for n, sha, t in lib.checkpoints(name, folder) if folder else []:
+        print(n, sha[:10], time.strftime("%a %H:%M:%S", time.localtime(t)))
 
 
 def count_tokens():
@@ -2007,6 +2046,8 @@ def main(argv):
         "usage": lambda: usage(args), "owner-copy": lambda: owner_copy(args[0]),
         "run": lambda: run_command(args[0], args[1], " ".join(args[2:])),
         "stop-run": lambda: stop_command(args[0], args[1] if len(args) > 1 else None),
+        "checkpoint": lambda: lib.checkpoint(args[0], lib.wants_checkpoints(args[0])) if lib.wants_checkpoints(args[0]) else None,
+        "checkpoints": lambda: checkpoints_cmd(args),
     }
     if cmd not in actions:
         sys.exit(__doc__)

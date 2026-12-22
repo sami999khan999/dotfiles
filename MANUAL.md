@@ -1672,6 +1672,14 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   thread stays *working* ("· 2 agents") while its subagents or background agents run, even after its
   own turn ended, and notifies *done* when the last one finishes (SubagentStart / SubagentStop hooks,
   Claude's `◯ <agent> <task>` rows on screen, agy's `fullyIdle`).
+- **Checkpoints:** with them on for a project (`agentmux checkpoints on [dir]`; `off` stops them), each turn
+  starts by saving the project's files as they are: a commit object of the whole working tree (untracked files
+  too, ignored ones not) under `refs/agentmux/<thread>/<n>`, made with a copy of the index, so the agent's index,
+  branch, HEAD, stash and files are never touched. Claude Code and Codex: their prompt hook; agy: its
+  `PreInvocation`; opencode: when its screen turns *working* (seen by the Threads sidebar, so while agentmux is
+  open). A turn that changed nothing adds none. The last 50 per thread are kept, and they go when the thread is
+  closed. `agentmux checkpoints [thread]` lists them. A worktree thread always has them. They are what the diff
+  panel's *last turn* and its rewind work from. 0 tokens: the agent never hears of them.
 - **A browser for every agent**, to test the project it works on: ask it to "open localhost:3000 and
   check the sign-up form" and it opens pages, clicks and types, takes screenshots, reads the console
   and network requests, runs Lighthouse or a performance trace. It's the `browser` MCP server
