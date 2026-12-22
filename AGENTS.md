@@ -85,6 +85,10 @@ Screenshots: `grim -g "0,0 1366x34" out.png` (the bar; the screen is 1366×768),
 
 ## Conventions
 
+- **agentmux adds 0 tokens.** It never injects a prompt or instructions, never adds an MCP tool of its own, and never
+  calls a model by itself; it reads the agents' own files and hooks. Anything that uses an agent's login or limits
+  follows MANUAL.md "Rules agentmux keeps" (the agents' terms). Work on agentmux in a git worktree and its
+  `AGENTMUX_NS=<name>` sandbox (`lib.NS`): `~/dotfiles` is live code for every running agent's hooks.
 - **Colours**: write Tokyo Night's, by hand, as always — base `#1a1b26`,
   overlay `#292e42`, line/border `#3b4261`, muted `#565f89`, subtext `#a9b1d6`, text `#c0caf5`,
   accent `#6b8fe0` (darker than stock), alert `#f7768e`, green `#9ece6a`, amber `#e0af68`.

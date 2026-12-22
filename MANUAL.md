@@ -1743,6 +1743,31 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   as "paste an image", agy not at all), an image on the clipboard still goes to Codex as its image
   paste; and `Ctrl+Backspace` in agy (which ignores it) is sent as `Ctrl+W`, delete the word.
 
+#### Rules agentmux keeps (the agents' terms, checked 2026-12-22)
+
+agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. Sources: Claude Code's
+[legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) page, Google's
+[Antigravity terms](https://antigravity.google/terms) (section 6), OpenAI's
+[terms of use](https://openai.com/policies/terms-of-use/); opencode is MIT.
+
+- **0 tokens added.** agentmux never adds a system prompt or instructions, never registers MCP tools
+  of its own (the `browser` server is the only one, used when the agent chooses to), and never calls a model
+  by itself (no titles, commit or branch names written by a model). Everything it shows is read from the
+  agents' own files and hooks.
+- **Nothing sent on your behalf.** What goes into an agent is what you wrote: a queued message is typed in
+  once, when that thread is idle, never in a loop or on a timer.
+- **No getting around limits.** OpenAI's terms forbid circumventing rate limits, and Anthropic's limits assume
+  ordinary, individual use. So agentmux never switches an account by itself when a limit is hit, and it
+  doesn't suggest a switch either. Switching stays something you choose in the Accounts panel.
+- **Antigravity:** wrapping the unmodified agy is allowed in so many words. Its OAuth tokens must not be
+  used outside the agy runtime, so agy's usage comes from `agy usage --json`, agy itself. Pooling an
+  entitlement across several *people* is banned. Several accounts of your own are not addressed.
+- **Open questions** (left as they are; your call): Claude Code's and Codex's usage numbers come from their
+  usage endpoints, called with each account's stored login token (`lib.account_usage`). Anthropic's page says
+  developers "may not collect, store, or intermediate" session tokens. It's written for products, not a
+  personal tool, but it's the nearest rule. The other route is reading what Claude Code itself saves in
+  `.claude.json`, which is less live.
+
 Code: `local/bin/agentmux`, `local/lib/agentmux/` (`lib.py`, `sidebar.py`, `home.py`, `termlist.py`), `local/lib/panels/agentmuxgui.py` (settings), `local/lib/panels/agentpickgui.py` (the pickers: new thread, open project, accounts),
 `config/agentmux/{agents,app}.conf`, `local/bin/kitty-pair`. Needs `tmux` (in `setup/packages.txt`).
 
