@@ -270,6 +270,7 @@ class AgentmuxSettings(View):
         p.append(self.option_row("notify-needs", "Needs you",
                                  "Permission prompts, questions, plans to approve; stays until clicked"))
         p.append(self.option_row("notify-done", "Finished", "An agent's turn is over"))
+        p.append(self.option_row("notify-done-quick", "Quick turns too", "Off: \"Finished\" only after a turn of a minute or more"))
         p.append(self.option_row("notify-error", "Error", "An agent stopped on an error (API, crash)"))
         p.append(self.option_row("notify-exited", "Agent quit", "The agent closed and its thread is a shell again"))
         p.append(label("Never for the thread you're looking at. Clicking one opens its thread.", "setting-sub",
