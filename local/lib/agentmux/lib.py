@@ -239,7 +239,18 @@ def ordered(ts, state=None):
     places, the rest after them, oldest first (a new one goes last)."""
     state = state or load_state()
     at = {n: i for i, n in enumerate(state.get("thread_order", []))}
-    return sorted(ts, key=lambda t: (group(t, state), at.get(t["name"], len(at)), t["created"]))
+    out = sorted(ts, key=lambda t: (group(t, state), at.get(t["name"], len(at)), t["created"]))
+    subs = state.get("subthreads", {})
+    if not subs:
+        return out
+    # a subthread right under the thread it works for (its parent's place decides; theirs among themselves)
+    here = {t["name"] for t in out}
+    up = {t["name"]: (subs.get(t["name"]) or {}).get("parent") for t in out}
+    kids = {}
+    for t in out:
+        if up[t["name"]] in here:
+            kids.setdefault(up[t["name"]], []).append(t)
+    return [x for t in out if up[t["name"]] not in here for x in [t] + kids.get(t["name"], [])]
 
 
 # ---- marks: pinned, snoozed, settled (state "marks": thread -> {"pin": 1, "snooze": until, "settle": 1}) ----

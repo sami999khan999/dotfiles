@@ -140,13 +140,17 @@ class Home(App):
         if room > 2:
             if self.threads:
                 lines.append(Line().add(" " * x).add(" Threads ", "accent", bold=True).add("─" * max(col - 10, 0), "line"))
+                state, mine = lib.load_state(), {t["name"] for t in self.threads}
                 for i, t in enumerate(self.threads[:room - 1]):
                     st = lib.state_of(t)
                     glyph, gfg = GLYPH[st]
                     title = "shell" if st == "shell" else (lib.clean_title(t["title"]) or t["harness"] or "shell")
                     sel = i == self.sel
                     bg = "overlay" if sel else None
-                    row = Line(bg).add("  ").add(glyph, gfg).add("  ").add(fit(title, col - 22), "text" if sel else "sub")
+                    row = Line(bg).add("  ")
+                    if lib.parent_of(t["name"], state) in mine:   # a subthread, under the thread it works for
+                        row.add("\u21b3 ", "line")
+                    row.add(glyph, gfg).add("  ").add(fit(title, col - 24), "text" if sel else "sub")
                     row.right(f"{st}  #{t['name'].rsplit(lib.SEP, 1)[-1]}", "muted", col)
                     l = Line().add(" " * x)
                     l.parts += row.parts

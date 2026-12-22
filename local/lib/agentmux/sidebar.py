@@ -39,6 +39,7 @@ SUB = ("#{S:" + FS.join(["#{session_name}", "#{@project}", "#{@harness}", "#{@ki
 LIMIT_BAR = 6   # columns of a thread's usage bar
 BUSY_CPU = 10   # % of one core: a thread using this much shows it, e.g. "· vitest 180%"
 CTX_WARN, CTX_FULL = 60, 80   # % of its context window: amber, then red with "compact?"
+SUB_INDENT = 2     # a subthread's row, under its parent's ("↳ ")
 PIN = "\uf08d"     # a pinned thread's mark, beside its number
 MARK_KEYS = {"p": "pin", "z": "snooze", "s": "settle"}   # on a thread's row in Threads
 COLD = "\u2744"   # ❄: idle past its prompt cache's lifetime, the next message reads the whole context at full price
@@ -65,8 +66,9 @@ def ago(ts):
 
 class Row:
     def __init__(self, text, action=None, glyph="", gfg="muted", fg="sub", right="", rfg="muted",
-                 bold=False, kind="item", detail=None):
+                 bold=False, kind="item", detail=None, sub=False):
         self.text, self.action, self.glyph, self.gfg, self.fg = text, action, glyph, gfg, fg
+        self.sub = sub   # a subthread: indented under its parent, behind a ↳
         self.right, self.rfg, self.bold, self.kind = right, rfg, bold, kind
         # dim lines under the name: a list of lines, each [(text, colour)] (one line: just the list)
         self.detail = ([detail] if detail and isinstance(detail[0], tuple) else detail) or []
@@ -306,12 +308,16 @@ class Sidebar(App):
                         if st == "working" and self.seen.get(t["name"], "working") != "working":
                             subprocess.Popen([AGENTMUX, "checkpoint", t["name"]], start_new_session=True,
                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                        elif st in ("idle", "done") and self.seen.get(t["name"]) == "working" \
-                                and lib.queued(t["name"], state):   # its turn ended: your next queued message
-                            subprocess.Popen([AGENTMUX, "queue", "send", t["name"]], start_new_session=True,
-                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        elif st in ("idle", "done") and self.seen.get(t["name"]) == "working":   # its turn ended
+                            if lib.queued(t["name"], state):   # your next queued message
+                                subprocess.Popen([AGENTMUX, "queue", "send", t["name"]], start_new_session=True,
+                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            if (state.get("subthreads", {}).get(t["name"]) or {}).get("report"):   # its reply, to its parent
+                                subprocess.Popen([AGENTMUX, "report", t["name"]], start_new_session=True,
+                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                         self.seen[t["name"]] = st
                 snoozed, self.wake_at = 0, None
+                names = {t["name"] for t in mine}
                 for t in mine:
                     st = look(t)
                     grp = lib.group(t, state)   # 0 pinned, 1, 2 settled, 3 snoozed
@@ -351,6 +357,9 @@ class Sidebar(App):
                     subs = lib.subagents_of(t)
                     if subs:
                         info.append((f" · {subs} agent{'s' * (subs > 1)}", "green"))
+                    kids = lib.subthreads_of(t["name"], state, mine)
+                    if kids:   # threads it handed tasks to (agentmux spawn), listed under it
+                        info.append((f" · {len(kids)} sub", "accent"))
                     waiting = len(lib.queued(t["name"], state))
                     if waiting:   # messages you queued for it (Ctrl+Alt+J), typed in as its turns end
                         info.append((f" · \u29d7 {waiting} queued", "accent"))
@@ -403,7 +412,7 @@ class Sidebar(App):
                     rows.append(Row(title, ("show", t["name"]), glyph, "muted" if settled else gfg,
                                     "muted" if settled else "text" if cur else "sub", right, bold=cur,
                                     detail=[[(x, "line" if settled else fg) for x, fg in line] for line in detail]
-                                    if settled else detail))
+                                    if settled else detail, sub=lib.parent_of(t["name"], state) in names))
                 if snoozed:   # folded into one row: Enter (or a click) opens it
                     rows.append(Row(f"{snoozed} snoozed", ("snoozed",), "▸" if not self.show_snoozed else "▾",
                                     "muted", "muted", "hide" if self.show_snoozed else "show"))
@@ -502,10 +511,14 @@ class Sidebar(App):
             if right and not closable and width(r.text) + 1 + width(right) > w - (PAD + 2) - PAD:
                 right = ""
             bar = ("▎", "accent") if sel else (" ", None)   # a blue edge marks the selected row
-            l = Line(bg).add(*bar).pad(PAD - 1).add(r.glyph or " ", r.gfg).add(" ")
-            room = w - (PAD + 2) - PAD - (width(right) + 1 if right else 0)
+            ind = SUB_INDENT if r.sub else 0
+            l = Line(bg).add(*bar).pad(PAD - 1)
+            if r.sub:
+                l.add("\u21b3 ", "line")
+            l.add(r.glyph or " ", r.gfg).add(" ")
+            room = w - (PAD + 2) - PAD - ind - (width(right) + 1 if right else 0)
             # a long name wraps to a second line (a narrow sidebar), rather than ending in … at a few letters
-            names = [r.text] if r.action in (("open",), ("new",)) else wrap_name(r.text, room, w - (PAD + 2) - PAD)
+            names = [r.text] if r.action in (("open",), ("new",)) else wrap_name(r.text, room, w - (PAD + 2) - PAD - ind)
             l.add(fit(names[0], room), r.fg if not sel else "text", bold=r.bold)
             if right:
                 l.right(right, rfg, w)
@@ -516,10 +529,10 @@ class Sidebar(App):
                 close_at[len(body)] = i
             body.append(l); owner.append(i)
             for more in names[1:]:   # under the first, where the name starts
-                body.append(Line(bg).add(*bar).pad(PAD + 1).add(more, r.fg if not sel else "text", bold=r.bold))
+                body.append(Line(bg).add(*bar).pad(PAD + 1 + ind).add(more, r.fg if not sel else "text", bold=r.bold))
                 owner.append(i)
             for detail in r.detail:   # the dim lines under the name
-                d = Line(bg).add(*bar).pad(PAD + 1)
+                d = Line(bg).add(*bar).pad(PAD + 1 + ind)
                 for text, fg in detail:
                     d.add(fit(text, max(w - d.w - 1, 0)), fg)
                 body.append(d); owner.append(i)
