@@ -1680,6 +1680,17 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   open). A turn that changed nothing adds none. The last 50 per thread are kept, and they go when the thread is
   closed. `agentmux checkpoints [thread]` lists them. A worktree thread always has them. They are what the diff
   panel's *last turn* and its rewind work from. 0 tokens: the agent never hears of them.
+- **Changes (`Ctrl+Alt+G`, the diff panel):** what the shown thread changed in its folder, a popup like every panel
+  (`agentdiffgui.py`). The dropdown picks what to compare against: **Last turn** (the checkpoint made as its last
+  turn began), **Since turn N**, **Uncommitted** (HEAD) or **Branch** (where it left the base branch: the remote's
+  default, else main / master). The changed files are listed with their +/- lines, and the selected one's diff
+  is drawn as Commit draws it (`diffview.py`, shared). **Rewind** (on a turn; press twice, it turns red first)
+  puts the folder's files back to how they were as that turn began: changed and deleted ones restored, files made
+  since deleted, ignored ones (`node_modules`…) untouched. A checkpoint of now is made first, so the rewind
+  shows as the newest turn and can itself be rewound. It's refused while the thread works or another thread works in
+  the same folder. The conversation isn't touched (Claude Code's `/rewind` does that). The index and branch aren't
+  touched either: what was staged stays staged. **Commit…** opens Commit on the folder, wherever it is;
+  **VS Code** opens it. With no checkpoints yet it shows what's uncommitted and offers **Turn on for this project**.
 - **A browser for every agent**, to test the project it works on: ask it to "open localhost:3000 and
   check the sign-up form" and it opens pages, clicks and types, takes screenshots, reads the console
   and network requests, runs Lighthouse or a performance trace. It's the `browser` MCP server

@@ -43,6 +43,10 @@
   agentmux speak <pane>        the read-aloud key (Ctrl+Alt+L) in a thread: Audio Cursor reads the
                                selection in the project's VS Code window, or by itself when none
                                is open (nothing selected: play / pause)
+  agentmux diff [thread]       the diff panel (Ctrl+Alt+G): what the thread (the shown one) changed, per turn;
+                               rewind a turn's files, Commit…, VS Code
+  agentmux checkpoints on|off [dir] | [thread]
+                               checkpoints as each turn starts, on / off for a project; or list a thread's
   agentmux settings            the settings panel (Ctrl+Alt+S): shortcuts, notifications, options
   agentmux apply-keys          bind the shortcuts from the settings (config/agentmux/settings.json)
   agentmux focus-next          focus the next part (Projects, Threads, the thread, terminals)
@@ -1484,6 +1488,16 @@ def start_checkpoint(name):
         log_error()
 
 
+def diff_panel(args):
+    """Ctrl+Alt+G: the diff panel (agentdiffgui.py) on a thread (the shown one): what it changed, per turn."""
+    s = lib.load_state()
+    name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
+    if not name:
+        return msg("No thread shown: open one first")
+    subprocess.Popen([os.path.join(PANELS, "agentdiffgui.py"), name], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def checkpoints_cmd(args):
     """agentmux checkpoints on|off [dir] (the shown project by default) | <thread>: list them."""
     if args and args[0] in ("on", "off"):
@@ -2048,6 +2062,7 @@ def main(argv):
         "stop-run": lambda: stop_command(args[0], args[1] if len(args) > 1 else None),
         "checkpoint": lambda: lib.checkpoint(args[0], lib.wants_checkpoints(args[0])) if lib.wants_checkpoints(args[0]) else None,
         "checkpoints": lambda: checkpoints_cmd(args),
+        "diff": lambda: diff_panel(args),
     }
     if cmd not in actions:
         sys.exit(__doc__)

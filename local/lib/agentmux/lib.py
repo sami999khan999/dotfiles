@@ -343,6 +343,7 @@ ACTIONS = [
     ("new-thread", "New thread", "new-thread", "C-M-n"),
     ("accounts", "Accounts: usage, the default one, the thread on another (same conversation)", "account pick", "C-M-k"),
     ("open-project", "Open project", "open", "C-M-o"),
+    ("diff", "Changes: what the thread changed, per turn (rewind, commit)", "diff", "C-M-g"),
     ("new-terminal", "New terminal", "term", "C-M-t"),
     ("split-terminal", "Split terminal", "split-term", "C-M-d"),
     ("next-thread", "Next thread (Projects focused: next project)", "next-thread 1", "C-Tab"),
@@ -1659,6 +1660,43 @@ def wants_checkpoints(name, state=None):
         return rec["worktree"]
     folder = thread_dir(name)
     return folder if folder and checkpoints_on(folder, state) else ""
+
+
+def rewind_refusal(name, path):
+    """Why the thread's folder can't be rewound now ("" if it can): not while its agent works, nor while
+    another running thread works in the same folder (its files would change under it)."""
+    ts = threads()
+    me = next((t for t in ts if t["name"] == name), None)
+    if me and state_of(me) == "working":
+        return "it's working: wait for its turn to end"
+    for t in ts:
+        if t["name"] != name and runs_agent(t) and thread_dir(t["name"]) == path:
+            return f"thread #{t['name'].rsplit(SEP, 1)[-1]} works in the same folder"
+    return ""
+
+
+def rewind(name, path, commit):
+    """The folder's files back to checkpoint commit: changed and deleted ones restored, files made since
+    deleted (ignored ones, like node_modules, untouched: a checkpoint never had them). A checkpoint of now
+    is made first, so the rewind itself can be undone from the same list. The index, HEAD and the
+    conversation are left alone. (ok, message)."""
+    why = rewind_refusal(name, path)
+    if why:
+        return False, why
+    checkpoint(name, path)
+    now = snapshot(path)
+    if not now:
+        return False, "couldn't read the folder's files"
+    rc, made = git(path, "diff", "--no-renames", "--name-only", "--diff-filter=A", "-z", commit, now)
+    rc2, err = git(path, "restore", f"--source={commit}", "--worktree", "--", ".")
+    if rc2 != 0:   # a path git can't restore: say so, nothing deleted
+        return False, err or "git restore failed"
+    gone = 0
+    for rel in filter(None, made.split("\0")):
+        with contextlib.suppress(OSError):
+            os.unlink(os.path.join(path, rel))
+            gone += 1
+    return True, "files rewound" + (f", {gone} new file{'s' * (gone != 1)} removed" if gone else "")
 
 
 def drop_checkpoints(name, path):

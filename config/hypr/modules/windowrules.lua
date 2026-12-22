@@ -155,6 +155,8 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.newthrea
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.openproject)$" }, size = { 820, 600 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.quitagentmux)$" }, size = { 560, 300 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentaccounts)$" }, size = { 1040, 700 } })
+-- agentmux's diff panel (agentdiffgui.py): the files and the selected one's diff side by side
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentdiff)$" }, size = { "monitor_w*0.80", "monitor_h*0.86" } })
 -- Commit, from the Projects panel (commitgui.py): the message and the changed files
 -- Commit (commitgui.py): the files and the selected one's diff side by side, so by the screen's size
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.commit)$" }, size = { "monitor_w*0.80", "monitor_h*0.86" } })
