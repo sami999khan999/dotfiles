@@ -8,7 +8,7 @@
 #             agentmux attaches to the same one from its middle pane: two clients, one process.
 #   agentmux  (tmux -L agentmux)  the workspace itself: projects pane, agents pane, the nested client
 #             showing the thread, the terminals column. Only layout; nothing runs here for long.
-import contextlib, copy, fcntl, json, os, re, shlex, shutil, subprocess, tempfile, time
+import contextlib, copy, fcntl, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 
 HOME = os.path.expanduser("~")
 HOSTNAME = os.uname().nodename   # socket.gethostname(), without importing socket
@@ -2206,6 +2206,26 @@ def git_stale(path, max_age=30):
     """True if git_status(path) would run git now."""
     hit = _git.get(path)
     return not hit or time.time() - hit[0] >= max_age
+
+
+def on_screen():
+    """True if agentmux can be seen: its window (class agentmux) is on a workspace a screen shows, or a
+    tmux client is attached to it somewhere else (another terminal). Asked over Hyprland's socket (no
+    process). True whenever that can't be told (no Hyprland), so nothing is ever left stale by mistake."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hypr"))
+    try:
+        import hyprsock
+        clients, monitors = hyprsock.query("clients"), hyprsock.query("monitors")
+    except Exception:
+        return True
+    if not isinstance(clients, list) or not isinstance(monitors, list):
+        return True
+    shown = {m.get("activeWorkspace", {}).get("id") for m in monitors} | \
+            {m.get("specialWorkspace", {}).get("id") for m in monitors if m.get("specialWorkspace", {}).get("id")}
+    mine = [c for c in clients if c.get("class") == "agentmux"]
+    if mine:
+        return any(c.get("workspace", {}).get("id") in shown and not c.get("hidden") for c in mine)
+    return bool(app("list-clients", "-F", "#{client_name}")[1].strip())   # attached in another terminal
 
 
 def in_vscode(path):

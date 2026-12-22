@@ -449,9 +449,11 @@ class Sidebar(App):
             self.move(1)
 
     def git_refresh(self, paths):
-        """The projects whose git status is over 30 s old, asked again in a thread (one at a time)."""
+        """The projects whose git status is over 30 s old, asked again in a thread (one at a time). Not
+        while agentmux can't be seen: coming back (the window gets focus: app.conf's client-focus-in hook
+        signals this sidebar) redraws, and that asks again."""
         stale = [p for p in paths if lib.git_stale(p)]
-        if not stale or self.git_busy:
+        if not stale or self.git_busy or not lib.on_screen():
             return
         self.git_busy = True
 

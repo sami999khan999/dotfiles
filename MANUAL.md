@@ -1699,6 +1699,8 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
     Closing a parent leaves its subthreads as ordinary threads. A reply file goes when its thread is closed.
   - `agentmux hooks` once (after updating) adds the hint hook to each agent; agents already running may pick
     it up only in their next session.
+- **Git numbers in Projects** (`~3 ↑1`) are asked again at most once a minute, and only while agentmux can be
+  seen (its window on a shown workspace, or attached in another terminal). Coming back to it refreshes them.
 - **Queue (`Ctrl+Alt+J`):** write the shown thread's next message while it works. Enter queues it, and it's typed in
   once the thread finishes its turn (pasted, then Enter, as you would). An idle thread gets it at once. Queue
   several: one goes in per finished turn, oldest first, never while the thread asks you something or after an
