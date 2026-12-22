@@ -45,8 +45,7 @@ MARK_KEYS = {"p": "pin", "z": "snooze", "s": "settle"}   # on a thread's row in 
 COLD = "\u2744"   # ❄: idle past its prompt cache's lifetime, the next message reads the whole context at full price
 # needs: a permission prompt or question waits for you; working: the agent is running; done: it
 # finished since you last looked at that thread; idle: waiting for you, already seen; shell: it quit
-STATE_GLYPH = {"needs": ("!", "red"), "error": ("✗", "red"), "working": ("◐", "green"), "done": ("✓", "amber"),
-               "idle": ("✳", "sub"), "shell": ("$", "muted")}
+STATE_GLYPH = lib.STATE_GLYPH
 STATE_WORD = {"needs": "needs you", "error": "error", "working": "working", "done": "done", "idle": "waiting",
               "shell": "agent exited"}
 RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "idle": 4, "shell": 5}   # a badge: its most urgent thread

@@ -177,7 +177,8 @@ def update_state(**changes):
 #         says "esc to cancel" while it works ("? for shortcuts" when idle); Claude Code also lists a
 #         running background subagent above its prompt ("◯ general-purpose  <task>  12s"), even
 #         when the subagent itself waits on a background shell (its hooks then say it stopped)
-#   asks: a dialog waits for you: Claude's dialogs and agy's say "Esc to cancel"; Codex asks to
+#   asks: a dialog waits for you: Claude's dialogs and agy's say "Esc to cancel" (Claude's startup "Trust
+#         this folder?" anywhere on screen: it's drawn at the top); Codex asks to
 #         "Press a number to choose" (permissions, questions) or "Implement this plan?"; opencode shows
 #         "Permission required"; every agy dialog has a "↑/↓ Navigate · …" line
 #         just above its footer
@@ -203,7 +204,10 @@ BUSY = per_harness([("agy", "#{?#{&&:" + anywhere("esc to cancel") + ",#{!:" + a
                    near("esc*interrupt", 6))
 ASKS = per_harness([("codex", "#{||:" + near("press a number to choose", 10) + "," + near("implement this plan", 16) + "}"),
                     ("opencode", near("permission required", 20)),
-                    ("agy", anywhere("↑/↓ navigate"))],
+                    ("agy", anywhere("↑/↓ navigate")),
+                    # Claude's "Trust this folder?" fills a new thread's screen from the top: not near the bottom
+                    ("claude", "#{||:" + near("esc to cancel", 6) + "," + "#{&&:" + anywhere("yes, i trust this folder") + ","
+                     + anywhere("enter to confirm") + "}" + "}")],
                    near("esc to cancel", 6))
 # reported: the state the agent's hooks last reported (agentmux notify sets @agent_state); subs: how
 # many of its subagents run (@subagents)
@@ -346,6 +350,11 @@ def state_of(t):
     if subagents_of(t) or said == "background":   # its prompt is idle, but subagents / background work run
         return "working"
     return "idle"
+
+
+# each state's glyph and colour, wherever a thread is listed (the sidebars, the home screen)
+STATE_GLYPH = {"needs": ("!", "red"), "error": ("✗", "red"), "working": ("◐", "green"), "done": ("✓", "amber"),
+               "idle": ("✳", "sub"), "shell": ("$", "muted")}
 
 
 # interactive shells: a thread showing one has no agent running. Not "sh": that's the wrapper an

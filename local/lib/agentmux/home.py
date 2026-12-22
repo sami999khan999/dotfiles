@@ -20,7 +20,7 @@ except ImportError:   # not linked yet (setup/install.sh)
     tokenlib = None
 
 AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
-GLYPH = {"working": ("◐", "green"), "idle": ("✳", "accent"), "shell": ("$", "muted")}
+GLYPH = {**lib.STATE_GLYPH, "idle": ("✳", "accent")}   # every state (it lacked needs / error: a crash)
 ARCHIVED_SHOWN = 5   # closed threads listed under the rest (lib.archived keeps more)
 
 
@@ -143,7 +143,7 @@ class Home(App):
                 state, mine = lib.load_state(), {t["name"] for t in self.threads}
                 for i, t in enumerate(self.threads[:room - 1]):
                     st = lib.state_of(t)
-                    glyph, gfg = GLYPH[st]
+                    glyph, gfg = GLYPH.get(st, GLYPH["idle"])
                     title = "shell" if st == "shell" else (lib.clean_title(t["title"]) or t["harness"] or "shell")
                     sel = i == self.sel
                     bg = "overlay" if sel else None
