@@ -1681,6 +1681,24 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
 - **Archive:** a thread you close keeps its conversation in the archive (the last 40). The home screen lists the
   project's latest five under **Archived** (`↺ title · claude · closed 2h ago`), and Enter or a click reopens one on its
   conversation, on its account, in its worktree if it had one and that's still there (`agentmux reopen <id>`).
+- **Subthreads: one agent hands work to another.** Say it in plain English, in any thread: *"ask agy to write the
+  tests for auth.ts"*, *"get Codex to review this, then fix what it finds"*. The agent writes a detailed prompt and
+  runs `agentmux spawn agy <file>`. agy opens as that thread's **subthread**, listed right under it
+  (`↳ ✳ agy #5`; the parent's row says `· 1 sub`). Click it to watch, type into it, close it, like any thread.
+  When it finishes, one line is typed back into the parent once it's idle: `[agentmux] subthread #5 (agy)
+  finished. Its reply (320 words): ~/.cache/agentmux/replies/<thread>.md`. The parent reads the reply and carries on.
+  More work for the same subthread: `agentmux tell 5 <file>`, reported the same way.
+  - **How the agent knows:** a message that names another agent (`claude`, `codex`, `agy` / `antigravity`,
+    `opencode`) gets one line telling the agent the command (`hint.py`, a waited-for hook: Claude Code's and
+    Codex's `UserPromptSubmit`, agy's `PreInvocation`). Other messages get nothing. opencode has no hooks: it can
+    be a subthread, and a parent if you tell it the command.
+  - **No loops:** a subthread can't hand tasks on (it gets no hint and `spawn` refuses), each task is reported
+    once, turns you start in a subthread report nothing, and a thread waits on at most 3 subthreads at a time and hands
+    out at most 10 tasks an hour; past that it's told to ask you. Nothing is typed into a thread showing a dialog.
+  - Subthreads run in the parent's folder (its worktree, if it has one); `--worktree` gives one its own.
+    Closing a parent leaves its subthreads as ordinary threads. A reply file goes when its thread is closed.
+  - `agentmux hooks` once (after updating) adds the hint hook to each agent; agents already running may pick
+    it up only in their next session.
 - **Queue (`Ctrl+Alt+J`):** write the shown thread's next message while it works. Enter queues it, and it's typed in
   once the thread finishes its turn (pasted, then Enter, as you would). An idle thread gets it at once. Queue
   several: one goes in per finished turn, oldest first, never while the thread asks you something or after an
@@ -1809,9 +1827,16 @@ agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. 
 - **0 tokens added.** agentmux never adds a system prompt or instructions, never registers MCP tools
   of its own (the `browser` server is the only one, used when the agent chooses to), and never calls a model
   by itself (no titles, commit or branch names written by a model). Everything it shows is read from the
-  agents' own files and hooks.
-- **Nothing sent on your behalf.** What goes into an agent is what you wrote: a queued message is typed in
-  once, when that thread is idle, never in a loop or on a timer.
+  agents' own files and hooks. The one exception is the **subthread hint**: about 50 tokens, added only to a
+  message of yours that names another agent, never to any other. Off: Ctrl+Alt+S, *Tell an agent how to hand
+  a task to another*.
+- **Nothing sent on your behalf.** What goes into an agent is what you wrote, or what you asked for: a queued
+  message is typed in once, when that thread is idle; a subthread's task is the prompt the agent you asked
+  wrote; its reply goes back to that agent once per task. Never in a loop, never on a timer, never into a dialog.
+- **Subthreads are ordinary threads.** Each is the agent's own interactive CLI, visible in Threads, on your
+  default account, using that agent's usage as if you had started it. agentmux never runs an agent headless
+  (`claude -p`, `codex exec`, `agy -p`): Anthropic asks that scripted use go through API keys. Antigravity's
+  terms allow agy to be called from another harness.
 - **No getting around limits.** OpenAI's terms forbid circumventing rate limits, and Anthropic's limits assume
   ordinary, individual use. So agentmux never switches an account by itself when a limit is hit, and it
   doesn't suggest a switch either. Switching stays something you choose in the Accounts panel.
