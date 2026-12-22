@@ -105,12 +105,30 @@ class State(dict):
     """state.json as loaded; .loaded is what it held then (save_state's diff)."""
 
 
-def _read_state():
+def _read_text():
     try:
         with open(STATE) as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            return f.read()
+    except OSError:
+        return ""
+
+
+def _parse(text):
+    try:
+        data = json.loads(text) if text else {}
+    except ValueError:
         return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _read_state():
+    return _parse(_read_text())
+
+
+def read_state():
+    """state.json for reading only: parsed again only when the file changed (a save swaps in a new file).
+    Shared between callers: never change it (load_state for that)."""
+    return memoized(("state",), [STATE], _read_state)
 
 
 @contextlib.contextmanager
@@ -125,9 +143,9 @@ def _state_lock():
 
 
 def load_state():
-    data = _read_state()
-    s = State(data)
-    s.loaded = copy.deepcopy(data)
+    text = _read_text()
+    s = State(_parse(text))
+    s.loaded = _parse(text)   # save_state's base: parsed twice, far cheaper than a deepcopy of a big state
     return s
 
 
@@ -1688,7 +1706,7 @@ def projects(known_threads=None):
     keeps the place it first got), so they never swap places as threads and VS Code windows come and
     go; a new one goes last."""
     seen, out = set(), []
-    s = load_state()
+    s = read_state()
     hand = s.get("projects", [])
     ts = threads() if known_threads is None else known_threads
     for p in hand + [t["project"] for t in ts if t["project"]] + [f for _, f in pair_kittys()]:
@@ -1699,8 +1717,7 @@ def projects(known_threads=None):
     new = [p for p in out if p not in order]
     if new or len(order) != len(s.get("order", [])):
         order += new
-        s["order"] = order
-        save_state(s)
+        update_state(order=order)
     return sorted(out, key=order.index)
 
 
@@ -2198,7 +2215,7 @@ def in_vscode(path):
 
 def projects_root():
     """The folder the project picker opens at (chosen on first use, state "root"); None if unset or gone."""
-    root = load_state().get("root")
+    root = read_state().get("root")
     return root if root and os.path.isdir(root) else None
 
 
@@ -2212,7 +2229,19 @@ KRUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 
 def pair_kittys():
     """[(socket, folder)] of the kittys beside VS Code windows that are still running (none to a
-    sandbox: they show the real agentmux's threads)."""
+    sandbox: they show the real agentmux's threads). Looked at again when the runtime folder changes
+    (a kitty came or went) or after 5 s (a .folder file rewritten in place): the Projects sidebar asks
+    for every project on every redraw."""
+    hit = _memo.get("kittys")
+    stamp = (os.stat(KRUN).st_mtime_ns if os.path.isdir(KRUN) else 0, int(time.time() // 5))
+    if hit and hit[0] == stamp:
+        return hit[1]
+    out = _pair_kittys()
+    _memo["kittys"] = (stamp, out)
+    return out
+
+
+def _pair_kittys():
     out = []
     if NS:
         return out

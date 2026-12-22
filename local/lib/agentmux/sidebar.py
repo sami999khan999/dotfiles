@@ -219,7 +219,7 @@ class Sidebar(App):
 
     # ---- what's listed ----
     def build(self):
-        state = lib.load_state()
+        state = lib.read_state()   # only read here (the changes below go through lib's own saves)
         project = state.get("project", "")
         jump = project != self.project or state.get("threads", {}).get(project) != getattr(self, "shown", None)
         if project != self.project:
@@ -231,12 +231,17 @@ class Sidebar(App):
             lib.mark_finished([self.shown], False)
             finished.discard(self.shown)
 
+        looked = {}   # each thread's state, worked out once per redraw (the Projects list asks six times)
+
         def look(t):
-            st = lib.state_of(t)
-            return "done" if st == "idle" and t["name"] in finished else st
+            if t["name"] not in looked:
+                st = lib.state_of(t)
+                looked[t["name"]] = "done" if st == "idle" and t["name"] in finished else st
+            return looked[t["name"]]
         rows = []
         if self.role == "projects":
             listed = lib.projects(self.threads)   # the subscription's list: no tmux call per redraw
+            repos = []   # the ones that are git repos (their status asked again in git_refresh)
             for p in listed:
                 ts = [t for t in self.threads if t["project"] == p and lib.runs_agent(t)]
                 busy = sum(look(t) == "working" for t in ts)
@@ -250,6 +255,7 @@ class Sidebar(App):
                 git = []
                 branch = lib.git_branch(p)
                 if branch:
+                    repos.append(p)
                     st = lib.git_status(p, wait=False) or {}   # what's known; git_refresh() asks again
                     git.append(("\ue0a0 " + branch, "sub" if cur else "muted"))
                     if st.get("changes"):
@@ -285,7 +291,7 @@ class Sidebar(App):
                               else ("idle", "muted") if ts else ("", "muted"))
                 rows.append(Row(lib.project_name(p), ("project", p), glyph, gfg, "text" if cur else "sub",
                                 right, rfg, bold=cur, detail=[git, work]))
-            self.git_refresh([p for p in listed if lib.git_branch(p)])
+            self.git_refresh(repos)
             if not rows:
                 rows += [Row("Nothing open yet", kind="note"), Row("", kind="gap")]
             rows.append(Row("Open project", ("open",), "+", "accent", "accent"))
