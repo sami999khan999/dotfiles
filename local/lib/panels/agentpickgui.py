@@ -19,7 +19,7 @@
 # Browser: a click or → goes into a folder, ← / Backspace goes up (above the root too, to open a
 # project anywhere), ↵ opens the selected folder, Ctrl+R makes the shown folder the root. A query
 # starting with / or ~ is a path: it lists that folder's matching subfolders.
-import os, re, shlex, subprocess, sys, threading, time
+import os, shlex, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,7 +30,7 @@ from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, box, button, clear, deboun
 try:   # the Accounts panel's Log in page is a terminal (vte4, setup/packages.txt); without it, a kitty
     import gi
     gi.require_version("Vte", "3.91")
-    from gi.repository import Pango, Vte
+    from gi.repository import Vte
 except (ImportError, ValueError):
     Vte = None
 from keys import fuzzy

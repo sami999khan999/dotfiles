@@ -12,7 +12,7 @@ import os, subprocess, sys, tempfile, textwrap, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
-from term import PAD, App, Line, entry, fit, header, rule, width
+from term import PAD, App, Line, entry, fit, header, width
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tokens"))
 try:
     import tokenlib   # the project's tokens today / this week, from the usage db (tokens)

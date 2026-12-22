@@ -239,6 +239,23 @@ class Sidebar(App):
                 looked[t["name"]] = "done" if st == "idle" and t["name"] in finished else st
             return looked[t["name"]]
         rows = []
+        if self.role == "agents":
+            # opencode has no hooks (every project's, whichever is open): its turn starts when its screen says
+            # working, and its checkpoint (agentmux checkpoint, which checks whether it's wanted) starts from here, once
+            for t in self.threads:
+                if t["harness"] == "opencode":
+                    st = look(t)
+                    if st == "working" and self.seen.get(t["name"], "working") != "working":
+                        subprocess.Popen([AGENTMUX, "checkpoint", t["name"]], start_new_session=True,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    elif st in ("idle", "done") and self.seen.get(t["name"]) == "working":   # its turn ended
+                        if lib.queued(t["name"], state):   # your next queued message
+                            subprocess.Popen([AGENTMUX, "queue", "send", t["name"]], start_new_session=True,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        if (state.get("subthreads", {}).get(t["name"]) or {}).get("report"):   # its reply, to its parent
+                            subprocess.Popen([AGENTMUX, "report", t["name"]], start_new_session=True,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    self.seen[t["name"]] = st
         if self.role == "projects":
             listed = lib.projects(self.threads)   # the subscription's list: no tmux call per redraw
             repos = []   # the ones that are git repos (their status asked again in git_refresh)
@@ -305,22 +322,6 @@ class Sidebar(App):
                 self.cpu = {k: v for k, v in self.cpu.items() if k in {t["name"] for t in mine}}
                 self.working = any(look(t) == "working" for t in mine)
                 self.cold_at, now = None, time.time()
-                # opencode has no hooks: its turn starts when its screen says working, and its checkpoint
-                # (agentmux checkpoint, which checks whether it's wanted) is started from here, once
-                for t in self.threads:
-                    if t["harness"] == "opencode":
-                        st = look(t)
-                        if st == "working" and self.seen.get(t["name"], "working") != "working":
-                            subprocess.Popen([AGENTMUX, "checkpoint", t["name"]], start_new_session=True,
-                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                        elif st in ("idle", "done") and self.seen.get(t["name"]) == "working":   # its turn ended
-                            if lib.queued(t["name"], state):   # your next queued message
-                                subprocess.Popen([AGENTMUX, "queue", "send", t["name"]], start_new_session=True,
-                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                            if (state.get("subthreads", {}).get(t["name"]) or {}).get("report"):   # its reply, to its parent
-                                subprocess.Popen([AGENTMUX, "report", t["name"]], start_new_session=True,
-                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                        self.seen[t["name"]] = st
                 snoozed, self.wake_at = 0, None
                 names = {t["name"] for t in mine}
                 for t in mine:

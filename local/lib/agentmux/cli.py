@@ -443,7 +443,7 @@ def resume_project(path, quiet=False):
         harness, sid = r.get("harness"), r.get("id")
         if harness not in installed or harness in in_kitty or sid in running:
             continue
-        cwd = r.get("worktree")   # a worktree thread reopens in its folder (its conversation is kept there)
+        cwd = r.get("worktree") or r.get("cwd")   # reopened in its folder (Claude keeps its conversation there)
         if cwd and not os.path.isdir(cwd):
             continue
         where = dict(cwd=cwd, branch=r.get("branch", "")) if cwd else {}
@@ -1452,10 +1452,12 @@ def notify(args):
         return   # one per tool call: mid-turn nothing changes (only after a permission prompt it does)
     sid = str(data.get("session_id") or data.get("sessionId") or data.get("conversationId") or "")
     if src in lib.RESUME_ARGS and re.fullmatch(r"[A-Za-z0-9-]{8,80}", sid):   # the thread's conversation
-        project, harness, account = (lib.agents("display-message", "-p", "-t", f"={name}:",
-                                                "#{@project}\t#{@harness}\t#{@account}")[1].split("\t") + ["", ""])[:3]
-        if project and harness == src:
-            lib.remember_session(name, project, harness, sid, account)
+        project, harness, account, folder = (lib.agents("display-message", "-p", "-t", f"={name}:",
+                                                        "#{@project}\t#{@harness}\t#{@account}\t#{session_path}")[1]
+                                             .split("\t") + ["", "", ""])[:4]
+        if project and harness == src:   # and the folder it runs in, if not the project's (Claude files it there)
+            lib.remember_session(name, project, harness, sid, account,
+                                 cwd=folder if folder and folder.rstrip("/") != project.rstrip("/") else "")
     state, note = hook_event(src, event, data)
     if not state:
         return
@@ -1536,10 +1538,19 @@ def queue_cmd(args):
         return send_queued(args[1])
     if args[:1] == ["send"] and len(args) >= 2:
         return send_queued(args[1])
+    if args[:1] == ["wait"] and len(args) >= 2:   # its first message, held up by a dialog: in once it's gone
+        end = time.time() + QUEUE_WAIT
+        while lib.queued(args[1]) and time.time() < end and lib.agents("has-session", "-t", f"={args[1]}")[0] == 0:
+            send_queued(args[1])
+            time.sleep(1.5)
+        return
     name = args[0] if args else shown
     if not name:
         return msg("No thread shown: open one first")
     popup("queue", name)
+
+
+QUEUE_WAIT = 180   # how long a subthread's first message waits for a dialog to be answered (s)
 
 
 def send_queued(name):
@@ -1661,9 +1672,9 @@ def reopen(sid):
     item = lib.unarchive(sid)
     if not item:
         return msg("Not in the archive any more")
-    cwd = item.get("worktree")
+    cwd = item.get("worktree") or item.get("cwd")
     if cwd and not os.path.isdir(cwd):
-        return msg(f"Its worktree is gone ({item.get('branch') or cwd}): the conversation lived there")
+        return msg(f"Its folder is gone ({item.get('branch') or cwd}): the conversation lived there")
     name = lib.new_thread(item["project"], item["harness"], session=item["id"], account=item.get("account", "main"),
                           cwd=cwd or None, branch=item.get("branch", ""))
     lib.wait_started(name, item["harness"])

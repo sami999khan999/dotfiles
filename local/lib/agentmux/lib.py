@@ -128,7 +128,17 @@ def _read_state():
 def read_state():
     """state.json for reading only: parsed again only when the file changed (a save swaps in a new file).
     Shared between callers: never change it (load_state for that)."""
-    return memoized(("state",), [STATE], _read_state)
+    try:   # each save swaps in a new file: its inode tells saves apart that one mtime tick can't
+        st = os.stat(STATE)
+        stamp = (st.st_ino, st.st_size, st.st_mtime_ns)
+    except OSError:
+        stamp = None
+    hit = _memo.get("state")
+    if hit and hit[0] == stamp and stamp:
+        return hit[1]
+    data = _read_state()
+    _memo["state"] = (stamp, data)
+    return data
 
 
 @contextlib.contextmanager
@@ -1175,7 +1185,7 @@ def pretty_model(m):
 
 def thread_model(harness, rec):
     """The model the thread's conversation last used (rec: its state "sessions" entry), "" if unknown."""
-    path = conversation_file(harness, rec.get("worktree") or rec.get("project", ""), rec.get("id", "")) if rec else None
+    path = conversation_file(harness, rec_dir(rec), rec.get("id", "")) if rec else None
     if not path:
         return ""
 
@@ -1256,7 +1266,7 @@ def thread_context(harness, rec):
     change; nothing is asked of the agent."""
     if not rec or not rec.get("id"):
         return {}
-    sid, project = rec["id"], rec.get("worktree") or rec.get("project", "")   # Claude's are per folder
+    sid, project = rec["id"], rec_dir(rec)   # Claude's are per folder
     try:
         if harness == "claude":
             path = conversation_file(harness, project, sid)
@@ -1329,7 +1339,7 @@ def last_reply(harness, rec):
     conversation file; "" when unknown. Its final text only: no tool calls, no thinking."""
     if not rec or not rec.get("id"):
         return ""
-    sid, project = rec["id"], rec.get("worktree") or rec.get("project", "")
+    sid, project = rec["id"], rec_dir(rec)
     try:
         if harness == "claude":
             def text(d):
@@ -1512,6 +1522,13 @@ def project_agents(path):
 # hooks report it (agentmux notify; Claude Code and Codex send their session id). After the agents server
 # is gone (a restart, a logout) agentmux reopens every thread on the conversation it had, under the same
 # name (agentmux restore). Closing a thread on purpose, or quitting its agent, forgets it.
+def rec_dir(rec):
+    """The folder a thread's agent ran in (a session record's): its worktree, the folder it was started in
+    when that isn't the project (a subthread in its parent's worktree, a VS Code kitty's tab in a subfolder),
+    or the project. Claude Code files conversations by that folder."""
+    return rec.get("worktree") or rec.get("cwd") or rec.get("project", "")
+
+
 def remember_session(name, project, harness, sid, account="", **extra):
     """The thread's conversation (state "sessions"), its other keys (worktree, pinned…) kept unless the
     thread is now another agent's or another project's."""
@@ -1608,6 +1625,12 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
     if not name or agents("has-session", "-t", f"={name}")[0] == 0:
         name = next_name(path)
     drop_checkpoints(name, path)   # an earlier thread's of the same name
+    if not session and not resume:   # a new thread: nothing left from an earlier one of that name that
+        drop_subthread(name)         # ended without being closed (a crash): its subthread links, queue, marks
+        if queued(name):
+            set_queue(name, [])
+        if marks(name):
+            set_mark(name, pin=None, snooze=None, settle=None, zstep=None)
     if account not in accounts(harness):
         account = default_account(harness)
     ensure_account(harness, account)
@@ -1626,7 +1649,7 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
     if cwd and branch:   # a worktree thread: its folder kept with its conversation, so it reopens there
         remember_session(name, path, harness, session or "", account, worktree=cwd, branch=branch)
     elif session:   # its conversation, to reopen after a restart (the others report theirs: agentmux notify)
-        remember_session(name, path, harness, session, account)
+        remember_session(name, path, harness, session, account, **({"cwd": cwd} if cwd else {}))
     if harness == "claude" and (session or resume):
         answer_owner_prompt(name)
     if prompt_file and cmd and how is None:   # no prompt flag: type it in once the agent is up
@@ -1819,7 +1842,7 @@ def archive(name):
     if not rec.get("id") or not rec.get("harness"):
         return
     t = next((t for t in threads() if t["name"] == name), None)
-    item = {k: rec[k] for k in ("project", "harness", "id", "account", "worktree", "branch") if rec.get(k)}
+    item = {k: rec[k] for k in ("project", "harness", "id", "account", "worktree", "branch", "cwd") if rec.get(k)}
     item.update(title=clean_title(t["title"]) if t else "", closed=int(time.time()))
 
     def add(s):
@@ -2105,7 +2128,10 @@ def spawn(parent, harness, text, worktree=False):
     if prompt_file is None:   # no prompt flag (agy): pasted in once it's up, so new lines don't send it early
         wait_started(name, harness, 5)
         time.sleep(2.5)
-        type_message(name, text)
+        if not type_message(name, text):   # a dialog first (a login…): typed in once it's answered
+            set_queue(name, [text] + queued(name))
+            subprocess.Popen([BIN, "queue", "wait", name], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return name, None
 
 
