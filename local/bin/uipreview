@@ -3,7 +3,7 @@
 
   uipreview                      the design gallery (local/lib/panels/gallerygui.py)
   uipreview settingsgui          a panel, by its module's name. It's the real one: its buttons act on this PC
-  uipreview --style modern --theme t3-dark [panel]     in a style and colours, whatever the desktop's are
+  uipreview --style modern --theme onyx [panel]     in a style and colours, whatever the desktop's are
 
 Open the address it prints. Saving a file of the style (config/themes/styles/<id>/) shows at once. Ctrl+C, or
 closing the panel, ends all of it. Run from a git worktree, it shows that worktree's panels. Only this PC can

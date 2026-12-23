@@ -73,7 +73,7 @@ packages (`/usr/share/themes`, `/usr/share/icons`), so `setup/packages.txt` matt
 much as the files. The exception is **Bibata-Modern-Ice**, which was hand-placed
 and belongs to no package — it is committed here because nothing else restores it.
 
-## Colour themes: Tokyo Night, Crimson, T3 Dark
+## Colour themes: Tokyo Night, Crimson, Onyx
 
 `Super + Shift + T` (or Settings → Theme & fonts → Colour theme) opens the **theme picker**: every
 theme's preview in a row, the chosen one large with the accent border, its name and colours below.
@@ -87,7 +87,7 @@ any other file: `dotsync` on the other PC applies it there).
 |---|---|
 | Tokyo Night | the original: deep blue-black, a soft blue accent (`#6b8fe0`, a bit darker than stock) |
 | Crimson | oxblood almost black (base `#140b0d`) with a quiet silver accent (`#a0918f`); red (`#e4656b`) only where something needs you (errors, alerts, critical levels), so the bloodborne wallpaper carries the red. Meets WCAG AA: every text colour is at least 4.5:1 on the background, a panel and a selected row (body text 13:1), dim icons 3:1, dark text on a red or silver button 6:1 and up |
-| T3 Dark | after T3 Code: true black, neutral greys and one clear blue (`#346bf1`) |
+| Onyx | true black, neutral greys and one clear blue (`#346bf1`) |
 
 **How it works.** Every file in this repo is written in Tokyo Night's colours, by hand, as before.
 A theme is `config/themes/<id>/theme.json`: one colour for each of Tokyo Night's 33 roles (base,
@@ -151,7 +151,7 @@ Terminal too.
 
 `uipreview` shows the **design gallery**, every shared control with made-up data, in the browser
 (`http://127.0.0.1:8088`, this PC only), and a saved stylesheet at once; `uipreview settingsgui` shows a real
-panel, whose buttons really work. `uipreview --style modern --theme t3-dark` tries a pair without switching the desktop.
+panel, whose buttons really work. `uipreview --style modern --theme onyx` tries a pair without switching the desktop.
 
 **The bar's tooltips** are our own cards, not GTK's: hover a module and a frosted card fades in
 under it. A header with the module's icon, its name in bold and a dimmed detail (the screen, the network),
