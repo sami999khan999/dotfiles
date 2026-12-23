@@ -1,24 +1,46 @@
-/* The Control Center (ccgui.py) in Modern, and what its five cards draw of their own */
-.cc-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 13px 16px 9px 16px; }
-.cc-card.focused { border-color: alpha(var(--accent), .6); }
+/* The Control Center (ccgui.py) in Modern: five cards, each with a layout of its own (build_hub in its module) */
+.cc-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 10px 14px 8px 14px; }
+.cc-card.focused { border-color: alpha(var(--text), .22); }
 .card-icon { color: var(--muted); }
 .focused .card-icon { color: var(--accent-text); }
 .card-title { font-weight: 600; }
-.card-foot { font-size: 12px; margin-top: 6px; color: var(--quiet); }
+.cc-card .dim { font-size: 13px; }
+.card-foot { font-size: 12px; margin-top: 4px; color: var(--quiet); }
 .card-foot.keys { opacity: 0; }
 .focused .card-foot.keys { opacity: 1; }
-.cc-card list > row { padding: 2px 8px; border-radius: var(--r-small); }
-.cc-card list > row:selected { background: var(--selected); }
-/* colour only where it means something: names of apps and keys are quiet, a level turns amber or red when it's high */
-.cc-card list .amber { color: var(--quiet); }
-.cc-card list .green { color: var(--muted); }
-.cc-card grid .green { color: var(--text-2); }
-.ws-here { min-width: 12px; }   /* columns: this font's digits and dots aren't all as wide */
-.ws-num { min-width: 10px; }
+.cc-card list > row { padding: 3px 8px; border-radius: var(--r-small); }
+.cc-card list > row:selected { background: var(--hover); }
+/* a reading in a card: one step lighter, no edge */
+.hub-tile { background: var(--field); border-radius: 10px; padding: 9px 12px 10px 12px; }
+.hub-tile .icon { color: var(--muted); }
+/* Workspaces */
+.ws-hub > flowboxchild { padding: 0 10px; border-radius: var(--r); }
+.ws-hub > flowboxchild:hover { background: var(--hover); }
+.ws-hub > flowboxchild:selected { background: transparent; box-shadow: inset 0 0 0 1px var(--hairline); }
+.ws-hub > flowboxchild:selected:hover { background: var(--hover); }
+.ws-hub > flowboxchild.here { background: alpha(var(--accent), .13); }
+.ws-pic { background: var(--field); border-radius: var(--r); min-width: 32px; min-height: 32px; }
+.ws-pic > .icon { color: var(--text-2); margin: 0 7px; }
+.here .ws-pic { background: var(--accent); }
+.here .ws-pic > .icon { color: var(--on-accent); }
+.closed .ws-pic > .icon { color: var(--muted); }
+.closed .bold { color: var(--quiet); }
+.keycap { background: alpha(var(--text), .06); border: 1px solid var(--field-line); border-radius: 5px; padding: 0 6px; font-size: 11px;
+          font-weight: 500; color: var(--text-2); }
+/* levels: the accent, until it's worth a look */
 levelbar trough { background: var(--selected); border: none; border-radius: 99px; padding: 0; }
 levelbar block { border: none; border-radius: 99px; }
 levelbar.thin trough, levelbar.thin block { min-height: 4px; }
 levelbar block.filled, levelbar.green block.filled { background: var(--accent); }
 levelbar.yellow block.filled { background: var(--warning); }
-levelbar.red block.filled { background: var(--danger); }
+levelbar.red block.filled, levelbar.hot block.filled { background: var(--danger); }
+.cc-card .readout { font-size: 20px; }
+.cc-card .readout.green, .cc-card grid .green { color: var(--text); }
+/* Audio: the default device is lit, the others wait */
+.audio-tile > row { color: var(--quiet); }
+.audio-tile > row.default { color: var(--text); }
+.audio-tile > row.default .dim { color: var(--accent-text); }
 .audio-tile scale trough, .audio-tile scale highlight { min-height: 4px; border-radius: 99px; }
+.audio-tile > row:not(.default) scale highlight { background: var(--muted); }
+/* Shortcuts */
+.cc-card .keys-list > row { padding: 3px 2px; }

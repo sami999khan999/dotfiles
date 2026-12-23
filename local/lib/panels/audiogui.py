@@ -72,9 +72,9 @@ class Audio(View):
         self.list.connect("row-activated", lambda _l, row: self.act("ENTER", row.key))
         wrap = box(True, 0, self.list)
         for edge in ("start", "end"):
-            getattr(wrap, f"set_margin_{edge}")(22 if MODERN and not self.compact else 8)
+            getattr(wrap, f"set_margin_{edge}")(8 if not MODERN else 0 if self.compact else 22)
         wrap.set_margin_bottom(12)
-        wrap.set_margin_top(4 if self.compact else 12)
+        wrap.set_margin_top(12 if not self.compact else 0 if MODERN else 4)
         self.refresh()
         threading.Thread(target=self.follow, daemon=True).start()
         return scrolled(wrap)
@@ -124,6 +124,8 @@ class Audio(View):
         for kind, d in self.rows:
             if kind == "#":
                 head = rule_heading(d)
+                if self.compact and MODERN:
+                    head = label(d, "caption")
                 if self.compact and d != "Output":
                     head.set_margin_top(8)
                 row = Gtk.ListBoxRow(selectable=False, activatable=False, child=head)
@@ -170,7 +172,11 @@ class Audio(View):
         mark = label(" " if kind == "input" else "\u25cb", "dim")
         if look:
             mark = icon(G_KIND[kind], "dim")
-        if self.compact:
+        if self.compact and MODERN:   # the level stays a meter; the icon at the end mutes
+            mark = icon(G_KIND[kind], "dim")
+            mute = button("", lambda k=key: self.act("m", k), "flat", "small", tooltip="Mute (m)", icon=G_LOUD)
+            line = box(False, 10, mark, name, scale, pct, mute)
+        elif self.compact:
             line = box(False, 8, mark, name, scale, pct)
         else:
             line = box(False, 12, mark, name, scale, pct, mute)
@@ -203,16 +209,17 @@ class Audio(View):
                 w["scale"].set_value(min(d["vol"], 100))
             w["scale"].set_sensitive(not d["mute"])
             w["pct"].set_text(("mute" if self.compact else "muted") if d["mute"] else f"{d['vol']}%")
-            if key[0] != "input" and (self.compact or not MODERN):
+            if key[0] != "input" and not MODERN:
                 w["mark"].set_text("\u25cf" if d["default"] else "\u25cb")
                 (w["mark"].add_css_class if d["default"] else w["mark"].remove_css_class)("accent")
             (w["pct"].add_css_class if d["mute"] else w["pct"].remove_css_class)("red")
-            if MODERN and not self.compact:
+            if MODERN:
                 w["mute"].set_child(icon(G_MUTED if d["mute"] else G_LOUD, *(["red"] if d["mute"] else [])))
                 w["mute"].set_tooltip_text("Unmute (m)" if d["mute"] else "Mute (m)")
             else:
                 w["mute"].set_label("Unmute" if d["mute"] else "Mute")
             (w["name"].add_css_class if d["default"] else w["name"].remove_css_class)("bold")
+            (w["row"].add_css_class if d["default"] else w["row"].remove_css_class)("default")
             if w["default"]:
                 w["default"].set_label("Default" if d["default"] else "Make default")
                 w["default"].set_sensitive(not d["default"])

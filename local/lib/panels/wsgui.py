@@ -10,7 +10,7 @@
 import os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, hypr_events, label, rule_heading, run, scrolled
+from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, hypr_events, icon, label, rule_heading, run, scrolled, themelib
 
 
 def load_wsgroups():
@@ -19,6 +19,7 @@ def load_wsgroups():
     return wsgroups
 
 
+MODERN = themelib.style() != themelib.TERMINAL
 G_DRAG = "\U000f01dd"   # a window row's grip (nf-md-drag)
 CSS = """
 .win-order > row { padding: 6px 8px; }
@@ -74,7 +75,7 @@ class Workspaces(View):
             self.queued = False
             hypr_events(self.window, (b"openwindow>>", b"closewindow>>", b"movewindowv2>>", b"workspace>>",
                                       b"focusedmon>>", b"configreloaded>>"), self.changed)
-            return self.build_tile()
+            return self.build_hub() if MODERN else self.build_tile()
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.list.connect("row-selected", lambda _l, row: row and self.select(row.ws))
         self.rows = {}
@@ -119,7 +120,46 @@ class Workspaces(View):
         GLib.idle_add(lambda: self.tile_rows[self.sel].grab_focus() and False)
         return box(True, 0, self.tile_list, self.tile_detail)
 
+    def build_hub(self):
+        """The Control Center card in a style: the ten workspaces as tiles, five and five, each with its bar icon, name
+        and what's open. A click goes there; the arrows choose one for the keys, as on the other card."""
+        self.subtitle = ""
+        self.hints = [("Enter", "go"), ("l", "launch"), ("t", "tidy"), ("e", "edit")]
+        self.sel = self.active if 1 <= self.active <= 10 else 1
+        self.tile_list = Gtk.FlowBox(orientation=Gtk.Orientation.VERTICAL, homogeneous=True, min_children_per_line=5,
+                                     max_children_per_line=5, row_spacing=2, column_spacing=8,
+                                     selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["ws-hub"])
+        self.tile_list.connect("selected-children-changed",
+                               lambda f: [setattr(self, "sel", c.ws) for c in f.get_selected_children()])
+        self.tile_list.connect("child-activated", lambda _f, c: self.ws.go(c.ws))
+        self.tile_rows = {}
+        for n in range(1, 11):
+            tile = Gtk.FlowBoxChild()
+            tile.ws = n
+            self.tile_rows[n] = tile
+            self.tile_list.append(tile)
+        self.paint_tile()
+        self.tile_list.select_child(self.tile_rows[self.sel])
+        return self.tile_list
+
+    def paint_hub(self):
+        for n, tile in self.tile_rows.items():
+            g, count = self.groups.get(n), len(self.windows(n))
+            sub = "Not used" if not g else "Not open" if not count else "1 window" if count == 1 else f"{count} windows"
+            name = label(g["name"] if g else f"Workspace {n}", "bold", ellipsize=True)
+            pic = box(False, 0, icon(g and g.get("icon") or "\U000f0570", size=18), classes=("ws-pic",))
+            pic.set_valign(Gtk.Align.CENTER)
+            text = box(True, 0, name, label(sub, "setting-sub"))
+            text.set_valign(Gtk.Align.CENTER)
+            key = label(str(n % 10), "keycap")
+            key.set_valign(Gtk.Align.CENTER)
+            tile.set_child(box(False, 11, pic, text, key))
+            for cls, on in (("here", n == self.active), ("closed", not count)):
+                (tile.add_css_class if on else tile.remove_css_class)(cls)
+
     def paint_tile(self):
+        if MODERN:
+            return self.paint_hub()
         names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)   # the class column lines up
         for n, row in self.tile_rows.items():
             g, count = self.groups.get(n), len(self.windows(n))
@@ -472,7 +512,7 @@ class Workspaces(View):
         name = Gdk.keyval_name(keyval) or ""
         if self.compact:   # the card: go / launch / tidy here, editing in the full window
             if name.isdigit():
-                self.tile_list.select_row(self.tile_rows[int(name) or 10])
+                (self.tile_list.select_child if MODERN else self.tile_list.select_row)(self.tile_rows[int(name) or 10])
             elif name in ("g", "Return"):
                 self.ws.go(self.sel)
             elif name == "l":

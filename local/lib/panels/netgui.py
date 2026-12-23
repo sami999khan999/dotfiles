@@ -91,6 +91,36 @@ class Network(View):
         self.follow_warp()
         return page
 
+    def traffic(self, height, size="readout"):
+        """The two directions beside each other: the rate, its last minute, and in the card what went through."""
+        tiles = box(False, 12)
+        tiles.set_homogeneous(True)
+        self.rates, self.totals = {}, {}
+        for name, attr in (("Down", "down"), ("Up", "up")):
+            rate = self.rates[attr] = label("", size)
+            bars = self.rates[attr + "_graph"] = graph(lambda a=attr: getattr(self.net, a), height, ACCENT)
+            top = label(name, "caption")
+            if self.compact:
+                self.totals[attr] = label("", "setting-sub", xalign=1.0)
+                self.totals[attr].set_hexpand(True)
+                top = box(False, 8, top, self.totals[attr])
+            tiles.append(box(True, 4, top, rate, bars, classes=("hub-tile" if self.compact else "card",)))
+        return tiles
+
+    def build_hub(self):
+        """The Control Center card in a style."""
+        self.hints = [("Enter", "manage connections")] + ([("v", "1.1.1.1")] if self.has_warp else [])
+        self.dot, self.conn = label("\u25cf"), label("", "bold", ellipsize=True)
+        self.state = label("", xalign=1.0)
+        self.details = Gtk.Grid(column_spacing=12, row_spacing=7)
+        self.details.set_margin_top(14)
+        traffic = self.traffic(26, "readout-small")
+        traffic.set_margin_top(10)
+        page = box(True, 0, box(False, 9, self.dot, self.conn, self.state), traffic, self.details)
+        self.update()
+        self.follow_warp()
+        return page
+
     def build_modern(self):
         """The connection, the two directions beside each other as Overview's figures, then the rest on cards."""
         self.dot, self.conn = label("\u25cf"), label("", "heading", ellipsize=True)
@@ -99,13 +129,8 @@ class Network(View):
                    button("Manage connections", self.manage, tooltip="Wi-Fi, saved connections, hostname (Enter)"))
         for w in (self.dot, self.state, head.get_last_child()):
             w.set_valign(Gtk.Align.CENTER)
-        traffic = box(False, 12)
-        traffic.set_homogeneous(True)
+        traffic = self.traffic(46)
         traffic.set_margin_top(18)
-        self.rates = {}
-        for name, attr in (("Down", "down"), ("Up", "up")):
-            self.rates[attr], self.rates[attr + "_graph"] = label("", "readout"), graph(lambda a=attr: getattr(self.net, a), 46, ACCENT)
-            traffic.append(box(True, 4, label(name, "caption"), self.rates[attr], self.rates[attr + "_graph"], classes=("card",)))
         for w in (head, traffic):
             w.add_css_class("bare")
         page = box(True, 0, head, traffic, classes=("stage-page",))
@@ -123,7 +148,7 @@ class Network(View):
 
     def build(self):
         if self.compact:
-            return self.build_card()
+            return self.build_hub() if MODERN else self.build_card()
         if MODERN:
             return self.build_modern()
         page = box(True, 0)
@@ -264,7 +289,12 @@ class Network(View):
                        "Not available" if not self.warp else
                        dict(warplib.MODES).get(self.warp_mode, self.warp_mode) if self.warp == "Connected" else
                        f"{self.warp}\u2026"))
-        kv += [("Received", netpanel.total(n.prev[0])), ("Sent", netpanel.total(n.prev[1]))]
+        through = netpanel.total(n.prev[0]), netpanel.total(n.prev[1])
+        if self.compact and MODERN:   # beside each direction's rate
+            self.totals["down"].set_text(f"{through[0]} received")
+            self.totals["up"].set_text(f"{through[1]} sent")
+        else:
+            kv += [("Received", through[0]), ("Sent", through[1])]
         keys = [k for k, _ in kv]
         if keys != self.rows:   # (Wi-Fi came or went) built again; otherwise only their text changes
             while (child := self.details.get_first_child()) is not None:

@@ -12,10 +12,10 @@
 # blue under the title, the content, and its own key hints on the last line. The content is the
 # panel's compact view (wsgui, sysgui, keysgui, audiogui, netgui with compact=True).
 # Click a card (or Tab into it) to focus it: blue border; keys go to it.
-import importlib, os, sys, time
+import importlib, os, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import GLib, Gtk, View, box, icon, label, run, themelib
+from gtkkit import GLib, Gtk, View, box, button, icon, label, run, themelib
 
 # (module, column, row, width) on a 6-column grid: two cards on top, three below
 TILES = [("wsgui", 0, 0, 3), ("sysgui", 3, 0, 3),
@@ -86,8 +86,12 @@ class ControlCenter(View):
             foot.add_css_class("keys")
         self.foots[v] = foot
         if MODERN:   # no line under the title: the card's edge is enough
-            underline = Gtk.Box(height_request=10)
-        card = box(True, 0, box(False, 12, lead, info), underline, content, foot, classes=("cc-card",))
+            underline = Gtk.Box(height_request=8)
+            lead.set_margin_start(2)
+        top = box(False, 12, lead, info)
+        if MODERN:   # the whole panel, for what the card leaves out
+            top.append(button("", lambda: self.open_panel(v), "flat", "small", icon="\uf08e", tooltip=f"Open {v.title}"))
+        card = box(True, 0, top, underline, content, foot, classes=("cc-card",))
         card.set_hexpand(True)
         click = Gtk.GestureClick()   # a click anywhere in the card focuses it
         click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -96,6 +100,11 @@ class ControlCenter(View):
         self.cards[v] = card
         self.paint_chrome(v)
         return card
+
+    def open_panel(self, v):
+        file = next(m for (m, *_), view in zip(TILES, self.views) if view is v) + ".py"
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), file)], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def paint_chrome(self, v):
         self.infos[v].set_text(v.tile_info)

@@ -30,6 +30,7 @@ import sysmon, themelib, usage
 
 HISTORY = 60          # samples kept for the graphs (× INTERVAL = 90 s)
 HOT = 85              # percent: from here a number turns red
+MODERN = themelib.style() != themelib.TERMINAL
 TABS = ["Overview", "Apps", "Processes", "Storage", "Ports"]
 CODE = os.path.expanduser("~/code")
 ACCENT, TRACK = rgbf("#6b8fe0"), rgbf("#292e42")
@@ -373,18 +374,12 @@ def graph(values, height=0):
     return area
 
 
-def space_level(pct):
-    """level() for a drive's space: in a style only a nearly full one is coloured (62 % full is no warning)."""
-    cls = level(pct)
-    return "green" if cls == "yellow" and themelib.style() != themelib.TERMINAL else cls
-
-
 def usage_bar(pct):
     b = Gtk.LevelBar(min_value=0, max_value=100, hexpand=True, valign=Gtk.Align.CENTER)
     for name in (Gtk.LEVEL_BAR_OFFSET_LOW, Gtk.LEVEL_BAR_OFFSET_HIGH, Gtk.LEVEL_BAR_OFFSET_FULL):
         b.remove_offset_value(name)   # one colour, not the theme's low/high/full steps
     b.set_value(min(pct, 100))
-    if pct >= HOT:
+    if level(pct) == "red":
         b.add_css_class("hot")
     return b
 
@@ -524,7 +519,7 @@ class System(View):
 
     @property
     def tile_info(self):
-        return f"{sysmon.MODEL} · up {sysmon.uptime()} · {datetime.now():%H:%M}"
+        return self.subtitle if MODERN else f"{self.subtitle} · {datetime.now():%H:%M}"   # the bar has the clock
 
     @property
     def tile_footer(self):
@@ -572,6 +567,8 @@ class System(View):
         """The Control Center card, as the terminal one: Resources (CPU, memory, disk, GPU: a bar
         in the level colour, the percentage, details) and the biggest Apps (cpu, a memory bar)."""
         self.card_stats = sysmon.SystemPanel()
+        if MODERN:
+            return self.build_hub()
         self.blocks = {}   # show() waits for this
         res = Gtk.Grid(column_spacing=12, row_spacing=3)
         self.res_rows = {}
@@ -604,6 +601,39 @@ class System(View):
             self.app_rows.append((name, cpu, bar, size))
         apps.set_margin_top(10)
         return box(True, 6, rule_heading("Resources"), res, apps)
+
+    def build_hub(self):
+        """The Control Center card in a style: four readings side by side, then the biggest apps."""
+        tiles = box(False, 10)
+        tiles.set_homogeneous(True)
+        self.res_rows = {}
+        for name in ("CPU", "Memory", "Disk", "GPU"):
+            bar, pct, detail = usage_bar(0), label("", "readout"), label("", "setting-sub", ellipsize=True)
+            bar.add_css_class("thin")
+            tile = box(True, 5, box(False, 7, icon(sysmon.ICONS[name], size=14), label(name, "caption")), pct, bar, detail,
+                       classes=("hub-tile",))
+            tiles.append(tile)
+            self.res_rows[name] = (bar, pct, detail, [tile])
+        apps = Gtk.Grid(column_spacing=14, row_spacing=5, css_classes=["numbers"])
+        for c, (text, right) in enumerate((("Apps", 0), ("CPU", 1), ("Memory", 1))):
+            head = label(text, "caption", xalign=right)
+            head.set_hexpand(not right)
+            apps.attach(head, c if c < 2 else 3, 0, 1, 1)
+        self.app_rows = []
+        for i in range(1, 6):
+            name, cpu, size = label("", ellipsize=True), label("", "sub", xalign=1.0), label("", "sub", xalign=1.0)
+            cpu.set_width_chars(6)
+            size.set_width_chars(8)
+            bar = usage_bar(0)
+            bar.add_css_class("thin")
+            bar.set_hexpand(False)
+            bar.set_size_request(120, -1)
+            for c, w in enumerate((name, cpu, bar, size)):
+                apps.attach(w, c, i, 1, 1)
+            self.app_rows.append((name, cpu, bar, size))
+        apps.set_margin_top(14)
+        self.blocks = {}   # show() waits for this
+        return box(True, 0, tiles, apps)
 
     def paint_card(self):
         cpu, temp, mem, dsk, g, apps = self.card_stats.stats
@@ -1102,7 +1132,7 @@ class System(View):
                 elif note == "busy" and pct < 1:
                     pct_l = label("idle", "dim", xalign=1.0)
                 else:
-                    pct_l = label(f"{pct:.0f}% {note}", space_level(pct), xalign=1.0)
+                    pct_l = label(f"{pct:.0f}% {note}", level(pct), xalign=1.0)
                 names.add_widget(name_l)
                 pcts.add_widget(pct_l)
                 row = box(False, 14, name_l, bar, pct_l)
@@ -1120,7 +1150,7 @@ class System(View):
                                   "sub", ellipsize=True)
                     amounts = [label(f"{sysmon.size(used)} used", xalign=1.0),
                                label(f"{sysmon.size(free)} free", "sub", xalign=1.0),
-                               label(f"{pct:.0f}%", space_level(pct), xalign=1.0)]
+                               label(f"{pct:.0f}%", level(pct), xalign=1.0)]
                 else:
                     where = label("not mounted", "dim")
                     amounts = [label("", xalign=1.0), label(sysmon.size(p["size"]), "dim", xalign=1.0),
@@ -1178,7 +1208,7 @@ class System(View):
                     bar(cr, x, seg, h)
                     cr.fill()
                     frac = used / psize if psize else 0
-                    cr.set_source_rgb(*LEVEL_RGB[space_level(frac * 100)])   # fuller = amber, then red
+                    cr.set_source_rgb(*LEVEL_RGB[level(frac * 100)])   # fuller = amber, then red
                     bar(cr, x, max(seg * frac, 1), h)
                     cr.fill()
                 x += seg + gap

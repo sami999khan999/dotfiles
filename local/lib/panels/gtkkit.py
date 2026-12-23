@@ -204,8 +204,10 @@ def hint_markup(pairs):
 
 
 def level(pct):
-    """The colour class for a percentage: green, amber from 60, red from 85."""
-    return "green" if pct < 60 else "yellow" if pct < 85 else "red"
+    """The colour class of a load or fill percentage. In a style colour is kept for what needs a look: most of a
+    working PC sits between 60 and 80 %."""
+    amber, red = (60, 85) if themelib.style() == themelib.TERMINAL else (80, 92)
+    return "green" if pct < amber else "yellow" if pct < red else "red"
 
 
 def rule_heading(title, right="", spaced=False):

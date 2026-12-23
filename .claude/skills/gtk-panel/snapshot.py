@@ -88,7 +88,9 @@ def shoot():
     node = snap.to_node()
     if node is None and tries[0] < 20:   # not drawn yet: try again in a moment
         tries[0] += 1
-        return True
+        win.queue_draw()
+        GLib.timeout_add(200, shoot)
+        return False
     if node is None:
         print("snapshot.py: the window never drew", file=sys.stderr)
     else:

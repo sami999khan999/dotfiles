@@ -12,6 +12,8 @@ from gtkkit import Gdk, GLib, Gtk, View, box, clear, icon, label, recolor, rule_
 import keys
 import themelib   # on the path through gtkkit
 
+MODERN = themelib.style() != themelib.TERMINAL
+
 
 def marked(text, hits, color):
     """Pango markup for text with the letters at hits in color. Colour only, no bold: bold glyphs
@@ -54,14 +56,15 @@ class Shortcuts(View):
 
     def build(self):
         # a plain Entry, not a SearchEntry: that one draws a magnifier and a clear icon
-        self.search = Gtk.Entry(placeholder_text="type to search…" if self.compact else "Search shortcuts…",
+        self.search = Gtk.Entry(placeholder_text="type to search…" if self.compact and not MODERN else "Search shortcuts…",
                                 hexpand=True)
         self.search.connect("changed", lambda *_: self.paint())
         self.count = label("", "dim")
         if self.compact:   # the card: the count is in its header, the search is a bare line
             self.hints = [("↑↓", "scroll"), ("esc", "clear")]
-            self.search.add_css_class("keys-card-search")
-            top = box(False, 10, icon("\uf002", "accent"), self.search)
+            if not MODERN:
+                self.search.add_css_class("keys-card-search")
+            top = self.search if MODERN else box(False, 10, icon("\uf002", "accent"), self.search)
         else:
             top = box(False, 14, self.search, self.count)
 
@@ -92,6 +95,10 @@ class Shortcuts(View):
             self.list.append(row)
             for k, d, khit, dhit in hits:
                 key = self.key_label(k, khit)
+                if self.compact and MODERN:   # narrow: what it does first, its keys at the right edge
+                    line = box(False, 12, label(marked(d, dhit, recolor("#7aa2f7")), ellipsize=True, markup=True), key)
+                    self.list.append(Gtk.ListBoxRow(child=line, activatable=False))
+                    continue
                 keycol.add_widget(key)
                 desc = label(marked(d, dhit, recolor("#7aa2f7")), ellipsize=True, markup=True)
                 line = box(False, 16 if self.compact else 24, key, desc)
@@ -104,8 +111,8 @@ class Shortcuts(View):
         self.scroll.get_vadjustment().set_value(0)
 
     def key_label(self, k, hits):
-        """The shortcut; a style of its own shows each key as a cap (not in the Control Center's small card)."""
-        if self.compact or themelib.style() == themelib.TERMINAL:
+        """The shortcut; a style of its own shows each key as a cap."""
+        if not MODERN:
             return label(marked(k, hits, recolor("#7aa2f7")), "amber", markup=True)
         caps, at = box(False, 4), 0
         for part in k.split(" + "):
