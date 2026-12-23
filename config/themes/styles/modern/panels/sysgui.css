@@ -8,3 +8,4 @@ levelbar block.filled, levelbar.green block.filled { background: var(--accent); 
 levelbar.yellow block.filled { background: var(--warning); }
 levelbar.red block.filled, levelbar.hot block.filled { background: var(--danger); }
 .sys-page .green { color: var(--text); }
+.sys-band { padding: 10px 16px; }

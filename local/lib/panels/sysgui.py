@@ -692,9 +692,9 @@ class System(View):
             lefts.add_widget(left)
             g = graph(values)
             g.set_margin_top(4)
-            band = box(True, 6, head, box(False, 28, left, g))
-            band.set_margin_top(4)
-            band.set_margin_bottom(10)
+            band = box(True, 6, head, box(False, 28, left, g), classes=("card", "sys-band") if MODERN else ())
+            band.set_margin_top(0 if MODERN else 4)
+            band.set_margin_bottom(12 if MODERN else 10)
             self.blocks[name] = (band, value, note, lines, g, info_label, bars, {})
             page.append(band)
         return page
