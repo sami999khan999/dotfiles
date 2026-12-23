@@ -246,49 +246,93 @@ static void chip_state(GtkWidget *w, GtkStateFlags flag, gboolean on) {
 static GtkWidget *text(const char *markup, const char *cls);   /* bartips.c */
 static void add_rule(GtkWidget *box);
 
-/* ---- the quiet stats -------------------------------------------------------------------------------- */
+/* ---- room for everything ------------------------------------------------------------------------------ */
 
-/* The bar shows the processor and memory; these are rows of the processor's card, and come onto the bar only while
-   they warn. Its contents are hidden, not its event box: waybar shows that again on every update. */
-static struct { const char *name, *what; GtkWidget *label, *inner; } quiet[] = {
-    {"custom-gpu", "graphics"}, {"custom-storage", "storage"}, {"custom-fps", "frames a second"},
-    {"temperature", NULL}};   /* the card has it already */
+/* The stats that step aside when the bar is full (a small screen with a download, the phone, a warning… all at once),
+   first to go first; one that warns stays, and one that's gone is a row of the processor's card. Before that the graph
+   and the title shrink. Its contents are hidden, not its event box: waybar shows that again on every update. */
+#define TITLE_ROOM 40    /* px more than the left side's least, where the title has a few characters */
+#define GRAPH_LEAST 70
+static struct { const char *name, *what; GtkWidget *label, *inner; int width; gboolean gone; } spare[] = {
+    {"custom-fps", "frames a second"}, {"temperature", NULL}, {"custom-storage", "storage"}, {"custom-gpu", "graphics"}};
+static GtkWidget *bar_left, *bar_right;   /* temperature: the card has it already */
+static guint fit_soon;
 
-static gboolean quiet_check(gpointer d) {
-    guint i = GPOINTER_TO_UINT(d);
-    GtkStyleContext *sc = gtk_widget_get_style_context(quiet[i].label);
-    gtk_widget_set_visible(quiet[i].inner, gtk_style_context_has_class(sc, "alert") || gtk_style_context_has_class(sc, "critical"));
+static int natural_width(GtkWidget *w, gboolean least) {
+    int min, nat;
+    gtk_widget_get_preferred_width(w, &min, &nat);
+    return least ? min : nat;
+}
+
+static gboolean fit(gpointer d) {
+    fit_soon = 0;
+    int over = natural_width(bar_left, TRUE) + TITLE_ROOM + natural_width(bar_right, FALSE)
+               - gtk_widget_get_allocated_width(gtk_widget_get_toplevel(bar_right));
+    if (graph && gtk_widget_get_mapped(graph)) over -= MAX(0, natural_width(graph, FALSE) - GRAPH_LEAST);
+    for (guint i = 0; i < G_N_ELEMENTS(spare); i++)
+        if (spare[i].gone) over += spare[i].width;   /* as if they all showed */
+    for (guint i = 0; i < G_N_ELEMENTS(spare); i++) {
+        if (!spare[i].label) continue;
+        GtkStyleContext *sc = gtk_widget_get_style_context(spare[i].label);
+        gboolean warns = gtk_style_context_has_class(sc, "alert") || gtk_style_context_has_class(sc, "critical");
+        if (!spare[i].gone) spare[i].width = natural_width(spare[i].inner, FALSE);
+        gboolean go = over > 0 && !warns && spare[i].width > 0;
+        if (go) over -= spare[i].width;
+        if (go != spare[i].gone) {
+            spare[i].gone = go;
+            gtk_widget_set_visible(spare[i].inner, !go);
+        }
+    }
     return G_SOURCE_REMOVE;
 }
 
-static void quiet_changed(GtkWidget *w, GParamSpec *p, gpointer i) {
-    g_idle_add(quiet_check, i);   /* waybar sets the class after the text */
+static void fit_later(void) {
+    if (!fit_soon) fit_soon = g_idle_add(fit, NULL);
 }
 
-static void quiet_stats(GtkWidget *bar) {
-    for (guint i = 0; i < G_N_ELEMENTS(quiet); i++) {
-        GtkWidget *in = find_named(bar, quiet[i].name);
+static void right_moved(GtkWidget *w, GdkRectangle *at, gpointer d) {
+    static int x = -1;
+    if (at->x != x) fit_later();   /* not when it's laid out again as it was */
+    x = at->x;
+}
+
+/* a workspace more or less */
+static void row_grew(GtkWidget *w, GdkRectangle *at, gpointer d) {
+    static int width = -1;
+    if (at->width != width) fit_later();
+    width = at->width;
+}
+
+static void keep_room(GtkWidget *bar) {
+    GtkWidget *w = find_named(bar, "custom-power"), *title = find_named(bar, "custom-window");
+    for (; w && !gtk_style_context_has_class(gtk_widget_get_style_context(w), "modules-right"); w = gtk_widget_get_parent(w));
+    for (; title && !gtk_style_context_has_class(gtk_widget_get_style_context(title), "modules-left"); title = gtk_widget_get_parent(title));
+    if (!w || !title) return;
+    bar_right = w;
+    bar_left = title;
+    for (guint i = 0; i < G_N_ELEMENTS(spare); i++) {
+        GtkWidget *in = find_named(bar, spare[i].name);
         if (!in || !GTK_IS_LABEL(in)) continue;   /* switched off in Settings */
-        quiet[i].label = in;
+        spare[i].label = in;
         while (gtk_widget_get_parent(in) && !GTK_IS_EVENT_BOX(gtk_widget_get_parent(in))) in = gtk_widget_get_parent(in);
-        quiet[i].inner = in;
-        g_signal_connect(quiet[i].label, "notify::label", G_CALLBACK(quiet_changed), GUINT_TO_POINTER(i));
-        quiet_check(GUINT_TO_POINTER(i));
+        spare[i].inner = in;
     }
+    g_signal_connect(bar_right, "size-allocate", G_CALLBACK(right_moved), NULL);
+    fit_later();
 }
 
-/* their values now, for the processor's card (cards.c) */
+/* the values of those that are gone, for the processor's card (cards.c) */
 static void quiet_rows(GtkWidget *into) {
     GtkWidget *grid = gtk_grid_new();
     int n = 0;
     gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
     gtk_grid_set_row_spacing(GTK_GRID(grid), 5);
-    for (guint i = 0; i < G_N_ELEMENTS(quiet); i++) {
-        if (!quiet[i].label || !quiet[i].what) continue;
-        const char *s = gtk_label_get_text(GTK_LABEL(quiet[i].label));
+    for (guint i = 0; i < G_N_ELEMENTS(spare); i++) {
+        if (!spare[i].gone || !spare[i].what) continue;
+        const char *s = gtk_label_get_text(GTK_LABEL(spare[i].label));
         while (*s && !g_ascii_isdigit(*s)) s = g_utf8_next_char(s);   /* past the icon */
         if (!*s) continue;
-        gchar *what = worded(quiet[i].what), *value = g_strdup(s), *end = strstr(value, "\u2007");
+        gchar *what = worded(spare[i].what), *value = g_strdup(s), *end = strstr(value, "\u2007");
         if (end) *end = 0;   /* bartip.chip's room for more digits */
         GtkWidget *a = text(what, "bartip-kv-what"), *b = text(value, "bartip-kv-value");
         gtk_label_set_xalign(GTK_LABEL(b), 1);
@@ -433,9 +477,10 @@ static void dress(GtkWidget *bar) {
     if (!modern()) return;
     GtkWidget *title = find_named(bar, "custom-window"), *drawn = find_named(bar, "custom-visualizer");
     if (title && GTK_IS_LABEL(title)) fades(title);
-    quiet_stats(bar);
+    keep_room(bar);
     GtkWidget *row = find_named(bar, "wsbuttons");
     if (row) g_signal_connect(row, "draw", G_CALLBACK(tile_draw), NULL);
+    if (row) g_signal_connect(row, "size-allocate", G_CALLBACK(row_grew), NULL);
     if (!drawn || !GTK_IS_LABEL(drawn)) {
         group_lines(bar);
         return;

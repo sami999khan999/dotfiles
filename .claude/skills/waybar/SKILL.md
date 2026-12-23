@@ -120,7 +120,7 @@ other as it was.
 - `config/themes/styles/modern/waybar.jsonc`: config keys that differ; `waybars.py` includes it before `config.jsonc`.
 - `bartips/dress.c`: what the plugin draws only in Modern: `shape()` (round corners), text that fades instead of "…"
   (`fades()`), the audio graph, `:hover` / `:active` on custom modules (waybar never sets them), and
-  `quiet[]`: the stats that stay off the bar unless they have the class `alert` / `critical`, and are rows of the CPU card.
+  `fit()`: the stats in `spare[]` step aside while the bar is full, as rows of the CPU card.
 - **Spacing is one grid**: every chip has 7 px padding and 1 px margin (an icon every 32 px); don't give one its own.
   The lines between groups are widgets put in by `group_lines()`, there while something of the group shows: a new
   module goes into its group in `groups[]`. waybar packs the right side from its end (`pack_left_of()`).
