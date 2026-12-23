@@ -743,8 +743,8 @@ def bar():
     tot = s.get("totals")
     if tot:
         tip.append(f"Backed up: {tot['files']:,} files · {human(tot['size'])}")
-    tip += [f"<span alpha='55%'>{html.escape(SRC.replace(os.path.expanduser('~'), '~'))} → {html.escape(DST)}",
-            "Click: details · Right-click: sync now · Middle: pause/resume</span>"]
+    tip += [f"<span alpha='55%'>{html.escape(SRC.replace(os.path.expanduser('~'), '~'))} → {html.escape(DST)}</span>",
+            "<span alpha='55%'>Click: details · Right-click: sync now · Middle: pause/resume</span>"]
     print(json.dumps({"text": ICONS.get(st, ICONS["ok"]), "class": st, "tooltip": "\n".join(tip)},
                      ensure_ascii=False))
 
