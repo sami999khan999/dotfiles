@@ -123,8 +123,8 @@ class Workspaces(View):
         names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)   # the class column lines up
         for n, row in self.tile_rows.items():
             g, count = self.groups.get(n), len(self.windows(n))
-            here = label("\u25cf" if n == self.active else " ", "accent")
-            num = label(str(n % 10), "accent" if g else "dim")
+            here = label("\u25cf" if n == self.active else " ", "accent", "ws-here")
+            num = label(str(n % 10), "accent" if g else "dim", "ws-num")
             name = label(g["name"] if g else "—", "bold" if g else "dim")
             names.add_widget(name)
             cls = label(", ".join(g["cls"].split("|")) if g else "unassigned", "amber" if g else "dim", ellipsize=True)

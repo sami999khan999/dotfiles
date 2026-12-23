@@ -24,7 +24,7 @@ from collections import deque
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gi.repository import GObject
 from datetime import datetime
-from gtkkit import (Gdk, Gio, GLib, Gtk, View, box, button, clear, hint_markup, label, level, recolor, rgbf, rule_heading,
+from gtkkit import (Gdk, Gio, GLib, Gtk, View, box, button, clear, hint_markup, icon, label, level, recolor, rgbf, rule_heading,
                     run, scrolled)
 import sysmon, usage
 
@@ -573,7 +573,7 @@ class System(View):
             pct, detail = label("", "bold", xalign=1.0), label("", "dim", xalign=1.0)
             pct.set_width_chars(4)
             detail.set_width_chars(19)
-            for c, w in enumerate((label(sysmon.ICONS[name], "accent"), label(name), bar, pct, detail)):
+            for c, w in enumerate((icon(sysmon.ICONS[name], "accent"), label(name), bar, pct, detail)):
                 res.attach(w, c, i, 1, 1)
             self.res_rows[name] = (bar, pct, detail, [res.get_child_at(c, i) for c in range(5)])
         apps = Gtk.Grid(column_spacing=12, row_spacing=3)

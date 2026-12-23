@@ -8,7 +8,7 @@
 import os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, clear, label, recolor, rule_heading, run, scrolled
+from gtkkit import Gdk, GLib, Gtk, View, box, clear, icon, label, recolor, rule_heading, run, scrolled
 import keys
 
 
@@ -60,7 +60,7 @@ class Shortcuts(View):
         if self.compact:   # the card: the count is in its header, the search is a bare line
             self.hints = [("↑↓", "scroll"), ("esc", "clear")]
             self.search.add_css_class("keys-card-search")
-            top = box(False, 10, label("\uf002", "accent"), self.search)
+            top = box(False, 10, icon("\uf002", "accent"), self.search)
         else:
             top = box(False, 14, self.search, self.count)
 

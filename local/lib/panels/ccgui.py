@@ -15,12 +15,13 @@
 import importlib, os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import GLib, Gtk, View, box, label, run
+from gtkkit import GLib, Gtk, View, box, icon, label, run, themelib
 
 # (module, column, row, width) on a 6-column grid: two cards on top, three below
 TILES = [("wsgui", 0, 0, 3), ("sysgui", 3, 0, 3),
          ("keysgui", 0, 1, 2), ("audiogui", 2, 1, 2), ("netgui", 4, 1, 2)]
 
+MODERN = themelib.style() != themelib.TERMINAL
 CSS = """
 .cc-card { border: 1px solid alpha(#3b4261, .9); padding: 10px 14px 8px 14px; }
 .cc-card.focused { border-color: #6b8fe0; }
@@ -67,7 +68,7 @@ class ControlCenter(View):
         return grid
 
     def card(self, v):
-        lead = box(False, 10, label(v.icon, "card-icon"), label(v.title, "card-title"))
+        lead = box(False, 10, icon(v.icon, "card-icon"), label(v.title, "card-title"))
         info = label("", "dim", xalign=1.0, ellipsize=True)
         self.infos[v] = info
         # the underline: blue under the icon and title, dark grey after
@@ -81,7 +82,11 @@ class ControlCenter(View):
         content = v.build()
         content.set_vexpand(True)
         foot = label("", "card-foot", markup=True, ellipsize=True)
+        if v.hints:   # its keys (System's line is its load): Modern shows them on the focused card only
+            foot.add_css_class("keys")
         self.foots[v] = foot
+        if MODERN:   # no line under the title: the card's edge is enough
+            underline = Gtk.Box(height_request=10)
         card = box(True, 0, box(False, 12, lead, info), underline, content, foot, classes=("cc-card",))
         card.set_hexpand(True)
         click = Gtk.GestureClick()   # a click anywhere in the card focuses it

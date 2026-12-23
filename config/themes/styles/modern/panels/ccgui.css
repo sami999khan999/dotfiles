@@ -1,0 +1,24 @@
+/* The Control Center (ccgui.py) in Modern, and what its five cards draw of their own */
+.cc-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 13px 16px 9px 16px; }
+.cc-card.focused { border-color: alpha(var(--accent), .6); }
+.card-icon { color: var(--muted); }
+.focused .card-icon { color: var(--accent-text); }
+.card-title { font-weight: 600; }
+.card-foot { font-size: 12px; margin-top: 6px; color: var(--quiet); }
+.card-foot.keys { opacity: 0; }
+.focused .card-foot.keys { opacity: 1; }
+.cc-card list > row { padding: 2px 8px; border-radius: var(--r-small); }
+.cc-card list > row:selected { background: var(--selected); }
+/* colour only where it means something: names of apps and keys are quiet, a level turns amber or red when it's high */
+.cc-card list .amber { color: var(--quiet); }
+.cc-card list .green { color: var(--muted); }
+.cc-card grid .green { color: var(--text-2); }
+.ws-here { min-width: 12px; }   /* columns: this font's digits and dots aren't all as wide */
+.ws-num { min-width: 10px; }
+levelbar trough { background: var(--selected); border: none; border-radius: 99px; padding: 0; }
+levelbar block { border: none; border-radius: 99px; }
+levelbar.thin trough, levelbar.thin block { min-height: 4px; }
+levelbar block.filled, levelbar.green block.filled { background: var(--accent); }
+levelbar.yellow block.filled { background: var(--warning); }
+levelbar.red block.filled { background: var(--danger); }
+.audio-tile scale trough, .audio-tile scale highlight { min-height: 4px; border-radius: 99px; }
