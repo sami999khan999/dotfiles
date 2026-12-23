@@ -86,26 +86,27 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #wsbuttons label#custom-ws8.empty:not(.active),
 #wsbuttons label#custom-ws9.empty:not(.active),
 #wsbuttons label#custom-ws10.empty:not(.active) { font-size: 0; min-width: 0; padding: 0; margin: 0; }
-#wsbuttons label.active, #wsbuttons label.active:hover { background: @accent; color: @onaccent; }
+#wsbuttons label.active, #wsbuttons label.active:hover { background: transparent; color: @onaccent; }   /* its tile: dress.c, tile_draw */
 #wsbuttons label.urgent { background: alpha(@alert, 0.15); color: @alert; }
 
 #custom-wsgroups { color: @quiet; padding: 0 6px; margin-left: 9px; margin-right: 0; }
 #custom-wsgroups.empty { padding: 0 6px; }
 #custom-wsgroups.none { color: @quiet; }
-#custom-wsgroups.switcher { color: @bright; }
+#custom-wsgroups.switcher { color: @subtext; }
 #custom-window { color: @text; padding: 0 6px; margin-left: 0; }
 
-#custom-visualizer { color: @accent; font-size: 10px; padding: 4px 6px; min-height: 16px; margin-left: 6px; }
+#custom-visualizer { color: @accent; font-size: 10px; padding: 4px 6px; min-height: 16px; margin-right: 0; }
 
 /* ---- right ---------------------------------------------------------------------------------- */
-#mpris.playing { color: @bright; }
+/* blue is for where you are, what's new and what's moving: the rest stays grey */
+#mpris.playing { color: @text; }
 #mpris.paused { color: @quiet; }
 #custom-agentmux.working { color: @green; }
 #custom-agentmux.done { color: @amber; }
 #custom-agentmux.needs { color: @alert; }
 #custom-codesync { color: @subtext; }
 #custom-codesync.pending { color: @subtext; }
-#custom-codesync.syncing, #custom-codesync.restoring { color: @bright; }
+#custom-codesync.syncing, #custom-codesync.restoring { color: @text; }
 #custom-codesync.paused, #custom-codesync.restore { color: @amber; }
 #custom-codesync.error, #custom-codesync.off { color: @alert; }
 #custom-downloads, #custom-mirror, #custom-lsend { color: @bright; }
@@ -114,7 +115,8 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #custom-downloads.failed { color: @alert; }
 #custom-hub { color: @subtext; padding: 0 7px; }
 
-#stats { margin: 0 4px; }
+#stats { margin: 0 8px; }
+#mpris.playing, #mpris.paused { margin-right: 10px; }
 #battery, #temperature, #custom-fps, #custom-memory, #custom-storage, #custom-gpu, #custom-cpu {
   color: @subtext;
   padding: 0 9px;

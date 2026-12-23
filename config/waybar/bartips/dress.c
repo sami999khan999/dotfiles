@@ -302,13 +302,90 @@ static void quiet_rows(GtkWidget *into) {
     gtk_box_pack_start(GTK_BOX(into), grid, FALSE, FALSE, 0);
 }
 
+/* ---- the current workspace's tile ------------------------------------------------------------------------ */
+
+/* It slides to the workspace you go to, so it's drawn on the row, under the icons, not by their CSS. It moves only when
+   the workspace changes: a tick callback for SLIDE_MS, then nothing. */
+#define SLIDE_MS 160.0
+static struct { double x, w, from_x, from_w, to_x, to_w; gint64 start; guint tick; gboolean seen; } tile;
+
+static gboolean tile_step(GtkWidget *row, GdkFrameClock *clock, gpointer d) {
+    double t = CLAMP((gdk_frame_clock_get_frame_time(clock) - tile.start) / 1000.0 / SLIDE_MS, 0, 1), e = 1 - pow(1 - t, 3);
+    tile.x = tile.from_x + (tile.to_x - tile.from_x) * e;
+    tile.w = tile.from_w + (tile.to_w - tile.from_w) * e;
+    gtk_widget_queue_draw(row);
+    if (t < 1) return G_SOURCE_CONTINUE;
+    tile.tick = 0;
+    return G_SOURCE_REMOVE;
+}
+
+static GtkWidget *active_label(GtkWidget *w) {
+    if (GTK_IS_LABEL(w))
+        return gtk_widget_get_mapped(w) && gtk_style_context_has_class(gtk_widget_get_style_context(w), "active") ? w : NULL;
+    if (!GTK_IS_CONTAINER(w)) return NULL;
+    GList *kids = gtk_container_get_children(GTK_CONTAINER(w)), *l;
+    GtkWidget *hit = NULL;
+    for (l = kids; l && !hit; l = l->next) hit = active_label(l->data);
+    g_list_free(kids);
+    return hit;
+}
+
+static gboolean tile_draw(GtkWidget *row, cairo_t *cr, gpointer d) {
+    GtkWidget *now = active_label(row);
+    int x, y;
+    if (!now || !gtk_widget_translate_coordinates(now, row, 0, 0, &x, &y)) return FALSE;   /* a workspace without a button */
+    GtkStyleContext *sc = gtk_widget_get_style_context(now);
+    GtkBorder m;
+    gtk_style_context_get_margin(sc, gtk_style_context_get_state(sc), &m);
+    double tx = x + m.left, tw = gtk_widget_get_allocated_width(now) - m.left - m.right;
+    if (tx != tile.to_x || tw != tile.to_w) {
+        gboolean moves = TRUE;
+        g_object_get(gtk_widget_get_settings(row), "gtk-enable-animations", &moves, NULL);
+        tile.to_x = tx, tile.to_w = tw;
+        if (!tile.seen || !moves) tile.x = tx, tile.w = tw;
+        else {
+            tile.from_x = tile.x, tile.from_w = tile.w;   /* from where it is, halfway too */
+            tile.start = gdk_frame_clock_get_frame_time(gtk_widget_get_frame_clock(row));
+            if (!tile.tick) tile.tick = gtk_widget_add_tick_callback(row, tile_step, NULL, NULL);
+        }
+        tile.seen = TRUE;
+    }
+    GdkRGBA c;
+    if (!gtk_style_context_lookup_color(sc, "accent", &c)) return FALSE;
+    gdk_cairo_set_source_rgba(cr, &c);
+    shape(cr, tile.x, y + m.top, tile.w, gtk_widget_get_allocated_height(now) - m.top - m.bottom, 8);
+    cairo_fill(cr);
+    return FALSE;
+}
+
+/* The audio graph goes beside the play button, whose sound it draws: config.jsonc has it at the end of the left side,
+   where Terminal's fills the gap. */
+static void graph_beside_play(GtkWidget *bar, GtkWidget *drawn) {
+    GtkWidget *play = find_named(bar, "mpris"), *box = drawn, *right = play;
+    while (box && !GTK_IS_EVENT_BOX(box)) box = gtk_widget_get_parent(box);
+    while (right && !(gtk_widget_get_parent(right) && gtk_style_context_has_class(
+               gtk_widget_get_style_context(gtk_widget_get_parent(right)), "modules-right"))) right = gtk_widget_get_parent(right);
+    if (!box || !right) return;
+    GtkWidget *into = gtk_widget_get_parent(right);
+    int at = 0;
+    g_object_ref(box);
+    gtk_container_remove(GTK_CONTAINER(gtk_widget_get_parent(box)), box);
+    gtk_box_pack_start(GTK_BOX(into), box, FALSE, FALSE, 0);
+    gtk_container_child_get(GTK_CONTAINER(into), right, "position", &at, NULL);
+    gtk_box_reorder_child(GTK_BOX(into), box, at);
+    g_object_unref(box);
+}
+
 /* the bar's own labels, once it's built */
 static void dress(GtkWidget *bar) {
     if (!modern()) return;
     GtkWidget *title = find_named(bar, "custom-window"), *drawn = find_named(bar, "custom-visualizer");
     if (title && GTK_IS_LABEL(title)) fades(title);
     quiet_stats(bar);
+    GtkWidget *row = find_named(bar, "wsbuttons");
+    if (row) g_signal_connect(row, "draw", G_CALLBACK(tile_draw), NULL);
     if (!drawn || !GTK_IS_LABEL(drawn)) return;
     g_set_weak_pointer(&graph, drawn);
     g_signal_connect(drawn, "draw", G_CALLBACK(graph_draw), NULL);
+    graph_beside_play(bar, drawn);
 }

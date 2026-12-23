@@ -155,7 +155,8 @@ Terminal too.
 **The bar in Modern.** One solid strip, 34 px high, no dividers, with only what's in use: a workspace's icon shows while
 it has windows (`Super + 1`–`0` still opens an empty one), and of the stats the processor and memory. Graphics, storage
 and the frame rate are rows of the processor's hover card; those and the temperature come onto the bar only while they
-warn. Icons are Phosphor's solid ones, the text is Geist. A window title that doesn't fit fades out; hover it to read it
+warn. The tile of the current workspace slides to the one you go to. The audio graph sits beside its play
+button. Blue marks where you are, the sound and what's new; the rest is grey. Icons are Phosphor's solid ones, the text is Geist. A window title that doesn't fit fades out; hover it to read it
 whole. Settings → Top bar → height works from 34 px up.
 
 **Windows in Modern.** A panel is a floating window: drag it by its title bar, resize it at its edges, keep several

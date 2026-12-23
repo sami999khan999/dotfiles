@@ -121,6 +121,8 @@ other as it was.
 - `bartips/dress.c`: what the plugin draws only in Modern: `shape()` (round corners), text that fades instead of "…"
   (`fades()`), the audio graph, `:hover` / `:active` on custom modules (waybar never sets them), and
   `quiet[]`: the stats that stay off the bar unless they have the class `alert` / `critical`, and are rows of the CPU card.
+- The current workspace's tile is drawn on the row (`tile_draw()`, 160 ms slide, no timer at rest), not the label's CSS
+  background. The graph is moved beside `mpris` at start (`graph_beside_play()`); `config.jsonc` keeps Terminal's order.
 - An empty workspace's icon has no size (`.empty:not(.active)` in `waybar.css`).
 - **Icons**: `local/share/fonts/ModernBarIcons.ttf` holds Phosphor icons at the Nerd Font code points the modules
   use, so nothing else changes. A new glyph: name its icon in `styles/modern/icons/bar.json` (`…-fill`, or `…-bold` for a
