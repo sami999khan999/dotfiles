@@ -20,6 +20,7 @@ import json, os, secrets, subprocess, sys, threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (Gdk, GLib, Gtk, View, box, button, clear, dropdown, label, qr, run,
                     scrolled, setting_row, switch)
+import uikit
 
 MIRROR = os.path.expanduser("~/.local/bin/mirror")
 RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "mirror")
@@ -108,6 +109,8 @@ class Mirror(View):
             self.paint_tabs()
             self.paint_share()
             self.paint_phone()
+            uikit.grouped(self.share_box)
+            uikit.grouped(self.phone_box)
             if self.host:
                 self.host.show_hints()
 

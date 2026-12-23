@@ -2,3 +2,5 @@
 .mirror-page { padding: 14px 24px 24px 24px; }
 .url { font-size: 12.5px; }
 .code-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 18px; }
+.mirror-page > .code-card, .mirror-page > label { margin-top: 14px; }
+.mirror-page > label:first-child { margin: 0 0 14px 0; }

@@ -293,6 +293,22 @@ def carded(page):
     return page
 
 
+def grouped(page):
+    """Modern: setting rows that follow each other in a page without headings go into one card. After every repaint."""
+    if themelib.style() == themelib.TERMINAL:
+        return
+    card = None
+    for w in list(page):
+        if not w.has_css_class("setting"):
+            card = None
+            continue
+        if card is None:
+            card = box(True, 0, classes=("card", "group"))
+            page.insert_child_after(card, w.get_prev_sibling())
+        page.remove(w)
+        card.append(w)
+
+
 def carded_rows(lst):
     """Modern: in a list whose headings are rows, the rows under each heading look like one card. After every rebuild."""
     if themelib.style() == themelib.TERMINAL:
