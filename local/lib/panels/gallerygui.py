@@ -163,7 +163,7 @@ class Gallery(View):
         return (row(Gtk.Entry(placeholder_text="Name"), Gtk.Entry(text="Typed text"), search,
                     disabled(Gtk.Entry(text="Disabled")), spin(0, 100, 1, 12, nothing),
                     dropdown([(str(i), f"Option {i}") for i in range(12)], "2", nothing),
-                    Gtk.CheckButton(label="Checked", active=True), Gtk.CheckButton(label="Not checked")))
+                    Gtk.CheckButton(label="Checked", active=True), Gtk.CheckButton(label="Not checked")),)
 
     def settings(self):
         return (card(setting_row("Blur", "Behind see-through windows", switch(True, nothing)),
@@ -171,7 +171,7 @@ class Gallery(View):
                      setting_row("Darken", "How dark the screen behind a popup gets", slider(0, 1, .05, .4, nothing)),
                      setting_row(LONG, "And an explanation long enough to wrap onto a second line when the window is "
                                  "as narrow as it gets on a small screen, which it does here.",
-                                 button("Change…", nothing))))
+                                 button("Change…", nothing))),)
 
     def lists(self):
         self.tabs = [button(t, nothing, "tab", *(("on",) if i == 0 else ())) for i, t in enumerate(("Apps", "Memory", "Ports"))]

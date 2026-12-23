@@ -151,7 +151,10 @@ checkbutton check:checked { background: #6b8fe0; border-color: #6b8fe0; color: #
                             -gtk-icon-source: -gtk-icontheme("object-select-symbolic"); }
 dropdown > button { padding: 4px 10px; min-width: 120px; }
 dropdown arrow, spinbutton button { color: #565f89; }
-dropdown popover listview { background: transparent; }
+/* a dropdown's list is a window of its own, where GTK's theme starts again with its font and its text colour
+   (black, on a desktop that isn't set to dark) */
+popover { font-family: "JetBrainsMono Nerd Font"; font-size: 10pt; }
+dropdown popover listview, dropdown popover listview > row { background: transparent; color: #c0caf5; }
 dropdown popover listview > row { padding: 4px 10px; }
 dropdown popover listview > row:selected { background: #292e42; }
 spinbutton > text { padding: 4px 8px; min-width: 40px; }

@@ -143,7 +143,9 @@ checkbutton check:checked { background: var(--accent); border-color: var(--accen
                             -gtk-icon-source: -gtk-icontheme("object-select-symbolic"); }
 dropdown > button { min-width: 120px; }
 dropdown arrow, spinbutton button { color: var(--muted); }
-dropdown popover listview { background: transparent; }
+/* a list opens in a window of its own, where GTK's theme starts again with its font and text colour */
+popover { font-family: "Adwaita Sans", "JetBrainsMono Nerd Font Propo"; font-size: 10.5pt; }
+dropdown popover listview, dropdown popover listview > row { background: transparent; color: var(--text); }
 dropdown popover listview > row { padding: 5px 8px; border-radius: var(--r-small); }
 dropdown popover listview > row:hover { background: var(--hover); }
 dropdown popover listview > row:selected { background: var(--selected); }
