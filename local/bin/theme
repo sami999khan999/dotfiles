@@ -241,6 +241,29 @@ def busy_with_git(pid):
     return False
 
 
+def starting_apps():
+    """pid -> workspace of the workspace apps of ours that run, by their command: one still starting has no window
+    yet, and would come up in the old look (two switches a few seconds apart left three behind)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib", "hypr"))
+    import shlex
+    import wsgroups
+    home = {}   # a panel's file -> its workspace
+    for ws, g in wsgroups.groups().items():
+        for cmd in g["launch"]:
+            for word in shlex.split(cmd)[:1]:
+                if "/lib/panels/" in word:
+                    home[os.path.expanduser(word)] = str(ws)
+    found = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            argv = open(f"/proc/{pid}/cmdline").read().split("\0")
+        except OSError:
+            continue
+        if len(argv) > 1 and "python" in argv[0] and argv[1] in home:
+            found[int(pid)] = home[argv[1]]
+    return found
+
+
 def restart_panels():
     """The workspace apps (sami.*: Control Center, Docker, Projects) are long-running GTK windows:
     restart them (a popup panel takes the theme the next time it opens). One busy with git (a restore
@@ -249,12 +272,14 @@ def restart_panels():
         clients = json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True).stdout)
     except (ValueError, OSError):
         return
+    apps = {**starting_apps(), **{c["pid"]: str(c["workspace"]["id"]) for c in clients
+                                  if str(c.get("class", "")).startswith("sami.") and c.get("pid")}}
     stopped = {}   # pid -> its workspace: all asked to stop at once, then one wait for all of them
-    for c in clients:
-        if str(c.get("class", "")).startswith("sami.") and c.get("pid") and not busy_with_git(c["pid"]):
+    for pid, ws in apps.items():
+        if not busy_with_git(pid):
             try:
-                os.kill(c["pid"], 15)
-                stopped[c["pid"]] = str(c["workspace"]["id"])
+                os.kill(pid, 15)
+                stopped[pid] = ws
             except OSError:
                 pass
     for _ in range(30):   # gone first, or wsgroups would find the old windows and launch nothing
