@@ -8,15 +8,41 @@
 #             agentmux attaches to the same one from its middle pane: two clients, one process.
 #   agentmux  (tmux -L agentmux)  the workspace itself: projects pane, agents pane, the nested client
 #             showing the thread, the terminals column. Only layout; nothing runs here for long.
-import contextlib, copy, fcntl, json, os, re, shlex, shutil, subprocess, time
+import contextlib, copy, fcntl, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 
 HOME = os.path.expanduser("~")
 HOSTNAME = os.uname().nodename   # socket.gethostname(), without importing socket
 CONF = f"{HOME}/.config/agentmux"
-RUN = f"{os.environ.get('XDG_RUNTIME_DIR', '/tmp')}/agentmux"
-STATE = f"{os.environ.get('XDG_STATE_HOME', HOME + '/.local/state')}/agentmux/state.json"
-AGENTS = ["tmux", "-L", "agents", "-f", f"{CONF}/agents.conf"]
-APP = ["tmux", "-L", "agentmux", "-f", f"{CONF}/app.conf"]
+# AGENTMUX_NS=<name>: a sandbox beside the real agentmux, for working on agentmux while agents run in
+# it: its own tmux servers (agents-<name>, agentmux-<name>), state, runtime and cache folders, tmux
+# configs that call the launcher in AGENTMUX_BIN (not ~/.local/bin/agentmux, the live code), and no
+# notifications or VS Code kittys. Unset (always, outside development): the real one, as before.
+NS = re.sub(r"[^a-z0-9]", "", os.environ.get("AGENTMUX_NS", "").lower())
+_NS = f"-{NS}" if NS else ""
+BIN = (NS and os.environ.get("AGENTMUX_BIN")) or f"{HOME}/.local/bin/agentmux"
+RUN = f"{os.environ.get('XDG_RUNTIME_DIR', '/tmp')}/agentmux{_NS}"
+STATE = f"{os.environ.get('XDG_STATE_HOME', HOME + '/.local/state')}/agentmux{_NS}/state.json"
+CACHE = f"{os.environ.get('XDG_CACHE_HOME', HOME + '/.cache')}/agentmux{_NS}"
+SOCK_AGENTS, SOCK_APP = f"agents{_NS}", f"agentmux{_NS}"
+
+
+def _tmux_conf():
+    """Where the two tmux configs are read from: config/agentmux, or in a sandbox a copy of the
+    AGENTMUX_CONF folder's (the worktree's) whose commands run AGENTMUX_BIN."""
+    if not NS:
+        return CONF
+    src, out = os.environ.get("AGENTMUX_CONF", CONF), f"{RUN}/conf"
+    os.makedirs(out, exist_ok=True)
+    for name in ("app.conf", "agents.conf"):
+        text = open(f"{src}/{name}").read().replace("~/.local/bin/agentmux", BIN)
+        with open(f"{out}/{name}", "w") as f:
+            f.write(text)
+    return out
+
+
+TMUX_CONF = _tmux_conf()
+AGENTS = ["tmux", "-L", SOCK_AGENTS, "-f", f"{TMUX_CONF}/agents.conf"]
+APP = ["tmux", "-L", SOCK_APP, "-f", f"{TMUX_CONF}/app.conf"]
 SEP = "·"              # session names: "<project>·<n>", "<project>·terms" (tmux forbids . and :)
 WATCH = "_watch"       # hidden session the sidebars' control-mode clients sit on
 WORKING = "◐◓◑◒⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"   # spinner glyphs harnesses put in their title while busy
@@ -79,12 +105,40 @@ class State(dict):
     """state.json as loaded; .loaded is what it held then (save_state's diff)."""
 
 
-def _read_state():
+def _read_text():
     try:
         with open(STATE) as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            return f.read()
+    except OSError:
+        return ""
+
+
+def _parse(text):
+    try:
+        data = json.loads(text) if text else {}
+    except ValueError:
         return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _read_state():
+    return _parse(_read_text())
+
+
+def read_state():
+    """state.json for reading only: parsed again only when the file changed (a save swaps in a new file).
+    Shared between callers: never change it (load_state for that)."""
+    try:   # each save swaps in a new file: its inode tells saves apart that one mtime tick can't
+        st = os.stat(STATE)
+        stamp = (st.st_ino, st.st_size, st.st_mtime_ns)
+    except OSError:
+        stamp = None
+    hit = _memo.get("state")
+    if hit and hit[0] == stamp and stamp:
+        return hit[1]
+    data = _read_state()
+    _memo["state"] = (stamp, data)
+    return data
 
 
 @contextlib.contextmanager
@@ -99,9 +153,9 @@ def _state_lock():
 
 
 def load_state():
-    data = _read_state()
-    s = State(data)
-    s.loaded = copy.deepcopy(data)
+    text = _read_text()
+    s = State(_parse(text))
+    s.loaded = _parse(text)   # save_state's base: parsed twice, far cheaper than a deepcopy of a big state
     return s
 
 
@@ -114,12 +168,26 @@ def save_state(state):
                 current.pop(k, None)
             elif k not in base or base[k] != state[k]:
                 current[k] = state[k]
-        tmp = f"{STATE}.{os.getpid()}.tmp"
-        with open(tmp, "w") as f:
-            json.dump(current, f, indent=1)
-        os.replace(tmp, STATE)   # STATE is a plain file in ~/.local/state, not a dotfiles symlink
+        _write_state(current)
     if isinstance(state, State):
         state.loaded = copy.deepcopy(current)
+
+
+def _write_state(current):
+    tmp = f"{STATE}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(current, f, indent=1)
+    os.replace(tmp, STATE)   # STATE is a plain file in ~/.local/state, not a dotfiles symlink
+
+
+def edit_state(fn):
+    """fn(state dict) run on the file's current content and written back, all under the lock: for what two
+    processes may change at once inside one key (the queue). Returns what fn returns."""
+    with _state_lock():
+        current = _read_state()
+        out = fn(current)
+        _write_state(current)
+    return out
 
 
 def update_state(**changes):
@@ -137,7 +205,8 @@ def update_state(**changes):
 #         says "esc to cancel" while it works ("? for shortcuts" when idle); Claude Code also lists a
 #         running background subagent above its prompt ("◯ general-purpose  <task>  12s"), even
 #         when the subagent itself waits on a background shell (its hooks then say it stopped)
-#   asks: a dialog waits for you: Claude's dialogs and agy's say "Esc to cancel"; Codex asks to
+#   asks: a dialog waits for you: Claude's dialogs and agy's say "Esc to cancel" (Claude's startup "Trust
+#         this folder?" anywhere on screen: it's drawn at the top); Codex asks to
 #         "Press a number to choose" (permissions, questions) or "Implement this plan?"; opencode shows
 #         "Permission required"; every agy dialog has a "↑/↓ Navigate · …" line
 #         just above its footer
@@ -163,7 +232,10 @@ BUSY = per_harness([("agy", "#{?#{&&:" + anywhere("esc to cancel") + ",#{!:" + a
                    near("esc*interrupt", 6))
 ASKS = per_harness([("codex", "#{||:" + near("press a number to choose", 10) + "," + near("implement this plan", 16) + "}"),
                     ("opencode", near("permission required", 20)),
-                    ("agy", anywhere("↑/↓ navigate"))],
+                    ("agy", anywhere("↑/↓ navigate")),
+                    # Claude's "Trust this folder?" fills a new thread's screen from the top: not near the bottom
+                    ("claude", "#{||:" + near("esc to cancel", 6) + "," + "#{&&:" + anywhere("yes, i trust this") + ","
+                     + anywhere("enter to confirm") + "}" + "}")],
                    near("esc to cancel", 6))
 # reported: the state the agent's hooks last reported (agentmux notify sets @agent_state); subs: how
 # many of its subagents run (@subagents)
@@ -194,10 +266,70 @@ def threads():
 
 
 def ordered(ts, state=None):
-    """Threads in the Threads list's order: the ones moved by hand (state "thread_order", Shift+↑↓ or a
-    drag in the sidebar) in their places, the rest after them, oldest first (a new one goes last)."""
-    at = {n: i for i, n in enumerate((state or load_state()).get("thread_order", []))}
-    return sorted(ts, key=lambda t: (at.get(t["name"], len(at)), t["created"]))
+    """Threads in the Threads list's order: pinned ones first, settled ones then snoozed ones last (group());
+    within each, the ones moved by hand (state "thread_order", Shift+↑↓ or a drag in the sidebar) in their
+    places, the rest after them, oldest first (a new one goes last)."""
+    state = state or load_state()
+    at = {n: i for i, n in enumerate(state.get("thread_order", []))}
+    out = sorted(ts, key=lambda t: (group(t, state), at.get(t["name"], len(at)), t["created"]))
+    subs = state.get("subthreads", {})
+    if not subs:
+        return out
+    # a subthread right under the thread it works for (its parent's place decides; theirs among themselves)
+    here = {t["name"] for t in out}
+    up = {t["name"]: (subs.get(t["name"]) or {}).get("parent") for t in out}
+    kids = {}
+    for t in out:
+        if up[t["name"]] in here:
+            kids.setdefault(up[t["name"]], []).append(t)
+    return [x for t in out if up[t["name"]] not in here for x in [t] + kids.get(t["name"], [])]
+
+
+# ---- marks: pinned, snoozed, settled (state "marks": thread -> {"pin": 1, "snooze": until, "settle": 1}) ----
+# Pinned threads list first; settled ones (done for now) at the bottom, dimmed, until their next turn;
+# snoozed ones fold into one row until their time comes, or sooner when they need you or fail.
+def marks(name, state=None):
+    return dict((state or load_state()).get("marks", {}).get(name) or {})
+
+
+def set_mark(name, **changes):
+    """Set (a value) or clear (None / False / 0) a thread's marks."""
+    def change(s):
+        all_ = s.setdefault("marks", {})
+        m = {**(all_.get(name) or {}), **changes}
+        m = {k: v for k, v in m.items() if v}
+        if m:
+            all_[name] = m
+        else:
+            all_.pop(name, None)
+    edit_state(change)
+
+
+def snooze_until(name, state=None, t=None):
+    """When the thread's snooze ends (0: not snoozed): past, or it asks you something / failed, it's awake."""
+    until = marks(name, state).get("snooze", 0)
+    if until <= time.time() or (t and state_of(t) in ("needs", "error")):
+        return 0
+    return until
+
+
+def group(t, state):
+    """0 pinned, 1 the rest, 2 settled, 3 snoozed (an awake one as it was)."""
+    m = (state.get("marks", {}) or {}).get(t["name"]) or {}
+    if not m:
+        return 1
+    if snooze_until(t["name"], state, t):
+        return 3
+    return 0 if m.get("pin") else 2 if m.get("settle") else 1
+
+
+def next_snooze(now=None):
+    """The next snooze length after the one set (none → 30 min → 2 h → tomorrow 9:00 → none): (until, words)."""
+    import datetime
+    now = now or time.time()
+    morning = datetime.datetime.combine(datetime.date.fromtimestamp(now) + datetime.timedelta(days=1),
+                                        datetime.time(9)).timestamp()
+    return [(now + 1800, "30 min"), (now + 7200, "2 h"), (morning, "tomorrow 9:00"), (0, "")]
 
 
 def move_item(key, among, item, to, keep=None):
@@ -246,6 +378,11 @@ def state_of(t):
     if subagents_of(t) or said == "background":   # its prompt is idle, but subagents / background work run
         return "working"
     return "idle"
+
+
+# each state's glyph and colour, wherever a thread is listed (the sidebars, the home screen)
+STATE_GLYPH = {"needs": ("!", "red"), "error": ("✗", "red"), "working": ("◐", "green"), "done": ("✓", "amber"),
+               "idle": ("✳", "sub"), "shell": ("$", "muted")}
 
 
 # interactive shells: a thread showing one has no agent running. Not "sh": that's the wrapper an
@@ -317,6 +454,10 @@ ACTIONS = [
     ("new-thread", "New thread", "new-thread", "C-M-n"),
     ("accounts", "Accounts: usage, the default one, the thread on another (same conversation)", "account pick", "C-M-k"),
     ("open-project", "Open project", "open", "C-M-o"),
+    ("diff", "Changes: what the thread changed, per turn (rewind, commit)", "diff", "C-M-g"),
+    ("queue", "Queue a message for the thread: typed in when its turn ends", "queue", "C-M-j"),
+    ("attention", "Next thread that needs you, failed or finished (any project)", "attention", "C-M-u"),
+    ("switch", "Go to any thread: type part of its name or project (every project)", "switch", "C-M-Space"),
     ("new-terminal", "New terminal", "term", "C-M-t"),
     ("split-terminal", "Split terminal", "split-term", "C-M-d"),
     ("next-thread", "Next thread (Projects focused: next project)", "next-thread 1", "C-Tab"),
@@ -347,7 +488,9 @@ OPTIONS = [
     ("notify-done", "Notifications", "When an agent finishes", True),
     ("notify-error", "Notifications", "When an agent stops on an error", True),
     ("notify-exited", "Notifications", "When an agent quits", True),
+    ("notify-done-quick", "Notifications", "Also when a turn took under a minute (off: only longer ones)", True),
     ("resume-on-open", "Projects", "Opening a project resumes its agents' last sessions", True),
+    ("subthread-hint", "Threads", "Tell an agent how to hand a task to another (one line, only on messages naming one)", True),
     ("thread-numbers", "Threads", "Ctrl+1 … Ctrl+9 show the project's 1st … 9th thread (Projects focused: project)", True),
 ]
 
@@ -841,7 +984,7 @@ def agy_window_name(name):
 def window_span(name):
     """A window's span ("5-hour", "weekly"…), whatever group it's of (agy's "Gemini · weekly")."""
     return name.rpartition(" · ")[2]
-USAGE_CACHE = f"{os.environ.get('XDG_CACHE_HOME', HOME + '/.cache')}/agentmux/usage.json"
+USAGE_CACHE = f"{CACHE}/usage.json"
 
 
 def window_name(seconds):
@@ -1045,7 +1188,7 @@ def pretty_model(m):
 
 def thread_model(harness, rec):
     """The model the thread's conversation last used (rec: its state "sessions" entry), "" if unknown."""
-    path = conversation_file(harness, rec.get("project", ""), rec.get("id", "")) if rec else None
+    path = conversation_file(harness, rec_dir(rec), rec.get("id", "")) if rec else None
     if not path:
         return ""
 
@@ -1072,6 +1215,169 @@ def thread_model(harness, rec):
         except (OSError, ValueError, Exception):   # sqlite3.Error too: a busy or odd file is just unknown
             return ""
     return memoized(("model", path), [path], read)
+
+
+def last_json(path, needle, test=lambda d: True, limit=8 << 20):
+    """The last line of a JSONL file that contains needle (bytes) and passes test, parsed; read back from
+    the end a chunk at a time (at most limit bytes), so a long conversation costs only its tail."""
+    with open(path, "rb") as f:
+        end, rest, read = os.path.getsize(path), b"", 0
+        while end > 0 and read < limit:
+            start = max(0, end - (256 << 10))
+            f.seek(start)
+            chunk = f.read(end - start) + rest
+            read += end - start
+            lines = chunk.split(b"\n")
+            rest = lines.pop(0) if start > 0 else b""   # its start is in the chunk before
+            for line in reversed(lines):
+                if needle in line:
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    if test(d):
+                        return d
+            end = start
+    return None
+
+
+def claude_window(model):
+    """A Claude model's context window: 1M from Opus / Sonnet 4.6 on, 200K before them and for Haiku 4.5
+    (platform.claude.com/docs/en/models/overview, 2026-12-22); 0 if it isn't a Claude model."""
+    m = re.match(r"claude-(?:(\d)-(?:\d-)?[a-z]+|([a-z]+)-(\d+)(?:-(\d+))?)", model or "")
+    if not m:
+        return 0
+    if m[1]:   # claude-3-…: the old naming
+        return 200_000
+    minor = int(m[4]) if m[4] and len(m[4]) <= 2 else 0   # claude-opus-4-20250514: a date, not a minor
+    version = int(m[3]) + minor / 10
+    return 200_000 if version <= 4.5 else 1_000_000
+
+
+def _iso(ts):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0
+
+
+def thread_context(harness, rec):
+    """How full the thread's context is, from its conversation's last answer: {"used": tokens it held,
+    "window": the model's window (0: unknown), "ended": when that answer came (epoch), "ttl": how long the
+    prompt cache keeps it (s)}, or {} when unknown. Read from the agent's own files, again only once they
+    change; nothing is asked of the agent."""
+    if not rec or not rec.get("id"):
+        return {}
+    sid, project = rec["id"], rec_dir(rec)   # Claude's are per folder
+    try:
+        if harness == "claude":
+            path = conversation_file(harness, project, sid)
+            def read():
+                d = last_json(path, b'"usage"', lambda d: not d.get("isSidechain")
+                              and isinstance((d.get("message") or {}).get("usage"), dict))
+                if not d:
+                    return {}
+                u, model = d["message"]["usage"], d["message"].get("model", "")
+                made = u.get("cache_creation") or {}
+                # the cache's lifetime: what this answer wrote it with (1 h or 5 min); all read: as before
+                ttl = 3600 if made.get("ephemeral_1h_input_tokens") else 300 if made.get("ephemeral_5m_input_tokens") \
+                    else 3600 if rec.get("ttl") == 3600 else 300
+                used = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens",
+                                                         "cache_creation_input_tokens", "output_tokens"))
+                return {"used": used, "window": claude_window(model), "ended": _iso(d.get("timestamp")), "ttl": ttl}
+        elif harness == "codex":
+            path = conversation_file(harness, project, sid)
+            if not path:
+                return {}
+            def read():
+                d = last_json(path, b'"token_count"', lambda d: ((d.get("payload") or {}).get("info") or {})
+                              .get("last_token_usage"))
+                if not d:
+                    return {}
+                info = d["payload"]["info"]
+                u = info["last_token_usage"]   # its input counts the cached part too
+                return {"used": int(u.get("input_tokens") or 0) + int(u.get("output_tokens") or 0),
+                        "window": int(info.get("model_context_window") or 0), "ended": _iso(d.get("timestamp")),
+                        "ttl": 300}
+        elif harness == "agy":   # each account keeps its own brain/; the logs name no model: no window
+            import glob
+            path = next(iter(glob.glob(f"{HOME}/.gemini/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl")
+                             + glob.glob(f"{ACCOUNTS}/agy/*/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl")), None)
+            if not path:
+                return {}
+            def read():
+                d = last_json(path, b'"input_tokens"')
+                if not d:
+                    return {}
+                used = sum(int(d.get(k) or 0) for k in ("input_tokens", "cache_read_tokens", "output_tokens"))
+                return {"used": used, "window": 0, "ended": _iso(d.get("created_at")), "ttl": 300}
+        elif harness == "opencode":
+            path = f"{HOME}/.local/share/opencode/opencode.db"
+            def read():
+                import sqlite3
+                db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.2)
+                row = db.execute("SELECT data FROM session_message WHERE session_id = ? AND type = 'assistant' "
+                                 "AND json_extract(data, '$.tokens') IS NOT NULL ORDER BY rowid DESC LIMIT 1", (sid,)).fetchone()
+                db.close()
+                d = json.loads(row[0]) if row else {}
+                t = d.get("tokens")
+                if not isinstance(t, dict):
+                    return {}
+                cache = t.get("cache") or {}
+                used = sum(int(x or 0) for x in (t.get("input"), t.get("output"), cache.get("read"), cache.get("write")))
+                created = (d.get("time") or {}).get("created") or 0
+                return {"used": used, "window": claude_window((d.get("model") or {}).get("id", "")),
+                        "ended": created / 1000, "ttl": 300}
+            return memoized(("ctx", sid), [path, path + "-wal"], read)
+        else:
+            return {}
+        return memoized(("ctx", path), [path], read) if path else {}
+    except Exception:   # a busy, odd or newer file is just unknown: never break a redraw
+        return {}
+
+
+def last_reply(harness, rec):
+    """The thread's last answer as text (what a subthread reports to its parent), from the agent's own
+    conversation file; "" when unknown. Its final text only: no tool calls, no thinking."""
+    if not rec or not rec.get("id"):
+        return ""
+    sid, project = rec["id"], rec_dir(rec)
+    try:
+        if harness == "claude":
+            def text(d):
+                m = d.get("message") or {}
+                return "\n".join(c.get("text", "") for c in m.get("content") or []
+                                 if isinstance(c, dict) and c.get("type") == "text").strip()
+            d = last_json(conversation_file(harness, project, sid), b'"assistant"',
+                          lambda d: d.get("type") == "assistant" and not d.get("isSidechain") and text(d))
+            return text(d) if d else ""
+        if harness == "codex":   # each turn ends with task_complete, which carries the final message
+            path = conversation_file(harness, project, sid)
+            d = path and last_json(path, b'"last_agent_message"',
+                                   lambda d: (d.get("payload") or {}).get("last_agent_message"))
+            return d["payload"]["last_agent_message"].strip() if d else ""
+        if harness == "agy":
+            import glob
+            path = next(iter(glob.glob(f"{HOME}/.gemini/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl")
+                             + glob.glob(f"{ACCOUNTS}/agy/*/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl")), None)
+            d = path and last_json(path, b'"PLANNER_RESPONSE"', lambda d: d.get("type") == "PLANNER_RESPONSE"
+                                   and str(d.get("content") or "").strip())
+            return str(d["content"]).strip() if d else ""
+        if harness == "opencode":
+            import sqlite3
+            db = sqlite3.connect(f"file:{HOME}/.local/share/opencode/opencode.db?mode=ro", uri=True, timeout=0.5)
+            rows = db.execute("SELECT data FROM session_message WHERE session_id = ? AND type = 'assistant' "
+                              "ORDER BY rowid DESC LIMIT 20", (sid,)).fetchall()
+            db.close()
+            for (data,) in rows:
+                content = json.loads(data).get("content") or []
+                said = "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text").strip()
+                if said:
+                    return said
+    except Exception:   # unreadable: the report says so, and you can look at the thread
+        return ""
+    return ""
 
 
 CONFIGURED_MODEL = {"claude": f"{HOME}/.claude/settings.json", "agy": f"{HOME}/.gemini/antigravity-cli/settings.json"}
@@ -1163,7 +1469,7 @@ def restart_agent(t, account):
     rec = load_state().get("sessions", {}).get(name)
     sid = rec.get("id") if rec else None
     fresh = False
-    if sid and not session_exists(t["project"], harness, sid):
+    if sid and not session_exists(thread_dir(t["name"]) or t["project"], harness, sid):
         # its id came at start (SessionStart) but nothing is on disk until the first message: --continue
         # would take the project's latest conversation, another thread's
         sid, fresh = None, True
@@ -1181,7 +1487,7 @@ def answer_owner_prompt(name):
     """Claude asks before going on with a conversation another account started (an account switch,
     or a thread reopened on another default): "Copy to <account> and continue" is picked for it, by
     agentmux owner-copy, which watches the thread's first seconds only."""
-    subprocess.Popen([os.path.expanduser("~/.local/bin/agentmux"), "owner-copy", name], start_new_session=True,
+    subprocess.Popen([BIN, "owner-copy", name], start_new_session=True,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -1219,10 +1525,47 @@ def project_agents(path):
 # hooks report it (agentmux notify; Claude Code and Codex send their session id). After the agents server
 # is gone (a restart, a logout) agentmux reopens every thread on the conversation it had, under the same
 # name (agentmux restore). Closing a thread on purpose, or quitting its agent, forgets it.
-def remember_session(name, project, harness, sid, account=""):
+def rec_dir(rec):
+    """The folder a thread's agent ran in (a session record's): its worktree, the folder it was started in
+    when that isn't the project (a subthread in its parent's worktree, a VS Code kitty's tab in a subfolder),
+    or the project. Claude Code files conversations by that folder."""
+    return rec.get("worktree") or rec.get("cwd") or rec.get("project", "")
+
+
+# ---- a thread's own name (state "names": thread -> the name you gave it), shown instead of its title ----
+def set_thread_name(name, text):
+    text = " ".join(text.split())[:60]
+
+    def change(s):
+        names = s.setdefault("names", {})
+        if text:
+            names[name] = text
+        else:
+            names.pop(name, None)
+    edit_state(change)
+
+
+def reply_snippet(name, size=160):
+    """The start of thread name's last answer, on one line, for a notification ("" if unknown)."""
+    rec = read_state().get("sessions", {}).get(name)
+    text = last_reply((rec or {}).get("harness", ""), rec) if rec else ""
+    text = re.sub(r"[*_`#>]+", "", " ".join(text.split()))
+    return text if len(text) <= size else text[:size].rsplit(" ", 1)[0] + "…"
+
+
+def thread_title(t, state=None):
+    """What a thread is called: the name you gave it, else its agent's title ("" if neither)."""
+    return ((state or read_state()).get("names", {}).get(t["name"]) or clean_title(t.get("title", "")))
+
+
+def remember_session(name, project, harness, sid, account="", **extra):
+    """The thread's conversation (state "sessions"), its other keys (worktree, pinned…) kept unless the
+    thread is now another agent's or another project's."""
     s = load_state()
-    want = {"project": project, "harness": harness, "id": sid, "account": account or "main"}
-    if s.get("sessions", {}).get(name) != want:
+    old = s.get("sessions", {}).get(name) or {}
+    keep = old if old.get("project") == project and old.get("harness") == harness else {}
+    want = {**keep, "project": project, "harness": harness, "id": sid, "account": account or "main", **extra}
+    if old != want:
         s.setdefault("sessions", {})[name] = want
         save_state(s)
 
@@ -1250,7 +1593,23 @@ def session_exists(path, harness, sid):
 
 def forget_thread(name):
     """A thread is being closed on purpose: its conversation isn't reopened after a restart, and its
-    agent is no longer one the project uses, unless another thread of it is still open there."""
+    agent is no longer one the project uses, unless another thread of it is still open there. Its
+    checkpoints go too."""
+    folder = thread_dir(name)
+    if folder:
+        drop_checkpoints(name, folder)
+    if queued(name):   # what was queued for it goes with it
+        set_queue(name, [])
+    if marks(name):
+        set_mark(name, pin=None, snooze=None, settle=None, zstep=None)
+    drop_subthread(name)
+    archive(name)   # with your name for it, which then goes
+    if read_state().get("names", {}).get(name):
+        set_thread_name(name, "")
+    worktree = (load_state().get("sessions", {}).get(name) or {}).get("worktree")
+    if worktree:   # once its agent is gone: the worktree goes if nothing would be lost (tidy_worktree)
+        subprocess.Popen(["sh", "-c", 'sleep 2; exec "$0" worktree-tidy "$1"', BIN, worktree], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     forget_session(name)
     ts = threads()
     t = next((t for t in ts if t["name"] == name), None)
@@ -1287,14 +1646,24 @@ def agent_script(harness, account, prompt_file=None, resume=False, session=None)
     return script
 
 
-def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None):
+def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None, cwd=None, branch=""):
     """A new agent thread in path running the harness: a fresh session, (resume) the latest one of
     that agent in path, or (session) that exact conversation. prompt_file's text, if given, is its
     first message (the file is removed). Quitting the agent leaves a shell in the thread. Any number
     of threads, of any agent, per project: each is its own session named <project>·<n> (name: that
-    one, if it's free). account: the one it runs on (by default the harness's default account)."""
+    one, if it's free). account: the one it runs on (by default the harness's default account). cwd: the
+    folder it runs in when that isn't the project (a worktree thread's own, its branch named)."""
     if not name or agents("has-session", "-t", f"={name}")[0] == 0:
         name = next_name(path)
+    drop_checkpoints(name, path)   # an earlier thread's of the same name
+    if not session and not resume:   # a new thread: nothing left from an earlier one of that name that
+        drop_subthread(name)         # ended without being closed (a crash): its subthread links, queue, marks
+        if queued(name):
+            set_queue(name, [])
+        if marks(name):
+            set_mark(name, pin=None, snooze=None, settle=None, zstep=None)
+        if read_state().get("names", {}).get(name):
+            set_thread_name(name, "")
     if account not in accounts(harness):
         account = default_account(harness)
     ensure_account(harness, account)
@@ -1308,9 +1677,12 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
     cmd = HARNESSES.get(harness, ("", harness))[1]
     how = PROMPT_ARGS.get(harness, '"$p"')
     script = agent_script(harness, account, prompt_file, resume, session)
-    new_session(name, path, "agent", harness, ["sh", "-c", script, "agentmux", prompt_file or ""], account=account)
-    if session:   # its conversation, to reopen after a restart (the others report theirs: agentmux notify)
-        remember_session(name, path, harness, session, account)
+    new_session(name, cwd or path, "agent", harness, ["sh", "-c", script, "agentmux", prompt_file or ""],
+                project=path, account=account)
+    if cwd and branch:   # a worktree thread: its folder kept with its conversation, so it reopens there
+        remember_session(name, path, harness, session or "", account, worktree=cwd, branch=branch)
+    elif session:   # its conversation, to reopen after a restart (the others report theirs: agentmux notify)
+        remember_session(name, path, harness, session, account, **({"cwd": cwd} if cwd else {}))
     if harness == "claude" and (session or resume):
         answer_owner_prompt(name)
     if prompt_file and cmd and how is None:   # no prompt flag: type it in once the agent is up
@@ -1390,7 +1762,7 @@ def projects(known_threads=None):
     keeps the place it first got), so they never swap places as threads and VS Code windows come and
     go; a new one goes last."""
     seen, out = set(), []
-    s = load_state()
+    s = read_state()
     hand = s.get("projects", [])
     ts = threads() if known_threads is None else known_threads
     for p in hand + [t["project"] for t in ts if t["project"]] + [f for _, f in pair_kittys()]:
@@ -1401,12 +1773,456 @@ def projects(known_threads=None):
     new = [p for p in out if p not in order]
     if new or len(order) != len(s.get("order", [])):
         order += new
-        s["order"] = order
-        save_state(s)
+        update_state(order=order)
     return sorted(out, key=order.index)
 
 
 _git = {}   # path -> (checked at, changes): git status is cached, the branch is read every time
+
+
+# ---- checkpoints: the project's files as each turn starts (agentmux checkpoint) -----------------
+# A commit object of the whole working tree (untracked files too, not ignored ones) under
+# refs/agentmux/<thread>/<n>, made with a copy of the index: the agent's index, HEAD, branch, stash
+# and files are never touched (only objects and that ref are written), and no index.lock is taken.
+# For the diff panel's "last turn" and its rewind. On for a project only once turned on (state
+# "checkpoints"), and always in a worktree thread's own folder.
+CKPT_KEEP = 50   # per thread; older ones are dropped
+CKPT_ENV = {"GIT_AUTHOR_NAME": "agentmux", "GIT_AUTHOR_EMAIL": "agentmux@localhost",
+            "GIT_COMMITTER_NAME": "agentmux", "GIT_COMMITTER_EMAIL": "agentmux@localhost"}
+
+
+def git(path, *args, env=None, timeout=60):
+    """(rc, stdout) of git in path, without optional locks (it never refreshes the real index)."""
+    try:
+        r = subprocess.run(["git", "--no-optional-locks", "-C", path, *args], capture_output=True, text=True,
+                           timeout=timeout, env={**os.environ, **(env or {})})
+        return r.returncode, r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+
+def ckpt_base(name):
+    return "refs/agentmux/" + re.sub(r"[^A-Za-z0-9._-]", "-", name) + "/"
+
+
+def checkpoints_on(path, state=None):
+    return bool((state or load_state()).get("checkpoints", {}).get(path))
+
+
+def set_checkpoints(path, on):
+    s = load_state()
+    s.setdefault("checkpoints", {})[path] = True if on else None
+    s["checkpoints"] = {k: v for k, v in s["checkpoints"].items() if v}
+    save_state(s)
+
+
+def snapshot(path):
+    """A commit of path's working tree as it is now (parent: HEAD), its id; "" if not a repo or it failed."""
+    rc, index = git(path, "rev-parse", "--path-format=absolute", "--git-path", "index")
+    if rc != 0:
+        return ""
+    os.makedirs(RUN, exist_ok=True)
+    tmp = f"{RUN}/ckpt-{os.getpid()}.index"
+    try:
+        if os.path.exists(index):   # its stat data: only changed files are read again
+            shutil.copyfile(index, tmp)
+        env = {**CKPT_ENV, "GIT_INDEX_FILE": tmp}
+        if git(path, "add", "-A", "--", ".", env=env, timeout=120)[0] != 0:
+            return ""
+        rc, tree = git(path, "write-tree", env=env)
+        if rc != 0:
+            return ""
+        rc, head = git(path, "rev-parse", "-q", "--verify", "HEAD")
+        rc, commit = git(path, "commit-tree", "--no-gpg-sign", tree, *(["-p", head] if rc == 0 else []),
+                         "-m", "agentmux checkpoint", env=CKPT_ENV)
+        return commit if rc == 0 else ""
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+
+
+def checkpoints(name, path):
+    """[(n, commit, epoch)] of a thread's checkpoints, oldest first."""
+    rc, out = git(path, "for-each-ref", "--format=%(refname:lstrip=-1) %(objectname) %(committerdate:unix)",
+                  ckpt_base(name))
+    rows = [l.split() for l in out.splitlines()] if rc == 0 else []
+    return sorted((int(n), sha, int(t)) for n, sha, t in rows if n.isdigit())
+
+
+def checkpoint(name, path):
+    """A new checkpoint of the thread's folder, unless nothing changed since its last one; its number or 0."""
+    commit = snapshot(path)
+    if not commit:
+        return 0
+    have = checkpoints(name, path)
+    if have and git(path, "rev-parse", f"{have[-1][1]}^{{tree}}")[1] == git(path, "rev-parse", f"{commit}^{{tree}}")[1]:
+        return 0
+    n = have[-1][0] + 1 if have else 1
+    git(path, "update-ref", f"{ckpt_base(name)}{n:05d}", commit)
+    for old_n, _, _ in have[:max(0, len(have) + 1 - CKPT_KEEP)]:
+        git(path, "update-ref", "-d", f"{ckpt_base(name)}{old_n:05d}")
+    return n
+
+
+# ---- the archive: closed threads whose conversation can be reopened (state "archived", newest first) ----
+ARCHIVE_KEEP = 40
+
+
+def archive(name):
+    """A thread being closed on purpose: its conversation kept in the archive (the home screen's Archived,
+    `agentmux reopen`), if the agent told agentmux which one it was."""
+    rec = load_state().get("sessions", {}).get(name) or {}
+    if not rec.get("id") or not rec.get("harness"):
+        return
+    t = next((t for t in threads() if t["name"] == name), None)
+    item = {k: rec[k] for k in ("project", "harness", "id", "account", "worktree", "branch", "cwd") if rec.get(k)}
+    item.update(title=thread_title(t) if t else "", closed=int(time.time()))
+
+    def add(s):
+        old = [a for a in s.get("archived", []) if a.get("id") != item["id"]]
+        s["archived"] = ([item] + old)[:ARCHIVE_KEEP]
+    edit_state(add)
+
+
+def archived(project, state=None):
+    return [a for a in (state or load_state()).get("archived", []) if a.get("project") == project]
+
+
+def unarchive(sid):
+    """The archived conversation sid, taken out of the archive (None: not there)."""
+    def take(s):
+        items = s.get("archived", [])
+        hit = next((a for a in items if a.get("id") == sid), None)
+        if hit:
+            s["archived"] = [a for a in items if a is not hit]
+        return hit
+    return edit_state(take)
+
+
+def thread_dir(name):
+    """The folder a thread runs in (its session's: the project, or its worktree)."""
+    rc, out = agents("display-message", "-p", "-t", f"={name}:", "#{session_path}")
+    return out if rc == 0 else ""
+
+
+def wants_checkpoints(name, state=None):
+    """The folder to checkpoint as the thread starts a turn, "" if not: a worktree thread's own folder, or
+    the project when checkpoints are on for it."""
+    state = state or load_state()
+    rec = state.get("sessions", {}).get(name) or {}
+    if rec.get("worktree"):
+        return rec["worktree"]
+    folder = thread_dir(name)
+    return folder if folder and checkpoints_on(folder, state) else ""
+
+
+def rewind_refusal(name, path):
+    """Why the thread's folder can't be rewound now ("" if it can): not while its agent works, nor while
+    another running thread works in the same folder (its files would change under it)."""
+    ts = threads()
+    me = next((t for t in ts if t["name"] == name), None)
+    if me and state_of(me) == "working":
+        return "it's working: wait for its turn to end"
+    for t in ts:
+        if t["name"] != name and runs_agent(t) and thread_dir(t["name"]) == path:
+            return f"thread #{t['name'].rsplit(SEP, 1)[-1]} works in the same folder"
+    return ""
+
+
+def rewind(name, path, commit):
+    """The folder's files back to checkpoint commit: changed and deleted ones restored, files made since
+    deleted (ignored ones, like node_modules, untouched: a checkpoint never had them). A checkpoint of now
+    is made first, so the rewind itself can be undone from the same list. The index, HEAD and the
+    conversation are left alone. (ok, message)."""
+    why = rewind_refusal(name, path)
+    if why:
+        return False, why
+    checkpoint(name, path)
+    now = snapshot(path)
+    if not now:
+        return False, "couldn't read the folder's files"
+    rc, made = git(path, "diff", "--no-renames", "--name-only", "--diff-filter=A", "-z", commit, now)
+    rc2, err = git(path, "restore", f"--source={commit}", "--worktree", "--", ".")
+    if rc2 != 0:   # a path git can't restore: say so, nothing deleted
+        return False, err or "git restore failed"
+    gone = 0
+    for rel in filter(None, made.split("\0")):
+        with contextlib.suppress(OSError):
+            os.unlink(os.path.join(path, rel))
+            gone += 1
+    return True, "files rewound" + (f", {gone} new file{'s' * (gone != 1)} removed" if gone else "")
+
+
+# ---- worktree threads: a thread in its own folder and branch (git worktree), beside the project ----
+# The folders are outside the projects folder (~/code: the project list and codesync would take them for
+# projects), one per project and thread number: ~/.local/share/agentmux/worktrees/<repo>-<id>/<n>.
+WORKTREES = f"{os.environ.get('XDG_DATA_HOME', HOME + '/.local/share')}/agentmux{_NS}/worktrees"
+
+
+def new_worktree(project):
+    """(folder to run in, branch, error): a new worktree of the project's repo on a new branch am/<repo>-<n>
+    from its HEAD (named by number: no model names it). The folder is the project's place in it (the project
+    may be a subfolder of the repo)."""
+    import hashlib
+    rc, root = git(project, "rev-parse", "--show-toplevel")
+    if rc != 0:
+        return "", "", "not a git repository"
+    repo = re.sub(r"[^A-Za-z0-9._-]", "-", os.path.basename(root))
+    home = f"{WORKTREES}/{repo}-{hashlib.sha1(root.encode()).hexdigest()[:6]}"
+    n = 1
+    while os.path.exists(f"{home}/{n}") or git(root, "rev-parse", "-q", "--verify", f"refs/heads/am/{repo}-{n}")[0] == 0:
+        n += 1
+    folder, branch = f"{home}/{n}", f"am/{repo}-{n}"
+    os.makedirs(home, exist_ok=True)
+    rc, _ = git(root, "worktree", "add", "-q", "-b", branch, folder, "HEAD", timeout=300)
+    if rc != 0:
+        return "", "", "git worktree add failed"
+    return os.path.normpath(os.path.join(folder, os.path.relpath(project, root))), branch, ""
+
+
+def worktree_root(folder):
+    """(the worktree's top folder, the main checkout's) for a folder inside a worktree."""
+    top = git(folder, "rev-parse", "--show-toplevel")[1]
+    common = git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")[1]
+    return top, os.path.dirname(common) if common else ""
+
+
+def tidy_worktree(folder):
+    """A worktree thread was closed: its worktree and branch go if nothing would be lost (no uncommitted
+    change, the branch merged into the main checkout's HEAD); else both stay. A message saying which."""
+    top, main = worktree_root(folder)
+    if not top or not main or top == main:
+        return ""
+    branch = git(top, "branch", "--show-current")[1]
+    if git(top, "status", "--porcelain")[1]:
+        return f"worktree kept (uncommitted changes): {top}"
+    if branch and git(main, "merge-base", "--is-ancestor", branch, "HEAD")[0] != 0:
+        return f"worktree kept: {branch} isn't merged ({top})"
+    if git(main, "worktree", "remove", top)[0] != 0:
+        return f"worktree kept: git couldn't remove it ({top})"
+    if branch:
+        git(main, "branch", "-d", branch)
+    return f"worktree {branch or top} removed (merged)"
+
+
+def merge_worktree(folder):
+    """The worktree's branch merged into the main checkout's current branch: (ok, message). Only committed
+    work goes; refused while the main checkout has uncommitted changes or a thread works there (its files
+    would change under it); a conflict is undone (merge --abort)."""
+    top, main = worktree_root(folder)
+    if not top or not main or top == main:
+        return False, "not a worktree"
+    branch = git(top, "branch", "--show-current")[1]
+    if git(top, "status", "--porcelain")[1]:
+        return False, "commit the worktree's changes first (Commit…)"
+    if git(main, "status", "--porcelain", "--untracked-files=no")[1]:
+        return False, "the main checkout has uncommitted changes"
+    for t in threads():
+        if runs_agent(t) and state_of(t) == "working" and thread_dir(t["name"]).startswith(main) \
+                and not thread_dir(t["name"]).startswith(WORKTREES):
+            return False, f"thread #{t['name'].rsplit(SEP, 1)[-1]} is working in the main checkout"
+    into = git(main, "branch", "--show-current")[1] or "HEAD"
+    rc, out = git(main, "merge", "--no-edit", branch, env=CKPT_ENV if not git(main, "config", "user.email")[1] else None)
+    if rc != 0:
+        git(main, "merge", "--abort")
+        return False, f"{branch} doesn't merge cleanly into {into}: merge it by hand"
+    return True, f"{branch} merged into {into}"
+
+
+# ---- the message queue: what you wrote for a thread while it worked, typed in once it's idle ----------
+# state "queue": thread -> [texts], oldest first. One goes in each time the thread finishes a turn (its
+# Stop hook; opencode: its screen, seen by the Threads sidebar), never while it asks you something or
+# after an error. Only your own text: agentmux adds nothing to it.
+def queued(name, state=None):
+    return list((state or load_state()).get("queue", {}).get(name, []))
+
+
+def set_queue(name, items):
+    def change(s):
+        q = s.setdefault("queue", {})
+        if items:
+            q[name] = list(items)
+        else:
+            q.pop(name, None)
+    edit_state(change)
+
+
+def queue_pop(name):
+    """The thread's oldest queued message, taken off the queue (None: none)."""
+    def take(s):
+        q = s.get("queue", {})
+        items = q.get(name) or []
+        if not items:
+            return None
+        first = items.pop(0)
+        if not items:
+            q.pop(name, None)
+        return first
+    return edit_state(take)
+
+
+# any dialog of any agent, wherever it's drawn: a startup one (Claude's "Trust this folder?") sits at the top
+# of a tall pane, above the rows ASKS looks at
+DIALOG = re.compile(r"esc to cancel|enter to confirm|yes, i trust this|press a number to choose|"
+                    r"implement this plan|permission required|\u2191/\u2193 navigate", re.I)
+
+
+def shows_dialog(name):
+    """True if the thread's screen shows a dialog (or can't be read): nothing is typed into it then, as
+    its Enter would answer the dialog."""
+    rc, screen = agents("capture-pane", "-p", "-t", f"={name}:")
+    rows = [r for r in screen.splitlines() if r.strip()][-10:]   # a dialog is the last thing drawn
+    return rc != 0 or bool(DIALOG.search("\n".join(rows)))
+
+
+def type_message(name, text):
+    """text into the thread's agent as you'd type it: pasted (bracketed, so its new lines don't send it
+    early), then Enter. Not while a dialog is on its screen (False)."""
+    if shows_dialog(name):
+        return False
+    try:
+        subprocess.run(AGENTS + ["load-buffer", "-b", "agentmux-queue", "-"], input=text.encode(), timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    agents("paste-buffer", "-p", "-d", "-b", "agentmux-queue", "-t", f"={name}:")
+    time.sleep(0.3)   # the agent takes the paste in before the Enter that sends it
+    return agents("send-keys", "-t", f"={name}:", "Enter")[0] == 0
+
+
+# ---- subthreads: one agent hands a task to another (agentmux spawn), listed under it --------------
+# state "subthreads": child -> {"parent": thread, "report": its reply still owed to the parent};
+# "spawned": parent -> times of its spawn / tell requests (the hourly limit). Loops can't happen: a
+# subthread can't spawn (depth 1), each request is reported once, and reports never ask for more.
+SUB_WAITING, SUB_PER_HOUR = 3, 10
+REPLIES = f"{CACHE}/replies"
+
+
+def parent_of(name, state=None):
+    return ((state or load_state()).get("subthreads", {}).get(name) or {}).get("parent", "")
+
+
+def subthreads_of(name, state=None, ts=None):
+    """The open threads name handed tasks to, oldest first."""
+    live = {t["name"] for t in (threads() if ts is None else ts)}
+    return [c for c, r in (state or load_state()).get("subthreads", {}).items()
+            if r.get("parent") == name and c in live]
+
+
+def sub_refusal(parent, state, ts):
+    """Why parent can't hand out a task now (None: it can)."""
+    if parent_of(parent, state):
+        return "a subthread can't hand tasks on: put what you need in your reply instead"
+    owed = [c for c in subthreads_of(parent, state, ts) if state["subthreads"][c].get("report")]
+    if len(owed) >= SUB_WAITING:
+        return f"{SUB_WAITING} subthreads are still working for you: wait for their replies, or ask the user"
+    recent = [x for x in state.get("spawned", {}).get(parent, []) if x > time.time() - 3600]
+    if len(recent) >= SUB_PER_HOUR:
+        return f"{SUB_PER_HOUR} tasks handed out in the last hour: ask the user before giving out more"
+    return None
+
+
+def owe_reply(parent, child):
+    """child now works on a task from parent: its next finished turn is reported (once)."""
+    def change(s):
+        now = time.time()
+        spawned = s.setdefault("spawned", {})
+        spawned[parent] = [x for x in spawned.get(parent, []) if x > now - 3600] + [now]
+        s.setdefault("subthreads", {})[child] = {"parent": parent, "report": True}
+    edit_state(change)
+
+
+def spawn(parent, harness, text, worktree=False):
+    """A new thread of harness working on text for thread parent, in its folder (worktree: one of its
+    own): (name, None), or (None, why not). The agent is its own interactive CLI, as any thread."""
+    ts = threads()
+    p = next((t for t in ts if t["name"] == parent), None)
+    if not p:
+        return None, "not in an agentmux thread"
+    if harness not in dict(installed_harnesses()):
+        return None, f"{harness} isn't installed: " + ", ".join(k for k, _ in installed_harnesses())
+    why = sub_refusal(parent, load_state(), ts)
+    if why:
+        return None, why
+    project, branch = p["project"], ""
+    cwd = thread_dir(parent) or project
+    if worktree:
+        cwd, branch, err = new_worktree(project)
+        if err:
+            return None, f"no worktree: {err}"
+    prompt_file = None
+    if PROMPT_ARGS.get(harness, '"$p"') is not None:   # given on its command line (new_thread removes the file)
+        os.makedirs(RUN, exist_ok=True)
+        fd, prompt_file = tempfile.mkstemp(prefix="prompt-", dir=RUN)
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+    name = new_thread(project, harness, prompt_file, cwd=None if cwd == project else cwd, branch=branch)
+    agents("set-option", "-t", f"={name}:", "@parent", parent)
+    owe_reply(parent, name)
+    if prompt_file is None:   # no prompt flag (agy): pasted in once it's up, so new lines don't send it early
+        wait_started(name, harness, 5)
+        time.sleep(2.5)
+        if not type_message(name, text):   # a dialog first (a login…): typed in once it's answered
+            set_queue(name, [text] + queued(name))
+            subprocess.Popen([BIN, "queue", "wait", name], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return name, None
+
+
+def report(child, error=""):
+    """child's turn ended: if a reply is owed, it goes to a file and one line into the parent's queue
+    (typed in when the parent is idle). The parent, or None if nothing was owed."""
+    def take(s):
+        r = s.get("subthreads", {}).get(child)
+        if not r or not r.get("report"):
+            return None
+        r["report"] = False
+        r["reported"] = time.time()   # its "Finished" notification is left out: the parent got the reply
+        return r["parent"]
+    parent = edit_state(take)
+    if not parent:
+        return None
+    rec = load_state().get("sessions", {}).get(child) or {}
+    harness = rec.get("harness") or agents("display-message", "-p", "-t", f"={child}:", "#{@harness}")[1]
+    head = f"[agentmux] subthread #{child.rsplit(SEP, 1)[-1]} ({harness})"
+    if error:
+        line = f"{head} stopped with an error: {' '.join(error.split())[:200]}"
+    else:
+        text = last_reply(harness, rec) if rec.get("id") else ""
+        if text:
+            os.makedirs(REPLIES, exist_ok=True)
+            path = f"{REPLIES}/{child}.md"
+            with open(path, "w") as f:
+                f.write(text.rstrip() + "\n")
+            line = f"{head} finished. Its reply ({len(text.split())} words): {path}"
+        else:
+            line = f"{head} finished, but its reply couldn't be read: the user can show you thread #{child.rsplit(SEP, 1)[-1]}"
+    set_queue(parent, queued(parent) + [line])
+    return parent
+
+
+def drop_subthread(name):
+    """A thread closed: as a child, its owed reply and reply file go; as a parent, its children stay
+    as ordinary threads."""
+    def change(s):
+        subs = s.get("subthreads", {})
+        subs.pop(name, None)
+        for c in [c for c, r in subs.items() if r.get("parent") == name]:
+            subs.pop(c)
+        s.get("spawned", {}).pop(name, None)
+    st = load_state()
+    kids = [c for c, r in st.get("subthreads", {}).items() if r.get("parent") == name]
+    for c in kids:   # their mark goes: they're ordinary threads now, free to hand out tasks
+        agents("set-option", "-u", "-t", f"={c}:", "@parent")
+    if name in st.get("subthreads", {}) or kids:
+        edit_state(change)
+    with contextlib.suppress(OSError):
+        os.remove(f"{REPLIES}/{name}.md")
+
+
+def drop_checkpoints(name, path):
+    """Forget a thread's checkpoints (it's closed, or its name is used again)."""
+    for n, _, _ in checkpoints(name, path):
+        git(path, "update-ref", "-d", f"{ckpt_base(name)}{n:05d}")
 
 
 def git_branch(path):
@@ -1452,6 +2268,70 @@ def git_stale(path, max_age=30):
     return not hit or time.time() - hit[0] >= max_age
 
 
+def on_screen():
+    """True if agentmux can be seen: its window (class agentmux) is on a workspace a screen shows, or a
+    tmux client is attached to it somewhere else (another terminal). Asked over Hyprland's socket (no
+    process). True whenever that can't be told (no Hyprland), so nothing is ever left stale by mistake."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hypr"))
+    try:
+        import hyprsock
+        clients, monitors = hyprsock.query("clients"), hyprsock.query("monitors")
+    except Exception:
+        return True
+    if not isinstance(clients, list) or not isinstance(monitors, list):
+        return True
+    shown = {m.get("activeWorkspace", {}).get("id") for m in monitors} | \
+            {m.get("specialWorkspace", {}).get("id") for m in monitors if m.get("specialWorkspace", {}).get("id")}
+    mine = [c for c in clients if c.get("class") == "agentmux"]
+    if mine:
+        return any(c.get("workspace", {}).get("id") in shown and not c.get("hidden") for c in mine)
+    return bool(app("list-clients", "-F", "#{client_name}")[1].strip())   # attached in another terminal
+
+
+# ---- agentmux on the bar (waybar's custom/agentmux: cats BAR on signal BAR_SIGNAL) ---------------------
+BAR, BAR_SIGNAL = f"{RUN}/bar.json", 15
+BAR_ICON = "\U000f06a9"   # robot, as the Threads header
+BAR_WORD = {"needs": "needs you", "error": "failed", "done": "finished", "working": "working"}
+
+
+def _markup(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def bar_update(rows):
+    """The bar's agentmux icon from [(state, thread, title)] of every thread: red with a count when some
+    need you or failed, amber when some finished unseen, green while agents work, hidden otherwise. Written
+    (and waybar signalled) only when it changed: the sidebars call this on every redraw."""
+    count = {k: sum(st == k for st, _, _ in rows) for k in BAR_WORD}
+    urgent = count["needs"] + count["error"]
+    cls, n = (("needs", urgent) if urgent else ("done", count["done"]) if count["done"]
+              else ("working", count["working"]) if count["working"] else ("", 0))
+    lines = [f"<b>Agents</b>  <span alpha='55%'>Ctrl+Alt+U</span>"]
+    for st in ("needs", "error", "done", "working"):
+        for _, t, title in [r for r in rows if r[0] == st][:6]:
+            where = f"{project_name(t['project'])} #{t['name'].rsplit(SEP, 1)[-1]}"
+            lines.append(_markup(f"{BAR_WORD[st]}: {where}" + (f" · {title[:40]}" if title else "")))
+    lines.append("Click: the next one that needs you" if urgent or count["done"] else "Click: agentmux")
+    text = json.dumps({"text": f"{BAR_ICON} {n}" if n else "", "class": cls, "tooltip": "\n".join(lines)})
+    try:
+        if open(BAR).read() == text:
+            return
+    except OSError:
+        pass
+    os.makedirs(RUN, exist_ok=True)
+    tmp = f"{BAR}.{os.getpid()}"   # each its own: both sidebars may write at the same moment
+    with open(tmp, "w") as f:      # runtime folder, not a dotfiles link: swapped in whole
+        f.write(text)
+    os.replace(tmp, BAR)
+    if not NS:   # a sandbox has no bar of its own
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hypr"))
+        try:
+            import waybarsig
+            waybarsig.send(BAR_SIGNAL)
+        except Exception:
+            pass
+
+
 def in_vscode(path):
     """True if a VS Code window (its kitty-pair kitty) is working in path."""
     return any(f.rstrip("/") == path.rstrip("/") and os.path.exists(sock) for sock, f in pair_kittys())
@@ -1459,7 +2339,7 @@ def in_vscode(path):
 
 def projects_root():
     """The folder the project picker opens at (chosen on first use, state "root"); None if unset or gone."""
-    root = load_state().get("root")
+    root = read_state().get("root")
     return root if root and os.path.isdir(root) else None
 
 
@@ -1472,8 +2352,23 @@ KRUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 
 
 def pair_kittys():
-    """[(socket, folder)] of the kittys beside VS Code windows that are still running."""
+    """[(socket, folder)] of the kittys beside VS Code windows that are still running (none to a
+    sandbox: they show the real agentmux's threads). Looked at again when the runtime folder changes
+    (a kitty came or went) or after 5 s (a .folder file rewritten in place): the Projects sidebar asks
+    for every project on every redraw."""
+    hit = _memo.get("kittys")
+    stamp = (os.stat(KRUN).st_mtime_ns if os.path.isdir(KRUN) else 0, int(time.time() // 5))
+    if hit and hit[0] == stamp:
+        return hit[1]
+    out = _pair_kittys()
+    _memo["kittys"] = (stamp, out)
+    return out
+
+
+def _pair_kittys():
     out = []
+    if NS:
+        return out
     for sock in sorted(os.listdir(KRUN)):
         if not sock.startswith("kitty-pair-") or "." in sock:
             continue

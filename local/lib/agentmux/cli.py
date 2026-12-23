@@ -4,10 +4,11 @@
   agentmux                     open the workspace (builds it the first time, then reattaches)
   agentmux project <dir>       switch to a project (opens it if it isn't yet)
   agentmux show <thread>       show a thread in the middle
-  agentmux new-thread [h] [--account a]
+  agentmux new-thread [h] [--account a] [--worktree]
                                new agent thread in the current project (h: claude, opencode, agy, codex;
                                without it a picker asks; a: on that account, not the default), also
-                               opened in the project's VS Code kitty
+                               opened in the project's VS Code kitty; --worktree: in a git worktree of its own
+                               on a new branch am/<repo>-<n> (not in the kitty)
   agentmux new                 Super + N on its workspace: a new thread, or agentmux itself if it isn't open
   agentmux open                project picker (a folder browser; the first time it asks for the
                                projects folder, then opens there)
@@ -43,6 +44,29 @@
   agentmux speak <pane>        the read-aloud key (Ctrl+Alt+L) in a thread: Audio Cursor reads the
                                selection in the project's VS Code window, or by itself when none
                                is open (nothing selected: play / pause)
+  agentmux diff [thread]       the diff panel (Ctrl+Alt+G): what the thread (the shown one) changed, per turn;
+                               rewind a turn's files, Commit…, VS Code
+  agentmux queue [thread]      the queue (Ctrl+Alt+J): messages for a thread (the shown one), typed in one at a
+                               time as it finishes a turn; queue add <thread> <text>, queue send <thread>
+  agentmux attention [--raise]  the next thread that needs you, failed or finished, in any project (Ctrl+Alt+U)
+  agentmux restart [thread]    an agent that quit, again on its last conversation
+  agentmux copy-reply [thread] its agent's last answer to the clipboard
+  agentmux close-done          close the project's settled and finished threads (asks first)
+  agentmux rename [thread] [name]
+                               the thread's own name (none: the naming popup; empty: the agent's title again)
+  agentmux spawn <claude|codex|agy|opencode> <prompt file | -> [--worktree]
+                               (from inside a thread) hand a task to another agent: it opens as this thread's
+                               subthread, and its reply is typed back here once, when it finishes
+  agentmux tell <n> <prompt file | ->
+                               more work for subthread #n (when it's at its prompt), reported back the same way
+  agentmux result <n>          where subthread #n's last reply was saved
+  agentmux mark pin|settle|snooze|wake [thread]
+                               pin a thread (listed first), settle it (done for now: dimmed, last), snooze it
+                               (30 min, 2 h, tomorrow 9:00: folded away; it wakes early if it needs you)
+  agentmux reopen <conversation id>
+                               an archived (closed) thread's conversation back as a thread
+  agentmux checkpoints on|off [dir] | [thread]
+                               checkpoints as each turn starts, on / off for a project; or list a thread's
   agentmux settings            the settings panel (Ctrl+Alt+S): shortcuts, notifications, options
   agentmux apply-keys          bind the shortcuts from the settings (config/agentmux/settings.json)
   agentmux focus-next          focus the next part (Projects, Threads, the thread, terminals)
@@ -83,19 +107,20 @@ Threads are sessions on the agents server (tmux -L agents): the middle pane and 
 are nested clients of them, as is the kitty beside a VS Code window, so the same agent shows live in
 both places. See local/lib/agentmux/lib.py.
 """
-import json, os, re, shlex, subprocess, sys, time   # hashlib, shutil, socket: where used (a hook starts this per tool call)
+import contextlib, json, os, re, shlex, subprocess, sys, time   # hashlib, shutil, socket: where used (a hook starts this per tool call)
 
-sys.path.insert(0, os.path.expanduser("~/.local/lib/agentmux"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
-sys.path.insert(0, os.path.expanduser("~/.local/lib/theme"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "theme"))
 try:   # the colour theme (local/bin/theme): colours here are Tokyo Night's, recolored to the active theme's
     from themelib import recolor
 except ImportError:
     def recolor(text, tid=None):
         return text
 
-HERE = os.path.expanduser("~/.local/lib/agentmux")
-SELF = os.path.expanduser("~/.local/bin/agentmux")
+HERE = os.path.dirname(os.path.abspath(__file__))
+SELF = lib.BIN
+PANELS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "panels")
 SESSION = "main"
 WIDTHS = {"projects": 24, "agents": 32, "terms": 0.32, "termlist": 18}   # columns; terms: share of the screen
 MIN = {"projects": 20, "agents": 24, "termlist": 4}   # narrower than this, a sidebar collapses to its strip
@@ -350,6 +375,13 @@ def show(name, fresh=False):
     main = pane("main")
     if main is None:
         return
+    st = lib.load_state()
+    if t["project"] != st.get("project") and t["project"] in st.get("projects", []):
+        # another project's thread (Ctrl+Alt+U, the switcher): that project as a whole, its terminals too
+        lib.update_state(threads={**st.get("threads", {}), t["project"]: name})
+        switch_project(t["project"])
+        if lib.load_state().get("threads", {}).get(t["project"]) == name:
+            return
     if fresh or not swap_client("main", name):
         lib.app("respawn-pane", "-k", "-t", main, nested(name))
     lib.app("set-option", "-p", "-t", main, "@label", f"{t['harness'] or 'shell'} · {name}")
@@ -424,11 +456,17 @@ def resume_project(path, quiet=False):
         harness, sid = r.get("harness"), r.get("id")
         if harness not in installed or harness in in_kitty or sid in running:
             continue
-        if sid and lib.session_exists(path, harness, sid):
-            started.append((lib.new_thread(path, harness, session=sid, name=name, account=r.get("account", "main")), harness))
-        elif harness not in continued:   # its conversation is gone: the latest one there, once
+        cwd = r.get("worktree") or r.get("cwd")   # reopened in its folder (Claude keeps its conversation there)
+        if cwd and not os.path.isdir(cwd):
+            continue
+        where = dict(cwd=cwd, branch=r.get("branch", "")) if cwd else {}
+        if sid and lib.session_exists(cwd or path, harness, sid):
+            started.append((lib.new_thread(path, harness, session=sid, name=name, account=r.get("account", "main"),
+                                           **where), harness))
+        elif harness not in continued or cwd:   # its conversation is gone: the latest one there, once
             continued.add(harness)
-            started.append((lib.new_thread(path, harness, resume=True, name=name, account=r.get("account", "main")), harness))
+            started.append((lib.new_thread(path, harness, resume=True, name=name, account=r.get("account", "main"),
+                                           **where), harness))
     if not mine and not started:   # nothing remembered thread by thread: the agents used here
         for harness in lib.project_agents(path):
             if harness in installed and harness not in in_kitty and lib.has_history(path, harness):
@@ -470,7 +508,8 @@ def new_from_desktop():
                        "--class", "agentmux", "-e", SELF])
 
 
-def new_thread(harness=None, prompt_file=None, account=None):
+def new_thread(harness=None, prompt_file=None, account=None, worktree=False):
+    """A new thread in the shown project (worktree: in a worktree of its own, on a new branch)."""
     project = lib.load_state().get("project")
     if not project:   # nothing to start it in: pick a project first
         return popup("project")
@@ -480,10 +519,17 @@ def new_thread(harness=None, prompt_file=None, account=None):
             harness = found[0][0]
         else:
             return popup("harness")
-    name = lib.new_thread(project, harness, prompt_file, account=account)
+    folder = branch = ""
+    if worktree:
+        folder, branch, err = lib.new_worktree(project)
+        if err:
+            return msg(f"No worktree: {err}")
+    name = lib.new_thread(project, harness, prompt_file, account=account, cwd=folder or None, branch=branch)
     lib.wait_started(name, harness)   # show it running, not half-started
     show(name)
-    if lib.show_in_pair(name, project):
+    if folder:   # not in the VS Code kitty: that's the project's own folder
+        msg(f"{name} started in a worktree · {branch}")
+    elif lib.show_in_pair(name, project):
         msg(f"{name} started · also opened in the VS Code kitty")
     else:
         msg(f"{name} started")
@@ -525,7 +571,10 @@ def usage_timer():
 
 
 def usage_units():
-    """Write the timer's units where they've changed, systemd reloaded for them; True if any had."""
+    """Write the timer's units where they've changed, systemd reloaded for them; True if any had.
+    Never from a sandbox (lib.NS): the units are the real agentmux's."""
+    if lib.NS:
+        return False
     os.makedirs(UNITS, exist_ok=True)
     changed = False
     for unit, text in (("agentmux-usage.service", USAGE_SERVICE), ("agentmux-usage.timer", usage_timer())):
@@ -604,7 +653,7 @@ def account(args):
     """agentmux account [add|use|switch …]: the logins of an agent that can have several (lib.accounts)."""
     sub, rest = (args[0], args[1:]) if args else ("list", [])
     # from a key in agentmux (run-shell on its server): on its status line; typed in a shell: printed
-    from_key = not sys.stdout.isatty() and os.path.basename(os.environ.get("TMUX", "").split(",")[0]) == "agentmux"
+    from_key = not sys.stdout.isatty() and os.path.basename(os.environ.get("TMUX", "").split(",")[0]) == lib.SOCK_APP
     say = msg if from_key else print
     if sub == "list":
         for h in lib.ACCOUNT_AGENTS:
@@ -1140,7 +1189,7 @@ def popup(kind, *args):
     """A picker (project / harness / account) as a GTK popup over agentmux, the look of every panel
     (blurred backdrop, border); it runs `agentmux project …` / `new-thread …` / `account …` itself
     when you choose."""
-    subprocess.Popen([os.path.expanduser("~/.local/lib/panels/agentpickgui.py"), kind, *args],
+    subprocess.Popen([os.path.join(PANELS, "agentpickgui.py"), kind, *args],
                      start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -1178,7 +1227,7 @@ def quit_agentmux(args):
     if "--now" in args:
         return quit_now()
     if "--yes" not in args:   # the popup (agentpickgui.py quit) runs `agentmux quit --yes` on Quit
-        subprocess.Popen([os.path.expanduser("~/.local/lib/panels/agentpickgui.py"), "quit",
+        subprocess.Popen([os.path.join(PANELS, "agentpickgui.py"), "quit",
                           *still_running()], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return
     subprocess.Popen([SELF, "quit", "--now"], start_new_session=True,
@@ -1191,6 +1240,7 @@ def quit_now():
     agents server, every terminals session and every thread nobody else is viewing; what a VS Code
     kitty shows stays. Nothing is forgotten: restore() brings the threads back next time."""
     lib.app("kill-server")
+    lib.bar_update([])   # its bar icon goes with it
     time.sleep(0.5)   # its nested clients detach
     for t in lib.threads():
         if t["kind"] == "terms" or t["attached"] == 0:
@@ -1204,8 +1254,8 @@ def reload():
     workspace is started again: the sidebars, the home screen, and the clients that show the thread
     and the terminals. Those are only views: the agents and shells run on the agents server and
     carry on untouched."""
-    lib.app("source-file", os.path.expanduser("~/.config/agentmux/app.conf"))
-    lib.agents("source-file", os.path.expanduser("~/.config/agentmux/agents.conf"))
+    lib.app("source-file", f"{lib.TMUX_CONF}/app.conf")
+    lib.agents("source-file", f"{lib.TMUX_CONF}/agents.conf")
     apply_keys()
     ensure_layout()
     for role in ("projects", "agents"):
@@ -1231,7 +1281,7 @@ def thread_of_hook():
     """The agentmux thread this hook runs in (Claude Code passes its environment on), or None for a
     Claude Code that isn't running in an agentmux thread."""
     sock = os.environ.get("TMUX", "").split(",")[0]
-    if os.path.basename(sock) != "agents" or not os.environ.get("TMUX_PANE"):
+    if os.path.basename(sock) != lib.SOCK_AGENTS or not os.environ.get("TMUX_PANE"):
         return None
     rc, name = lib.agents("display-message", "-p", "-t", os.environ["TMUX_PANE"], "#{session_name}")
     return name if rc == 0 and name and not name.startswith("_") else None
@@ -1261,7 +1311,10 @@ def watching(name):
 
 def send_notification(name, summary, body, urgent=False):
     """A desktop notification for thread name; clicking it (or its Open action) shows that thread in
-    agentmux. Detached, so the hook returns at once."""
+    agentmux. Detached, so the hook returns at once. A sandbox only logs it (lib.NS)."""
+    if lib.NS:
+        print(f"notification: {summary}: {body}", file=sys.stderr)
+        return
     if os.fork():
         return
     os.setsid()
@@ -1270,7 +1323,8 @@ def send_notification(name, summary, body, urgent=False):
     # urgent (needs you, an error): stays until you act on it, (critical ones have no timeout in swaync), and goes
     # once it's no longer true (clear_notices: its id, printed first by -p, is kept for that)
     p = subprocess.Popen(["notify-send", "-p", "-a", "agentmux", "-u", "critical" if urgent else "normal",
-                          *(["-t", "0"] if urgent else []), "-A", "default=Open", summary, body],
+                          *(["-t", "0"] if urgent else []), "-A", "default=Open",
+                          *(["-A", "restart=Restart"] if body.startswith("Agent exited") else []), summary, body],
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     nid = p.stdout.readline().strip()
     if urgent and nid.isdigit():
@@ -1281,10 +1335,19 @@ def send_notification(name, summary, body, urgent=False):
         _notice_ids(name, drop=nid)
     if out.strip() == "default":
         subprocess.run([SELF, "show", name], capture_output=True)
-        subprocess.run([os.path.expanduser("~/.config/hypr/scripts/focus-or-launch.sh"), "agentmux", "kitty",
-                        "--config", os.path.expanduser("~/.config/kitty/agentmux.conf"), "--class", "agentmux",
-                        "-e", SELF], capture_output=True)
+        raise_agentmux()
+    elif out.strip() == "restart":   # an agent that quit: again, on its conversation
+        subprocess.run([SELF, "restart", name], capture_output=True)
+        subprocess.run([SELF, "show", name], capture_output=True)
+        raise_agentmux()
     os._exit(0)
+
+
+def raise_agentmux():
+    """agentmux's window to the front (its workspace shown), started if it isn't running."""
+    subprocess.run([os.path.expanduser("~/.config/hypr/scripts/focus-or-launch.sh"), "agentmux", "kitty",
+                    "--config", os.path.expanduser("~/.config/kitty/agentmux.conf"), "--class", "agentmux",
+                    "-e", SELF], capture_output=True)
 
 
 NOTICES = os.path.join(lib.RUN, "notices")   # <thread>: ids of its urgent notifications still showing
@@ -1327,7 +1390,7 @@ def notify_text(name):
         return None, None
     agent = lib.HARNESSES.get(t["harness"], (t["harness"] or "Agent",))[0]
     num = name.rsplit(lib.SEP, 1)[-1]
-    return f"{agent} · {lib.project_name(t['project'])} #{num}", lib.clean_title(t["title"])
+    return f"{agent} · {lib.project_name(t['project'])} #{num}", lib.thread_title(t)
 
 
 # What each agent's hooks report, as (state, note): state working / needs / done / error, or None to
@@ -1388,7 +1451,21 @@ def notice(name, kind, note=""):
     summary, title = notify_text(name)
     if not summary:
         return
+    if kind == "done":
+        sub = lib.read_state().get("subthreads", {}).get(name) or {}
+        if sub.get("report") or sub.get("reported", 0) > time.time() - 30:
+            return   # a subthread's finished task goes to the thread that asked for it, not to you
+        if not lib.option("notify-done-quick"):   # only turns that took a while (when it's known)
+            at = lib.agents("display-message", "-p", "-t", f"={name}:", "#{@turn_at}")[1]
+            if at.isdigit() and time.time() - int(at) < 60:
+                return
     tail = f" · {title}" if title else ""
+    if kind == "done":
+        try:   # what it said, so you can tell whether to look now
+            said = lib.reply_snippet(name)
+        except Exception:
+            said = ""
+        tail += f"\n{said}" if said else ""
     body = {"needs": (note or "Needs your input") + tail, "done": "Finished" + tail,
             "error": (note or "Stopped with an error") + tail, "exited": "Agent exited" + tail}[kind]
     send_notification(name, summary, body, urgent=kind in ("needs", "error"))
@@ -1413,10 +1490,12 @@ def notify(args):
         return   # one per tool call: mid-turn nothing changes (only after a permission prompt it does)
     sid = str(data.get("session_id") or data.get("sessionId") or data.get("conversationId") or "")
     if src in lib.RESUME_ARGS and re.fullmatch(r"[A-Za-z0-9-]{8,80}", sid):   # the thread's conversation
-        project, harness, account = (lib.agents("display-message", "-p", "-t", f"={name}:",
-                                                "#{@project}\t#{@harness}\t#{@account}")[1].split("\t") + ["", ""])[:3]
-        if project and harness == src:
-            lib.remember_session(name, project, harness, sid, account)
+        project, harness, account, folder = (lib.agents("display-message", "-p", "-t", f"={name}:",
+                                                        "#{@project}\t#{@harness}\t#{@account}\t#{session_path}")[1]
+                                             .split("\t") + ["", "", ""])[:4]
+        if project and harness == src:   # and the folder it runs in, if not the project's (Claude files it there)
+            lib.remember_session(name, project, harness, sid, account,
+                                 cwd=folder if folder and folder.rstrip("/") != project.rstrip("/") else "")
     state, note = hook_event(src, event, data)
     if not state:
         return
@@ -1432,6 +1511,12 @@ def notify(args):
         state = "background"   # the turn ended but subagents still run: not done yet
     if state in ("done", "error", "background"):   # its tokens, read before the sidebars redraw for the state
         count_tokens()
+    if state == "working":
+        start_checkpoint(name)
+        if lib.agents("display-message", "-p", "-t", f"={name}:", "#{@agent_state}")[1] != "working":
+            lib.agents("set-option", "-t", f"={name}:", "@turn_at", str(int(time.time())))   # its turn's start
+        if lib.marks(name).get("settle"):   # a settled thread working again isn't settled any more
+            lib.set_mark(name, settle=None)
     lib.agents("set-option", "-t", f"={name}:", "@agent_state", state)
     if state in ("working", "done", "background"):   # it moved on: "needs your input" / an error is old news
         clear_notices(name)
@@ -1443,7 +1528,15 @@ def notify(args):
     else:
         if state == "done":
             lib.mark_finished([name], True)   # the sidebars show it "done" until it's looked at
+            if lib.queued(name):   # your next queued message, once it's back at its prompt
+                subprocess.Popen(["sh", "-c", 'sleep 1; exec "$0" queue send "$1"', SELF, name], start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         notice(name, state, note)
+        if state in ("done", "error"):   # a subthread that owes its parent a reply: sent (once)
+            try:
+                reported(lib.report(name, note if state == "error" else ""))
+            except Exception:
+                log_error()
         if state in ("done", "error"):   # a turn used some of its account's limit (or hit it): the bar
             harness, account = lib.agents("display-message", "-p", "-t", f"={name}:",
                                           "#{@harness}\t#{@account}")[1].partition("\t")[::2]
@@ -1452,10 +1545,325 @@ def notify(args):
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def log_error():
+    """The exception being handled, into errors.log (as term.log_error, without importing a terminal UI)."""
+    import traceback
+    with contextlib.suppress(OSError):
+        os.makedirs(lib.CACHE, exist_ok=True)
+        with open(f"{lib.CACHE}/errors.log", "a") as f:
+            f.write(time.strftime("%F %T ") + traceback.format_exc() + "\n")
+
+
+def start_checkpoint(name):
+    """A turn starts (the thread wasn't working before): its folder's checkpoint, made by a detached
+    `agentmux checkpoint` so the hook returns at once. Prints nothing: what a UserPromptSubmit hook
+    prints goes into Claude's context. Any trouble here is only logged, never the hook's."""
+    try:
+        if lib.agents("display-message", "-p", "-t", f"={name}:", "#{@agent_state}")[1] == "working" \
+                or not lib.wants_checkpoints(name):
+            return
+        subprocess.Popen([SELF, "checkpoint", name], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        log_error()
+
+
+def queue_cmd(args):
+    """agentmux queue [thread]: the queue popup for the thread (the shown one); queue add <thread> <text>:
+    queue a message (sent at once if the thread is idle); queue send <thread>: its next one, if it's idle."""
+    s = lib.load_state()
+    shown = s.get("threads", {}).get(s.get("project", ""), "")
+    if args[:1] == ["add"] and len(args) >= 3:
+        lib.set_queue(args[1], lib.queued(args[1]) + [" ".join(args[2:])])
+        return send_queued(args[1])
+    if args[:1] == ["send"] and len(args) >= 2:
+        return send_queued(args[1])
+    if args[:1] == ["wait"] and len(args) >= 2:   # its first message, held up by a dialog: in once it's gone
+        end = time.time() + QUEUE_WAIT
+        while lib.queued(args[1]) and time.time() < end and lib.agents("has-session", "-t", f"={args[1]}")[0] == 0:
+            send_queued(args[1])
+            time.sleep(1.5)
+        return
+    name = args[0] if args else shown
+    if not name:
+        return msg("No thread shown: open one first")
+    popup("queue", name)
+
+
+QUEUE_WAIT = 180   # how long a subthread's first message waits for a dialog to be answered (s)
+
+
+def send_queued(name):
+    """The thread's next queued message typed in, if it's idle: not while it works, asks you something,
+    stopped on an error, or isn't an agent."""
+    t = next((t for t in lib.threads() if t["name"] == name), None)
+    if not t or lib.state_of(t) != "idle" or not lib.queued(name) or lib.shows_dialog(name):
+        return
+    text = lib.queue_pop(name)
+    if text:
+        lib.type_message(name, text)
+        poke()
+
+
+# ---- subthreads: run by an agent in its thread (the hint hook tells it how), or by you -------------
+AGENT_WORDS = {"claude": "claude", "codex": "codex", "agy": "agy", "antigravity": "agy", "opencode": "opencode"}
+
+
+def read_prompt(arg):
+    """A task's text: a file (left where it is: the agent may want it) or - for stdin."""
+    try:
+        text = sys.stdin.read() if arg == "-" else open(os.path.expanduser(arg)).read()
+    except OSError as e:
+        sys.exit(f"agentmux: can't read the prompt: {e}")
+    if not text.strip():
+        sys.exit("agentmux: the prompt is empty")
+    return text
+
+
+def spawn_cmd(args):
+    """agentmux spawn <agent> <prompt file | -> [--worktree]: a subthread of the thread it runs in."""
+    rest = [a for a in args if a != "--worktree"]
+    if len(rest) != 2 or rest[0].lower() not in AGENT_WORDS:
+        sys.exit("usage: agentmux spawn <claude|codex|agy|opencode> <prompt file | -> [--worktree]")
+    parent = thread_of_hook()
+    if not parent:
+        sys.exit("agentmux spawn: run it from inside an agentmux thread")
+    harness = AGENT_WORDS[rest[0].lower()]
+    name, err = lib.spawn(parent, harness, read_prompt(rest[1]), "--worktree" in args)
+    if err:
+        sys.exit(f"agentmux spawn: {err}")
+    poke()
+    num = name.rsplit(lib.SEP, 1)[-1]
+    print(f"Opened subthread #{num} ({harness}). Its reply will be sent to you when it finishes: "
+          f"don't wait or poll for it. More work for it later: agentmux tell {num} <prompt file>")
+
+
+def tell_cmd(args):
+    """agentmux tell <n> <prompt file | ->: more work for a subthread of this thread, reported back
+    when done. Only when it's at its prompt: one task at a time, each reported once."""
+    if len(args) != 2:
+        sys.exit("usage: agentmux tell <subthread number> <prompt file | ->")
+    parent = thread_of_hook()
+    if not parent:
+        sys.exit("agentmux tell: run it from inside an agentmux thread")
+    child = args[0] if lib.SEP in args[0] else parent.rsplit(lib.SEP, 1)[0] + lib.SEP + args[0].lstrip("#")
+    s, ts = lib.load_state(), lib.threads()
+    if child not in lib.subthreads_of(parent, s, ts):
+        sys.exit(f"agentmux tell: #{args[0]} isn't one of your subthreads (agentmux spawn starts one)")
+    if s["subthreads"][child].get("report"):
+        sys.exit(f"agentmux tell: #{args[0]} is still on your last task: its reply comes when it's done")
+    t = next(t for t in ts if t["name"] == child)
+    if lib.state_of(t) != "idle":
+        sys.exit(f"agentmux tell: #{args[0]} is busy ({lib.state_of(t)}): ask the user")
+    why = lib.sub_refusal(parent, s, ts)
+    if why:
+        sys.exit(f"agentmux tell: {why}")
+    text = read_prompt(args[1])
+    if not lib.type_message(child, text):
+        sys.exit(f"agentmux tell: #{args[0]} shows a dialog: ask the user to answer it first")
+    lib.owe_reply(parent, child)
+    poke()
+    print(f"Sent to subthread #{args[0]}: its reply will be sent to you when it finishes.")
+
+
+def result_cmd(args):
+    """agentmux result <n>: where a subthread's last reported reply is."""
+    parent = thread_of_hook() or ""
+    child = args[0] if args and lib.SEP in args[0] else parent.rsplit(lib.SEP, 1)[0] + lib.SEP + (args or ["?"])[0].lstrip("#")
+    path = f"{lib.REPLIES}/{child}.md"
+    print(path if os.path.exists(path) else f"no reply from {child} yet")
+
+
+def reported(parent):
+    """A report was queued for parent: typed in once it's at its prompt (now, if it is)."""
+    if parent:
+        subprocess.Popen(["sh", "-c", 'sleep 1; exec "$0" queue send "$1"', SELF, parent], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ---- getting around: what needs you, an agent that quit, a thread's own name --------------------------
+ATTENTION = {"needs": 0, "error": 1, "done": 2}   # the order Ctrl+Alt+U goes through them
+
+
+def waiting_threads():
+    """[(state, thread)] of every project's threads that need you, failed or finished unseen: the most
+    urgent first, then the one waiting longest."""
+    s = lib.read_state()
+    finished = set(s.get("finished", []))
+    out = []
+    for t in lib.threads():
+        if not lib.runs_agent(t):
+            continue
+        st = lib.state_of(t)
+        st = "done" if st == "idle" and t["name"] in finished else st
+        if st in ATTENTION:
+            out.append((ATTENTION[st], t["activity"], st, t))
+    return [(st, t) for _, _, st, t in sorted(out, key=lambda x: x[:2])]
+
+
+def attention(args):
+    """agentmux attention [--raise]: the next thread that needs you, failed or finished, in any project
+    (again: the one after it). --raise: agentmux's window to the front too (the bar's click)."""
+    if "--raise" in args:
+        raise_agentmux()
+        for _ in range(30):   # just started: its panes come up first
+            if pane("main") is not None:
+                break
+            time.sleep(0.1)
+    names = [t["name"] for _, t in waiting_threads()]
+    if not names:
+        return msg("Nothing waiting for you")
+    s = lib.read_state()
+    now = s.get("threads", {}).get(s.get("project", ""))
+    show(names[(names.index(now) + 1) % len(names)] if now in names else names[0])
+
+
+def restart(args):
+    """agentmux restart [thread] (the shown one): an agent that quit, started again in its thread on its
+    last conversation, account and folder. Only when the thread is back at a plain shell."""
+    s = lib.read_state()
+    name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
+    t = next((t for t in lib.threads() if t["name"] == name), None)
+    if not t or not t["harness"]:
+        return msg("No agent thread to restart")
+    if lib.state_of(t) != "shell":
+        return msg(f"#{name.rsplit(lib.SEP, 1)[-1]}: its agent is still running")
+    lib.restart_agent(t, t["account"] if t["account"] in lib.accounts(t["harness"]) else lib.default_account(t["harness"]))
+    poke()
+    msg(f"#{name.rsplit(lib.SEP, 1)[-1]}: {lib.HARNESSES.get(t['harness'], (t['harness'],))[0]} started again")
+
+
+def rename(args):
+    """agentmux rename [thread] [name…]: the thread's own name (no name given: the naming popup; an empty
+    one: back to the agent's title)."""
+    s = lib.read_state()
+    name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
+    if not name:
+        return msg("No thread shown: open one first")
+    if len(args) < 2:
+        return popup("rename", name)
+    lib.set_thread_name(name, " ".join(args[1:]))
+    poke()
+
+
+def copy_reply(args):
+    """agentmux copy-reply [thread] (the shown one): its agent's last answer to the clipboard (y in Threads)."""
+    s = lib.read_state()
+    name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
+    rec = s.get("sessions", {}).get(name)
+    text = lib.last_reply(rec.get("harness", ""), rec) if rec else ""
+    if not text:
+        return msg("No answer of its agent's found to copy")
+    subprocess.run(["wl-copy"], input=text, text=True)
+    msg(f"Copied its last answer ({len(text.split())} words)")
+
+
+def tidy_candidates(project):
+    """The project's threads that are done with: settled, or idle and finished. Never one that works,
+    needs you, is pinned or still owes a reply."""
+    s = lib.read_state()
+    finished, subs = set(s.get("finished", [])), s.get("subthreads", {})
+    out = []
+    for t in lib.threads():
+        if t["project"] != project or not lib.runs_agent(t) or lib.state_of(t) != "idle":
+            continue
+        m = lib.marks(t["name"], s)
+        if m.get("pin") or (subs.get(t["name"]) or {}).get("report"):
+            continue
+        if m.get("settle") or t["name"] in finished:
+            out.append(t["name"])
+    return out
+
+
+def close_done(args):
+    """agentmux close-done [--yes]: close the shown project's settled and finished threads at once (X in
+    Threads; asks first). Each goes to the archive, as a closed thread does: reopen it from home."""
+    project = lib.read_state().get("project", "")
+    names = tidy_candidates(project)
+    if not names:
+        return msg("No settled or finished threads to close")
+    if "--yes" not in args:
+        n = len(names)
+        lib.app("confirm-before", "-p", f"Close {n} settled / finished thread{'s' * (n != 1)}? They go to the archive. (y/n)",
+                f"run-shell -b {shlex.quote(f'{SELF} close-done --yes')}")
+        return
+    for name in names:
+        lib.forget_thread(name)
+        clear_notices(name)
+        lib.agents("kill-session", "-t", f"={name}")
+    switch_project(project)
+    msg(f"Closed {len(names)} thread{'s' * (len(names) != 1)}: in the archive on the home screen")
+
+
+def mark(args):
+    """agentmux mark pin|settle|snooze|wake [thread] (the shown one): pin / settle flip; snooze steps through
+    30 min, 2 h, tomorrow 9:00, awake."""
+    what = args[0] if args else ""
+    s = lib.load_state()
+    name = args[1] if len(args) > 1 else s.get("threads", {}).get(s.get("project", ""), "")
+    m = lib.marks(name, s)
+    if not name or what not in ("pin", "settle", "snooze", "wake"):
+        return print(__doc__)
+    if what == "pin":
+        lib.set_mark(name, pin=not m.get("pin"), settle=None)
+        say = "pinned" if not m.get("pin") else "unpinned"
+    elif what == "settle":
+        lib.set_mark(name, settle=not m.get("settle"), pin=None)
+        say = "settled: done for now" if not m.get("settle") else "back in the list"
+    else:
+        step = -1 if what == "wake" or not lib.snooze_until(name, s) else m.get("zstep", -1)
+        step = 3 if what == "wake" else (step + 1) % 4
+        until, words = lib.next_snooze()[step]
+        lib.set_mark(name, snooze=until, zstep=step if until else None)
+        say = f"snoozed for {words} (until {time.strftime('%a %H:%M', time.localtime(until))})" if until else "awake"
+    poke()
+    return say
+
+
+def reopen(sid):
+    """An archived thread's conversation back as a thread (the home screen's Archived): in its project, on
+    its account, in its worktree if it had one and that's still there."""
+    item = lib.unarchive(sid)
+    if not item:
+        return msg("Not in the archive any more")
+    cwd = item.get("worktree") or item.get("cwd")
+    if cwd and not os.path.isdir(cwd):
+        return msg(f"Its folder is gone ({item.get('branch') or cwd}): the conversation lived there")
+    name = lib.new_thread(item["project"], item["harness"], session=item["id"], account=item.get("account", "main"),
+                          cwd=cwd or None, branch=item.get("branch", ""))
+    lib.wait_started(name, item["harness"])
+    show(name)
+    msg(f"{name} reopened")
+
+
+def diff_panel(args):
+    """Ctrl+Alt+G: the diff panel (agentdiffgui.py) on a thread (the shown one): what it changed, per turn."""
+    s = lib.load_state()
+    name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
+    if not name:
+        return msg("No thread shown: open one first")
+    subprocess.Popen([os.path.join(PANELS, "agentdiffgui.py"), name], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def checkpoints_cmd(args):
+    """agentmux checkpoints on|off [dir] (the shown project by default) | <thread>: list them."""
+    if args and args[0] in ("on", "off"):
+        folder = os.path.abspath(os.path.expanduser(args[1])) if len(args) > 1 else lib.load_state().get("project")
+        if folder:
+            lib.set_checkpoints(folder, args[0] == "on")
+            print(f"checkpoints {args[0]}: {folder}")
+        return
+    name = args[0] if args else lib.load_state().get("threads", {}).get(lib.load_state().get("project", ""), "")
+    folder = lib.thread_dir(name)
+    for n, sha, t in lib.checkpoints(name, folder) if folder else []:
+        print(n, sha[:10], time.strftime("%a %H:%M:%S", time.localtime(t)))
+
+
 def count_tokens():
     """The turn's tokens into the usage db (local/lib/tokens/tokenlib.py: the Tokens panel, the sidebar's
     count per thread). Prints nothing, so the agent's context gets nothing from it."""
-    sys.path.insert(0, os.path.expanduser("~/.local/lib/tokens"))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tokens"))
     try:
         import tokenlib
     except ImportError:   # a PC where setup/install.sh hasn't linked it yet
@@ -1507,6 +1915,7 @@ def notify_screen(name, kind):
 # ---- installing the hooks ------------------------------------------------------------------------
 # an absolute path: agy runs hook commands without a shell, so a ~ would never be expanded
 HOOK_CMD = os.path.expanduser("~/.local/bin/agentmux") + " notify --from {}"
+HINT_CMD = os.path.expanduser("~/.local/bin/agentmux") + " hint --from {}"   # subthreads: hint.py
 
 
 def _write_json(path, data):
@@ -1516,12 +1925,12 @@ def _write_json(path, data):
         f.write("\n")
 
 
-def _merge_hook_events(hooks, events, command, extra):
+def _merge_hook_events(hooks, events, command, extra, marker="agentmux notify"):
     """Claude / Codex style {"Event": [{"hooks": [{"type": "command", ...}]}]}: one entry per event that
-    runs command, older agentmux entries replaced, everything else kept."""
+    runs command, older agentmux entries (marker) replaced, everything else kept."""
     for event in events:
         entries = [e for e in hooks.get(event, [])
-                   if not any("agentmux notify" in (h.get("command") or "") for h in e.get("hooks", []))]
+                   if not any(marker in (h.get("command") or "") for h in e.get("hooks", []))]
         entries.append({"hooks": [{"type": "command", "command": command, **extra}]})
         hooks[event] = entries
     return hooks
@@ -1531,6 +1940,8 @@ def install_hooks():
     """Each agent's own hooks call `agentmux notify --from <agent>`: Claude Code (~/.claude/settings.json),
     Codex (~/.codex/hooks.json), Antigravity (~/.gemini/config/hooks.json). Safe to run again: it merges,
     never replaces what's there. (opencode: no hooks; the sidebars read its screen.)"""
+    if lib.NS:   # the hooks are the real agents': a sandbox never rewrites them
+        sys.exit("agentmux hooks: not in a sandbox (AGENTMUX_NS)")
     home = os.path.expanduser("~")
     done = []
     claude = f"{home}/.claude/settings.json"
@@ -1541,6 +1952,9 @@ def install_hooks():
     s["hooks"] = _merge_hook_events(s.get("hooks", {}), ("UserPromptSubmit", "Notification", "Stop", "StopFailure",
                                                          "SubagentStart", "SubagentStop", "SessionStart", "PostToolUse"),
                                     HOOK_CMD.format("claude"), {"async": True, "timeout": 10})
+    # the subthread hint: its own entry, not async (only a waited-for hook's output reaches the agent)
+    s["hooks"] = _merge_hook_events(s["hooks"], ("UserPromptSubmit",), HINT_CMD.format("claude"), {"timeout": 5},
+                                    marker="agentmux hint")
     _write_json(claude, s)
     done.append("Claude Code")
 
@@ -1552,6 +1966,8 @@ def install_hooks():
     c["hooks"] = _merge_hook_events(c.get("hooks", {}), ("UserPromptSubmit", "PreToolUse", "PermissionRequest", "Stop",
                                                          "SubagentStart", "SubagentStop", "SessionStart"),
                                     HOOK_CMD.format("codex"), {"async": True, "timeout": 10})
+    c["hooks"] = _merge_hook_events(c["hooks"], ("UserPromptSubmit",), HINT_CMD.format("codex"), {"timeout": 5},
+                                    marker="agentmux hint")
     _write_json(codex, c)
     # Codex only runs hooks.json with its codex_hooks feature on ([features] in config.toml)
     toml = f"{home}/.codex/config.toml"
@@ -1578,7 +1994,8 @@ def install_hooks():
     # matcher groups: a malformed entry makes it ignore the whole file)
     run = lambda event: [{"type": "command", "command": HOOK_CMD.format("agy") + " " + event, "timeout": 10}]
     g.pop("zzprobe-flat", None)
-    g["agentmux"] = {"enabled": True, "PreInvocation": run("PreInvocation"), "Stop": run("Stop")}
+    hint = [{"type": "command", "command": HINT_CMD.format("agy"), "timeout": 5}]   # prints injectSteps, or nothing
+    g["agentmux"] = {"enabled": True, "PreInvocation": run("PreInvocation") + hint, "Stop": run("Stop")}
     _write_json(agy, g)
     done.append("Antigravity")
 
@@ -1853,7 +2270,7 @@ def focus_next():
 
 def settings():
     """The settings window (local/lib/panels/agentmuxgui.py, like System Settings); again closes it."""
-    subprocess.Popen([os.path.expanduser("~/.local/lib/panels/agentmuxgui.py")], start_new_session=True,
+    subprocess.Popen([os.path.join(PANELS, "agentmuxgui.py")], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -1979,7 +2396,8 @@ def main(argv):
     actions = {
         "project": lambda: switch_project(args[0]), "show": lambda: show(args[0]),
         "new-thread": lambda: new_thread(next((a for a in args if not a.startswith("--") and a not in pfile + acct), None),
-                                         pfile[0] if pfile else None, acct[0] if acct else None),
+                                         pfile[0] if pfile else None, acct[0] if acct else None, "--worktree" in args),
+        "worktree-tidy": lambda: msg(lib.tidy_worktree(args[0]) or "worktree left as it is"),
         "open": lambda: popup("project"), "first-run": first_run, "new": new_from_desktop,
         "next-thread": lambda: next_thread(int(args[0]) if args else 1), "thread": lambda: nth_thread(int(args[0])),
         "move": lambda: move(int(args[0]) if args else 1),
@@ -1998,6 +2416,24 @@ def main(argv):
         "usage": lambda: usage(args), "owner-copy": lambda: owner_copy(args[0]),
         "run": lambda: run_command(args[0], args[1], " ".join(args[2:])),
         "stop-run": lambda: stop_command(args[0], args[1] if len(args) > 1 else None),
+        "checkpoint": lambda: lib.checkpoint(args[0], lib.wants_checkpoints(args[0])) if lib.wants_checkpoints(args[0]) else None,
+        "checkpoints": lambda: checkpoints_cmd(args),
+        "diff": lambda: diff_panel(args),
+        "queue": lambda: queue_cmd(args),
+        "mark": lambda: msg(mark(args) or ""),
+        "spawn": lambda: spawn_cmd(args),
+        "attention": lambda: attention(args),
+        "redraw": poke,
+        "copy-reply": lambda: copy_reply(args),
+        "switch": lambda: popup("switch"),
+        "close-done": lambda: close_done(args),   # a popup changed what the views show (a thread's name)
+        "restart": lambda: restart(args),
+        "rename": lambda: rename(args),
+        "hint": lambda: __import__("hint").main(argv),
+        "tell": lambda: tell_cmd(args),
+        "result": lambda: result_cmd(args),
+        "report": lambda: reported(lib.report(args[0])),
+        "reopen": lambda: reopen(args[0]),
     }
     if cmd not in actions:
         sys.exit(__doc__)

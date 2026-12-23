@@ -12,6 +12,8 @@
 # keys   ↑↓ / j k  move     ↵ / click  open     x or the selected row's ×: close it (asks under the
 #        row: y / ↵ / the red button closes, n / Esc / a click elsewhere cancels)
 #        projects: o open project     threads: n new · ↵ on a ⚠ row adopts it · r rescan the VS Code kittys
+#                 p pin · z snooze · s settle · e name it · R restart an agent that quit · y copy its last
+#                 answer · X close the settled and finished threads (asks)
 #        c or the header's ‹: collapse to a strip of the rows' icons (› or c again: back to its width)
 #        Shift+↑↓ / K J, Alt+Shift+↑↓ (agentmux move) or a drag: move the project / thread up or down the list (the order is kept:
 #        state "order" / "thread_order")
@@ -19,16 +21,16 @@ import os, subprocess, sys, textwrap, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
-sys.path.insert(0, os.path.expanduser("~/.local/lib/panels"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "panels"))
 import usage   # a thread's CPU, from its pane's cgroup (each tmux pane is one): file reads only
 from term import CLOSE, PAD, App, Line, fit, header, is_close, is_fold, rule, width
-sys.path.insert(0, os.path.expanduser("~/.local/lib/tokens"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tokens"))
 try:
     import tokenlib   # a thread's tokens so far, from the usage db its hook keeps (tokens)
 except ImportError:   # not linked yet (setup/install.sh): no count
     tokenlib = None
 
-AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
+AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 FS, RS = "\x1f", "\x1e"   # field / record separators inside the subscription value
 SUB = ("#{S:" + FS.join(["#{session_name}", "#{@project}", "#{@harness}", "#{@kind}", "#{pane_title}",
                          "#{session_attached}", "#{pane_current_command}", "#{session_created}",
@@ -38,10 +40,14 @@ SUB = ("#{S:" + FS.join(["#{session_name}", "#{@project}", "#{@harness}", "#{@ki
 # extra updates): its cgroup is where the thread's CPU is read
 LIMIT_BAR = 6   # columns of a thread's usage bar
 BUSY_CPU = 10   # % of one core: a thread using this much shows it, e.g. "· vitest 180%"
+CTX_WARN, CTX_FULL = 60, 80   # % of its context window: amber, then red with "compact?"
+SUB_INDENT = 2     # a subthread's row, under its parent's ("↳ ")
+PIN = "\uf08d"     # a pinned thread's mark, beside its number
+MARK_KEYS = {"p": "pin", "z": "snooze", "s": "settle"}   # on a thread's row in Threads
+COLD = "\u2744"   # ❄: idle past its prompt cache's lifetime, the next message reads the whole context at full price
 # needs: a permission prompt or question waits for you; working: the agent is running; done: it
 # finished since you last looked at that thread; idle: waiting for you, already seen; shell: it quit
-STATE_GLYPH = {"needs": ("!", "red"), "error": ("✗", "red"), "working": ("◐", "green"), "done": ("✓", "amber"),
-               "idle": ("✳", "sub"), "shell": ("$", "muted")}
+STATE_GLYPH = lib.STATE_GLYPH
 STATE_WORD = {"needs": "needs you", "error": "error", "working": "working", "done": "done", "idle": "waiting",
               "shell": "agent exited"}
 RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "idle": 4, "shell": 5}   # a badge: its most urgent thread
@@ -61,8 +67,9 @@ def ago(ts):
 
 class Row:
     def __init__(self, text, action=None, glyph="", gfg="muted", fg="sub", right="", rfg="muted",
-                 bold=False, kind="item", detail=None):
+                 bold=False, kind="item", detail=None, sub=False):
         self.text, self.action, self.glyph, self.gfg, self.fg = text, action, glyph, gfg, fg
+        self.sub = sub   # a subthread: indented under its parent, behind a ↳
         self.right, self.rfg, self.bold, self.kind = right, rfg, bold, kind
         # dim lines under the name: a list of lines, each [(text, colour)] (one line: just the list)
         self.detail = ([detail] if detail and isinstance(detail[0], tuple) else detail) or []
@@ -107,6 +114,11 @@ class Sidebar(App):
         self.cpu = {}         # thread -> (pct, busiest command, (usec, time) of the reading)
         self.tokens = {}, 0   # session id -> work so far; the usage db's mtime they were read at
         self.working = False  # a thread of the shown project is working (its CPU is followed)
+        self.cold_at = None   # when the next shown thread's prompt cache runs out (a timer for its ❄)
+        self.seen = {}        # opencode thread -> its last state: its turns start on screen (no hooks)
+        self.turn_at = {}     # thread -> when its current turn started (seen here; unknown after a reload)
+        self.show_snoozed = False   # the snoozed threads' row opened (Enter on it)
+        self.wake_at = None   # when the next snoozed thread wakes (a timer to unfold it then)
         self.ticks = usage.Sampler()   # its per-process ticks name what's busy
         self.ctl, self.buf, self.seen = None, "", None   # seen: the subscription's last value
         self.lost = 0   # reconnects in a row without hearing from the server (the pause grows)
@@ -192,6 +204,8 @@ class Sidebar(App):
                 if tell and harness.get(n) not in lib.HOOK_DONE:
                     subprocess.Popen([AGENTMUX, "notify-screen", n, "done"], start_new_session=True)
         working = [n for n, st in now.items() if st == "working"]
+        self.turn_at = {n: self.turn_at.get(n) or (time.time() if self.last_state and was(n) != "working" else None)
+                        for n in working}
         if working:   # a new turn: done / error marks and their notices start over
             for key in ("finished", "told_done", "errored"):
                 lib.mark_finished(working, False, key=key)
@@ -210,7 +224,7 @@ class Sidebar(App):
 
     # ---- what's listed ----
     def build(self):
-        state = lib.load_state()
+        state = lib.read_state()   # only read here (the changes below go through lib's own saves)
         project = state.get("project", "")
         jump = project != self.project or state.get("threads", {}).get(project) != getattr(self, "shown", None)
         if project != self.project:
@@ -222,12 +236,37 @@ class Sidebar(App):
             lib.mark_finished([self.shown], False)
             finished.discard(self.shown)
 
+        looked = {}   # each thread's state, worked out once per redraw (the Projects list asks six times)
+
         def look(t):
-            st = lib.state_of(t)
-            return "done" if st == "idle" and t["name"] in finished else st
+            if t["name"] not in looked:
+                st = lib.state_of(t)
+                looked[t["name"]] = "done" if st == "idle" and t["name"] in finished else st
+            return looked[t["name"]]
         rows = []
+        # the bar's agentmux icon (both sidebars keep it: either may be hidden; it's written only on a change)
+        lib.bar_update([(look(t), t, state.get("names", {}).get(t["name"]) or lib.clean_title(t["title"]))
+                        for t in self.threads if lib.runs_agent(t)])
+        if self.role == "agents":
+            # opencode has no hooks (every project's, whichever is open): its turn starts when its screen says
+            # working, and its checkpoint (agentmux checkpoint, which checks whether it's wanted) starts from here, once
+            for t in self.threads:
+                if t["harness"] == "opencode":
+                    st = look(t)
+                    if st == "working" and self.seen.get(t["name"], "working") != "working":
+                        subprocess.Popen([AGENTMUX, "checkpoint", t["name"]], start_new_session=True,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    elif st in ("idle", "done") and self.seen.get(t["name"]) == "working":   # its turn ended
+                        if lib.queued(t["name"], state):   # your next queued message
+                            subprocess.Popen([AGENTMUX, "queue", "send", t["name"]], start_new_session=True,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        if (state.get("subthreads", {}).get(t["name"]) or {}).get("report"):   # its reply, to its parent
+                            subprocess.Popen([AGENTMUX, "report", t["name"]], start_new_session=True,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    self.seen[t["name"]] = st
         if self.role == "projects":
             listed = lib.projects(self.threads)   # the subscription's list: no tmux call per redraw
+            repos = []   # the ones that are git repos (their status asked again in git_refresh)
             for p in listed:
                 ts = [t for t in self.threads if t["project"] == p and lib.runs_agent(t)]
                 busy = sum(look(t) == "working" for t in ts)
@@ -241,6 +280,7 @@ class Sidebar(App):
                 git = []
                 branch = lib.git_branch(p)
                 if branch:
+                    repos.append(p)
                     st = lib.git_status(p, wait=False) or {}   # what's known; git_refresh() asks again
                     git.append(("\ue0a0 " + branch, "sub" if cur else "muted"))
                     if st.get("changes"):
@@ -276,7 +316,7 @@ class Sidebar(App):
                               else ("idle", "muted") if ts else ("", "muted"))
                 rows.append(Row(lib.project_name(p), ("project", p), glyph, gfg, "text" if cur else "sub",
                                 right, rfg, bold=cur, detail=[git, work]))
-            self.git_refresh([p for p in listed if lib.git_branch(p)])
+            self.git_refresh(repos)
             if not rows:
                 rows += [Row("Nothing open yet", kind="note"), Row("", kind="gap")]
             rows.append(Row("Open project", ("open",), "+", "accent", "accent"))
@@ -289,24 +329,41 @@ class Sidebar(App):
                 mine = lib.ordered([t for t in self.threads if t["project"] == project and lib.runs_agent(t)], state)
                 self.cpu = {k: v for k, v in self.cpu.items() if k in {t["name"] for t in mine}}
                 self.working = any(look(t) == "working" for t in mine)
+                self.cold_at, now = None, time.time()
+                snoozed, self.wake_at = 0, None
+                names = {t["name"] for t in mine}
                 for t in mine:
                     st = look(t)
+                    grp = lib.group(t, state)   # 0 pinned, 1, 2 settled, 3 snoozed
+                    until = lib.snooze_until(t["name"], state, t) if grp == 3 else 0
+                    if until:
+                        snoozed += 1
+                        self.wake_at = min(self.wake_at or until, until)
+                        if not self.show_snoozed:
+                            continue
                     glyph, gfg = STATE_GLYPH[st]
                     if st == "working" and t["title"][:1] in lib.WORKING:
                         glyph = t["title"][:1]   # its spinner: it turns while it works
                     label = lib.HARNESSES.get(t["harness"], (t["harness"],))[0] if t["harness"] else "shell"
-                    title = "shell" if st == "shell" else (lib.clean_title(t["title"]) or label)
+                    title = state.get("names", {}).get(t["name"]) or \
+                        ("shell" if st == "shell" else (lib.clean_title(t["title"]) or label))   # your name for it first
                     cur = t["name"] == shown
                     # line 2: the agent, the account, what it's doing, how long the thread
                     # has been up (its activity time says nothing: an idle agent's screen still redraws),
                     # other views of it. Line 3: the model and how far its account is into its limit
                     what = (STATE_WORD[st], STATE_GLYPH[st][1])
+                    took = ago(self.turn_at.get(t["name"]) or 0) if st == "working" else "now"
+                    if took != "now":   # how long this turn has run (a minute in: shown from then)
+                        what = (f"{STATE_WORD[st]} {took}", STATE_GLYPH[st][1])
                     short = SHORT.get(t["harness"], t["harness"] or "shell")
                     # which agent, unless the title already says it: once the agent names the thread
                     # after the task nothing else would
                     info = [] if title == label or st == "shell" else [(short, "sub"), (" · ", "line")]
                     if t["harness"] in lib.ACCOUNT_AGENTS:   # which login it's on
                         info += [(lib.account_label(t["harness"], t["account"]), "accent"), (" · ", "line")]
+                    branch = (sessions.get(t["name"]) or {}).get("branch")
+                    if branch:   # a worktree thread: its own branch and folder
+                        info += [("\ue0a0 " + branch.removeprefix("am/"), "green"), (" · ", "line")]
                     pct, busy = self.thread_cpu(t)
                     if pct >= BUSY_CPU:   # its CPU, a full core or more in amber: it's what slows the PC.
                         # In place of "working" (the spinner says so): a narrow sidebar cuts the line's end
@@ -315,9 +372,17 @@ class Sidebar(App):
                         info += [(f"{pct:.0f}%", "amber" if pct >= 100 else "muted"), (f" {busy}", "muted")]
                     else:
                         info.append(what)
+                    if st == "shell" and t["harness"]:   # the agent quit: R starts it again on its conversation
+                        info.append((" · R restarts", "muted"))
                     subs = lib.subagents_of(t)
                     if subs:
                         info.append((f" · {subs} agent{'s' * (subs > 1)}", "green"))
+                    kids = lib.subthreads_of(t["name"], state, mine)
+                    if kids:   # threads it handed tasks to (agentmux spawn), listed under it
+                        info.append((f" · {len(kids)} sub", "accent"))
+                    waiting = len(lib.queued(t["name"], state))
+                    if waiting:   # messages you queued for it (Ctrl+Alt+J), typed in as its turns end
+                        info.append((f" · \u29d7 {waiting} queued", "accent"))
                     # the least needed last, each only if it fits whole (a narrow sidebar cut it mid-word)
                     up = ago(t["created"])
                     room = self.width - (PAD + 1) - 1
@@ -339,11 +404,38 @@ class Sidebar(App):
                             fill = round(used / 100 * LIMIT_BAR)
                             line += [("━" * fill, fg), ("━" * (LIMIT_BAR - fill), "line"),
                                      (f" {used:.0f}%", fg), (f" {limit[0]}", "muted"), (" · ", "line")]
-                        tok = self.thread_tokens(rec)
-                        # its tokens before the model: a narrow sidebar cuts the model's name, already known
-                        detail.append(line + ([(f"{tok} tok", "muted"), (" · ", "line")] if tok else []) + [(model, "sub")])
-                    rows.append(Row(title, ("show", t["name"]), glyph, gfg, "text" if cur else "sub",
-                                    "#" + t["name"].rsplit(lib.SEP, 1)[-1], bold=cur, detail=detail))
+                        # how full its context is (its window's %, or the tokens when the window isn't known),
+                        # ❄ once its prompt cache has run out: the next message reads all of it at full price
+                        ctx = lib.thread_context(t["harness"], rec)
+                        if ctx.get("used"):
+                            expires = ctx["ended"] + ctx["ttl"]
+                            cold = st != "working" and ctx["ended"] and now >= expires
+                            if st != "working" and ctx["ended"] and not cold:
+                                self.cold_at = min(self.cold_at or expires, expires)
+                            pct = ctx["used"] * 100 / ctx["window"] if ctx["window"] else None
+                            fg = "muted" if pct is None or pct < CTX_WARN else "amber" if pct < CTX_FULL else "red"
+                            text = f"ctx {pct:.0f}%" if pct is not None else f"ctx {tokenlib.human(ctx['used']) if tokenlib else ctx['used']}"
+                            line += ([(COLD + " ", "accent")] if cold else []) + [(text, fg)] + \
+                                ([(" compact?", "red")] if pct is not None and pct >= CTX_FULL else []) + [(" · ", "line")]
+                        tok, usd = self.thread_tokens(rec)
+                        # its tokens before the model: a narrow sidebar cuts the model's name, already known;
+                        # its API-price equivalent after them, only when it all fits
+                        line += [(f"{tok} tok", "muted"), (" · ", "line")] if tok else []
+                        room = self.width - (PAD + 1) - 1
+                        if usd >= 0.01 and sum(width(x) for x, _ in line) + width(model) + 10 <= room:
+                            line += [(f"${usd:.2f}", "muted"), (" · ", "line")]
+                        detail.append(line + [(model, "sub")])
+                    num = "#" + t["name"].rsplit(lib.SEP, 1)[-1]
+                    right = (f"zz {time.strftime('%H:%M', time.localtime(until))} " if until else
+                             PIN + " " if grp == 0 else "") + num
+                    settled = grp == 2 and not cur   # done for now: dimmed, at the bottom
+                    rows.append(Row(title, ("show", t["name"]), glyph, "muted" if settled else gfg,
+                                    "muted" if settled else "text" if cur else "sub", right, bold=cur,
+                                    detail=[[(x, "line" if settled else fg) for x, fg in line] for line in detail]
+                                    if settled else detail, sub=lib.parent_of(t["name"], state) in names))
+                if snoozed:   # folded into one row: Enter (or a click) opens it
+                    rows.append(Row(f"{snoozed} snoozed", ("snoozed",), "▸" if not self.show_snoozed else "▾",
+                                    "muted", "muted", "hide" if self.show_snoozed else "show"))
                 if not mine:
                     rows.append(Row("No threads yet", kind="note"))
                 if self.unshared:
@@ -372,9 +464,11 @@ class Sidebar(App):
             self.move(1)
 
     def git_refresh(self, paths):
-        """The projects whose git status is over 30 s old, asked again in a thread (one at a time)."""
+        """The projects whose git status is over 30 s old, asked again in a thread (one at a time). Not
+        while agentmux can't be seen: coming back (the window gets focus: app.conf's client-focus-in hook
+        signals this sidebar) redraws, and that asks again."""
         stale = [p for p in paths if lib.git_stale(p)]
-        if not stale or self.git_busy:
+        if not stale or self.git_busy or not lib.on_screen():
             return
         self.git_busy = True
 
@@ -439,10 +533,14 @@ class Sidebar(App):
             if right and not closable and width(r.text) + 1 + width(right) > w - (PAD + 2) - PAD:
                 right = ""
             bar = ("▎", "accent") if sel else (" ", None)   # a blue edge marks the selected row
-            l = Line(bg).add(*bar).pad(PAD - 1).add(r.glyph or " ", r.gfg).add(" ")
-            room = w - (PAD + 2) - PAD - (width(right) + 1 if right else 0)
+            ind = SUB_INDENT if r.sub else 0
+            l = Line(bg).add(*bar).pad(PAD - 1)
+            if r.sub:
+                l.add("\u21b3 ", "line")
+            l.add(r.glyph or " ", r.gfg).add(" ")
+            room = w - (PAD + 2) - PAD - ind - (width(right) + 1 if right else 0)
             # a long name wraps to a second line (a narrow sidebar), rather than ending in … at a few letters
-            names = [r.text] if r.action in (("open",), ("new",)) else wrap_name(r.text, room, w - (PAD + 2) - PAD)
+            names = [r.text] if r.action in (("open",), ("new",)) else wrap_name(r.text, room, w - (PAD + 2) - PAD - ind)
             l.add(fit(names[0], room), r.fg if not sel else "text", bold=r.bold)
             if right:
                 l.right(right, rfg, w)
@@ -453,10 +551,10 @@ class Sidebar(App):
                 close_at[len(body)] = i
             body.append(l); owner.append(i)
             for more in names[1:]:   # under the first, where the name starts
-                body.append(Line(bg).add(*bar).pad(PAD + 1).add(more, r.fg if not sel else "text", bold=r.bold))
+                body.append(Line(bg).add(*bar).pad(PAD + 1 + ind).add(more, r.fg if not sel else "text", bold=r.bold))
                 owner.append(i)
             for detail in r.detail:   # the dim lines under the name
-                d = Line(bg).add(*bar).pad(PAD + 1)
+                d = Line(bg).add(*bar).pad(PAD + 1 + ind)
                 for text, fg in detail:
                     d.add(fit(text, max(w - d.w - 1, 0)), fg)
                 body.append(d); owner.append(i)
@@ -561,6 +659,8 @@ class Sidebar(App):
             subprocess.Popen([AGENTMUX, "show", action[1]])
         elif kind == "new":
             subprocess.Popen([AGENTMUX, "new-thread"])
+        elif kind == "snoozed":
+            self.show_snoozed = not self.show_snoozed
         elif kind == "adopt":
             _, sock, wid, title, harness = action
             detail = "It restarts in tmux, in the same kitty, with the same conversation."
@@ -634,6 +734,16 @@ class Sidebar(App):
             self.ask_close(sel)
         elif self.role == "agents" and k == "n":
             self.act(("new",))
+        elif self.role == "agents" and k in MARK_KEYS and sel and sel[0] == "show":   # pin / snooze / settle
+            subprocess.Popen([AGENTMUX, "mark", MARK_KEYS[k], sel[1]])
+        elif self.role == "agents" and k == "e" and sel and sel[0] == "show":   # your own name for it
+            subprocess.Popen([AGENTMUX, "rename", sel[1]])
+        elif self.role == "agents" and k == "R" and sel and sel[0] == "show":   # its agent quit: again
+            subprocess.Popen([AGENTMUX, "restart", sel[1]])
+        elif self.role == "agents" and k == "y" and sel and sel[0] == "show":   # its last answer, copied
+            subprocess.Popen([AGENTMUX, "copy-reply", sel[1]])
+        elif self.role == "agents" and k == "X":   # the settled and finished ones, all at once (asks)
+            subprocess.Popen([AGENTMUX, "close-done"])
         elif self.role == "agents" and k == "r":
             self.scan_unshared(force=True)
             self.msg = "rescanned"
@@ -777,21 +887,23 @@ class Sidebar(App):
             i += d
 
     def thread_tokens(self, rec):
-        """A thread's work so far (input + cache writes + output, as the Tokens panel counts it), "" if
-        none: read again only once the usage db changed (the hook writes it as each turn ends)."""
+        """(a thread's work so far (input + cache writes + output, as the Tokens panel counts it), "" if
+        none; its API-price equivalent in $): read again only once the usage db changed (the hook writes it
+        as each turn ends)."""
         if not tokenlib or not rec or not rec.get("id"):
-            return ""
+            return "", 0
         try:
             mtime = os.stat(tokenlib.DB).st_mtime
         except OSError:
-            return ""
+            return "", 0
         cache, at = self.tokens
         if mtime != at:
             cache, at = {}, mtime
             self.tokens = cache, at
         if rec["id"] not in cache:
-            cache[rec["id"]] = tokenlib.session_work(rec["id"])
-        return tokenlib.human(cache[rec["id"]]) if cache[rec["id"]] else ""
+            cache[rec["id"]] = tokenlib.session_work(rec["id"]), tokenlib.session_cost(rec["id"])
+        work, usd = cache[rec["id"]]
+        return (tokenlib.human(work) if work else ""), usd
 
     def thread_cpu(self, t):
         """(% of one core, what's busiest) of a thread since its last reading, at most every 2 s (a
@@ -816,7 +928,9 @@ class Sidebar(App):
         if self.role == "projects":
             return 60
         busy = self.working or any(c[0] >= BUSY_CPU for c in self.cpu.values())
-        return 5 if busy else None
+        # and once when a thread's prompt cache runs out (its ❄) or its snooze ends: single wake-ups, not a poll
+        due = [max(1, int(at - time.time()) + 1) for at in (self.cold_at, self.wake_at) if at]
+        return min([5] * busy + due) if busy or due else None
 
     def on_focus(self):
         if self.focused:

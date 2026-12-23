@@ -43,7 +43,8 @@ window#waybar {
 #bluetooth, #network, #custom-warp, #pulseaudio, #cpu, #battery, #memory, #temperature, #custom-fps,
 #custom-memory, #custom-storage, #custom-gpu, #custom-cpu,
 #custom-idle-indicator, #custom-notifications, #custom-load,
-#custom-window, #mpris, #custom-power, #custom-codesync, #custom-downloads, #custom-mirror, #custom-lsend, #custom-visualizer {
+#custom-window, #mpris, #custom-power, #custom-codesync, #custom-downloads, #custom-mirror, #custom-lsend, #custom-visualizer,
+#custom-agentmux {
   padding: 0 10px;
   margin: 0;      /* full bar height, no gaps: dividers and hover blocks meet exactly */
   color: @subtext;
@@ -52,7 +53,7 @@ window#waybar {
 
 #custom-clock:hover, #custom-wsgroups:hover, #custom-hub:hover, #custom-setups:hover, #custom-sysagent:hover, #custom-keys:hover, #custom-settings:hover,
 #bluetooth:hover, #network:hover, #custom-warp:hover, #pulseaudio:hover, #cpu:hover, #battery:hover,
-#memory:hover, #temperature:hover, #custom-fps:hover, #custom-memory:hover, #custom-storage:hover, #custom-gpu:hover, #custom-cpu:hover, #mpris:hover, #custom-codesync:hover, #custom-downloads:hover, #custom-mirror:hover, #custom-lsend:hover,
+#memory:hover, #temperature:hover, #custom-fps:hover, #custom-memory:hover, #custom-storage:hover, #custom-gpu:hover, #custom-cpu:hover, #mpris:hover, #custom-codesync:hover, #custom-downloads:hover, #custom-mirror:hover, #custom-lsend:hover, #custom-agentmux:hover,
 #custom-visualizer:hover, #custom-load:hover {
   background: @overlay;
   color: @text;
@@ -107,6 +108,11 @@ window#waybar {
 #custom-logo:hover {
   background: shade(@accent, 1.15);
 }
+
+/* agentmux: what its threads are doing (hidden while all idle) */
+#custom-agentmux.working { color: @green; }
+#custom-agentmux.done    { color: @amber; }
+#custom-agentmux.needs   { color: @alert; }
 
 /* code backup status: quiet when fine, coloured when it needs a look */
 #custom-codesync {

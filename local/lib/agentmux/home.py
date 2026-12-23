@@ -8,19 +8,26 @@
 #   type  the prompt     ↵  send     ⇧↵ / ^J / ⌥↵  new line     ⇥  change agent     ^U  clear
 #   ↑↓    a thread / an agent (prompt empty), ↵ opens it          click one to open it
 # Sleeps in select() until a key, a resize or SIGUSR1 (agentmux: the project or its threads changed).
-import os, subprocess, sys, tempfile, textwrap
+import os, subprocess, sys, tempfile, textwrap, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
-from term import PAD, App, Line, entry, fit, header, rule, width
-sys.path.insert(0, os.path.expanduser("~/.local/lib/tokens"))
+from term import PAD, App, Line, entry, fit, header, width
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tokens"))
 try:
     import tokenlib   # the project's tokens today / this week, from the usage db (tokens)
 except ImportError:   # not linked yet (setup/install.sh)
     tokenlib = None
 
-AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
-GLYPH = {"working": ("◐", "green"), "idle": ("✳", "accent"), "shell": ("$", "muted")}
+AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
+GLYPH = {**lib.STATE_GLYPH, "idle": ("✳", "accent")}   # every state (it lacked needs / error: a crash)
+ARCHIVED_SHOWN = 5   # closed threads listed under the rest (lib.archived keeps more)
+
+
+def ago(ts):
+    s = time.time() - ts
+    return "just now" if s < 120 else f"{int(s // 60)}m ago" if s < 3600 else f"{int(s // 3600)}h ago" \
+        if s < 86400 else f"{int(s // 86400)}d ago"
 
 
 def boxed(lines, x, content, border, inner_w):
@@ -55,14 +62,19 @@ class Home(App):
         self.project = lib.load_state().get("project", "")
         self.threads = ([t for t in lib.threads() if t["project"] == self.project and lib.runs_agent(t)]
                         if self.project else [])
+        self.archived = lib.archived(self.project)[:ARCHIVED_SHOWN] if self.project else []
         self.sel = min(self.sel, len(self.rows()) - 1)
 
-    def rows(self):
-        """What the list under the welcome holds: the project's threads, or with none, the installed
-        agents (clicking one starts it)."""
+    def base(self):
+        """The list's first part: the project's threads, or with none, the installed agents."""
         if self.threads:
             return self.threads
         return self.harnesses if self.project else []
+
+    def rows(self):
+        """What the list under the welcome holds: base(), then the project's closed threads (Archived: one
+        reopens on its conversation)."""
+        return self.base() + self.archived
 
     def on_signal(self):
         self.load()
@@ -128,13 +140,18 @@ class Home(App):
         if room > 2:
             if self.threads:
                 lines.append(Line().add(" " * x).add(" Threads ", "accent", bold=True).add("─" * max(col - 10, 0), "line"))
+                state, mine = lib.load_state(), {t["name"] for t in self.threads}
                 for i, t in enumerate(self.threads[:room - 1]):
                     st = lib.state_of(t)
-                    glyph, gfg = GLYPH[st]
-                    title = "shell" if st == "shell" else (lib.clean_title(t["title"]) or t["harness"] or "shell")
+                    glyph, gfg = GLYPH.get(st, GLYPH["idle"])
+                    title = state.get("names", {}).get(t["name"]) or \
+                        ("shell" if st == "shell" else (lib.clean_title(t["title"]) or t["harness"] or "shell"))
                     sel = i == self.sel
                     bg = "overlay" if sel else None
-                    row = Line(bg).add("  ").add(glyph, gfg).add("  ").add(fit(title, col - 22), "text" if sel else "sub")
+                    row = Line(bg).add("  ")
+                    if lib.parent_of(t["name"], state) in mine:   # a subthread, under the thread it works for
+                        row.add("\u21b3 ", "line")
+                    row.add(glyph, gfg).add("  ").add(fit(title, col - 24), "text" if sel else "sub")
                     row.right(f"{st}  #{t['name'].rsplit(lib.SEP, 1)[-1]}", "muted", col)
                     l = Line().add(" " * x)
                     l.parts += row.parts
@@ -160,6 +177,24 @@ class Home(App):
                             self.ys[len(lines)] = i
                         lines.append(l)
                     lines.append(Line())
+            # the closed threads, newest first: Enter / a click reopens one on its conversation
+            first = len(self.base())
+            if self.archived and len(lines) + 3 < h - len(bottom):
+                lines.append(Line())
+                lines.append(Line().add(" " * x).add(" Archived ", "muted", bold=True).add("─" * max(col - 11, 0), "line"))
+                for j, a in enumerate(self.archived):
+                    if len(lines) + 1 >= h - len(bottom):
+                        break
+                    i = first + j
+                    sel = i == self.sel
+                    row = Line("overlay" if sel else None).add("  ").add("\u21ba", "accent" if sel else "muted").add("  ")
+                    row.add(fit(a.get("title") or lib.HARNESSES.get(a["harness"], (a["harness"],))[0], col - 30),
+                            "text" if sel else "muted")
+                    row.right(f"{a['harness']} · closed {ago(a.get('closed', 0))}", "muted", col)
+                    l = Line().add(" " * x)
+                    l.parts += row.parts
+                    self.ys[len(lines)] = i
+                    lines.append(l)
         while len(lines) < h - len(bottom):
             lines.append(Line())
         top = len(lines)
@@ -167,7 +202,7 @@ class Home(App):
         return lines + bottom
 
     def usage_line(self):
-        """ "today 1.2M · 7 days 8.4M tokens": the project's work as the Tokens panel counts it (Super +
+        """ "today 1.2M · 7 days 8.4M tokens · ≈$12.40 at API prices": the project's work as the Tokens panel counts it (Super +
         Ctrl + Y), read again only when the project or the usage db changed (render runs on every key)."""
         if not tokenlib or not self.project:
             return ""
@@ -181,7 +216,9 @@ class Home(App):
                 rs = tokenlib.rows(since=tokenlib.day_start(6), where="project = ?", args=(name,))
                 today = sum(tokenlib.work(r) for r in rs if r["hour"] * 3600 >= tokenlib.day_start())
                 week = sum(tokenlib.work(r) for r in rs)
-                line = f"today {tokenlib.human(today)} · 7 days {tokenlib.human(week)} tokens" if week else ""
+                usd = sum(c for c in (tokenlib.cost(r) for r in rs) if c)   # API-price equivalent: none paid on a plan
+                line = (f"today {tokenlib.human(today)} · 7 days {tokenlib.human(week)} tokens"
+                        + (f" · ≈${usd:.2f} at API prices" if usd >= 0.01 else "")) if week else ""
             except Exception:   # the db mid-write, or older: no line this time
                 line = ""
             self.usage = (key, line)
@@ -189,6 +226,10 @@ class Home(App):
 
     # ---- acting ----
     def submit(self):
+        if self.sel >= len(self.base()):   # an archived thread: back on its conversation
+            subprocess.Popen([AGENTMUX, "reopen", self.archived[self.sel - len(self.base())]["id"]])
+            self.sel = -1
+            return
         if self.sel >= 0 and self.threads:
             subprocess.Popen([AGENTMUX, "show", self.threads[self.sel]["name"]])
             return

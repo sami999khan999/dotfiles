@@ -1509,6 +1509,16 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   output, as the Tokens panel counts it, `Super + Ctrl + Y`), before the model so a narrow sidebar cuts the
   model's name instead. The home screen's welcome box has the project's: `today 370K · 7 days 2.4M tokens`.
   Read from the usage db, which the agents' hook updates as each turn ends, and again only once it changed.
+- **How full its context is:** `ctx 21%` before the tokens: what the conversation's last answer held,
+  as a share of the model's window (Claude: 1M from Opus / Sonnet 4.6 on, 200K before them; Codex reports its own),
+  amber from 60 %, red with `compact?` from 80 % (time for `/compact` or a new thread). agy's logs name no model,
+  so its count shows as tokens (`ctx 340K`); opencode's shows as a % only on a Claude model. **`❄`** in front means the
+  thread has been idle longer than its prompt cache lasts (Claude: 5 min or 1 h, as that answer wrote it; the others
+  5 min). The next message then reads the whole context again at full price, so a big, cold thread is cheaper
+  compacted or started fresh. The sidebar wakes once, when the cache runs out, to draw it (not a poll). When the
+  sidebar is wide enough the row has the thread's **cost** at API prices (`$2.00`, an equivalent: a plan pays none
+  of it), and the home screen's line the project's (`· ≈$21.86 at API prices`). All of it is read from the agents'
+  own files and the usage db, again only once they change.
 - **Synced with the VS Code kittys.** Every thread is a session on a separate tmux server
   (`tmux -L agents`). The kitty beside a VS Code window starts in one (kitty-pair), and agentmux's
   middle pane attaches to the same one: one agent, two live views, nothing restarted or copied. A
@@ -1557,7 +1567,7 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   threads that should be running but aren't. A thread without a known conversation (one that hadn't
   heard from its agent yet) continues the latest session of its agent there instead (`--continue`,
   `codex resume --last`). Closing a thread yourself (`x`, `×`, `Ctrl+Alt+X`) or quitting its agent forgets
-  it; closing the project doesn't (reopen it and its threads come back). A project with nothing
+  it (closed, it goes to the archive: see Archive below); closing the project doesn't (reopen it and its threads come back). A project with nothing
   remembered (a new one) starts nothing: the home screen asks which agent, with the keyboard on its
   prompt. `+ thread` starts fresh. Skipped for an agent whose conversation already runs straight in
   the project's VS Code kitty. Settings → Projects switches it all off.
@@ -1662,6 +1672,96 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   thread stays *working* ("· 2 agents") while its subagents or background agents run, even after its
   own turn ended, and notifies *done* when the last one finishes (SubagentStart / SubagentStop hooks,
   Claude's `◯ <agent> <task>` rows on screen, agy's `fullyIdle`).
+- **What needs you, wherever it is:** `Ctrl+Alt+U` shows the next thread, in any project, that needs you
+  (a permission, a question, Claude's trust screen), failed, or finished while you weren't looking: the most
+  urgent first, then the one waiting longest. Press again for the one after (`agentmux attention`).
+- **Go to any thread (`Ctrl+Alt+Space`):** every project's threads in one list, the shown project's first.
+  Type part of a thread's name or its project's, Enter goes there (that project's terminals too).
+- **On the bar:** the robot icon left of the code-backup one is agentmux's threads, seen from any workspace.
+  Red with a count when some need you or failed, amber when some finished unseen, green while agents work, hidden
+  when all are idle. Its card lists them. A click jumps to the next one (as `Ctrl+Alt+U`, and brings agentmux
+  up); a right-click just opens agentmux. The sidebars write `$XDG_RUNTIME_DIR/agentmux/bar.json` when what it shows
+  changes and signal waybar (15): nothing polls.
+- **Your own name for a thread:** `e` on its row in Threads (`agentmux rename`). The name is shown instead of the
+  agent's title, in Threads, the home screen, the bar card and its notifications, kept across restarts and into
+  the archive. Empty: the agent's title again.
+- **Notifications say what it said:** "Finished" carries the start of the agent's answer, so you can tell from the
+  notification whether to look now. A subthread finishing a task for another thread doesn't notify you: its
+  reply goes to that thread. Settings → *Also when a turn took under a minute* off: only longer turns notify.
+- **A working thread's row says how long its turn has run** (`working 4m`, from its first minute).
+- **`y`** on a thread's row copies its agent's last answer (the text, no tool calls) to the clipboard
+  (`agentmux copy-reply`).
+- **`X`** in Threads closes the project's settled threads and the idle ones that finished, at once, after asking.
+  Never one that works, needs you, is pinned or still owes a reply. They go to the archive (reopen from home).
+- **An agent that quit** leaves its thread a shell, its row saying `agent exited · R restarts`. `R` (or the
+  *Restart* button on the "Agent exited" notification, `agentmux restart`) starts the same agent again on its
+  last conversation, account and folder. A running agent is never restarted.
+- **Pin, snooze, settle** (keys on a thread's row in Threads; `agentmux mark pin|snooze|settle|wake [thread]`):
+  `p` **pins** it (listed first, `` beside its number). `z` **snoozes** it: 30 min, again 2 h, again tomorrow 9:00,
+  again awake. A snoozed thread folds into one `▸ 2 snoozed` row (Enter opens it, each with `zz 14:30`) and keeps
+  working. It comes back by itself when its time is up (the sidebar wakes once then, not a poll) or sooner when it
+  needs you or fails. `s` **settles** it: done for now, dimmed at the bottom, until its next turn. The order is also
+  the one `Ctrl+Tab` and `Ctrl+1…9` go by. Kept in `state.json` (`marks`).
+- **Archive:** a thread you close keeps its conversation in the archive (the last 40). The home screen lists the
+  project's latest five under **Archived** (`↺ title · claude · closed 2h ago`), and Enter or a click reopens one on its
+  conversation, on its account, in its worktree if it had one and that's still there (`agentmux reopen <id>`).
+- **Subthreads: one agent hands work to another.** Say it in plain English, in any thread: *"ask agy to write the
+  tests for auth.ts"*, *"get Codex to review this, then fix what it finds"*. The agent writes a detailed prompt and
+  runs `agentmux spawn agy <file>`. agy opens as that thread's **subthread**, listed right under it
+  (`↳ ✳ agy #5`; the parent's row says `· 1 sub`). Click it to watch, type into it, close it, like any thread.
+  When it finishes, one line is typed back into the parent once it's idle: `[agentmux] subthread #5 (agy)
+  finished. Its reply (320 words): ~/.cache/agentmux/replies/<thread>.md`. The parent reads the reply and carries on.
+  More work for the same subthread: `agentmux tell 5 <file>`, reported the same way.
+  - **How the agent knows:** a message that names another agent (`claude`, `codex`, `agy` / `antigravity`,
+    `opencode`) gets one line telling the agent the command (`hint.py`, a waited-for hook: Claude Code's and
+    Codex's `UserPromptSubmit`, agy's `PreInvocation`). Other messages get nothing. opencode has no hooks: it can
+    be a subthread, and a parent if you tell it the command.
+  - **No loops:** a subthread can't hand tasks on (it gets no hint and `spawn` refuses), each task is reported
+    once, turns you start in a subthread report nothing, and a thread waits on at most 3 subthreads at a time and hands
+    out at most 10 tasks an hour; past that it's told to ask you. Nothing is typed into a thread showing a dialog.
+  - Subthreads run in the parent's folder (its worktree, if it has one); `--worktree` gives one its own.
+    Closing a parent leaves its subthreads as ordinary threads. A reply file goes when its thread is closed.
+  - `agentmux hooks` once (after updating) adds the hint hook to each agent; agents already running may pick
+    it up only in their next session.
+- **Git numbers in Projects** (`~3 ↑1`) are asked again at most once a minute, and only while agentmux can be
+  seen (its window on a shown workspace, or attached in another terminal). Coming back to it refreshes them.
+- **Queue (`Ctrl+Alt+J`):** write the shown thread's next message while it works. Enter queues it, and it's typed in
+  once the thread finishes its turn (pasted, then Enter, as you would). An idle thread gets it at once. Queue
+  several: one goes in per finished turn, oldest first, never while the thread asks you something or after an
+  error. The popup lists what's queued: a click takes one back into the line to edit, `×` drops it. The thread's row
+  says `⧗ 2 queued`. Claude Code, Codex and agy: their Stop hook; opencode: its screen going idle (seen by the
+  Threads sidebar). Closing the thread drops its queue. Only your text goes in: nothing is added, and nothing is
+  sent on a timer (`agentmux queue add <thread> <text>` from a script).
+- **Checkpoints:** with them on for a project (`agentmux checkpoints on [dir]`; `off` stops them), each turn
+  starts by saving the project's files as they are: a commit object of the whole working tree (untracked files
+  too, ignored ones not) under `refs/agentmux/<thread>/<n>`, made with a copy of the index, so the agent's index,
+  branch, HEAD, stash and files are never touched. Claude Code and Codex: their prompt hook; agy: its
+  `PreInvocation`; opencode: when its screen turns *working* (seen by the Threads sidebar, so while agentmux is
+  open). A turn that changed nothing adds none. The last 50 per thread are kept, and they go when the thread is
+  closed. `agentmux checkpoints [thread]` lists them. A worktree thread always has them. They are what the diff
+  panel's *last turn* and its rewind work from. 0 tokens: the agent never hears of them.
+- **Worktree threads:** in a git project, the New thread picker has **In a worktree** (`Tab` flips it;
+  `agentmux new-thread <agent> --worktree`). The thread runs in a git worktree of its own, on a new branch
+  `am/<repo>-<n>` from the project's HEAD, so it can't trip over the project's other threads. The folder is
+  `~/.local/share/agentmux/worktrees/<repo>-<id>/<n>`, outside `~/code`, so the project list and codesync don't
+  take it for a project, and its uncommitted work isn't in the code backup until committed. It's listed under its
+  project with its branch (` demo-1`), has checkpoints by itself, and reopens in its folder after a restart. It
+  doesn't open in the VS Code kitty, which shows the project's own folder. **Merge** in Changes merges its
+  committed work into the project's current branch: it asks once, and is refused while either side has
+  uncommitted changes or a thread is working in the project. A conflict is undone, to merge by hand. Closing the
+  thread removes the worktree and branch only when nothing would be lost (no uncommitted change, the branch
+  merged); otherwise both stay, and the status bar says where.
+- **Changes (`Ctrl+Alt+G`, the diff panel):** what the shown thread changed in its folder, a popup like every panel
+  (`agentdiffgui.py`). The dropdown picks what to compare against: **Last turn** (the checkpoint made as its last
+  turn began), **Since turn N**, **Uncommitted** (HEAD) or **Branch** (where it left the base branch: the remote's
+  default, else main / master). The changed files are listed with their +/- lines, and the selected one's diff
+  is drawn as Commit draws it (`diffview.py`, shared). **Rewind** (on a turn; press twice, it turns red first)
+  puts the folder's files back to how they were as that turn began: changed and deleted ones restored, files made
+  since deleted, ignored ones (`node_modules`…) untouched. A checkpoint of now is made first, so the rewind
+  shows as the newest turn and can itself be rewound. It's refused while the thread works or another thread works in
+  the same folder. The conversation isn't touched (Claude Code's `/rewind` does that). The index and branch aren't
+  touched either: what was staged stays staged. **Commit…** opens Commit on the folder, wherever it is;
+  **VS Code** opens it; a worktree thread's has **Merge** too. With no checkpoints yet it shows what's uncommitted and offers **Turn on for this project**.
 - **A browser for every agent**, to test the project it works on: ask it to "open localhost:3000 and
   check the sign-up form" and it opens pages, clicks and types, takes screenshots, reads the console
   and network requests, runs Lighthouse or a performance trace. It's the `browser` MCP server
@@ -1703,7 +1803,7 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   `Ctrl+Alt+D` split terminal, `Ctrl+Alt+↑↓` previous / next terminal, `Ctrl+Alt+W` close terminal, `Ctrl+Alt+X` close, `Ctrl+Alt+1/2/3` panels, `Ctrl+Alt+Z` maximize, `Ctrl+Alt+←→`
   resize, `Ctrl+Alt+S` settings, `Ctrl+Alt+R` reload (configs read again, every pane restarted; agents
   and shells keep running), `Ctrl+Alt+Q` quit, `Ctrl+Alt+?` this list. In the sidebars: `↑↓`, Enter or a click, the
-  wheel; long lists scroll with the selection (`↑ more` / `↓ more`); Agents: `n` new, `a` adopt, `r` rescan.
+  wheel; long lists scroll with the selection (`↑ more` / `↓ more`); Agents: `n` new, `a` adopt, `r` rescan, `p` pin, `z` snooze, `s` settle, `e` name it, `R` restart an agent that quit, `y` copy its last answer, `X` close the settled and finished.
 - **Closing the window only detaches:** the agents keep working (and notifying), the terminals keep
   running, and `Super + A` comes back to it as it was. **`Ctrl+Alt+Q` really quits:** a popup asks
   first (`↵` quit, `Esc` cancel), saying what's still running (agents at work or waiting on you, terminals running a
@@ -1742,6 +1842,38 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   there pastes the clipboard's text as a terminal paste (`agentmux paste`; Codex reads Ctrl+V only
   as "paste an image", agy not at all), an image on the clipboard still goes to Codex as its image
   paste; and `Ctrl+Backspace` in agy (which ignores it) is sent as `Ctrl+W`, delete the word.
+
+#### Rules agentmux keeps (the agents' terms, checked 2026-12-22)
+
+agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. Sources: Claude Code's
+[legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) page, Google's
+[Antigravity terms](https://antigravity.google/terms) (section 6), OpenAI's
+[terms of use](https://openai.com/policies/terms-of-use/); opencode is MIT.
+
+- **0 tokens added.** agentmux never adds a system prompt or instructions, never registers MCP tools
+  of its own (the `browser` server is the only one, used when the agent chooses to), and never calls a model
+  by itself (no titles, commit or branch names written by a model). Everything it shows is read from the
+  agents' own files and hooks. The one exception is the **subthread hint**: about 50 tokens, added only to a
+  message of yours that names another agent, never to any other. Off: Ctrl+Alt+S, *Tell an agent how to hand
+  a task to another*.
+- **Nothing sent on your behalf.** What goes into an agent is what you wrote, or what you asked for: a queued
+  message is typed in once, when that thread is idle; a subthread's task is the prompt the agent you asked
+  wrote; its reply goes back to that agent once per task. Never in a loop, never on a timer, never into a dialog.
+- **Subthreads are ordinary threads.** Each is the agent's own interactive CLI, visible in Threads, on your
+  default account, using that agent's usage as if you had started it. agentmux never runs an agent headless
+  (`claude -p`, `codex exec`, `agy -p`): Anthropic asks that scripted use go through API keys. Antigravity's
+  terms allow agy to be called from another harness.
+- **No getting around limits.** OpenAI's terms forbid circumventing rate limits, and Anthropic's limits assume
+  ordinary, individual use. So agentmux never switches an account by itself when a limit is hit, and it
+  doesn't suggest a switch either. Switching stays something you choose in the Accounts panel.
+- **Antigravity:** wrapping the unmodified agy is allowed in so many words. Its OAuth tokens must not be
+  used outside the agy runtime, so agy's usage comes from `agy usage --json`, agy itself. Pooling an
+  entitlement across several *people* is banned. Several accounts of your own are not addressed.
+- **Open questions** (left as they are; your call): Claude Code's and Codex's usage numbers come from their
+  usage endpoints, called with each account's stored login token (`lib.account_usage`). Anthropic's page says
+  developers "may not collect, store, or intermediate" session tokens. It's written for products, not a
+  personal tool, but it's the nearest rule. The other route is reading what Claude Code itself saves in
+  `.claude.json`, which is less live.
 
 Code: `local/bin/agentmux`, `local/lib/agentmux/` (`lib.py`, `sidebar.py`, `home.py`, `termlist.py`), `local/lib/panels/agentmuxgui.py` (settings), `local/lib/panels/agentpickgui.py` (the pickers: new thread, open project, accounts),
 `config/agentmux/{agents,app}.conf`, `local/bin/kitty-pair`. Needs `tmux` (in `setup/packages.txt`).

@@ -19,24 +19,25 @@
 # Browser: a click or → goes into a folder, ← / Backspace goes up (above the root too, to open a
 # project anywhere), ↵ opens the selected folder, Ctrl+R makes the shown folder the root. A query
 # starting with / or ~ is a path: it lists that folder's matching subfolders.
-import os, re, shlex, subprocess, sys, threading, time
+import os, shlex, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "agentmux"))
-from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, debounced, label, level, recolor, rule_heading, run, scrolled
+from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, box, button, clear, debounced, label, level, recolor, rule_heading, run,
+                    scrolled, setting_row, switch)
 try:   # the Accounts panel's Log in page is a terminal (vte4, setup/packages.txt); without it, a kitty
     import gi
     gi.require_version("Vte", "3.91")
-    from gi.repository import Pango, Vte
+    from gi.repository import Vte
 except (ImportError, ValueError):
     Vte = None
 from keys import fuzzy
 from keysgui import marked
 import lib
 
-AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
+AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 HIT = recolor("#7aa2f7")   # matched letters, as in the shortcut list
 SKIP = {"node_modules", "dist", "build", ".next", "target", ".venv", "venv", "vendor", "__pycache__"}
 SEARCH_DEPTH = 3       # how deep a query searches below the shown folder
@@ -240,6 +241,25 @@ class Harness(Picker):
     icon = "\U000f06a9"
     hints = [("Enter", "start"), ("↑↓", "move"), ("Esc", "cancel")]
 
+    def above(self):
+        """In a git project: the switch for a worktree thread (its own folder and branch; Tab flips it)."""
+        self.worktree = None
+        project = lib.load_state().get("project")
+        if not project or lib.git(project, "rev-parse", "--is-inside-work-tree")[0] != 0:
+            return []
+        self.worktree = switch(False, lambda _on: None)
+        self.hints = [("Enter", "start"), ("↑↓", "move"), ("Tab", "worktree"), ("Esc", "cancel")]
+        row = setting_row("In a worktree", "its own folder and branch (am/…), beside the project's: merge it "
+                          "from Changes (Ctrl+Alt+G)", self.worktree)
+        row.set_margin_bottom(10)
+        return [row]
+
+    def key_early(self, keyval, state):
+        if keyval == Gdk.KEY_Tab and self.worktree is not None:
+            self.worktree.set_active(not self.worktree.get_active())
+            return True
+        return False
+
     def rows(self, q):
         installed = {k for k, _ in lib.installed_harnesses()}
         last = lib.load_state().get("harness")
@@ -260,7 +280,58 @@ class Harness(Picker):
             yield k, line, on
 
     def choose(self, harness):
-        self.done("new-thread", harness)
+        self.done("new-thread", harness, *(["--worktree"] if self.worktree and self.worktree.get_active() else []))
+
+
+# ---- Go to a thread: any project's, by typing part of its name ----------------------------------
+SWITCH_WORD = {"needs": ("!", "red", "needs you"), "error": ("\u2717", "red", "failed"), "done": ("\u2713", "amber", "finished"),
+               "working": ("\u25d0", "green", "working"), "idle": ("\u2733", "accent", "waiting"),
+               "shell": ("$", "dim", "agent exited")}
+
+
+class Switch(Picker):
+    """Ctrl+Alt+Space: every project's threads, the shown project's first; typing matches a thread's name
+    (yours, else its agent's title) and its project. Enter shows it, switching project if need be."""
+    title, subtitle = "Go to thread", "every project"
+    icon = "\U000f06a9"
+    placeholder = "a thread's name or its project"
+    hints = [("Enter", "go"), ("\u2191\u2193", "move"), ("Esc", "cancel")]
+
+    def __init__(self):
+        super().__init__()
+        s = lib.read_state()
+        here, shown = s.get("project", ""), s.get("threads", {}).get(s.get("project", ""))
+        finished, names = set(s.get("finished", [])), s.get("names", {})
+        self.threads = []
+        for t in lib.threads():
+            if not lib.runs_agent(t) or t["name"] == shown:
+                continue
+            st = lib.state_of(t)
+            st = "done" if st == "idle" and t["name"] in finished else st
+            title = names.get(t["name"]) or lib.clean_title(t["title"]) or \
+                lib.HARNESSES.get(t["harness"], (t["harness"] or "shell",))[0]
+            where = f"{lib.project_name(t['project'])} #{t['name'].rsplit(lib.SEP, 1)[-1]}"
+            self.threads.append((t["project"] != here, t["name"], st, title, where))
+        self.threads.sort(key=lambda x: x[0])   # stable: each project's own order kept
+
+    def rows(self, q):
+        found = []
+        for i, (_, name, st, title, where) in enumerate(self.threads):
+            m = fuzzy(q, title, where) if q else (0, set(), set())
+            if m:
+                found.append((-m[0], i, name, st, title, where, m[1], m[2]))
+        found.sort(key=lambda f: f[:2])
+        if not found:
+            yield None, label("No thread matches." if self.threads else "No other threads open.", "dim"), False
+        for _, _, name, st, title, where, th, wh in found:
+            glyph, fg, word = SWITCH_WORD.get(st, SWITCH_WORD["idle"])
+            text = box(True, 2, label(marked(title, th, HIT), "bold", markup=True),
+                       label(marked(where, wh, HIT) + f" · {word}", "setting-sub", markup=True))
+            text.set_hexpand(True)
+            yield name, box(False, 12, label(glyph, fg, "pick-glyph"), text), True
+
+    def choose(self, name):
+        self.done("show", name)
 
 
 # ---- Accounts: usage, the default, which login a thread runs on ----------------------------------
@@ -1023,6 +1094,106 @@ class Quit(View):
         return True
 
 
+# ---- Queue: messages for a thread, typed in one at a time as it finishes a turn --------------------
+class Queue(View):
+    """Ctrl+Alt+J: a line to write the thread's next message in (Enter queues it: typed in when its turn
+    ends, at once if it's idle), over what's queued already, oldest first: a click on one takes it back
+    into the line to edit, its × drops it. Only your text goes in, nothing added."""
+    title = "Queue"
+    icon = "\U000f0c05"   # tray-full
+    interval = 0
+    hints = [("Enter", "queue"), ("Esc", "close")]
+    css = CSS
+
+    def __init__(self, name):
+        super().__init__()
+        self.name = name
+        t = next((t for t in lib.threads() if t["name"] == name), None)
+        self.subtitle = (lib.clean_title(t["title"]) if t else "") or f"thread #{name.rsplit(lib.SEP, 1)[-1]}"
+        self.items = lib.queued(name)
+
+    def build(self):
+        self.entry = Gtk.Entry(placeholder_text="the next message, sent when its turn ends", hexpand=True)
+        self.entry.connect("activate", lambda *_: self.add())
+        self.list = box(True, 4)
+        self.note = label("", "dim")
+        page = box(True, 10, self.entry, self.note, scrolled(self.list))
+        for edge in ("start", "end", "top", "bottom"):
+            getattr(page, f"set_margin_{edge}")(18)
+        self.paint()
+        GLib.idle_add(lambda: self.entry.grab_focus() and False)
+        return page
+
+    def paint(self):
+        clear(self.list)
+        self.note.set_text(f"{len(self.items)} queued, oldest first: a click edits one" if self.items else
+                           "Nothing queued.")
+        for i, text in enumerate(self.items):
+            edit = button(text.replace("\n", " ⏎ "), lambda i=i: self.edit(i), "flat")
+            edit.get_child().set_xalign(0.0)
+            edit.get_child().set_ellipsize(Pango.EllipsizeMode.END)
+            edit.set_hexpand(True)
+            self.list.append(box(False, 6, label(f"{i + 1}", "dim", "pick-glyph"), edit,
+                                 button("\u00d7", lambda i=i: self.drop(i), "flat", tooltip="drop it")))
+
+    def save(self):
+        lib.set_queue(self.name, self.items)
+
+    def add(self):
+        text = self.entry.get_text().strip()
+        if not text:
+            return
+        self.items = lib.queued(self.name) + [text]   # a turn may have taken one meanwhile
+        self.save()
+        subprocess.Popen([AGENTMUX, "queue", "send", self.name], start_new_session=True)   # idle: now
+        self.close()
+
+    def edit(self, i):
+        self.entry.set_text(self.items.pop(i))
+        self.save()
+        self.paint()
+        self.entry.grab_focus()
+        self.entry.set_position(-1)
+
+    def drop(self, i):
+        self.items.pop(i)
+        self.save()
+        self.paint()
+
+
+class Rename(View):
+    """e on a thread's row (agentmux rename): your own name for the thread, shown in Threads, the home screen
+    and its notifications instead of the agent's title, kept across restarts. Empty: the agent's title again."""
+    title = "Name the thread"
+    icon = "\U000f03eb"   # pencil
+    interval = 0
+    hints = [("Enter", "save"), ("Esc", "close")]
+    css = CSS
+
+    def __init__(self, name):
+        super().__init__()
+        self.name = name
+        t = next((t for t in lib.threads() if t["name"] == name), None)
+        self.agent_title = (lib.clean_title(t["title"]) if t else "") or f"thread #{name.rsplit(lib.SEP, 1)[-1]}"
+        self.subtitle = f"{lib.project_name(t['project'])} #{name.rsplit(lib.SEP, 1)[-1]}" if t else name
+        self.current = lib.read_state().get("names", {}).get(name, "")
+
+    def build(self):
+        self.entry = Gtk.Entry(text=self.current, placeholder_text=self.agent_title, hexpand=True)
+        self.entry.connect("activate", lambda *_: self.save())
+        note = label("Empty: back to the agent's own title.", "dim")
+        page = box(True, 10, self.entry, note)
+        for edge in ("start", "end", "top", "bottom"):
+            getattr(page, f"set_margin_{edge}")(18)
+        GLib.idle_add(lambda: self.entry.grab_focus() and False)
+        return page
+
+    def save(self):
+        lib.set_thread_name(self.name, self.entry.get_text())
+        subprocess.Popen([AGENTMUX, "redraw"], start_new_session=True)   # the sidebars and home show it now
+        self.close()
+
+
 def main():
     kind = sys.argv[1] if len(sys.argv) > 1 else "project"
     if kind == "harness":
@@ -1031,6 +1202,12 @@ def main():
         run(Account(sys.argv[2] if len(sys.argv) > 2 else ""), "panels.agentaccounts", (1040, 700))
     elif kind == "quit":
         run(Quit(sys.argv[2:]), "panels.quitagentmux", (560, 300))
+    elif kind == "queue":
+        run(Queue(sys.argv[2]), "panels.agentqueue", (620, 380))
+    elif kind == "switch":
+        run(Switch(), "panels.agentswitch", (620, 520))
+    elif kind == "rename":
+        run(Rename(sys.argv[2]), "panels.agentrename", (560, 200))
     else:
         run(Project(), "panels.openproject", (820, 600))
 

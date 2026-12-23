@@ -8,12 +8,12 @@
 import os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.expanduser("~/.local/lib/agentmux"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, label, rule_heading, run, scrolled, setting_row, switch
 import keys
 import lib
 
-AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
+AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 DEFAULT_KEYS = {a: k for a, _, _, k in lib.ACTIONS}
 DEFAULT_OPTS = {o: d for o, _, _, d in lib.OPTIONS}
 # the shortcuts page, in groups: (heading, action ids)
@@ -270,6 +270,7 @@ class AgentmuxSettings(View):
         p.append(self.option_row("notify-needs", "Needs you",
                                  "Permission prompts, questions, plans to approve; stays until clicked"))
         p.append(self.option_row("notify-done", "Finished", "An agent's turn is over"))
+        p.append(self.option_row("notify-done-quick", "Quick turns too", "Off: \"Finished\" only after a turn of a minute or more"))
         p.append(self.option_row("notify-error", "Error", "An agent stopped on an error (API, crash)"))
         p.append(self.option_row("notify-exited", "Agent quit", "The agent closed and its thread is a shell again"))
         p.append(label("Never for the thread you're looking at. Clicking one opens its thread.", "setting-sub",
@@ -284,6 +285,9 @@ class AgentmuxSettings(View):
         p.append(self.option_row("thread-numbers", "Ctrl + a number shows that thread",
                                  "Ctrl+1 … Ctrl+9: the project's 1st … 9th thread, in the Threads list's order; with Projects "
                                  "focused, the 1st … 9th project (off: those keys go to the agent)"))
+        p.append(self.option_row("subthread-hint", "Agents can hand tasks to each other",
+                                 "A message naming another agent (\u201cask agy to \u2026\u201d) gets one line (~50 tokens) "
+                                 "telling the agent how to open it as a subthread; other messages get nothing"))
 
 
 def make():

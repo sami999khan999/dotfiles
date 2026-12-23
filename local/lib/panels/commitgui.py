@@ -19,12 +19,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (Gdk, GLib, Gtk, Pango, View, backdrop_setting, box, button, clear, dropdown, label, recolor, run,
                     scrolled, window_blur)
 import projectsgui as pg
+import diffview
+from diffview import kind
 
 pj = pg.pj
 SUBJECT_MAX = 72        # past it the subject's count turns amber (git log's one-line view cuts it)
-DIFF_MAX = 4000         # lines of a diff shown at most
-LINE_MAX = 1000         # characters of a line shown at most: wrapping a bundle's one-line source map (MBs) froze it
-CSS = """
+CSS = diffview.CSS + """
 .commit-files { background: #16161e; border: 1px solid alpha(#3b4261, .7); }
 .commit-files > row { padding: 2px 8px; }
 .commit-files > row:selected { background: #292e42; }
@@ -32,16 +32,6 @@ textview.commit-message, textview.commit-message text { background: #16161e; col
 textview.commit-message { padding: 6px 8px; }
 /* the message's box: a fixed height, a long message scrolls inside it */
 .commit-message-box { border: 1px solid alpha(#3b4261, .7); background: #16161e; }
-textview.commit-diff, textview.commit-diff text { background: #16161e; color: #a9b1d6; }
-textview.commit-diff { font-family: "JetBrainsMono Nerd Font"; font-size: 9.5pt; padding: 8px 10px; }
-.diff-box { border: 1px solid alpha(#3b4261, .7); }
-.st { min-width: 18px; font-weight: 700; }
-.st-mod { color: #e0af68; }
-.st-new { color: #9ece6a; }
-.st-del { color: #f7768e; }
-.st-ren { color: #7aa2f7; }
-.adds { color: #9ece6a; font-size: 9pt; }
-.dels { color: #f7768e; font-size: 9pt; }
 .count-over { color: #e0af68; }
 button.small { padding: 2px 10px; min-height: 0; }
 dropdown.model > button { min-width: 0; padding: 3px 10px; }
@@ -51,21 +41,6 @@ dropdown.model > button { min-width: 0; padding: 3px 10px; }
 button.danger-fill { background: alpha(#f7768e, .16); color: #f7768e; }
 button.danger-fill:hover { background: alpha(#f7768e, .26); }
 """
-# the letter shown for a status, and its colour class
-KINDS = {"M": ("M", "st-mod"), "A": ("A", "st-new"), "?": ("+", "st-new"), "D": ("D", "st-del"),
-         "R": ("R", "st-ren"), "C": ("C", "st-ren"), "U": ("!", "st-del"), "T": ("T", "st-mod")}
-
-
-def kind(xy):
-    """(letter, class) for a porcelain XY: a conflict wins, then what the work tree did, then the index."""
-    if "U" in xy or xy in ("AA", "DD"):
-        return KINDS["U"]
-    for c in (xy[1], xy[0]):
-        if c in KINDS:
-            return KINDS[c]
-    return xy.strip() or "?", "st-mod"
-
-
 class Commit(View):
     icon = ""   # as the Projects panel
     interval = 0
@@ -168,24 +143,7 @@ class Commit(View):
         left.set_hexpand(False)
 
         # the diff
-        # long lines wrap: on a small screen the diff's column is ~400 px
-        self.diff = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, hexpand=True, vexpand=True,
-                                 wrap_mode=Gtk.WrapMode.WORD_CHAR)
-        self.diff.add_css_class("commit-diff")
-        dbuf = self.diff.get_buffer()
-
-        def tint(colour, alpha):
-            rgba = Gdk.RGBA()
-            rgba.parse(recolor(colour))
-            rgba.alpha = alpha
-            return rgba
-        dbuf.create_tag("add", foreground=recolor("#9ece6a"), paragraph_background_rgba=tint("#9ece6a", .08))
-        dbuf.create_tag("del", foreground=recolor("#f7768e"), paragraph_background_rgba=tint("#f7768e", .08))
-        dbuf.create_tag("hunk", foreground=recolor("#7aa2f7"), paragraph_background_rgba=tint("#292e42", .9),
-                        pixels_above_lines=10, pixels_below_lines=4)
-        dbuf.create_tag("meta", foreground=recolor("#565f89"))
-        dbuf.create_tag("num", foreground=recolor("#444b6a"))   # made after add / del, so it wins over them
-        self.gutter = dbuf.create_tag("line")   # the hanging indent: its width is set when a diff is painted
+        self.diff = diffview.make()
         self.diff_title = label("", "dim", ellipsize=True, xalign=0.0)
         self.diff_title.set_ellipsize(Pango.EllipsizeMode.START)
         self.diff_title.set_hexpand(True)
@@ -321,42 +279,7 @@ class Commit(View):
         threading.Thread(target=go, daemon=True).start()
 
     def paint_diff(self, text):
-        """The diff, readable: no git header (the title above names the file), a line per hunk saying where
-        it starts, then each line with its number (the new file's; the old one's for a removed line)."""
-        lines = text.splitlines()
-        more = len(lines) - DIFF_MAX
-        buf = self.diff.get_buffer()
-        buf.set_text("")
-        it = buf.get_end_iter()
-        width = self.diff.create_pango_layout("0" * 6).get_pixel_size()[0]   # "1234 +": the gutter
-        self.gutter.set_property("indent", -width)   # Pango's negative indent: the lines after the first
-        old = new = 1
-        for l in lines[:DIFF_MAX]:
-            if l.startswith(("diff --git", "index ", "--- ", "+++ ")):
-                continue
-            hunk = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)", l)
-            if hunk:
-                old, new, where = int(hunk[1]), int(hunk[2]), hunk[3].strip()
-                buf.insert_with_tags_by_name(it, f"line {new}" + (f" · {where}" if where else "") + "\n",
-                                             "hunk", "line")
-                continue
-            sign = l[:1]
-            if sign not in ("+", "-", " "):   # new file mode, rename …, \ No newline at end of file
-                buf.insert_with_tags_by_name(it, l + "\n", "meta", "line")
-                continue
-            tag = {"+": "add", "-": "del"}.get(sign)
-            num = old if sign == "-" else new
-            old, new = old + (sign != "+"), new + (sign != "-")
-            buf.insert_with_tags_by_name(it, f"{num:>4} ", "num", "line", *([tag] if tag else []))
-            cut = len(l) - LINE_MAX
-            buf.insert_with_tags_by_name(it, l[:LINE_MAX] + ("" if cut > 0 else "\n"), "line", *([tag] if tag else []))
-            if cut > 0:
-                buf.insert_with_tags_by_name(it, f" … {cut:,} more characters\n", "meta", "line")
-        if more > 0:
-            buf.insert_with_tags_by_name(it, f"… {more} more lines", "meta")
-        if not lines:
-            buf.insert_with_tags_by_name(it, "(no changes in the text: a mode change, or empty)", "meta")
-        self.diff.scroll_to_iter(buf.get_start_iter(), 0, False, 0, 0)
+        diffview.paint(self.diff, text)
 
     # ---- discard ----------------------------------------------------------------------------------------
     def ask_discard(self):

@@ -44,7 +44,7 @@ Task-specific guides live in `.claude/skills/*/SKILL.md` (plain Markdown, usable
 | `local/lib/panels/settings*.py` | Settings panel (Super + I): `settingslib.py` reads / writes / applies every setting, `settingsgui.py` is the window. Key mapping (keys / mouse buttons → an action) is `remaps` in `settings.json` → `hl.bind`s in `settings.lua`. `settingslib.py restore` (run at login) puts gsettings back in line with the repo files. Hyprland values: `config/hypr/settings.json` → generated `modules/settings.lua` (required last; don't hand-edit). Per-PC: `settings.local.json` (gitignored) |
 | `config/waybar/` | `config.jsonc` + `style.css`; the tooltips are our own cards (`bartips/bartips.c`, a C `cffi` plugin compiled by `scripts/waybars.py`), which also makes the controls one hub icon with a menu (`group/hub`); waybar runs as its packaged systemd user service (restarts itself after a crash), one waybar per screen (`waybar.service.conf`, a drop-in → `scripts/waybars.py`) so each screen's bar hides on its own |
 | `config/themes/`, `local/bin/theme`, `local/lib/theme/themelib.py`, `local/lib/panels/themegui.py` | colour themes: a palette per theme, `active`, the generated `current/` (gitignored); `theme apply <id>` makes the files and reloads; the picker is Super + Shift + T |
-| `local/bin/agentmux` (a launcher for `local/lib/agentmux/cli.py`), `local/lib/agentmux/`, `config/agentmux/`, `local/lib/panels/agentpickgui.py` | agentmux (Super + A): threads are sessions on `tmux -L agents` (kitty-pair attaches the VS Code kitty to one), the workspace is `tmux -L agentmux`. Sidebars follow a control-mode subscription — never poll tmux; the one timer reads a working or busy thread's cgroup (CPU) every 5 s. The New thread / Open project pickers are GTK popups (`agentpickgui.py`) |
+| `local/bin/agentmux` (a launcher for `local/lib/agentmux/cli.py`), `local/lib/agentmux/`, `config/agentmux/`, `local/lib/panels/agentpickgui.py` | agentmux (Super + A): threads are sessions on `tmux -L agents` (kitty-pair attaches the VS Code kitty to one), the workspace is `tmux -L agentmux`. Sidebars follow a control-mode subscription — never poll tmux; the one timer reads a working or busy thread's cgroup (CPU) every 5 s. The New thread / Open project pickers are GTK popups (`agentpickgui.py`); the diff panel is `agentdiffgui.py` (its diff view `diffview.py`, shared with Commit). Subthreads (`agentmux spawn`, one agent handing a task to another) are told the command by `hint.py`, the only hook whose output reaches an agent: keep it to one line, only on messages naming another agent |
 | `~/code/skills` (its own private repo, not this one) | the agents' shared skills, each a folder of `skills/` (e.g. `project-readme`, the README format of every project); `setup/install.sh` links the ones named in its `in-use.txt` into `~/.claude/skills`, `~/.codex/skills`, `~/.config/opencode/skills` |
 | `local/bin/browser-mcp` | the agents' browser: the `browser` MCP server (chrome-devtools-mcp, pinned in `setup/setup-dev.sh`; a headless Chrome with a throwaway profile per thread), registered in every harness by `agentmux hooks` (`install_browser`) |
 | `local/bin/tokens`, `local/lib/tokens/tokenlib.py`, `local/lib/panels/tokensgui.py`, `config/tokens/prices.json` | token usage (Super + Ctrl + Y): every harness's own logs (Claude Code, Codex, opencode, Antigravity) read into hourly buckets in `~/.local/share/tokens/usage.db`, never by calling a model; each PC's synced as `~/code/.projects/usage/<pc>/<YYYY-MM>.jsonl` (the **private** project-list repo, only its own folder, so no conflicts). Updated by agentmux's notify hook after each turn (`count_tokens`, silent), at login, when the panel opens. Rows are never dropped when a log goes: Claude Code prunes its transcripts |
@@ -85,6 +85,10 @@ Screenshots: `grim -g "0,0 1366x34" out.png` (the bar; the screen is 1366×768),
 
 ## Conventions
 
+- **agentmux adds 0 tokens.** It never injects a prompt or instructions, never adds an MCP tool of its own, and never
+  calls a model by itself; it reads the agents' own files and hooks. Anything that uses an agent's login or limits
+  follows MANUAL.md "Rules agentmux keeps" (the agents' terms). Work on agentmux in a git worktree and its
+  `AGENTMUX_NS=<name>` sandbox (`lib.NS`): `~/dotfiles` is live code for every running agent's hooks.
 - **Colours**: write Tokyo Night's, by hand, as always — base `#1a1b26`,
   overlay `#292e42`, line/border `#3b4261`, muted `#565f89`, subtext `#a9b1d6`, text `#c0caf5`,
   accent `#6b8fe0` (darker than stock), alert `#f7768e`, green `#9ece6a`, amber `#e0af68`.
@@ -128,7 +132,7 @@ Screenshots: `grim -g "0,0 1366x34" out.png` (the bar; the screen is 1366×768),
 - waybar/GTK prefers ellipsizing a label over moving the centre island, so the window title is
   truncated in `scripts/wintitle.py`, not with `max-length`.
 - waybar signals in use: `RTMIN+8` workspace buttons, `+9` idle, `+10` notifications, `+11` codesync,
-  `+12` downloads, `+13` mirror, `+14` lsend (LocalSend).
+  `+12` downloads, `+13` mirror, `+14` lsend (LocalSend), `+15` agentmux (its threads, `lib.bar_update`).
 - **Nothing polls while unseen.** A workspace app (Control Center, Projects, Docker…) stays open on its
   workspace: gtkkit pauses its `refresh()` while that workspace isn't on a screen and calls
   `shown_changed(True)` the moment it is; a card whose graph keeps a history samples in
