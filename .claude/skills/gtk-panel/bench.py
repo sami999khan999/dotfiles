@@ -8,7 +8,8 @@
 #   idle        frames drawn in 3 s with nothing happening
 #   scrolling   3 s of its longest scrolling area moving: the time spent making each frame (95th percentile),
 #               and the share of screen refreshes missed
-#   memory      private memory once open
+#   memory      private memory once open (median of the openings) and after the scrolling, each after a collection:
+#               taken once and without one, it was off by 60 MB
 import argparse, json, os, statistics, subprocess, sys, time
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
@@ -33,6 +34,7 @@ def inside(module, measure):
         return found
 
     def end():
+        gtkkit.collect()
         rollup = open("/proc/self/smaps_rollup").read()
         out["mb"] = sum(int(l.split()[1]) for l in rollup.splitlines() if l.startswith("Private_")) / 1024
         print("BENCH" + json.dumps(out), flush=True)
@@ -110,7 +112,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("module", nargs="?", default="gallerygui")
     ap.add_argument("--style", default="modern")
-    ap.add_argument("--opens", type=int, default=20)
+    ap.add_argument("--opens", type=int, default=15)
     ap.add_argument("--inside", action="store_true")
     ap.add_argument("--measure", action="store_true")
     a = ap.parse_args()
@@ -122,14 +124,19 @@ def main():
     opens = {s: [] for s in pair}
     for _ in range(a.opens):   # in turn, so whatever else the PC does falls on both
         for s in pair:
-            opens[s].append(once(a.module, s)["open"])
-    full = {s: once(a.module, s, True) for s in pair}
-    base, new = (dict(full[s], open=statistics.median(opens[s])) for s in pair)
+            opens[s].append(once(a.module, s))
+    runs = {s: [] for s in pair}
+    for _ in range(3):
+        for s in pair:
+            runs[s].append(once(a.module, s, True))
+    full = {s: {k: statistics.median(r[k] for r in runs[s]) for k in runs[s][0]} for s in pair}
+    base, new = (dict(full[s], scrolled=full[s]["mb"], **{k: statistics.median(o[k] for o in opens[s]) for k in ("open", "mb")}) for s in pair)
     rows = [("opening, ms", "open", new["open"] <= base["open"] * 1.10, "at most 10 % more"),
             ("idle frames in 3 s", "idle", new["idle"] <= base["idle"], "no more"),
             ("frame while scrolling, ms", "frame", new.get("frame", 0) < 16.7, "under 16.7"),
             ("refreshes missed, %", "missed", new.get("missed", 0) <= base.get("missed", 0) + 5, "at most 5 points more"),
-            ("memory, MB", "mb", new["mb"] <= base["mb"] + 5, "at most 5 more")]
+            ("memory, MB", "mb", new["mb"] <= base["mb"] + 5, "at most 5 more"),
+            ("memory after scrolling, MB", "scrolled", new["scrolled"] <= base["scrolled"] + 5, "at most 5 more")]
     print(f"{a.module:28}{'terminal':>10}{a.style:>10}   limit")
     for name, key, ok, limit in rows:
         if key in base and key in new:
