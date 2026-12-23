@@ -1,0 +1,3 @@
+/* The session's end (sessionendgui.py) in Modern */
+.end-row { border-bottom: 1px solid var(--hairline); padding: 7px 2px; }
+.end-row button { min-height: 26px; padding: 0 9px; }

@@ -1,0 +1,53 @@
+/* Modern: walker (the quick clipboard, the symbols), after everything in its style.css (`theme` puts this at the end of
+   current/walker.css, in the theme's colours). As our own launcher: one solid rounded surface, no blur. */
+* {
+  font-family: 'Geist', 'Adwaita Sans', 'JetBrainsMono Nerd Font';
+  font-size: 14px;
+}
+
+.box-wrapper {
+  background: #1a1b26;
+  backdrop-filter: none;
+  border: 1px solid alpha(#c0caf5, 0.13);
+  border-radius: 16px;
+  padding: 12px;
+}
+
+.search-container {
+  background: alpha(#c0caf5, 0.04);
+  border: 1px solid alpha(#c0caf5, 0.13);
+  border-radius: 10px;
+  padding: 9px 13px;
+}
+
+.search-container:focus-within {
+  border-color: #6b8fe0;
+}
+
+.input {
+  font-size: 15px;
+}
+
+.input placeholder, .placeholder, .elephant-hint, .keybind-hints, .item-subtext {
+  color: #737aa2;
+}
+
+child {
+  border-radius: 8px;
+}
+
+child:hover {
+  background: alpha(#c0caf5, 0.06);
+}
+
+child:selected {
+  background: #292e42;
+}
+
+child:selected .item-text {
+  color: #c0caf5;
+}
+
+.item-subtext {
+  font-size: 12px;
+}

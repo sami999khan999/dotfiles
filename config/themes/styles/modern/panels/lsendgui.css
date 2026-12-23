@@ -1,0 +1,21 @@
+/* LocalSend (lsendgui.py) in Modern */
+.devices { border-right: 1px solid var(--hairline); padding: 14px 12px; }
+.devices list > row { border-left: none; padding: 10px 12px; }
+.dev-glyph { color: var(--quiet); font-size: 18px; }
+.devices list > row:selected .dev-glyph { color: var(--accent-text); }
+.dev-name { font-weight: 500; }
+.dev-empty .big, .drop-empty .big { color: var(--muted); }
+.pane { padding: 14px 24px; }
+.drop { border: 1px dashed alpha(var(--text), .22); border-radius: var(--r-card); padding: 18px; }
+.drop.hover { border-color: var(--accent); background: alpha(var(--accent), .08); }
+.drop.hover .drop-empty .big { color: var(--accent-text); }
+.picked .x { border: none; box-shadow: none; color: var(--quiet); }
+.picked .x:hover { color: var(--danger); }
+.drop-foot { border-top: 1px solid var(--hairline); padding-top: 10px; }
+.transfer { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 12px 14px; margin-bottom: 8px; }
+.transfer.asking { background: alpha(var(--warning), .08); border-color: alpha(var(--warning), .4); }
+.transfer.failed { border-color: alpha(var(--danger), .4); }
+.transfer .glyph { font-size: 18px; }
+.transfer .glyph.in, .transfer .glyph.out { color: var(--quiet); }
+.transfer .what { font-weight: 500; }
+.transfer .message { background: var(--field); border-left: none; border-radius: var(--r); padding: 8px 12px; }

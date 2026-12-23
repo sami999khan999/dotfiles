@@ -1,0 +1,21 @@
+/* agentmux's pickers and Accounts (agentpickgui.py) in Modern */
+.pick-list > row { padding: 8px 12px; }
+.pick-glyph { color: var(--muted); }
+.crumbs button { min-height: 26px; padding: 0 7px; }
+.acct-side > row { border-left: none; padding: 9px 12px; }
+.acct-side > row:selected { background: var(--selected); }
+.acct-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); }
+.pick-list.accounts > row:hover .acct-card { background: mix(var(--card), var(--text), .03); }
+.pick-list.accounts > row:selected .acct-card { background: var(--card); border-color: var(--accent); }
+.pick-list.accounts > row:hover, .pick-list.accounts > row:selected { background: transparent; }
+.acct-name { font-size: 14px; font-weight: 600; }
+.acct-rename { font-weight: 600; min-height: 26px; }
+.login-term { background: var(--card); border: 1px solid var(--field-line); border-radius: var(--r); }
+.acct-card button { min-height: 24px; padding: 0 9px; }
+.usage .green { color: var(--text-2); }
+.pick-list .pick-glyph { font-size: 15px; }
+.usage.today { border-top: 1px solid var(--hairline); }
+.usage levelbar trough, .usage levelbar block { min-height: 6px; }
+.usage levelbar.green block.filled { background: var(--accent); }
+.usage levelbar.yellow block.filled { background: var(--warning); }
+.usage levelbar.red block.filled { background: var(--danger); }

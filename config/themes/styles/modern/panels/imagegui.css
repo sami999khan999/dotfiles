@@ -1,0 +1,9 @@
+/* Images (imagegui.py) in Modern */
+.canvas-msg { color: var(--quiet); }
+.strip { border-top: 1px solid var(--hairline); }
+.strip listview > row picture { border-radius: var(--r-small); }
+.strip listview > row:selected picture { border-color: var(--accent); }
+.info-pane { border-left: 1px solid var(--hairline); }
+.info-key { color: var(--quiet); }
+.info-val { color: var(--text); }
+window.panel.full { background: var(--bg); }

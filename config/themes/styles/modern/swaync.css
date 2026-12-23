@@ -1,0 +1,82 @@
+/* Modern: notifications, after everything in config/swaync/style.css (`theme` puts this at the end of
+   current/swaync.css, in the theme's colours): a rounded card, Geist, the buttons as the panels' own. */
+:root {
+  --border-radius: 16px;
+  --font-size-summary: 14px;
+  --font-size-body: 14px;
+}
+
+.notification-row, .notification-row button {
+  font-family: "Geist", "Adwaita Sans", "JetBrainsMono Nerd Font";
+  font-size: 14px;
+}
+
+.floating-notifications .notification-row .notification-background {
+  padding: 8px 14px 0 14px;
+}
+
+.notification-row .notification-background .notification {
+  background: #1a1b26;
+  border: 1px solid alpha(#c0caf5, 0.13);
+  border-radius: 16px;
+  box-shadow: 0 6px 14px alpha(black, 0.28);
+}
+
+/* needs you: a red edge all round, softly */
+.notification-row .notification-background .notification.critical {
+  border: 1px solid alpha(#f7768e, 0.55);
+}
+
+.notification-row .notification-background .notification .notification-default-action {
+  padding: 14px 16px;
+  border-radius: 15px;
+}
+
+.notification-row .notification-background .notification .notification-default-action:hover {
+  background: alpha(#c0caf5, 0.04);
+}
+
+.notification-row .notification-background .notification .notification-default-action .notification-content .image {
+  border-radius: 8px;
+}
+
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {
+  font-weight: 600;
+}
+
+.notification-row .notification-background .notification .notification-alt-actions {
+  padding: 0 12px 12px 12px;
+  border-top: none;
+}
+
+.notification-row .notification-background .notification .notification-action,
+.notification-row .notification-background .notification .notification-action:not(:last-child) {
+  border-right: none;
+  margin: 0 4px;
+}
+
+.notification-row .notification-background .notification .notification-action > button {
+  background: alpha(#c0caf5, 0.04);
+  border: 1px solid alpha(#c0caf5, 0.13);
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-weight: 500;
+  color: #c0caf5;
+  transition: background 120ms;
+}
+
+.notification-row .notification-background .notification .notification-action > button:hover {
+  background: alpha(#c0caf5, 0.09);
+}
+
+.notification-row .notification-background .notification .notification-action > button:active {
+  background: alpha(#c0caf5, 0.14);
+}
+
+.close-button {
+  background: #292e42;
+  border-radius: 99px;
+  min-width: 22px;
+  min-height: 22px;
+  margin: 16px 22px 0 0;
+}

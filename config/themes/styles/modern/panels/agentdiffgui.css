@@ -1,0 +1,5 @@
+/* An agent's changes (agentdiffgui.py) in Modern; the diff is in gtk.css */
+.diff-files { background: transparent; border: none; }
+.diff-files > row { padding: 6px 8px; }
+.diff-files > row:selected { background: var(--selected); }
+button.small { min-height: 26px; padding: 0 9px; }

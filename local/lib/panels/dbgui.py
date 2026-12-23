@@ -370,8 +370,8 @@ class Databases(View):
         rs.set_child(self.rowview)
         self.rowpane = rs   # shown while a row is selected
 
-        tbl = Gtk.ScrolledWindow(vexpand=True)
-        tbl.set_child(self.table)
+        tbl = scrolled(self.table)
+        tbl.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)   # wide rows scroll sideways
         split = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=False, vexpand=True)
         split.set_start_child(box(True, 0, tbl, foot))
         split.set_end_child(rs)

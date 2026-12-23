@@ -588,10 +588,10 @@ class Docker(View):
             line.prepend(d)
             line.set_spacing(10)
         for text, width, cls in tail:
-            lab = label(text, *cls, xalign=1.0 if width < 0 else 0.0)
+            lab = label(text, *cls, xalign=1.0 if width < 0 else 0.0, ellipsize=True)
+            lab.set_hexpand(False)
             lab.set_width_chars(abs(width))
             lab.set_max_width_chars(abs(width))
-            lab.set_ellipsize(Pango.EllipsizeMode.END)
             line.append(lab)
         return line
 

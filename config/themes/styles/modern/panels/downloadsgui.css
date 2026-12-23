@@ -1,0 +1,12 @@
+/* Downloads (downloadsgui.py) in Modern */
+.pane { padding: 14px 24px; }
+.dl { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 12px 14px; margin-bottom: 8px; }
+.dl.active, .dl.paused { border-color: var(--hairline); }
+.dl.error { border-color: alpha(var(--danger), .4); }
+.dl .glyph { font-size: 18px; }
+.dl .what, .net .what { font-weight: 500; }
+window.panel .dl.paused progressbar progress { background: var(--warning); }
+.empty .big { color: var(--muted); }
+.net { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 10px 14px; }
+.net.on { border-color: alpha(var(--accent), .5); }
+.net .glyph { font-size: 18px; }

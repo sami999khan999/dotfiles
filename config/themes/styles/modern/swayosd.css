@@ -1,0 +1,33 @@
+/* Modern: the volume / brightness / media pop-up, after everything in config/swayosd/style.css (`theme` puts this at
+   the end of current/swayosd.css, in the theme's colours). */
+window {
+  background-color: #1a1b26;
+  border: 1px solid alpha(#c0caf5, 0.13);
+  border-radius: 14px;
+  padding: 2px 8px;
+}
+
+label {
+  font-family: 'Geist', 'Adwaita Sans', 'JetBrainsMono Nerd Font';
+  font-size: 13px;
+  font-weight: 500;
+  font-feature-settings: 'tnum';
+}
+
+image {
+  -gtk-icon-size: 18px;
+  color: #a9b1d6;
+}
+
+progressbar, trough, progress {
+  border-radius: 99px;
+  min-height: 5px;
+}
+
+trough {
+  background-color: #292e42;
+}
+
+progress {
+  background-color: #6b8fe0;
+}

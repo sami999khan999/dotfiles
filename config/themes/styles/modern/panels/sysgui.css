@@ -1,0 +1,10 @@
+/* System (sysgui.py) in Modern; its small card is in ccgui.css */
+.sys-page { margin: 18px 24px; }
+.sys-page.compact { margin: 12px 16px; }
+.sys-big { font-weight: 600; font-size: 22px; font-feature-settings: "tnum"; }
+levelbar trough, levelbar block { min-height: 6px; }
+levelbar.thin trough, levelbar.thin block { min-height: 4px; }
+levelbar block.filled, levelbar.green block.filled { background: var(--accent); }
+levelbar.yellow block.filled { background: var(--warning); }
+levelbar.red block.filled, levelbar.hot block.filled { background: var(--danger); }
+.sys-page .green { color: var(--text); }

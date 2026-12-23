@@ -1,0 +1,28 @@
+/* Projects (projectsgui.py) in Modern */
+.tree > row { padding: 4px 10px; min-height: 22px; }
+.tree > row.group-row { padding-top: 8px; }
+.pj-filters { border-bottom: none; }
+.pj-filters .tab:disabled { color: var(--muted); opacity: .6; }
+button.pj-sync { padding: 0 9px; min-height: 26px; }
+button.pj-sync.busy { color: var(--accent-text); }
+.pj-status, .chip, .branch-head { font-size: 12px; }
+.pj-glyph { color: var(--muted); }
+.graph > row:hover, .branch-list > row:hover { background: var(--hover); }
+.branch-list > row { padding: 6px 8px; }
+.hash { color: var(--quiet); font-family: "JetBrainsMono Nerd Font"; font-size: 12px; }
+.chip { border-radius: 99px; padding: 1px 8px; font-weight: 500; }
+button.branch-chip { min-height: 22px; padding: 0 9px; border-radius: 99px; }
+button.branch-chip:hover { background: var(--hover); }
+.pj-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 13px 16px; }
+.card-title { color: var(--quiet); font-size: 12px; font-weight: 500; }
+separator.branch-rule { background: var(--hairline); margin: 5px 0; }
+.chip-local { background: alpha(var(--accent), .16); color: var(--accent-text); }
+.chip-remote { background: var(--hover); color: var(--quiet); }
+.chip-remote.same { color: var(--text-2); }
+.chip-head { border: none; background: alpha(var(--success), .15); color: var(--success); }
+.chip-tag { background: alpha(var(--warning), .15); color: var(--warning); }
+.state { background: var(--hover); border-radius: 99px; padding: 1px 8px; font-size: 12px; }
+.folders { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r); padding: 4px; }
+.folders > row:selected { background: var(--selected); }
+.changes > row { padding: 4px 8px; }
+.changes > row:hover { background: var(--hover); }

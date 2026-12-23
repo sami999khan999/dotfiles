@@ -134,10 +134,9 @@ that file), lazydocker, wiremix, and VS Code (Settings Sync).
 ### Styles: Terminal, Modern
 
 The style is a second choice beside the colours: the shapes, font and spacing. **Terminal** is the look described
-in this manual; **Modern**, after T3 Code and DevFlow, is being made. Finished in it: Settings, the Control Center,
-Audio, Network, Connections, Bluetooth, Pairing, Notifications, Power, the theme picker, Overview and the bar with its hover cards. The
-other panels have its controls and windows, not a layout of their own yet; the notification pop-ups, the volume pop-up
-and the launcher still look like Terminal. Any style goes with any colour theme. Switch in Settings → Theme & fonts, in the
+in this manual; **Modern**, after T3 Code and DevFlow, is the other: every panel and pop-up, the bar with its hover
+cards, the notifications, the volume pop-up, the launcher and the quick clipboard. agentmux's own workspace is a terminal
+and keeps its look. Any style goes with any colour theme. Switch in Settings → Theme & fonts, in the
 theme picker (`Super + Shift + T`, then `s`) or with `theme style`; panels already open keep theirs until reopened.
 
 ```bash

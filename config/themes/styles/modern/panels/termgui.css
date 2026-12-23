@@ -1,0 +1,2 @@
+/* A command's terminal (termgui.py) in Modern */
+.term { border-top: 1px solid var(--hairline); padding: 12px 16px; }

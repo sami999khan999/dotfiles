@@ -1,0 +1,5 @@
+/* Open with (openwithgui.py) in Modern */
+.choose-list > row { padding: 9px 12px; }
+.app-name { font-weight: 500; color: var(--text); }
+.app-default { color: var(--accent-text); font-size: 12px; }
+.choose-bar { border-top: 1px solid var(--hairline); padding-top: 12px; }

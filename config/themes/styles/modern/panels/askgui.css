@@ -1,0 +1,4 @@
+/* Ask (askgui.py) in Modern: your words in a bubble, the answer as plain text */
+.ask-msg { border-bottom: none; padding-bottom: 18px; }
+.ask-you, .ask-ai { color: var(--quiet); font-size: 12px; font-weight: 500; }
+.ask-looked { color: var(--quiet); font-size: 12px; }

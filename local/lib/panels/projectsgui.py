@@ -1410,8 +1410,10 @@ class Projects(View):
             return "✓ pushed", "green"
 
         def name_button(b):
-            text = label(b["name"], *(("bold",) if b["head"] else ()))
-            text.set_ellipsize(Pango.EllipsizeMode.MIDDLE)   # a long name gives way on a small screen, not the card
+            text = label(b["name"], *(("bold",) if b["head"] else ()), ellipsize=True)
+            text.set_hexpand(False)
+            if isinstance(text, Gtk.Label):   # a long name gives way on a small screen, not the card
+                text.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
             text.set_width_chars(min(len(b["name"]), 10))       # but keeps enough to tell it apart
             name = Gtk.Button(child=text, tooltip_text=f"{b['name']}: its history (Graph)")
             name.add_css_class("flat")

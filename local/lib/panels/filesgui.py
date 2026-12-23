@@ -285,7 +285,8 @@ class Files(View):
     def cell_setup(self, _f, item, kind):
         if kind == "name":
             w = box(False, 8, label("", "file-glyph"), label("", ellipsize=True))
-            w.get_last_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            if isinstance(w.get_last_child(), Gtk.Label):   # a fading one keeps the name's start in view: fades can't be in the middle
+                w.get_last_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         else:
             w = label("", "dim" if kind != "size" else "sub", ellipsize=True)
             if kind == "size":

@@ -1,0 +1,19 @@
+/* Videos (videogui.py) in Modern */
+.video-msg { color: var(--quiet); font-size: 16px; }
+.osd, .video-info { background: alpha(var(--bg), .85); border: 1px solid var(--field-line); border-radius: var(--r); }
+.caption { border-radius: var(--r-small); }
+.controls { background: var(--bg); border-top: 1px solid var(--hairline); padding: 6px 14px; }
+.controls .ctl { border: none; box-shadow: none; color: var(--text-2); min-height: 28px; font-size: 16px; }
+.controls .ctl.on { color: var(--accent-text); }
+.controls .play { color: var(--text); font-size: 18px; }
+.controls .time { color: var(--text-2); font-feature-settings: "tnum"; }
+.controls .speed { color: var(--text-2); font-size: 14px; }
+.list-pane { border-left: 1px solid var(--hairline); }
+.list-head { border-bottom: 1px solid var(--hairline); padding: 12px 14px; }
+.list-pane list { padding: 6px; }
+.list-pane list > row { border-left: none; padding: 8px 10px; }
+.list-pane list > row.playing { background: var(--selected); }
+.list-pane .num, .list-pane .meta { color: var(--quiet); font-size: 12px; }
+.list-pane row.playing .num { color: var(--accent-text); }
+.list-pane row.playing .name { color: var(--text); font-weight: 500; }
+window.panel.full { background: var(--bg); }

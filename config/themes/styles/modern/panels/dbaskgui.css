@@ -1,0 +1,6 @@
+/* Ask about a database (dbaskgui.py) in Modern */
+.ask-msg { border-bottom: none; padding-bottom: 18px; }
+.ask-you, .ask-ai { color: var(--quiet); font-size: 12px; font-weight: 500; }
+.ask-looked { color: var(--quiet); font-size: 12px; }
+.ask-about { color: var(--quiet); }
+button.ask-use { min-height: 26px; padding: 0 9px; font-size: 14px; }

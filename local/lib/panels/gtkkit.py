@@ -680,40 +680,56 @@ class FadeViewport(Gtk.Viewport):
     The scrollbar is outside of this, so it stays sharp. Only the two strips are masked: a mask over all of it
     would draw the whole area twice in every frame of a scroll."""
     __gtype_name__ = "FadeViewport"
-    EDGE = 24
 
     def do_snapshot(self, snap):
         child, adj = self.get_child(), self.get_vadjustment()
         if child is None:
             return
-        w, h = self.get_width(), self.get_height()
         above = adj.get_value() - adj.get_lower()
         below = adj.get_upper() - adj.get_page_size() - adj.get_value()
-        # the first pixels scrolled bring the fade in little by little
-        top, bottom = (int(min(self.EDGE, max(more, 0), h / 3)) for more in (above, below))
-        if not top and not bottom:
-            self.snapshot_child(child, snap)
-            return
-        once = Gtk.Snapshot()
-        self.snapshot_child(child, once)
-        node = once.to_node()   # drawn in three parts, but made once
-        if node is None:
-            return
-        rect = lambda y, tall: Graphene.Rect().init(0, y, w, tall)
-        snap.push_clip(rect(top, h - top - bottom))
-        snap.append_node(node)
-        snap.pop()
-        for tall, y, shown, gone in ((top, 0, top, 0), (bottom, h - bottom, h - bottom, h)):
-            if tall:
-                push_fade(snap, rect(y, tall), (0, shown), (0, gone))
-                snap.append_node(node)
-                snap.pop()
-                snap.pop()
+        snapshot_fading(self, snap, lambda s: self.snapshot_child(child, s), above, below)
+
+
+def snapshot_fading(widget, snap, draw, above, below, edge=24):
+    """draw(snapshot), faded at the widget's top and bottom edge where that many pixels are out of view."""
+    w, h = widget.get_width(), widget.get_height()
+    # the first pixels scrolled bring the fade in little by little
+    top, bottom = (int(min(edge, max(more, 0), h / 3)) for more in (above, below))
+    if not top and not bottom:
+        draw(snap)
+        return
+    once = Gtk.Snapshot()
+    draw(once)
+    node = once.to_node()   # drawn in three parts, but made once
+    if node is None:
+        return
+    rect = lambda y, tall: Graphene.Rect().init(0, y, w, tall)
+    snap.push_clip(rect(top, h - top - bottom))
+    snap.append_node(node)
+    snap.pop()
+    for tall, y, shown, gone in ((top, 0, top, 0), (bottom, h - bottom, h - bottom, h)):
+        if tall:
+            push_fade(snap, rect(y, tall), (0, shown), (0, gone))
+            snap.append_node(node)
+            snap.pop()
+            snap.pop()
+
+
+class FadeTable(Gtk.ScrolledWindow):
+    """A table scrolls itself, under titles that stay: only its foot fades."""
+    __gtype_name__ = "FadeTable"
+
+    def do_snapshot(self, snap):
+        adj = self.get_vadjustment()
+        below = adj.get_upper() - adj.get_page_size() - adj.get_value()
+        snapshot_fading(self, snap, lambda s: Gtk.ScrolledWindow.do_snapshot(self, s), 0, below)
 
 
 def scrolled(child, vexpand=True):
-    s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=vexpand)
-    if themelib.style() != themelib.TERMINAL and not isinstance(child, Gtk.Scrollable):
+    styled = themelib.style() != themelib.TERMINAL
+    table = styled and isinstance(child, Gtk.ColumnView)
+    s = (FadeTable if table else Gtk.ScrolledWindow)(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=vexpand)
+    if styled and not isinstance(child, Gtk.Scrollable):
         child = FadeViewport(child=child)   # GTK would put a plain one around it
     s.set_child(child)
     return s

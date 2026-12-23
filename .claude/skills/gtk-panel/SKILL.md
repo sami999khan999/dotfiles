@@ -54,6 +54,8 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    - a form's fields → `uikit.field(title, control, help)`, its `error()` for what's wrong; `uikit.search`, `password`,
      `readonly`, `text_area`; one of 2 to 5 → `uikit.segments`, of more → `dropdown` (`search=True` over 7);
    - settings → `uikit.group(title, *setting_rows)`, one that can't be used now → `uikit.off(row, why)`;
+   - filters made of buttons (`.chip`, the chosen one `.on`) → in a `box(…, classes=("chips",))`: one segmented control in Modern;
+   - a list in a bordered box → the border on what holds the `scrolled()` (`.files-frame`), or it fades with the rows;
    - a page of `rule_heading`s and `setting_row`s → `uikit.carded(page)` after it's filled: Modern puts each heading's rows
      on a card (a widget with the class `bare` stays off them); a list whose headings are rows → `uikit.carded_rows(list)`
      after every rebuild; Terminal keeps both as they were;
@@ -105,6 +107,7 @@ python3 .claude/skills/gtk-panel/snapshot.py <module> "<view expr>" out.png --si
   click does: **press every button you add** and check that something happened. gtkkit's `button(text, fn)` calls
   `fn()` with no arguments. A `lambda _b: …` handler raises a TypeError on every click and does nothing, which
   left all of Setups' buttons dead.
+- `--wait 2500` when a thread still has to read something (git, processes): the default 300 ms photographs it empty.
 - Look at each state: empty, full, the longest text, a sub-view (picker), progress.
 - Two at once: give the second `SNAPSHOT_DISPLAY=8`, or they disturb each other.
 - `DOTFILES_THEME=crimson` in front checks another theme, `DOTFILES_STYLE=modern` the other style. Check both styles.

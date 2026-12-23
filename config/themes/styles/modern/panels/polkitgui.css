@@ -1,0 +1,4 @@
+/* The password question (polkitgui.py) in Modern */
+.auth-message { font-size: 15px; }
+.auth-command, .auth-details { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r); padding: 10px 14px; }
+.auth-command .accent { font-weight: 500; }

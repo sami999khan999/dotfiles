@@ -82,6 +82,7 @@ class AgentDiff(View):
                                     tooltip="this worktree's committed work into the project's current branch")
             actions.insert_child_after(self.merge_btn, gap)
         file_list = scrolled(self.files)
+        file_list.add_css_class("files-frame")   # Modern's border: outside of what fades at the edges
         left = box(True, 10, self.sources, self.summary, file_list, actions, classes=("side",))
         left.set_size_request(340, -1)
         left.set_hexpand(False)   # set, so the file names' ellipsizing (hexpand) doesn't widen the column

@@ -4,7 +4,7 @@
 # compositor, so the blurred backdrop and the window's transparency don't show (that's checked by reading
 # the view: see SKILL.md), everything inside the window does.
 #
-#   snapshot.py <module> "<view expr>" out.png [--size 900x560] [--setup "<python>"] [--then "<python>"]
+#   snapshot.py <module> "<view expr>" out.png [--size 900x560] [--setup "<python>"] [--then "<python>"] [--wait 300]
 #
 #   module      the panel's module, e.g. setupsgui
 #   view expr   evaluated in that module: Setups(), make(), Restore(saved)…
@@ -13,6 +13,7 @@
 #               m.sessionlib.save_setups = lambda s: None)
 #   --then      run once it's drawn, with the view as `view` and click("Label") / find("Label") for its buttons
 #               (another state: view.selected = "a"; view.paint() — or click("Add"))
+#   --wait      ms from there to the picture (300): longer for what a thread still has to read
 #
 # DOTFILES_THEME=crimson in front checks it in another colour theme, DOTFILES_STYLE=modern in another style.
 # SNAPSHOT_DISPLAY=8 in front uses a server of its own: two snapshots on one display disturb each other.
@@ -26,6 +27,7 @@ ap.add_argument("out")
 ap.add_argument("--size", default="900x560")
 ap.add_argument("--setup", default="")
 ap.add_argument("--then", default="")
+ap.add_argument("--wait", type=int, default=300)
 a = ap.parse_args()
 DISPLAY = f":{int(os.environ.get('SNAPSHOT_DISPLAY', 7))}"
 width, height = (int(x) for x in a.size.split("x"))
@@ -97,6 +99,8 @@ def shoot():
 
 
 def ready():
+    view.host.win.remove_css_class("motion")   # Broadway stops drawing between changes: a transition was caught halfway
+    view.host.win.set_size_request(width, height)   # Broadway's screen is 1024 wide: a wider window was cut to it
     if a.then:
         try:
             exec(a.then, {"view": view, "m": m, "click": click, "find": find})
@@ -105,7 +109,7 @@ def ready():
             traceback.print_exc()
             view.host.quit()
             return False
-    GLib.timeout_add(300, shoot)
+    GLib.timeout_add(a.wait, shoot)
     return False
 
 

@@ -107,7 +107,7 @@ list > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2p
 
 /* fields: one box for text, number and dropdown; focus is a solid edge drawn inward */
 entry, spinbutton { background: var(--field); color: var(--text); border: 1px solid var(--field-line);
-                    border-radius: var(--r); box-shadow: none; outline: none; caret-color: var(--accent); min-height: 30px; }
+                    border-radius: var(--r); box-shadow: none; outline: 0 solid transparent; caret-color: var(--accent); min-height: 30px; }
 entry { padding: 0 11px; }
 entry:hover, spinbutton:hover, .area:hover { border-color: alpha(var(--text), .22); }
 entry:focus-within, spinbutton:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -2px; }
@@ -118,7 +118,7 @@ entry > image { color: var(--muted); margin: 0 2px; }
 entry > image:hover { color: var(--text); }
 entry:disabled, spinbutton:disabled { opacity: .64; }
 entry.readonly { background: transparent; border-style: dashed; color: var(--text-2); }
-.area { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r); }
+.area { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r); outline: 0 solid transparent; }
 .area:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -2px; }
 .area textview, .area textview > text { background: transparent; color: var(--text); caret-color: var(--accent); }
 .area textview selection { background: alpha(var(--accent), .4); color: var(--text); }
@@ -283,6 +283,53 @@ list.nav > row:selected .icon { color: var(--accent-text); }
 .setting.off .setting-title { color: var(--quiet); }
 .setting-title { color: var(--text); font-weight: 500; line-height: 1.25; }
 .setting-sub { color: var(--quiet); font-size: 12px; line-height: 1.5; }
+
+/* what several panels style themselves, for Terminal, in their own css: that comes after this file, so these start
+   with window.panel, which puts them ahead of it */
+window.panel columnview, window.panel columnview listview { background: transparent; color: var(--text); }
+window.panel columnview > header { border-bottom: 1px solid var(--hairline); }
+window.panel columnview > header > button { background: transparent; border: none; box-shadow: none; border-radius: 0; color: var(--quiet);
+                                            font-size: 12px; font-weight: 500; padding: 0 10px; min-height: 30px; transform: none; }
+window.panel columnview > header > button:hover { color: var(--text); background: transparent; }
+window.panel columnview listview > row { border-radius: var(--r-small); }
+window.panel columnview listview > row:hover { background: var(--hover); }
+window.panel columnview listview > row:selected { background: var(--selected); color: var(--text); }
+window.panel columnview listview > row > cell { padding: 5px 10px; }
+window.panel paned > separator { background: var(--hairline); }
+window.panel .dialog { background: var(--card); border: 1px solid var(--field-line); border-radius: var(--r-card); padding: 20px 22px; }
+window.panel .dialog-title { font-size: 16px; font-weight: 600; }
+window.panel button.danger-fill { background: var(--danger); border-color: var(--danger); color: var(--bg); font-weight: 600; }
+window.panel button.danger-fill:hover { background: mix(var(--danger), white, .18); }
+window.panel button.danger-fill:disabled { background: var(--hover); border-color: transparent; color: var(--quiet); }
+window.panel button.menu-btn { background: transparent; border: none; box-shadow: none; border-radius: var(--r-small); padding: 0 12px; font-weight: 400; }
+window.panel button.menu-btn:hover { background: var(--hover); }
+window.panel button.menu-btn label { font-family: inherit; }
+window.panel .prompt { border-top: 1px solid var(--hairline); }
+window.panel progressbar trough { background: var(--selected); border: none; border-radius: 99px; min-height: 4px; }
+window.panel progressbar progress { background: var(--accent); border: none; border-radius: 99px; min-height: 4px; }
+window.panel levelbar trough { background: var(--selected); border: none; border-radius: 99px; padding: 0; }
+window.panel levelbar block { border: none; border-radius: 99px; }
+window.panel levelbar block.empty { background: transparent; }
+window.panel .form-label { color: var(--text-2); }
+/* a list of files in a box of its own: the border on the frame, which stays whole while the rows fade */
+window.panel .files-frame { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 4px; }
+/* a diff (diffview.py) */
+window.panel .diff-box { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 4px; }
+window.panel textview.commit-diff, window.panel textview.commit-diff text { background: transparent; color: var(--text-2); }
+window.panel textview.commit-diff { font-size: 12.5px; padding: 8px 10px; }
+window.panel .st { font-family: "JetBrainsMono Nerd Font"; font-size: 12px; font-weight: 600; }
+window.panel .st-mod { color: var(--warning); }
+window.panel .st-new, window.panel .adds { color: var(--success); }
+window.panel .st-del, window.panel .dels { color: var(--danger); }
+window.panel .st-ren { color: var(--accent-text); }
+window.panel .adds, window.panel .dels { font-size: 12px; font-feature-settings: "tnum"; }
+/* a chat (askgui, sysagentgui): the past ones in a list */
+window.panel .chats > row { padding: 7px 6px 7px 12px; }
+window.panel .chat-when { color: var(--quiet); font-size: 12px; }
+window.panel button.chat-del { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); padding: 0 6px; min-height: 24px; }
+window.panel button.chat-del:hover { color: var(--danger); background: alpha(var(--danger), .12); }
+window.panel button.chat-del.armed { background: var(--danger); color: var(--bg); }
+window.panel dropdown.model > button, window.panel dropdown.filter > button { min-width: 0; }
 
 popover > contents { background: var(--card); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r); padding: 4px; }
 tooltip { background: var(--card); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r-small); }

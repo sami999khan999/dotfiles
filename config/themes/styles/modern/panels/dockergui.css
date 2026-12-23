@@ -1,0 +1,15 @@
+/* Docker (dockergui.py) in Modern */
+.group-row, .project-row { margin-top: 10px; padding-top: 10px; border-top: none; }
+.group-row.first, .project-row.first { margin-top: 0; }
+.fold { border: none; box-shadow: none; min-width: 18px; color: var(--quiet); }
+.red { color: var(--danger); }
+.kv-key { color: var(--quiet); }
+textview, textview text { color: var(--text-2); }
+.list-tools { padding: 12px 12px 8px 12px; }
+.col-head { padding: 4px 12px 6px 12px; border-bottom: 1px solid var(--hairline); }
+.col-head label { color: var(--quiet); font-weight: 500; }
+.pane-bar { padding: 0 16px; min-height: 44px; border-bottom: 1px solid var(--hairline); }
+.pane-bar .tab { padding: 10px; }
+.pane-bar entry { min-height: 28px; margin: 7px 0; }
+.off-icon { color: var(--muted); }
+.off-card .heading { font-size: 18px; }

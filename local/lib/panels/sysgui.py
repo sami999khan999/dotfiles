@@ -18,7 +18,7 @@
 #
 # Everything is read in a background thread (nvidia-smi alone takes a moment), so the window
 # never stutters; the CPU / temperature / memory helpers are sysmon.py's (the terminal version).
-import json, os, pwd, re, signal, subprocess, sys, threading, time
+import json, math, os, pwd, re, signal, subprocess, sys, threading, time
 from collections import deque
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -26,7 +26,7 @@ from gi.repository import GObject
 from datetime import datetime
 from gtkkit import (Gdk, Gio, GLib, Gtk, View, box, button, clear, hint_markup, icon, label, level, recolor, rgbf, rule_heading,
                     run, scrolled)
-import sysmon, usage
+import sysmon, themelib, usage
 
 HISTORY = 60          # samples kept for the graphs (× INTERVAL = 90 s)
 HOT = 85              # percent: from here a number turns red
@@ -36,6 +36,8 @@ ACCENT, TRACK = rgbf("#6b8fe0"), rgbf("#292e42")
 RED = rgbf("#f7768e")
 LEVEL_RGB = {"green": rgbf("#9ece6a"), "yellow": rgbf("#e0af68"),
              "red": RED}  # gtkkit.level() classes, for bars drawn with cairo
+if themelib.style() != themelib.TERMINAL:
+    LEVEL_RGB["green"] = ACCENT   # as the other bars there: colour only for a warning
 GPU_FIELDS = ["name", "driver_version", "utilization.gpu", "memory.used", "memory.total", "temperature.gpu",
               "power.draw", "power.limit", "clocks.gr", "clocks.max.gr", "clocks.mem", "fan.speed", "pstate"]
 
@@ -371,6 +373,12 @@ def graph(values, height=0):
     return area
 
 
+def space_level(pct):
+    """level() for a drive's space: in a style only a nearly full one is coloured (62 % full is no warning)."""
+    cls = level(pct)
+    return "green" if cls == "yellow" and themelib.style() != themelib.TERMINAL else cls
+
+
 def usage_bar(pct):
     b = Gtk.LevelBar(min_value=0, max_value=100, hexpand=True, valign=Gtk.Align.CENTER)
     for name in (Gtk.LEVEL_BAR_OFFSET_LOW, Gtk.LEVEL_BAR_OFFSET_HIGH, Gtk.LEVEL_BAR_OFFSET_FULL):
@@ -697,7 +705,7 @@ class System(View):
             factory = Gtk.SignalListItemFactory()
             factory.connect("setup", lambda _f, item, right=right, dim=dim, width=width:
                             item.set_child(label("", *(["dim"] if dim else []), xalign=1.0 if right else 0.0,
-                                                 ellipsize=not width)))
+                                                 ellipsize=not width or (not right and themelib.style() != themelib.TERMINAL))))
             factory.connect("bind", self.bind_cell, text)
             factory.connect("unbind", self.unbind_cell)
             col = Gtk.ColumnViewColumn(title=title, factory=factory, expand=not width)
@@ -1094,7 +1102,7 @@ class System(View):
                 elif note == "busy" and pct < 1:
                     pct_l = label("idle", "dim", xalign=1.0)
                 else:
-                    pct_l = label(f"{pct:.0f}% {note}", level(pct), xalign=1.0)
+                    pct_l = label(f"{pct:.0f}% {note}", space_level(pct), xalign=1.0)
                 names.add_widget(name_l)
                 pcts.add_widget(pct_l)
                 row = box(False, 14, name_l, bar, pct_l)
@@ -1112,7 +1120,7 @@ class System(View):
                                   "sub", ellipsize=True)
                     amounts = [label(f"{sysmon.size(used)} used", xalign=1.0),
                                label(f"{sysmon.size(free)} free", "sub", xalign=1.0),
-                               label(f"{pct:.0f}%", level(pct), xalign=1.0)]
+                               label(f"{pct:.0f}%", space_level(pct), xalign=1.0)]
                 else:
                     where = label("not mounted", "dim")
                     amounts = [label("", xalign=1.0), label(sysmon.size(p["size"]), "dim", xalign=1.0),
@@ -1148,21 +1156,30 @@ class System(View):
         filled as far as it's used. Unmounted partitions are faint, empty segments."""
         area = Gtk.DrawingArea(hexpand=True, content_height=6, valign=Gtk.Align.CENTER)
 
+        def bar(cr, x, w, h):
+            r = min(h / 2, w / 2) if themelib.style() != themelib.TERMINAL else 0
+            if not r:
+                return cr.rectangle(x, 0, w, h)
+            cr.new_sub_path()   # a style's bars have round ends
+            cr.arc(x + w - r, r, r, -math.pi / 2, math.pi / 2)
+            cr.arc(x + r, r, r, math.pi / 2, 1.5 * math.pi)
+            cr.close_path()
+
         def draw(_a, cr, w, h):
             x, gap = 0.0, 3
             for psize, used in parts:
                 seg = max(w * psize / size - gap, 2)
                 if used is None:
                     cr.set_source_rgba(*TRACK, 0.5)      # not mounted: a dim, empty segment
-                    cr.rectangle(x, 0, seg, h)
+                    bar(cr, x, seg, h)
                     cr.fill()
                 else:
                     cr.set_source_rgb(*TRACK)
-                    cr.rectangle(x, 0, seg, h)
+                    bar(cr, x, seg, h)
                     cr.fill()
                     frac = used / psize if psize else 0
-                    cr.set_source_rgb(*LEVEL_RGB[level(frac * 100)])   # fuller = amber, then red
-                    cr.rectangle(x, 0, max(seg * frac, 1), h)
+                    cr.set_source_rgb(*LEVEL_RGB[space_level(frac * 100)])   # fuller = amber, then red
+                    bar(cr, x, max(seg * frac, 1), h)
                     cr.fill()
                 x += seg + gap
         area.set_draw_func(draw)

@@ -138,7 +138,9 @@ class Commit(View):
         message = scrolled(self.message, vexpand=False)
         message.add_css_class("commit-message-box")
         message.set_size_request(-1, 110)
-        left = box(True, 10, top, message, self.counter, files_head, scrolled(self.files), bottom)
+        file_list = scrolled(self.files)
+        file_list.add_css_class("files-frame")   # Modern's border: outside of what fades at the edges
+        left = box(True, 10, top, message, self.counter, files_head, file_list, bottom)
         left.set_size_request(560, -1)
         left.set_hexpand(False)
 
