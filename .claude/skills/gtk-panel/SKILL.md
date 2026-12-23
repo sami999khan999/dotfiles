@@ -52,7 +52,8 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
 7. **Colours.** Only Tokyo Night's, in the view's `css`; gtkkit recolours it for the other themes.
    - Text classes: `dim`, `sub`, `accent`, `amber`, `green`, `red`, `bold`.
    - Pango markup needs `recolor("#…")`, cairo needs `rgbf("#…")`.
-   - Square corners, 1 px borders.
+   - Square corners, 1 px borders in the Terminal style (a view's `css` is Terminal's). What Modern needs different
+     goes in `config/themes/styles/modern/panels/<module>.css`; another layout, in the view's `build_modern()`.
 8. **Keys.**
    - `hints = [(key, what), …]` with `("Esc", "close")` last; call `self.host.show_hints()` after changing them.
    - gtkkit closes the popup on Esc *before* `view.key()` is called, unless a text field has the keyboard.
@@ -83,7 +84,8 @@ python3 .claude/skills/gtk-panel/snapshot.py <module> "<view expr>" out.png --si
   `fn()` with no arguments. A `lambda _b: …` handler raises a TypeError on every click and does nothing, which
   left all of Setups' buttons dead.
 - Look at each state: empty, full, the longest text, a sub-view (picker), progress.
-- `DOTFILES_THEME=crimson` in front checks another theme.
+- `DOTFILES_THEME=crimson` in front checks another theme, `DOTFILES_STYLE=modern` the other style. Check both styles.
+- `uipreview <module>` (`local/bin/uipreview`) shows it live in the browser, reloading a style's CSS on save.
 
 Broadway has no compositor, so **the blurred backdrop and the window's transparency don't show** in a
 snapshot (the background looks flat grey). Check those by reading instead:
@@ -92,6 +94,19 @@ snapshot (the background looks flat grey). Check those by reading instead:
 - the id starts with `panels.`.
 
 `pkill gtk4-broadwayd` when done.
+
+## Keep it fast
+
+These were measured on this PC (Intel graphics and a GT 1030; the reasons are in gtkkit.py's comments):
+
+- no blur of its own: a popup has its still, blurred backdrop, and a second blur halved the frame rate;
+- no transition in Terminal; in Modern only under `window.motion`, on small controls, 150 ms at most (a hover fade
+  redrew about 15 frames); no loops, and the caret stays steady;
+- no shadow on list rows, no rounded clipping (`overflow: hidden` with a radius) around a scrolling area.
+
+`bench.py [module]` compares Modern with Terminal in real windows for about a minute: **ask the user first**.
+Limits: opening at most 10 % slower, no more idle frames, frames made in under 16.7 ms while scrolling,
+at most 5 MB more. Off-screen (Broadway) its numbers mean nothing: that isn't the graphics card.
 
 ## Then
 

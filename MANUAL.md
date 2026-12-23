@@ -73,7 +73,7 @@ packages (`/usr/share/themes`, `/usr/share/icons`), so `setup/packages.txt` matt
 much as the files. The exception is **Bibata-Modern-Ice**, which was hand-placed
 and belongs to no package — it is committed here because nothing else restores it.
 
-## Colour themes: Tokyo Night, Crimson
+## Colour themes: Tokyo Night, Crimson, T3 Dark
 
 `Super + Shift + T` (or Settings → Theme & fonts → Colour theme) opens the **theme picker**: every
 theme's preview in a row, the chosen one large with the accent border, its name and colours below.
@@ -87,9 +87,10 @@ any other file: `dotsync` on the other PC applies it there).
 |---|---|
 | Tokyo Night | the original: deep blue-black, a soft blue accent (`#6b8fe0`, a bit darker than stock) |
 | Crimson | oxblood almost black (base `#140b0d`) with a quiet silver accent (`#a0918f`); red (`#e4656b`) only where something needs you (errors, alerts, critical levels), so the bloodborne wallpaper carries the red. Meets WCAG AA: every text colour is at least 4.5:1 on the background, a panel and a selected row (body text 13:1), dim icons 3:1, dark text on a red or silver button 6:1 and up |
+| T3 Dark | after T3 Code: true black, neutral greys and one clear blue (`#346bf1`) |
 
 **How it works.** Every file in this repo is written in Tokyo Night's colours, by hand, as before.
-A theme is `config/themes/<id>/theme.json`: one colour for each of Tokyo Night's 32 roles (base,
+A theme is `config/themes/<id>/theme.json`: one colour for each of Tokyo Night's 33 roles (base,
 overlay, line, muted, text, accent, alert, green…; the reference is `tokyo-night/theme.json`) and a
 `preview.png` (a screenshot of the Control Center in it). `theme apply <id>` (`local/bin/theme`) makes
 each app's file by swapping every Tokyo Night colour for the theme's colour of the same role, into
@@ -118,7 +119,7 @@ Tokyo Night; `hyprland.lua` runs `theme restore` first thing, which makes the fi
 missing or out of date: only when one of the files they're made from (listed in `current/.sources`) is
 newer than `current/.stamp`, a quick `find` on every other config reload.
 
-**A new theme:** copy `config/themes/crimson/` to `config/themes/<id>/`, change the name and the 32
+**A new theme:** copy `config/themes/crimson/` to `config/themes/<id>/`, change the name and the 33
 colours, `theme apply <id>`, then take its preview: `grim config/themes/<id>/preview.png` on the
 Control Center's workspace. (No preview: the picker draws a sketch from the colours.) **A new colour
 in a file:** use one of the roles (any Tokyo Night colour in `tokyo-night/theme.json`); a colour that
@@ -129,6 +130,28 @@ installed as root, so `theme apply` can't change it).
 
 Not themed: Dolphin's own KDE colours (Files, the file manager, is) (`config/kdeglobals`: KDE has no include, and Settings writes
 that file), lazydocker, wiremix, and VS Code (Settings Sync).
+
+### Styles: Terminal, Modern
+
+The style is a second choice beside the colours: the shapes, font and spacing. **Terminal** is the look described
+in this manual; **Modern**, after T3 Code, is being made: the panels' shared controls and the windows' corners
+have it so far, not the bar, the notifications, the launcher or each panel's own parts. Any style goes with any
+colour theme.
+
+```bash
+theme style            # the styles, the active one marked
+theme style modern     # switch (and back: theme style terminal)
+```
+
+A style is a folder, `config/themes/styles/<id>/`: `style.json` (name, fonts), `gtk.css` (the panels, in place of
+gtkkit's own CSS), `panels/<module>.css` (what one panel needs more), and a file for an app named like its
+generated one (`waybar.css`, `hypr.lua`…), added after that app's colours in `current/`. The choice is
+`styles/active`. Terminal has no folder, so with it nothing here changes a byte; a missing or broken style is
+Terminal too.
+
+`uipreview` shows the **design gallery**, every shared control with made-up data, in the browser
+(`http://127.0.0.1:8088`, this PC only), and a saved stylesheet at once; `uipreview settingsgui` shows a real
+panel, whose buttons really work. `uipreview --style modern --theme t3-dark` tries a pair without switching the desktop.
 
 **The bar's tooltips** are our own cards, not GTK's: hover a module and a frosted card fades in
 under it. A header with the module's icon, its name in bold and a dimmed detail (the screen, the network),
