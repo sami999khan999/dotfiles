@@ -23,3 +23,11 @@ window.panel.solid { background: var(--bg); }
 button.pager-btn { padding: 0 9px; font-size: 14px; }
 button.pager-btn:disabled { color: var(--muted); }
 entry.page-entry { min-height: 26px; }
+.db-port { font-size: 12px; font-feature-settings: "tnum"; }
+.db-home { padding: 24px 24px 18px 24px; }
+.db-home-head { margin: 22px 0 8px 0; }
+.db-cards > .db-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 12px 14px; }
+.db-cards > .db-card:hover { background: var(--raised); border-color: var(--field-line); }
+.db-card.off .bold { color: var(--quiet); }
+.db-card.off .icon { color: var(--muted); }
+.db-tree { padding: 0 8px; }

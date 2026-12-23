@@ -40,10 +40,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dbagent
 import dbliam
 import dblib as db
-from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, label, recolor, run, scrolled
+from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, icon, label, recolor, run, scrolled, styled, themelib
+from uiframe import split
 from gi.repository import GObject
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+MODERN = themelib.style() != themelib.TERMINAL
 
 INDENT = 16
 GROUP_GLYPH = "\uf07b"   # nf-fa-folder: a group of your own
@@ -197,6 +199,7 @@ class FormField:
 class Databases(View):
     title, subtitle = "Databases", "Postgres · Redis · MongoDB · S3 · SQLite"
     icon = ""
+    framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     interval = 5   # refresh(): only closes idle connections
     css = CSS
     hints = [("Enter", "open"), ("Ctrl+click", "pick several"), ("Ctrl+Enter", "run / save"), ("[ ]", "page"), ("a", "ask AI"), ("d", "diagram"), ("n", "new connection"), ("e", "edit"),
@@ -237,11 +240,16 @@ class Databases(View):
 
     # ---- layout ----------------------------------------------------------------------------------
     def header_extra(self):
-        return [button("\U000f0674 Ask", self.ask, "flat", tooltip="ask an AI about this database (a)"),
-                button("+ Connection", lambda: self.form(None), "flat", tooltip="n")]
+        return [button("Ask" if MODERN else "\U000f0674 Ask", self.ask, "flat", tooltip="ask an AI about this database (a)",
+                       icon=styled("\U000f0674")),
+                button("New connection" if MODERN else "+ Connection", lambda: self.form(None), "flat", tooltip="n",
+                       icon=styled("\uf067"))]
 
     def build(self):
-        self.filter = Gtk.Entry(placeholder_text="filter (Redis: Enter scans for it)", hexpand=True)
+        self.filter = Gtk.Entry(placeholder_text=styled("Filter") or "filter (Redis: Enter scans for it)",
+                                hexpand=True)
+        if MODERN:
+            self.filter.set_tooltip_text("On a Redis connection Enter looks through the server's keys")
         self.filter.connect("changed", lambda *_: self.paint_tree())
         self.filter.connect("activate", lambda *_: self.scan_redis())
         self.kind = dropdown([("", "All types")] + [(k, f"{v[1]}  {v[0]}") for k, v in db.KINDS.items()], "",
@@ -256,7 +264,11 @@ class Databases(View):
         self.tree.connect("selected-rows-changed", lambda _l: self.picked_many())
         self.tree.connect("row-activated", lambda _l, row: self.fold(row.group) if row.group is not None
                           else self.toggle(row.key))
-        top = box(True, 6, self.filter, self.kind)
+        if MODERN:   # beside each other: neither asks for more than its half
+            self.filter.set_width_chars(8)
+            self.filter.set_max_width_chars(8)
+            self.kind.set_size_request(120, -1)
+        top = box(not MODERN, 6, self.filter, self.kind)
         for edge in ("top", "start", "end", "bottom"):
             getattr(top, f"set_margin_{edge}")(10)
         left = box(True, 0, top, scrolled(self.tree), classes=("side",))
@@ -265,6 +277,8 @@ class Databases(View):
 
         self.stack = Gtk.Stack(hexpand=True)
         self.stack.add_named(self.build_browse(), "browse")
+        self.home = box(True, 0, classes=("db-home",))   # a style's first page (paint_home)
+        self.stack.add_named(scrolled(self.home), "home")
         self.form_page = box(True, 0)
         # Ctrl+Enter saves a form, caught before its text boxes (they'd take it as a new line)
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
@@ -284,6 +298,8 @@ class Databases(View):
         use = Gio.SimpleAction.new("use-query", GLib.VariantType.new("s"))   # Ask's "Put in query box"
         use.connect("activate", self.use_query)
         self.host.app.add_action(use)
+        if MODERN:
+            return split(left, box(True, 0, self.stack))
         return box(False, 0, left, self.stack)
 
     def build_browse(self):
@@ -314,6 +330,7 @@ class Databases(View):
         self.query_hint = label("", "dim")
         self.run_btn = button("Run", self.run_query, "primary", tooltip="Ctrl+Enter")
         self.stop_btn = button("Stop", self.cancel, "danger", tooltip="cancel the running statement")
+        self.stop_btn.set_visible(False)   # until something runs
         qs = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         qs.set_size_request(-1, 76)   # a fixed few lines (a long query scrolls): the results keep the height
         qs.set_child(self.query)
@@ -465,6 +482,8 @@ class Databases(View):
         if keep and keep != (None, None):
             self.select_key(*keep)
         self.painting = False
+        if MODERN and self.stack.get_visible_child_name() == "home":
+            self.paint_home()
 
     def add_group_row(self, project, conns, first):
         row = Gtk.ListBoxRow(css_classes=["db-group-row"] + (["first"] if first else []))
@@ -472,6 +491,8 @@ class Databases(View):
         docker = all(c.get("docker") for c in conns)
         up = sum(c.get("docker") in self.docker_up for c in conns)
         note = f"{up}/{len(conns)} running" if any(c.get("docker") for c in conns) else str(len(conns))
+        if MODERN and not docker:   # some aren't Docker's: whether those run isn't known
+            note = str(len(conns))
         fold = button(FOLD_GLYPHS[project not in self.folded], lambda: self.fold(row.group), "db-fold",
                       tooltip="collapse / expand (Enter)")
         fold.set_focusable(False)
@@ -509,7 +530,8 @@ class Databases(View):
             if conn.get("docker"):   # where Docker publishes it; dimmed while its container is stopped
                 port = conn.get("port") or conn.get("endpoint", "").rsplit(":", 1)[-1]
                 up = conn["docker"] in self.docker_up
-                note = label(f"{DOCKER_GLYPH} :{port}" if up else f"{DOCKER_GLYPH} stopped", "dim", xalign=1.0)
+                mark = "" if MODERN else f"{DOCKER_GLYPH} "
+                note = label(f"{mark}:{port}" if up else f"{mark}stopped", "dim", "db-port", xalign=1.0)
                 if not up:
                     name.add_css_class("off")
             else:
@@ -997,7 +1019,41 @@ class Databases(View):
         self.job(cid, lambda d: d.ttl(node.path[0]), lambda ttl: self.key_form(self.conn(cid), node, ttl))
 
     # ---- the right side --------------------------------------------------------------------------
+    def paint_home(self):
+        """A style's first page: what can be opened now as cards, then what's stopped. A click is a click in the list."""
+        clear(self.home)
+        shown = [c for _p, conns in self.groups() for c in conns]
+        off = [c for c in shown if c.get("docker") and c["docker"] not in self.docker_up]
+        ready = [c for c in shown if c not in off]
+        self.home.append(label("Databases", "display"))
+        self.home.append(label(f"{len(ready)} ready to open, {len(off)} stopped" if off else f"{len(ready)} ready to open", "dim"))
+        for title, conns in (("Ready", ready), ("Stopped", off)):
+            if not conns:
+                continue
+            grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=3,
+                               max_children_per_line=3, column_spacing=10, row_spacing=10, css_classes=["db-cards"])
+            grid.connect("child-activated", lambda _f, child: self.select_key(None, (child.cid, ())))
+            for c in conns:
+                kind = db.KINDS[c["kind"]]
+                port = c.get("port") or c.get("endpoint", "").rsplit(":", 1)[-1]
+                where = f"localhost:{port}" if c.get("docker") else c.get("host") or os.path.basename(c.get("path", "")) or c.get("endpoint", "").split("://")[-1]
+                pic = box(False, 0, icon(kind[1], size=18), classes=("ws-pic",))
+                pic.set_valign(Gtk.Align.CENTER)
+                child = Gtk.FlowBoxChild(child=box(False, 12, pic, box(
+                    True, 1, label(c["name"], "bold", ellipsize=True),
+                    label(" \u00b7 ".join(x for x in (c.get("project") or kind[0], where if c in ready else "stopped") if x),
+                          "setting-sub", ellipsize=True))), css_classes=["db-card"] + (["off"] if c in off else []))
+                child.set_size_request(200, -1)
+                child.cid = c["id"]
+                grid.append(child)
+            self.home.append(label(title, "caption", "db-home-head"))
+            self.home.append(grid)
+
     def show_empty(self):
+        if MODERN:
+            self.paint_home()
+            self.stack.set_visible_child_name("home")
+            return
         self.heading.set_text("Databases")
         self.state.set_text("Pick a connection on the left, or add one with + Connection.")
         clear(self.actions)
@@ -1032,6 +1088,8 @@ class Databases(View):
         if not same_conn:
             self.query.get_buffer().set_text(self.queries.get(cid, ""))
         self.paint_actions(c, node)
+        if MODERN:   # one main button: Open until it's connected, then Run
+            (self.run_btn.add_css_class if node or cid in self.live else self.run_btn.remove_css_class)("primary")
         self.show_image(cid, *(node.path[:2] if kind == "s3" and node and node.kind == "object" else ()))
         self.hide_contents()
         if node and self.browsable(c, node):
