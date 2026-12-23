@@ -10,10 +10,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, dropdown, label, run, scrolled
+from gtkkit import themelib
+import uiframe, uikit
 import asklib
 import projectsgui as pg
 
 pj = pg.pj
+MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
 HERE = os.path.dirname(os.path.abspath(__file__))
 TRASH = "\uf014"
 CSS = """
@@ -47,6 +50,7 @@ def when(t):
 
 
 class Ask(View):
+    framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     icon = "\uea62"   # as the Projects panel
     interval = 0
     css = CSS
@@ -66,7 +70,7 @@ class Ask(View):
         self.chats = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.chats.add_css_class("chats")
         self.chats.connect("row-activated", lambda _l, row: self.open_chat(row.chat_id))
-        side = box(True, 8, button("+ New chat", self.new_chat, tooltip="Ctrl+N"), scrolled(self.chats),
+        side = box(True, 8, button("New chat" if MODERN else "+ New chat", self.new_chat, tooltip="Ctrl+N", icon="\uf067" if MODERN else None), scrolled(self.chats),
                    classes=("side",))
         side.set_size_request(260, -1)
         side.set_hexpand(False)
@@ -91,6 +95,8 @@ class Ask(View):
         threading.Thread(target=self.read_projects, daemon=True).start()
         self.paint_chats()
         self.paint_log()
+        if MODERN:   # the margins inside the card, not round it
+            return uiframe.split(side, box(False, 0, main))
         return box(False, 0, side, main)
 
     def read_projects(self):
@@ -192,7 +198,8 @@ class Ask(View):
         while self.log.get_first_child():
             self.log.remove(self.log.get_first_child())
         if not self.chat["messages"]:
-            self.log.append(label(INTRO, "dim", wrap=True))
+            self.log.append(uikit.empty("\U000f0674", "Ask about your projects", INTRO) if MODERN
+                            else label(INTRO, "dim", wrap=True))
         for m in self.chat["messages"]:
             self.paint_message(m)
         if self.busy == self.chat["id"]:

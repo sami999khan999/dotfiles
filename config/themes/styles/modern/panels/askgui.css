@@ -2,3 +2,4 @@
 .ask-msg { border-bottom: none; padding-bottom: 18px; }
 .ask-you, .ask-ai { color: var(--quiet); font-size: 12px; font-weight: 500; }
 .ask-looked { color: var(--quiet); font-size: 12px; }
+.ask-log .notice { padding: 28px 90px; }

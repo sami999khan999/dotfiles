@@ -8,3 +8,4 @@
 .ag-mark { color: var(--quiet); }
 .ag-th { color: var(--quiet); font-size: 12px; font-weight: 500; }
 button.ag-copy { min-height: 24px; padding: 0 8px; color: var(--quiet); font-size: 12px; }
+.ag-log .notice { padding: 28px 90px; }

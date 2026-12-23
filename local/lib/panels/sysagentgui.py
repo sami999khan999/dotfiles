@@ -8,8 +8,11 @@ import os, re, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import GLib, Gdk, Gtk, Pango, View, box, button, dropdown, label, recolor, run, scrolled
+from gtkkit import themelib
+import uiframe, uikit
 import sysagentlib as lib
 
+MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
 TRASH = ""
 CSS = """
 .ag-log { padding: 4px 2px; }
@@ -168,6 +171,7 @@ def rendered(text, bad=False):
 
 
 class SysAgent(View):
+    framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     icon = "\U000f0674"   # nf-md-creation (sparkles)
     interval = 0
     css = CSS
@@ -189,7 +193,7 @@ class SysAgent(View):
         self.chats = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.chats.add_css_class("chats")
         self.chats.connect("row-activated", lambda _l, row: self.open_chat(row.chat_id))
-        side = box(True, 8, button("+ New chat", self.new_chat, tooltip="Ctrl+N"), scrolled(self.chats),
+        side = box(True, 8, button("New chat" if MODERN else "+ New chat", self.new_chat, tooltip="Ctrl+N", icon="\uf067" if MODERN else None), scrolled(self.chats),
                    classes=("side",))
         side.set_size_request(260, -1)
         side.set_hexpand(False)
@@ -212,6 +216,8 @@ class SysAgent(View):
         self.paint_chats()
         self.paint_log()
         GLib.idle_add(lambda: self.entry.grab_focus() and False)
+        if MODERN:   # the margins inside the card, not round it
+            return uiframe.split(side, box(False, 0, main))
         return box(False, 0, side, main)
 
     def paint_models(self, models):
@@ -299,7 +305,8 @@ class SysAgent(View):
         while self.log.get_first_child():
             self.log.remove(self.log.get_first_child())
         if not self.chat["messages"]:
-            self.log.append(label(self.intro, "dim", wrap=True))
+            self.log.append(uikit.empty("\U000f0674", self.title if self.title != "Ask" else "Ask about this database", self.intro)
+                            if MODERN else label(self.intro, "dim", wrap=True))
         for m in self.chat["messages"]:
             self.paint_message(m)
         if self.busy == self.chat["id"]:
