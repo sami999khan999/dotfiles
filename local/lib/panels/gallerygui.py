@@ -10,7 +10,7 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (GLib, Gtk, View, box, button, dropdown, icon, label, rule_heading, run, scrolled, setting_row,
                     slider, spin, switch, themelib, wrap_box)
-from uikit import actions, busy, confirm, field, password, readonly, search, segments, text_area
+from uikit import actions, busy, confirm, field, group, off, password, readonly, search, segments, text_area
 
 LONG = "A very long name that never fits its row, such as a_download_with_no_spaces_in_it-2026-12-23-final.tar.zst"
 CSS = """
@@ -135,7 +135,7 @@ class Gallery(View):
             busy(b, True)
             GLib.timeout_add(2000, lambda: busy(b, False) or False)
         go = button("Press me", lambda: work(go), icon="\uf021")
-        return (example("Kinds", "One main button per view. The others are quieter, and red is only for what destroys something.",
+        return (example("Kinds", "One main button per view. The others are quieter, and red is only for what destroys something. Point at one, press and hold it.",
                         button("Restore", nothing, "primary"), button("Open", nothing), button("Cancel", nothing, "flat"),
                         button("Remove", nothing, "danger"), button("Remove", nothing, "flat", "danger")),
                 example("With an icon", "The icon helps to find the button; the word says what it does.",
@@ -196,12 +196,22 @@ class Gallery(View):
                         disabled(Gtk.CheckButton(label="Off for now"))))
 
     def settings(self):
-        return (card(setting_row("Blur", "Behind see-through windows", switch(True, nothing)),
-                     setting_row("Shadows", None, switch(False, nothing)),
-                     setting_row("Darken", "How dark the screen behind a popup gets", slider(0, 1, .05, .4, nothing)),
-                     setting_row(LONG, "And an explanation long enough to wrap onto a second line when the window is "
-                                 "as narrow as it gets on a small screen, which it does here.",
-                                 button("Change…", nothing))),)
+        groups = (group("Windows",
+                        setting_row("Gap between windows", "Space between tiled windows, in pixels", spin(0, 40, 1, 2, nothing)),
+                        setting_row("Blur", "Behind see-through windows", switch(True, nothing)),
+                        setting_row("Shadows", None, switch(False, nothing)),
+                        setting_row("Darken", "How dark the screen behind a popup gets", slider(0, 1, .05, .4, nothing))),
+                  group("Notifications",
+                        setting_row("Position", None, segments([("l", "Left"), ("c", "Centre"), ("r", "Right")], "r", nothing)),
+                        setting_row("Sound", "Played for each one", dropdown([("none", "None"), ("soft", "Soft"), ("bell", "Bell")], "soft", nothing)),
+                        note="What pops up in the corner, and for how long."),
+                  group("Long names, and what can't be used",
+                        off(setting_row("Night light", "Warmer colours in the evening", switch(False, nothing)), "This screen doesn't support it."),
+                        setting_row(LONG, "And an explanation long enough to wrap onto a second line when the window is "
+                                    "as narrow as it gets on a small screen, which it does here.", button("Change…", nothing))))
+        for g in groups:
+            g.set_size_request(760, -1)
+        return groups
 
     def lists(self):
         self.tabs = [button(t, nothing, "tab", *(("on",) if i == 0 else ())) for i, t in enumerate(("Apps", "Memory", "Ports"))]

@@ -8,8 +8,9 @@
 #   search(placeholder, …)        Escape clears it, and leaves it when it's empty
 #   password(…), readonly(text)   a hidden text with its eye; a value to select and copy, not to change
 #   text_area(…)                  several lines; .text() and .set_text()
+#   group(title, *rows, note=)    gtkkit's setting rows on one topic; off(row, why) turns one off and says why
 #   segments(options, …)          one of 2 to 5, all in view (more: gtkkit's dropdown)
-from gtkkit import GLib, Gtk, box, button, label
+from gtkkit import GLib, Gtk, box, button, label, rule_heading
 
 BUSY_AFTER = 500   # ms: anything quicker shows no spinner (it would only flash)
 
@@ -168,4 +169,28 @@ def segments(options, current, on_change):
         first = first or b
         b.connect("toggled", lambda w, v=value: w.get_active() and on_change(v))
         row.append(b)
+    return row
+
+
+def group(title, *rows, note=None):
+    """Modern puts the rows in one card with a line between them; Terminal keeps its rule and lines."""
+    for r in rows:   # a title without an explanation: level with a taller control
+        r.get_first_child().set_valign(Gtk.Align.CENTER)
+    rows = box(True, 0, *rows, classes=("card", "group"))
+    head = box(True, 2, rule_heading(title), *([label(note, "setting-sub", wrap=True)] if note else []))
+    return box(True, 8, head, rows)
+
+
+def off(row, why):
+    """A row that can't be used now: its controls off, and the reason in place of the explanation."""
+    text = row.get_first_child()
+    old = text.get_first_child().get_next_sibling()
+    if old:
+        text.remove(old)
+    text.append(label(why, "setting-sub", wrap=True))
+    row.add_css_class("off")
+    c = text.get_next_sibling()
+    while c:
+        c.set_sensitive(False)
+        c = c.get_next_sibling()
     return row

@@ -101,37 +101,54 @@ entry.invalid:focus-within, spinbutton.invalid:focus-within, .area.invalid:focus
 .field-title { font-weight: 500; }
 .setting-sub.red { color: var(--danger); }
 
-/* buttons: 32 px high (28 small), one box for every kind. The raised ones have a light top edge, inside, so it
-   costs no blur; pressed, it goes and the button gives a little */
-button { background: var(--field); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r);
-         padding: 0 12px; min-height: 30px; font-weight: 500; text-shadow: none; box-shadow: inset 0 1px var(--edge); }
-button:hover { background: var(--pressed); }
-button:active { background: var(--hover); box-shadow: none; }
+/* buttons: 32 px high (28 small), one box for every kind. Every kind answers in the same three steps:
+     hover   lighter, with a brighter edge
+     press   sinks: smaller, darker, a ring of its own colour around it
+     release springs back a little past its size while the ring fades
+   A ring is a shadow without blur, so it costs a flat rectangle. Without motion the same looks change at once */
+button { --ring: alpha(var(--text), .12);
+         background: var(--field); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r);
+         padding: 0 12px; min-height: 30px; font-weight: 500; text-shadow: none;
+         box-shadow: inset 0 1px var(--edge), 0 0 0 0 transparent; }
+button:hover { background: alpha(var(--text), .12); border-color: alpha(var(--text), .26); }
+button:active, button.keyboard-activating { background: alpha(var(--text), .05); border-color: alpha(var(--text), .20);
+         box-shadow: inset 0 1px transparent, 0 0 0 3px var(--ring); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.small { min-height: 26px; padding: 0 10px; font-size: 9.75pt; }
 button.icon-only { min-width: 30px; padding: 0; }
 button.icon-only.small { min-width: 26px; }
 button .icon { color: var(--muted); }
 button:hover .icon { color: var(--text); }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent);
-                 box-shadow: inset 0 1px var(--edge-strong); }
-button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-button.primary:active { background: var(--accent); box-shadow: none; }
+button.primary { --ring: alpha(var(--accent), .35); background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+                 box-shadow: inset 0 1px var(--edge-strong), 0 0 0 0 transparent; }
+button.primary:hover { background: mix(var(--accent), white, .22); border-color: mix(var(--accent), white, .22); }
+button.primary:active, button.primary.keyboard-activating { background: mix(var(--accent), black, .14); border-color: mix(var(--accent), black, .14);
+                 box-shadow: inset 0 1px transparent, 0 0 0 3px var(--ring); }
 button.primary .icon, button.primary:hover .icon { color: var(--on-accent); }
-button.flat { background: transparent; border-color: transparent; color: var(--text-2); box-shadow: none; }
-button.flat:hover { background: var(--hover); color: var(--text); }
-button.flat:active { background: var(--pressed); }
+button.flat { background: transparent; border-color: transparent; color: var(--text-2); box-shadow: 0 0 0 0 transparent; }
+button.flat:hover { background: alpha(var(--text), .10); color: var(--text); }
+button.flat:active, button.flat.keyboard-activating { background: alpha(var(--text), .16); box-shadow: 0 0 0 3px alpha(var(--text), .07); }
 button.danger, button.danger .icon, button.danger:hover .icon, button.flat.danger, button.flat.danger:hover { color: var(--danger); }
-button.danger { background: alpha(var(--danger), .10); border-color: alpha(var(--danger), .22); box-shadow: none; }
-button.danger:hover { background: alpha(var(--danger), .18); }
+button.danger { --ring: alpha(var(--danger), .25); background: alpha(var(--danger), .10); border-color: alpha(var(--danger), .22);
+                box-shadow: 0 0 0 0 transparent; }
+button.danger:hover { background: alpha(var(--danger), .22); border-color: alpha(var(--danger), .45); }
+button.danger:active, button.danger.keyboard-activating { background: alpha(var(--danger), .14); box-shadow: 0 0 0 3px var(--ring); }
 button.flat.danger { background: transparent; border-color: transparent; }
-button.flat.danger:hover { background: alpha(var(--danger), .10); }
-button.armed, button.armed:hover, button.flat.armed, button.flat.armed:hover {
-  background: var(--danger); border-color: var(--danger); color: var(--bg); }
+button.flat.danger:hover { background: alpha(var(--danger), .16); }
+button.flat.danger:active { background: alpha(var(--danger), .24); }
+button.armed, button.flat.armed { background: var(--danger); border-color: var(--danger); color: var(--bg); }
+button.armed:hover, button.flat.armed:hover { background: mix(var(--danger), white, .18); border-color: mix(var(--danger), white, .18); color: var(--bg); }
 button.armed .icon, button.armed:hover .icon { color: var(--bg); }
 button:disabled { opacity: .5; }
-window.motion button { transition: transform 100ms ease-out; }
-window.motion button:active { transform: scale(.97); }
+/* the way back is the resting state's transition, the way in the pressed one's: in at once, out with a spring */
+window.motion button { transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 150ms ease-out,
+                                   transform 150ms cubic-bezier(.34, 1.8, .64, 1); }
+window.motion button:active, window.motion button.keyboard-activating { transform: scale(.95);
+                                   transition: background-color 50ms, border-color 50ms, box-shadow 50ms, transform 50ms ease-out; }
+/* wide ones would visibly shrink away from their edges; ones inside another control stay where they are */
+window.motion dropdown > button:active { transform: scale(.985); }
+window.motion spinbutton button:active, window.motion .tab:active, window.motion .segments button:active { transform: none; }
+spinbutton button:active, .tab:active, .segments button:active { box-shadow: none; }
 
 /* one of a few: a sunk track, the chosen one raised in it */
 .segments { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r); padding: 2px; }
@@ -148,7 +165,9 @@ menubutton arrow { -gtk-icon-source: none; min-width: 0; min-height: 0; margin: 
 .tab.on { color: var(--text); border-bottom-color: var(--accent); }
 
 switch { background: var(--selected); border: none; border-radius: 99px; min-width: 32px; min-height: 18px; padding: 0; box-shadow: none; }
+switch:hover { background: mix(var(--selected), var(--text), .14); }
 switch:checked { background: var(--accent); }
+switch:checked:hover { background: mix(var(--accent), white, .22); }
 switch slider { background: var(--text-2); border-radius: 99px; min-width: 14px; min-height: 14px; margin: 2px; border: none; box-shadow: none; }
 switch:checked slider { background: var(--on-accent); }
 switch image { -gtk-icon-source: none; }
@@ -171,12 +190,17 @@ dropdown popover listview > row:hover { background: var(--hover); }
 dropdown popover listview > row:selected { background: var(--selected); }
 spinbutton > text { padding: 0 10px; min-width: 40px; }
 spinbutton button { background: transparent; border: none; border-left: 1px solid var(--hairline); border-radius: 0; padding: 0 8px; }
-spinbutton button:hover { background: var(--hover); color: var(--text); }
+spinbutton button:hover { background: alpha(var(--text), .10); color: var(--text); }
+spinbutton button:active { background: alpha(var(--text), .18); }
 scale trough { background: var(--selected); border: none; border-radius: 99px; min-height: 4px; padding: 0; }
 scale highlight { background: var(--accent); border: none; border-radius: 99px; min-height: 4px; margin: 0; }
 scale slider { background: var(--text); border: none; border-radius: 99px; min-width: 14px; min-height: 14px; margin: -5px; box-shadow: none; }
 scale:disabled highlight { background: var(--muted); }
 .setting { padding: 10px 0; }
+.group > .setting { padding: 11px 16px; border-top: 1px solid var(--hairline); }
+.group > .setting:first-child { border-top: none; }
+.group.card { padding: 0; }
+.setting.off .setting-title { color: var(--muted); }
 .setting-title { color: var(--text); font-weight: 500; }
 .setting-sub { color: var(--muted); font-size: 9pt; }
 
