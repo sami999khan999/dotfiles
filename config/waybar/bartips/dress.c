@@ -358,6 +358,17 @@ static gboolean tile_draw(GtkWidget *row, cairo_t *cr, gpointer d) {
     return FALSE;
 }
 
+/* w just left of beside, in its box. waybar packs the right side from its end: there a later place is further left. */
+static void pack_left_of(GtkWidget *w, GtkWidget *beside) {
+    GtkBox *box = GTK_BOX(gtk_widget_get_parent(beside));
+    GtkPackType from;
+    int at;
+    gtk_container_child_get(GTK_CONTAINER(box), beside, "position", &at, "pack-type", &from, NULL);
+    if (from == GTK_PACK_END) gtk_box_pack_end(box, w, FALSE, FALSE, 0);
+    else gtk_box_pack_start(box, w, FALSE, FALSE, 0);
+    gtk_box_reorder_child(box, w, from == GTK_PACK_END ? at + 1 : at);
+}
+
 /* The audio graph goes beside the play button, whose sound it draws: config.jsonc has it at the end of the left side,
    where Terminal's fills the gap. */
 static void graph_beside_play(GtkWidget *bar, GtkWidget *drawn) {
@@ -366,14 +377,55 @@ static void graph_beside_play(GtkWidget *bar, GtkWidget *drawn) {
     while (right && !(gtk_widget_get_parent(right) && gtk_style_context_has_class(
                gtk_widget_get_style_context(gtk_widget_get_parent(right)), "modules-right"))) right = gtk_widget_get_parent(right);
     if (!box || !right) return;
-    GtkWidget *into = gtk_widget_get_parent(right);
-    int at = 0;
     g_object_ref(box);
     gtk_container_remove(GTK_CONTAINER(gtk_widget_get_parent(box)), box);
-    gtk_box_pack_start(GTK_BOX(into), box, FALSE, FALSE, 0);
-    gtk_container_child_get(GTK_CONTAINER(into), right, "position", &at, NULL);
-    gtk_box_reorder_child(GTK_BOX(into), box, at);
+    pack_left_of(box, right);
     g_object_unref(box);
+}
+
+/* ---- the lines between groups --------------------------------------------------------------------------- */
+
+/* One before each group, there while something of the group shows (waybar hides an empty module's event box). With every
+   chip as wide around its icon (waybar.css), that makes all the gaps equal, whatever shows. */
+static const struct { const char *of[7]; } groups[] = {   /* their modules, from the left */
+    {{"wsbuttons"}},
+    {{"custom-wsgroups", "custom-window"}},
+    {{"custom-visualizer", "mpris"}},
+    {{"custom-mirror", "custom-lsend", "custom-downloads", "custom-agentmux", "custom-codesync", "custom-hub"}},
+    {{"stats"}},
+    {{"custom-clock"}},
+    {{"custom-notifications", "custom-load", "custom-idle-indicator", "custom-power"}}};
+
+static void line_check(GtkWidget *w, gpointer line) {
+    gboolean any = FALSE;
+    for (GList *l = g_object_get_data(line, "group"); l; l = l->next) any |= gtk_widget_get_visible(l->data);
+    gtk_widget_set_visible(line, any);
+}
+
+static void group_lines(GtkWidget *bar) {
+    for (guint i = 0; i < G_N_ELEMENTS(groups); i++) {
+        GtkWidget *line = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), *first = NULL;
+        GList *kids = NULL;
+        gtk_style_context_add_class(gtk_widget_get_style_context(line), "group-line");
+        for (int j = 0; groups[i].of[j]; j++) {
+            GtkWidget *w = find_named(bar, groups[i].of[j]), *up;
+            while (w && (up = gtk_widget_get_parent(w)) && !gtk_style_context_has_class(gtk_widget_get_style_context(up), "modules-left")
+                   && !gtk_style_context_has_class(gtk_widget_get_style_context(up), "modules-right")) w = up;
+            if (!w || !gtk_widget_get_parent(w)) continue;
+            if (!first) first = w;
+            kids = g_list_prepend(kids, w);
+            g_signal_connect(w, "show", G_CALLBACK(line_check), line);
+            g_signal_connect(w, "hide", G_CALLBACK(line_check), line);
+        }
+        if (!first) {
+            gtk_widget_destroy(g_object_ref_sink(line));
+            g_object_unref(line);
+            continue;
+        }
+        g_object_set_data(G_OBJECT(line), "group", kids);   /* for as long as the bar */
+        pack_left_of(line, first);
+        line_check(NULL, line);
+    }
 }
 
 /* the bar's own labels, once it's built */
@@ -384,8 +436,12 @@ static void dress(GtkWidget *bar) {
     quiet_stats(bar);
     GtkWidget *row = find_named(bar, "wsbuttons");
     if (row) g_signal_connect(row, "draw", G_CALLBACK(tile_draw), NULL);
-    if (!drawn || !GTK_IS_LABEL(drawn)) return;
+    if (!drawn || !GTK_IS_LABEL(drawn)) {
+        group_lines(bar);
+        return;
+    }
     g_set_weak_pointer(&graph, drawn);
     g_signal_connect(drawn, "draw", G_CALLBACK(graph_draw), NULL);
     graph_beside_play(bar, drawn);
+    group_lines(bar);
 }

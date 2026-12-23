@@ -1,6 +1,6 @@
 /* Modern: the top bar and its hover cards, after everything in config/waybar/style.css (`theme` puts this at the end
-   of current/waybar.css, in the theme's colours). One quiet surface with a hairline under it and no dividers: space makes
-   the groups. A chip is a rounded box that lights up under the pointer. Icons are Phosphor's solid ones
+   of current/waybar.css, in the theme's colours). One quiet surface with a hairline under it, on one grid: the same step
+   between all icons, the same gap around each line between groups. A chip is a rounded box that lights up under the pointer. Icons are Phosphor's solid ones
    (ModernBarIcons.ttf, made by .claude/skills/waybar/barfont.py), the words Geist (GeistBar.ttf): both hold at 1x.
    Only what's in use shows: workspaces with windows, processor and memory (dress.c, quiet_stats). GTK 3: no CSS
    variables, so the names are @define-color. */
@@ -37,7 +37,7 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #custom-window, #custom-power, #custom-codesync, #custom-downloads, #custom-mirror, #custom-lsend, #custom-visualizer,
 #custom-agentmux, #mpris.playing, #mpris.paused, #wsbuttons label {
   min-height: 26px;
-  margin: 4px 1px 3px 1px;
+  margin: 4px 1px 3px 1px;   /* one grid: an icon every 32 px, everywhere */
   padding: 0 7px;
   border: none;
   border-radius: 8px;
@@ -60,20 +60,20 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
   transition-duration: 40ms;
 }
 #stats, #custom-divider, #custom-clock, #custom-notifications, #custom-power, #custom-wsgroups { border-left: none; }
-#custom-divider { font-size: 1px; }
+#custom-divider { font-size: 0; padding: 0; margin: 0; }
+#wsbuttons, #stats { margin: 0; padding: 0; }
+.group-line { background: alpha(#c0caf5, 0.16); min-width: 1px; margin: 9px 6px; }   /* put in by dress.c, group_lines */
 
 /* ---- left ----------------------------------------------------------------------------------- */
 #custom-logo {
   background: transparent;
   color: @bright;
   font-size: 15px;
-  padding: 0 9px 0 6px;   /* the logo is the Nerd Font's: drawn a little right of its box */
   margin-left: 6px;
-  margin-right: 7px;
 }
 #wsbuttons label, #wsbuttons label#custom-ws1, #wsbuttons label#custom-ws2, #wsbuttons label#custom-ws3,
 #wsbuttons label#custom-ws4, #wsbuttons label#custom-ws7, #wsbuttons label#custom-ws8, #wsbuttons label#custom-ws9,
-#wsbuttons label#custom-ws10 { padding: 0 8px; min-width: 16px; }   /* the icons all sit in the middle of their box */
+#wsbuttons label#custom-ws10 { padding: 0 7px; min-width: 16px; }   /* the icons all sit in the middle of their box */
 #wsbuttons label:hover { color: @text; }
 /* a workspace with nothing on it isn't there, unless you are on it */
 #wsbuttons label#custom-ws1.empty:not(.active),
@@ -89,13 +89,12 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #wsbuttons label.active, #wsbuttons label.active:hover { background: transparent; color: @onaccent; }   /* its tile: dress.c, tile_draw */
 #wsbuttons label.urgent { background: alpha(@alert, 0.15); color: @alert; }
 
-#custom-wsgroups { color: @quiet; padding: 0 6px; margin-left: 9px; margin-right: 0; }
-#custom-wsgroups.empty { padding: 0 6px; }
+#custom-wsgroups, #custom-wsgroups.empty { color: @quiet; padding: 0 7px; margin-left: 1px; margin-right: 1px; }
 #custom-wsgroups.none { color: @quiet; }
 #custom-wsgroups.switcher { color: @subtext; }
-#custom-window { color: @text; padding: 0 6px; margin-left: 0; }
+#custom-window { color: @text; padding: 0 7px 0 5px; margin-left: 0; }
 
-#custom-visualizer { color: @accent; font-size: 10px; padding: 4px 6px; min-height: 16px; margin-right: 0; }
+#custom-visualizer { color: @accent; font-size: 10px; padding: 4px 7px; min-height: 16px; }
 
 /* ---- right ---------------------------------------------------------------------------------- */
 /* blue is for where you are, what's new and what's moving: the rest stays grey */
@@ -113,31 +112,27 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #custom-downloads.done { color: @green; }
 #custom-downloads.paused, #custom-mirror.live, #custom-lsend.asking { color: @amber; }
 #custom-downloads.failed { color: @alert; }
-#custom-hub { color: @subtext; padding: 0 7px; }
+#custom-hub { color: @subtext; }
 
-#stats { margin: 0 8px; }
-#mpris.playing, #mpris.paused { margin-right: 10px; }
 #battery, #temperature, #custom-fps, #custom-memory, #custom-storage, #custom-gpu, #custom-cpu {
   color: @subtext;
-  padding: 0 9px;
+  padding: 0 7px;
   min-width: 0;
 }
-/* these end in a blank digit, the room for 100 % (bartip.chip): it counts as padding */
-#custom-memory, #custom-storage, #custom-gpu, #custom-cpu { padding: 0 1px 0 9px; }
 #custom-fps.idle { color: @quiet; }
 #battery.warning, #battery.critical, #custom-cpu.critical, #custom-memory.alert, #custom-storage.alert, #custom-gpu.alert,
 #temperature.critical { color: @alert; }
 
-#custom-clock { color: @text; padding: 0 8px; }
-#custom-notifications { color: @subtext; padding: 0 6px; }
+#custom-clock { color: @text; padding: 0 7px; }
+#custom-notifications { color: @subtext; padding: 0 7px; }
 #custom-notifications.unread { color: @bright; }
 #custom-notifications.silenced { color: @quiet; }
-#custom-idle-indicator { padding: 0 6px; }
+#custom-idle-indicator { padding: 0 7px; }
 #custom-idle-indicator.active { color: @amber; }
-#custom-load { padding: 0 8px 0 6px; }
+#custom-load { padding: 0 7px; }
 #custom-load.busy { color: @alert; background: alpha(@alert, 0.12); }
 #custom-load.busy:hover { color: @alert; background: alpha(@alert, 0.20); }
-#custom-power { color: @subtext; padding: 0 6px; margin-left: 5px; margin-right: 7px; }
+#custom-power { color: @subtext; padding: 0 7px; margin-left: 1px; margin-right: 6px; }
 #custom-power:hover { background: alpha(@alert, 0.15); color: @alert; }
 #custom-power:active { background: alpha(@alert, 0.25); }
 

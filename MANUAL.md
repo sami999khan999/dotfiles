@@ -152,7 +152,8 @@ config has different). The choice is
 `styles/active`. Terminal has no folder, so with it nothing here changes a byte; a missing or broken style is
 Terminal too.
 
-**The bar in Modern.** One solid strip, 34 px high, no dividers, with only what's in use: a workspace's icon shows while
+**The bar in Modern.** One solid strip, 34 px high, with a short line between its groups (a
+group with nothing to show takes its line with it) and only what's in use: a workspace's icon shows while
 it has windows (`Super + 1`–`0` still opens an empty one), and of the stats the processor and memory. Graphics, storage
 and the frame rate are rows of the processor's hover card; those and the temperature come onto the bar only while they
 warn. The tile of the current workspace slides to the one you go to. The audio graph sits beside its play

@@ -26,11 +26,11 @@ def card(blocks):
 
 def chip(icon, value, width):
     """A stat on the bar: icon and value, always as wide (width: characters the value may take), so the bar
-    keeps still as it changes. Modern: the icon quieter than its value and close to it, the room for more
-    digits after it (figure spaces, as wide as a digit)."""
+    keeps still as it changes. Modern: the icon quieter than its value and close to it, with room for two
+    digits (figure spaces, as wide as one): a third is rare, and its empty place looked like a wider gap."""
     if not MODERN:
         return f"{icon}{value:>{width}}"
-    return f"<span alpha='60%'>{icon}</span> {value}" + "\u2007" * (width - len(value))
+    return f"<span alpha='60%'>{icon}</span> {value}" + "\u2007" * (width - 1 - len(value))
 
 
 def cut(text, width):
