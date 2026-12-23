@@ -12,7 +12,8 @@ import json, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (Gdk, Gtk, View, box, button, dropdown, label, rgbf, rule_heading, run, scrolled,
-                    setting_row, switch)
+                    setting_row, switch, themelib)
+from uikit import carded
 
 CONF = os.path.expanduser("~/.config/hypr/codepair.conf")
 PRESETS = (20, 30, 40, 45, 50, 60, 70, 80)
@@ -50,6 +51,7 @@ def write_conf(share, side):
                 f"share = {share:.3f}\nside = {side}\n")
 
 
+MODERN = themelib.style() != themelib.TERMINAL
 SHOW = [("none", "Side by side"), ("term", "Kitty full width"), ("code", "VS Code full width")]
 SIDES = [("left", "Left"), ("right", "Right")]
 
@@ -105,6 +107,8 @@ class Pair(View):
         self.preview = Gtk.DrawingArea(content_height=46, hexpand=True)
         self.preview.add_css_class("pair-preview")
         self.preview.set_draw_func(self.draw_preview)
+        self.preview.add_css_class("bare")
+        self.preview.set_overflow(Gtk.Overflow.HIDDEN)   # Modern rounds it
         page.append(self.preview)
 
         page.append(rule_heading("Kitty width", spaced=True))
@@ -143,7 +147,7 @@ class Pair(View):
         page.append(setting_row("Reset", f"Kitty {round(DEFAULT[0] * 100)} %, on the {DEFAULT[1]}",
                                 button("Reset", self.reset)))
         self.show()
-        return scrolled(page)
+        return scrolled(carded(page))
 
     def draw_preview(self, _area, cr, w, h):
         """The pair to scale: the kitty block and the VS Code block, the kitty on its side."""
@@ -159,7 +163,7 @@ class Pair(View):
             cr.rectangle(x, 0, bw, h)
             cr.fill()
             cr.set_source_rgb(*rgbf("#c0caf5" if name == "VS Code" else "#16161e"))
-            cr.select_font_face("JetBrainsMono Nerd Font")
+            cr.select_font_face("Adwaita Sans" if MODERN else "JetBrainsMono Nerd Font")
             cr.set_font_size(12)
             if bw < 60:
                 x += bw + gap

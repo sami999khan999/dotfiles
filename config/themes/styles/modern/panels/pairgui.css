@@ -1,0 +1,4 @@
+/* Pairing (pairgui.py) in Modern */
+.pair-page { padding: 14px 24px 24px 24px; }
+.pair-preview { margin: 0 0 4px 0; border-radius: var(--r-card); }
+.preset { padding: 0 10px; }

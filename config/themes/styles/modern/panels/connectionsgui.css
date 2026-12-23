@@ -1,0 +1,11 @@
+/* Connections (connectionsgui.py) in Modern: its list is a sidebar's, with a state at the right */
+list.nav > row.cx-plain, list.nav > row.cx-plain:hover { background: transparent; padding: 0 12px; }
+list.nav > row.cx-plain .rule-head { margin: 10px 0 2px 0; }
+list.nav > row.cx-plain:first-child .rule-head { margin-top: 0; }
+list.nav .rule-title { font-size: 12px; font-weight: 500; color: var(--quiet); }
+.cx-row { padding: 0; }
+.cx-row > .dim, .cx-row > .green, .cx-row > .amber { font-size: 12px; font-weight: 400; }
+.cx-icon { font-size: 16px; min-width: 0; color: inherit; }
+.stage-page > .bare + .group.card { margin-top: 14px; }
+.cx-empty { color: var(--quiet); padding: 4px 0; font-size: 12px; }
+.section.flush { font-size: 12px; font-weight: 500; color: var(--quiet); }

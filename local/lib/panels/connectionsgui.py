@@ -18,7 +18,9 @@ import ipaddress, os, re, socket, subprocess, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, label, rule_heading, run, scrolled,
-                    setting_row, switch)
+                    setting_row, show_icon, switch, themelib)
+from uikit import carded
+from uiframe import Frame, nav_list
 
 NM, NM_PATH = "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager"
 SETTINGS, CONNECTION = NM + ".Settings", NM + ".Settings.Connection"
@@ -147,9 +149,13 @@ def read_detail(uuid):
     return d
 
 
+MODERN = themelib.style() != themelib.TERMINAL
+
+
 class Connections(View):
     title = "Connections"
     icon = STRENGTH[-1]
+    framed = False   # Modern: the frame round the list and the settings (uiframe.py) is the window's own
     interval = 0   # NetworkManager's signals say when something changed
     hints = [("↑↓", "select"), ("Enter", "connect / disconnect"), ("f", "forget"), ("r", "scan"),
              ("w", "Wi-Fi"), ("Esc", "close")]
@@ -555,27 +561,30 @@ class Connections(View):
         return [label("Wi-Fi", "dim"), self.wifi_switch]
 
     def build(self):
-        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.list = nav_list() if MODERN else Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.list.set_activate_on_single_click(False)
         self.list.connect("row-selected", lambda _l, row: row and getattr(row, "key", None) and self.select(row.key))
         self.list.connect("row-activated", lambda _l, row: getattr(row, "key", None) and self.act())
         self.list.set_margin_top(4)
-        side = box(True, 0, scrolled(self.list), classes=("side",))
-        side.set_size_request(340, -1)
-        for edge in ("start", "end"):
-            getattr(self.list, f"set_margin_{edge}")(10)
-
-        self.detail = box(True, 0)
-        for edge in ("start", "end", "top", "bottom"):
-            getattr(self.detail, f"set_margin_{edge}")(20)
+        side = box(True, 0, scrolled(self.list), classes=() if MODERN else ("side",))
+        self.detail = box(True, 0, classes=("stage-page",) if MODERN else ())
+        if not MODERN:
+            side.set_size_request(340, -1)
+            for edge in ("start", "end"):
+                getattr(self.list, f"set_margin_{edge}")(10)
+            for edge in ("start", "end", "top", "bottom"):
+                getattr(self.detail, f"set_margin_{edge}")(20)
+        frame = None
         page = scrolled(self.detail)
         page.set_hexpand(True)
 
+        if MODERN:
+            frame = Frame(side, page, self.list, width=300)
         self.bus.signal_subscribe(NM, None, None, None, None, Gio.DBusSignalFlags.NONE, self.changed)
         self.state = read_state(self.ssids)   # the first frame complete, not an empty list
         self.update()
         self.scan()
-        return box(False, 0, side, page)
+        return frame or box(False, 0, side, page)
 
     def update(self):
         s = self.state
@@ -666,7 +675,7 @@ class Connections(View):
             heads["host"].set_text("")
 
     def add_row(self, item):
-        icon = label("", "cx-icon", xalign=0.5)
+        icon = Gtk.Box()   # its glyph: fill_row
         name = label("", "bold", ellipsize=True)
         detail = label("", "dim", xalign=1.0)
         row = Gtk.ListBoxRow()
@@ -701,7 +710,7 @@ class Connections(View):
         if not w:
             return
         icon, name, right, cls = self.row_text(item)
-        w["icon"].set_text(icon)
+        show_icon(w["icon"], icon, "cx-icon")
         w["name"].set_text(name)
         w["detail"].set_text(right)
         for c in ("green", "amber"):
@@ -746,12 +755,11 @@ class Connections(View):
         self.form["status"].set_margin_top(2)
         for w in (eyebrow, self.form["title"], self.form["status"]):
             self.detail.append(w)
+            w.add_css_class("bare")   # not on a card (uikit.carded)
 
-        if k == "host":
-            self.build_host()
-            return
-        if k == "hidden":
-            self.build_hidden()
+        if k in ("host", "hidden"):
+            self.build_host() if k == "host" else self.build_hidden()
+            carded(self.detail)
             return
 
         main = button("Connect", lambda: self.act(), tooltip="Enter")
@@ -776,8 +784,11 @@ class Connections(View):
         self.detail.append(acts)
         self.form["addresses"] = box(True, 0)
         self.detail.append(self.form["addresses"])
+        for w in (acts, self.form["addresses"]):
+            w.add_css_class("bare")
         if c and ready:
             self.build_settings(c)
+        carded(self.detail)
 
     def password_entry(self, hint):
         pw = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text=hint)
@@ -819,7 +830,7 @@ class Connections(View):
             e.connect("activate", lambda *_: self.save())
         save = button("Save", self.save, tooltip="Enter in a field")
         f["save"] = save
-        row = box(False, 8, save)
+        row = box(False, 8, save, classes=("bare",))
         row.set_margin_top(14)
         self.detail.append(row)
 
@@ -842,7 +853,7 @@ class Connections(View):
         for e in (f["ssid"], f["password"]):
             e.connect("activate", lambda *_: self.act())
         f["main"] = button("Connect", lambda: self.act(), "primary")
-        acts = box(False, 8, f["main"])
+        acts = box(False, 8, f["main"], classes=("bare",))
         acts.set_margin_top(14)
         self.detail.append(acts)
 
@@ -856,7 +867,7 @@ class Connections(View):
                                        "How the router, LocalSend and other PCs see this one. Asks for your password",
                                        f["host"]))
         f["main"] = button("Rename", lambda: self.act(), "primary")
-        acts = box(False, 8, f["main"])
+        acts = box(False, 8, f["main"], classes=("bare",))
         acts.set_margin_top(14)
         self.detail.append(acts)
 
@@ -930,7 +941,8 @@ class Connections(View):
             value = label(v, ellipsize=True)
             value.set_selectable(True)
             grid.attach(value, 1, i, 1, 1)
-        out.append(grid)
+        out.append(box(False, 0, grid, classes=("setting",)) if MODERN else grid)
+        carded(out)
 
     def key(self, keyval, state):
         if self.typing():

@@ -10,7 +10,9 @@
 import os, subprocess, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, dropdown, label, rgbf, rule_heading, run, setting_row, switch
+from gtkkit import (Gdk, GLib, Gtk, View, box, button, dropdown, label, rgbf, rule_heading, run, scrolled, setting_row,
+                    switch, themelib)
+from uikit import carded
 import netpanel
 import warplib   # local/lib/hypr, on the path through gtkkit
 
@@ -38,6 +40,9 @@ def graph(values, height=34, colour=ACCENT):
         cr.fill()
     area.set_draw_func(draw)
     return area
+
+
+MODERN = themelib.style() != themelib.TERMINAL
 
 
 class Network(View):
@@ -86,9 +91,41 @@ class Network(View):
         self.follow_warp()
         return page
 
+    def build_modern(self):
+        """The connection, the two directions beside each other as Overview's figures, then the rest on cards."""
+        self.dot, self.conn = label("\u25cf"), label("", "heading", ellipsize=True)
+        self.state, self.device = label("", xalign=1.0), label("", "setting-sub")
+        head = box(False, 12, self.dot, box(True, 0, self.conn, self.device), self.state,
+                   button("Manage connections", self.manage, tooltip="Wi-Fi, saved connections, hostname (Enter)"))
+        for w in (self.dot, self.state, head.get_last_child()):
+            w.set_valign(Gtk.Align.CENTER)
+        traffic = box(False, 12)
+        traffic.set_homogeneous(True)
+        traffic.set_margin_top(18)
+        self.rates = {}
+        for name, attr in (("Down", "down"), ("Up", "up")):
+            self.rates[attr], self.rates[attr + "_graph"] = label("", "readout"), graph(lambda a=attr: getattr(self.net, a), 46, ACCENT)
+            traffic.append(box(True, 4, label(name, "caption"), self.rates[attr], self.rates[attr + "_graph"], classes=("card",)))
+        for w in (head, traffic):
+            w.add_css_class("bare")
+        page = box(True, 0, head, traffic, classes=("stage-page",))
+        if self.has_warp:
+            page.append(rule_heading("1.1.1.1", spaced=True))
+            page.append(self.build_warp())
+        else:
+            self.hints = [h for h in self.hints if h[0] != "v"]
+        self.details = Gtk.Grid(column_spacing=16, row_spacing=8)
+        page.append(rule_heading("Details", spaced=True))
+        page.append(box(False, 0, self.details, classes=("setting",)))
+        self.update()
+        self.follow_warp()
+        return scrolled(carded(page))
+
     def build(self):
         if self.compact:
             return self.build_card()
+        if MODERN:
+            return self.build_modern()
         page = box(True, 0)
         for edge in ("start", "end", "top", "bottom"):
             getattr(page, f"set_margin_{edge}")(24)
