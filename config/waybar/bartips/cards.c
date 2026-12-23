@@ -42,7 +42,7 @@ static void set_colour(cairo_t *cr, GtkWidget *w, const char *name, double alpha
 
 /* the level's colour when the script didn't give one: fine, getting full, full */
 static const char *level_colour(double v) {
-    return v < 70 ? "green" : v < 90 ? "amber" : "alert";
+    return v < 70 ? (modern() ? "accent" : "green") : v < 90 ? "amber" : "alert";
 }
 
 static GtkWidget *coloured(const char *s, const char *cls, const char *colour_name) {
@@ -61,10 +61,10 @@ static gboolean draw_meter(GtkWidget *w, cairo_t *cr, gpointer d) {
     int W = gtk_widget_get_allocated_width(w), H = gtk_widget_get_allocated_height(w);
     double v = CLAMP(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "value")) / 1000.0, 0, 100);
     set_colour(cr, w, "overlay", 1);
-    cairo_rectangle(cr, 0, 0, W, H);
+    shape(cr, 0, 0, W, H, 99);
     cairo_fill(cr);
     set_colour(cr, w, g_object_get_data(G_OBJECT(w), "colour"), 1);
-    cairo_rectangle(cr, 0, 0, round(W * v / 100), H);
+    shape(cr, 0, 0, round(W * v / 100), H, 99);
     cairo_fill(cr);
     return TRUE;
 }
@@ -91,18 +91,23 @@ static void free_parts(gpointer p) {
 /* a stacked bar, the parts side by side; empty space is the trough */
 static void stacked(cairo_t *cr, GtkWidget *w, GArray *parts, double x, double y, double wd, double ht) {
     set_colour(cr, w, "overlay", 1);
-    cairo_rectangle(cr, x, y, wd, ht);
+    shape(cr, x, y, wd, ht, 99);
+    if (modern()) {   /* the parts end where the pill does, a gap between two */
+        cairo_save(cr);
+        cairo_clip_preserve(cr);
+    }
     cairo_fill(cr);
-    double at = x;
+    double at = x, gap = modern() ? 2 : 0;
     for (guint i = 0; i < parts->len; i++) {
         Part *p = &g_array_index(parts, Part, i);
         double len = round(wd * CLAMP(p->value, 0, 100) / 100);
         if (at + len > x + wd) len = x + wd - at;
         set_colour(cr, w, p->colour, 1);
-        cairo_rectangle(cr, at, y, len, ht);
+        cairo_rectangle(cr, at, y, MAX(0, len - gap), ht);
         cairo_fill(cr);
         at += len;
     }
+    if (modern()) cairo_restore(cr);
 }
 
 /* A memory stick: the board's outline with a key notch in its edge connector, the gold fingers, a row
@@ -155,6 +160,42 @@ static gboolean draw_dimm(GtkWidget *w, cairo_t *cr, gpointer d) {
 static gboolean draw_bar_parts(GtkWidget *w, cairo_t *cr, gpointer d) {
     stacked(cr, w, g_object_get_data(G_OBJECT(w), "parts"), 0, 0, gtk_widget_get_allocated_width(w),
             gtk_widget_get_allocated_height(w));
+    return TRUE;
+}
+
+/* Modern's: a ring per value, its icon in the middle and the number under it */
+static gboolean draw_rings(GtkWidget *w, cairo_t *cr, gpointer d) {
+    JsonArray *meters = g_object_get_data(G_OBJECT(w), "meters");
+    guint n = meters ? json_array_get_length(meters) : 0;
+    double col = (double)gtk_widget_get_allocated_width(w) / MAX(n, 1), r = 24;
+    cairo_set_line_width(cr, 4);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    for (guint i = 0; i < n; i++) {
+        JsonObject *m = json_array_get_object_element(meters, i);
+        double v = CLAMP(jnum(m, "value"), 0, 100), cx = round(i * col + col / 2), cy = r + 3;
+        set_colour(cr, w, "overlay", 1);
+        cairo_new_path(cr);   /* the last number left its point behind */
+        cairo_arc(cr, cx, cy, r, 0, 2 * G_PI);
+        cairo_stroke(cr);
+        if (v >= 1) {
+            set_colour(cr, w, jstr(m, "color") ? jstr(m, "color") : level_colour(v), 1);
+            cairo_arc(cr, cx, cy, r, -G_PI / 2, -G_PI / 2 + v / 50 * G_PI);
+            cairo_stroke(cr);
+        }
+        gchar *num = g_strdup_printf("%.0f%%", v);
+        const char *say[] = {jstr(m, "icon") ? jstr(m, "icon") : "", num};
+        for (int k = 0; k < 2; k++) {
+            PangoLayout *l = gtk_widget_create_pango_layout(w, say[k]);
+            PangoRectangle ink, log;
+            pango_layout_get_pixel_extents(l, &ink, &log);
+            set_colour(cr, w, k ? "text" : "subtext", 1);
+            if (k) cairo_move_to(cr, round(cx - log.width / 2.0), cy + r + 8);
+            else cairo_move_to(cr, round(cx - ink.width / 2.0 - ink.x), round(cy - ink.height / 2.0 - ink.y));
+            pango_cairo_show_layout(cr, l);
+            g_object_unref(l);
+        }
+        g_free(num);
+    }
     return TRUE;
 }
 
@@ -233,15 +274,15 @@ static gboolean draw_bars(GtkWidget *w, cairo_t *cr, gpointer d) {
     for (guint i = 0; i < n; i++) {
         double cx = i * col + col / 2, h = round((bottom - top) * v[i] / 100);
         set_colour(cr, w, "overlay", 1);
-        cairo_rectangle(cr, round(cx - bw / 2), top, round(bw), bottom - top);
+        shape(cr, round(cx - bw / 2), top, round(bw), bottom - top, 3);
         cairo_fill(cr);
         set_colour(cr, w, level_colour(v[i]), 1);
-        cairo_rectangle(cr, round(cx - bw / 2), bottom - h, round(bw), h);
+        shape(cr, round(cx - bw / 2), bottom - h, round(bw), h, 3);
         cairo_fill(cr);
         if (labels && i < json_array_get_length(labels)) {
             PangoLayout *l = gtk_widget_create_pango_layout(w, json_array_get_string_element(labels, i));
             PangoFontDescription *f = pango_font_description_copy(pango_context_get_font_description(pango_layout_get_context(l)));
-            pango_font_description_set_absolute_size(f, 9 * PANGO_SCALE);
+            pango_font_description_set_absolute_size(f, (modern() ? 10 : 9) * PANGO_SCALE);
             pango_layout_set_font_description(l, f);
             pango_font_description_free(f);
             PangoRectangle ink;
@@ -261,10 +302,11 @@ static gboolean draw_spark(GtkWidget *w, cairo_t *cr, gpointer d) {
     guint n;
     double *v = jvalues(g_object_get_data(G_OBJECT(w), "values"), &n);
     int W = gtk_widget_get_allocated_width(w), H = gtk_widget_get_allocated_height(w);
-    set_colour(cr, w, "overlay", 0.6);
-    cairo_rectangle(cr, 0, 0, W, H);
+    set_colour(cr, w, "overlay", modern() ? 0.4 : 0.6);
+    shape(cr, 0, 0, W, H, 8);
+    if (modern()) cairo_clip_preserve(cr);   /* the line ends at the round corners */
     cairo_fill(cr);
-    set_colour(cr, w, "line", 0.5);
+    set_colour(cr, w, "line", modern() ? 0.35 : 0.5);
     cairo_set_line_width(cr, 1);
     for (int g = 1; g < 4; g++) {
         cairo_move_to(cr, 0, round(H * g / 4.0) + 0.5);
@@ -320,13 +362,15 @@ static GtkWidget *head_block(JsonObject *b, gboolean section) {
 static GtkWidget *kv_block(JsonObject *b) {
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(grid), 24);
-    gtk_grid_set_row_spacing(GTK_GRID(grid), 2);
+    gtk_grid_set_row_spacing(GTK_GRID(grid), modern() ? 5 : 2);
     add_class(grid, "bartip-kv");
     JsonArray *rows = json_object_has_member(b, "rows") ? json_object_get_array_member(b, "rows") : NULL;
     for (guint i = 0; rows && i < json_array_get_length(rows); i++) {
         JsonArray *r = json_array_get_array_element(rows, i);
         guint n = json_array_get_length(r);
-        GtkWidget *w = text(n > 0 ? json_array_get_string_element(r, 0) : "", "bartip-kv-what");
+        gchar *what = worded(n > 0 ? json_array_get_string_element(r, 0) : "");
+        GtkWidget *w = text(what, "bartip-kv-what");
+        g_free(what);
         GtkWidget *v = coloured(n > 1 ? json_array_get_string_element(r, 1) : "", "bartip-kv-value",
                                 n > 2 ? json_array_get_string_element(r, 2) : NULL);
         gtk_widget_set_hexpand(w, TRUE);
@@ -359,7 +403,7 @@ static GtkWidget *stack_block(JsonObject *b) {
     JsonArray *segs = json_object_has_member(b, "segments") ? json_object_get_array_member(b, "segments") : NULL;
     for (guint i = 0; segs && i < json_array_get_length(segs); i++) {
         JsonObject *s = json_array_get_object_element(segs, i);
-        Part p = {jnum(s, "value"), g_strdup(jstr(s, "color") ? jstr(s, "color") : "muted")};
+        Part p = {jnum(s, "value"), g_strdup(part_colour(jstr(s, "color") ? jstr(s, "color") : "muted"))};
         g_array_append_val(parts, p);
         GtkWidget *item = hbox(5), *swatch = meter_widget(100, p.colour, 8);
         gtk_widget_set_hexpand(swatch, FALSE);
@@ -373,7 +417,7 @@ static GtkWidget *stack_block(JsonObject *b) {
     }
     GtkWidget *art = gtk_drawing_area_new();
     g_object_set_data_full(G_OBJECT(art), "parts", parts, free_parts);
-    gboolean dimm = !g_strcmp0(jstr(b, "style"), "dimm");
+    gboolean dimm = !g_strcmp0(jstr(b, "style"), "dimm") && !modern();   /* Modern: the bar alone */
     gtk_widget_set_size_request(art, 260, dimm ? 64 : 8);
     g_signal_connect(art, "draw", G_CALLBACK(dimm ? draw_dimm : draw_bar_parts), NULL);
     gtk_box_pack_start(GTK_BOX(box), art, FALSE, FALSE, 0);
@@ -386,9 +430,9 @@ static GtkWidget *chip_block(JsonObject *b) {
     GtkWidget *art = gtk_drawing_area_new();
     JsonArray *meters = json_object_has_member(b, "meters") ? json_object_get_array_member(b, "meters") : NULL;
     if (meters) g_object_set_data_full(G_OBJECT(art), "meters", json_array_ref(meters), (GDestroyNotify)json_array_unref);
-    gtk_widget_set_size_request(art, 260, 130);
+    gtk_widget_set_size_request(art, 260, modern() ? 80 : 130);
     add_class(art, "bartip-chip");
-    g_signal_connect(art, "draw", G_CALLBACK(draw_chip), NULL);
+    g_signal_connect(art, "draw", G_CALLBACK(modern() ? draw_rings : draw_chip), NULL);
     add_class(art, "bartip-art");
     return art;
 }
@@ -396,7 +440,7 @@ static GtkWidget *chip_block(JsonObject *b) {
 static GtkWidget *table_block(JsonObject *b) {
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(grid), 14);
-    gtk_grid_set_row_spacing(GTK_GRID(grid), 2);
+    gtk_grid_set_row_spacing(GTK_GRID(grid), modern() ? 5 : 2);
     add_class(grid, "bartip-kv");
     JsonArray *rows = json_object_has_member(b, "rows") ? json_object_get_array_member(b, "rows") : NULL;
     for (guint i = 0; rows && i < json_array_get_length(rows); i++) {

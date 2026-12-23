@@ -11,7 +11,7 @@ comes or goes). Click: the Storage panel.
 import json, os, glob, subprocess, sys, time
 
 sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
-from bartip import card, level, size, temp_colour
+from bartip import card, chip, level, size, temp_colour
 
 DELAY = 3
 HWINFO = "/run/hwinfo"
@@ -160,8 +160,8 @@ def main():
                     system_pct = pct
         before, t0 = now, t1
         blocks.append({"type": "hints", "text": "Click: what fills them (Storage)"})
-        shown = f"{system_pct:3.0f}%" if system_pct is not None else "  ?"
-        print(json.dumps({"text": f"{DISK}{shown}", "tooltip": card(blocks),
+        shown = f"{system_pct:.0f}%" if system_pct is not None else "?"
+        print(json.dumps({"text": chip(DISK, shown, 4), "tooltip": card(blocks),
                           "class": level(system_pct or 0, 80, 90)}, ensure_ascii=False), flush=True)
 
 

@@ -17,6 +17,9 @@ still screen it sleeps until the next frame instead of waking every second.
 """
 import json, os, select, socket, struct, sys, time
 
+sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
+from bartip import MODERN, chip
+
 OUTPUT = os.environ.get("WAYBAR_OUTPUT_NAME") or (sys.argv[1] if len(sys.argv) > 1 else "")
 ICON = "\U000f04c5"  # nf-md-speedometer
 
@@ -173,8 +176,9 @@ def motion_rate(stamps, hz):
 def emit(rate, drawn):
     hz = outputs[output].get("hz", 0)
     w = len(str(max(hz, drawn)))
-    shown = f"{rate:>{len(str(hz))}}"   # fixed width: the bar doesn't shift as the number changes
-    print(json.dumps({"text": f"{ICON} {shown}/{hz}",
+    shown = f"{rate:>{len(str(hz))}}/{hz}"   # fixed width: the bar doesn't shift as the number changes
+    text = chip(ICON, f"{rate}/{hz}", len(shown)) if MODERN else f"{ICON} {shown}"
+    print(json.dumps({"text": text,
                       "tooltip": f"<b>Frame rate</b> · {OUTPUT}\n"
                                  f"{rate:>{w}} fps  <span alpha='55%'>while something moved</span>\n"
                                  f"{drawn:>{w}}      <span alpha='55%'>frames drawn in the last second</span>\n"

@@ -14,8 +14,10 @@ import datetime, json, os, signal, sys, time
 
 sys.path.insert(0, os.path.expanduser("~/.local/lib/theme"))
 try:   # the colour theme (local/bin/theme): colours here are Tokyo Night's, recolored to the active theme's
-    from themelib import recolor
+    from themelib import recolor, style
 except ImportError:
+    style = lambda: "terminal"
+
     def recolor(text, tid=None):
         return text
 
@@ -58,6 +60,14 @@ def plain_text(long, now=None):
     return f"{now:%a %d %b}  {now:{time_fmt()}}"
 
 
+def modern(long, now):
+    """The Modern style's: the date quiet, the time clear; no colour of its own, so the bar's CSS decides."""
+    quiet = lambda s: f"<span alpha='65%'>{s}</span>"
+    t = f"{now:{time_fmt()}}"
+    t = f"<span weight='600'>{t[:-3]}</span>{quiet(t[-3:])}" if t[-2:] in ("AM", "PM") else f"<span weight='600'>{t}</span>"
+    return quiet(f"{now:%A %d %B}  ·  Week {now:%V}" if long else f"{now:%a %d %b}") + "\u2002" + t
+
+
 def time_markup(now):
     """The time in bold, a 12-hour clock's AM / PM smaller and dimmed after it."""
     t = f"{now:{time_fmt()}}"
@@ -68,6 +78,8 @@ def time_markup(now):
 
 def markup(long, now):
     """Day name dimmed, the date a step brighter, the time brightest."""
+    if style() == "modern":
+        return modern(long, now)
     if long:
         return (f"<span color='{DIM}'>{now:%A}</span>  <span color='{SUB}'>{now:%d %b}</span>  "
                 f"<span color='{DIM}'>wk {now:%V}</span>  {time_markup(now)}")

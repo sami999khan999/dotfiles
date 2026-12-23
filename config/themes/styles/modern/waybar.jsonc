@@ -1,0 +1,10 @@
+// The Modern bar's own settings: read before config/waybar/config.jsonc, whose value stands for all it doesn't name
+// (scripts/waybars.py). Its look is waybar.css; what the scripts write differently is in them (bartip.chip…).
+{
+  "temperature": {   // as bartip.chip writes the other stats: the icon quieter than its value
+    "format": "<span alpha='60%'>󰔏</span> {temperatureC}°"
+  },
+  "custom/visualizer": {
+    "max-length": 2000   // it asks for all the room; GTK gives it what the title leaves
+  }
+}

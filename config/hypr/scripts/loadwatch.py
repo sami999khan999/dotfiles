@@ -14,7 +14,9 @@ does for the idle indicator.
 import html, json, os, signal, sys, time
 
 sys.path.insert(0, os.path.expanduser("~/.local/lib/panels"))
+sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
 import usage
+from bartip import cut
 
 EVERY = 5          # s between readings
 BUSY, CALM = 85, 70        # % of all cores: shows from BUSY, hides under CALM
@@ -62,7 +64,7 @@ def warning(rows, pct, since, lead):
     """The module's JSON while busy: the leading source in the text, the top three in the tooltip."""
     top = [r for r in rows if r["cpu"] >= 5][:3]
     name = lead["name"] if lead else "busy"
-    name = name if len(name) <= MAX_NAME else name[:MAX_NAME - 1] + "…"
+    name = cut(name, MAX_NAME)
     lines = [f"<b>CPU busy</b> · {pct:.0f}% for {int(time.time() - since) // 60 or 1} min"]
     for r in top:   # names come from processes and units: escaped, the tooltip is markup
         what = ", ".join(f"{html.escape(n)} {p:.0f}%" for n, p in r["top"])

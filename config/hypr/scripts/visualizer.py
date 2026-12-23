@@ -35,11 +35,14 @@ While nothing plays (silent, or style off: then it can't tell) the title may be 
 wintitle.py), and GTK cuts it to the room it has (max-length): the gap is the title's, and the right
 section is never pushed. While something plays it stays short, the graph shown or not.
 
+In the Modern style none of that is needed: bartips (config/waybar/bartips/dress.c) draws the graph itself, as wide as
+GTK makes it, so this only sends cava's levels (drawn() below).
+
 It's the last module of the left section and may shrink (max-length; the bar has no centre
 section, see config.jsonc): GTK then shrinks it rather than push the right section, so the clock and
 the power button can't move whatever happens. The sums below just make it fill the gap exactly.
 """
-import importlib.machinery, importlib.util, json, math, os, shutil, signal, subprocess, sys, threading, time
+import importlib.machinery, importlib.util, json, math, os, shutil, signal, socket, subprocess, sys, threading, time
 
 # The reference: on the 1366 px screen the gap is GAP_REF px with a TITLE_REF-character title, the
 # group count "⊞ 1/1", the play button showing, no indicator and the short clock. Every difference
@@ -118,8 +121,9 @@ noise_reduction = 77
 """
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
+sys.path[:0] = [os.path.expanduser("~/.local/lib/hypr"), os.path.expanduser("~/.local/lib/theme")]
 from hyprsock import follow   # the event socket, reconnecting with a pause
+import themelib
 RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 PID_DIR = os.path.join(RUN, "waybar-visualizer")   # one file per running copy, named by its pid
 STATE_FILE = os.path.join(RUN, "waybar-visualizer.state")
@@ -553,6 +557,73 @@ def main():
             last = ("", "silent")
 
 
+def drawn():
+    """The Modern style: cava's levels go to bartips, which draws them (a byte each, on the socket it names in
+    BARTIPS_GRAPH). The module itself only shows or hides, with the style as its class; its text is spaces, more than
+    fit any screen, so the graph asks for all the room there is, GTK gives it what the title leaves, and nothing is
+    measured. Silent or off: hidden."""
+    global cava, wsgroups
+    import wsgroups
+    room = "\u2003" * int(screen_width() / 10)
+    on = threading.Event()
+    to, sock = "\0" + os.environ.get("BARTIPS_GRAPH", ""), socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    sock.setblocking(False)
+
+    def restyle(*_):
+        state["style"] = read_style()
+        if state["style"] != "off":
+            on.set()
+        elif cava is not None and cava.poll() is None:
+            cava.terminate()   # nothing listens to the sound while it's off
+    os.makedirs(PID_DIR, exist_ok=True)
+    me = os.path.join(PID_DIR, str(os.getpid()))
+    open(me, "w").close()
+    signal.signal(signal.SIGUSR1, lambda *_: None)   # "recount": nothing to
+    signal.signal(signal.SIGUSR2, restyle)
+    signal.signal(signal.SIGTERM, lambda *_: (os.path.exists(me) and os.remove(me), os._exit(0)))
+    emit("", "silent")
+    while not shutil.which("cava") or to == "\0":   # not installed yet, or bartips isn't built: nothing to show
+        time.sleep(10)
+    conf = os.path.join(RUN, "waybar-visualizer.conf")
+    with open(conf, "w") as f:
+        f.write(CONFIG.replace(f"ascii_max_range = {len(BLOCKS) - 1}", "ascii_max_range = 255"))
+    state["style"], last, sent = read_style(), ("", "silent"), None
+    while True:
+        on.clear()
+        if state["style"] == "off":
+            on.wait()
+            continue
+        cava = subprocess.Popen(["cava", "-p", conf], stdout=subprocess.PIPE, text=True, bufsize=1)
+        heard, looked, under = 0.0, 0.0, False
+        for line in cava.stdout:
+            levels, now = [int(v) for v in line.strip().rstrip(";").split(";") if v.isdigit()], time.time()
+            if any(levels):
+                heard = now
+            if now - heard > SILENT_AFTER or state["style"] == "off":
+                out = ("", "silent")
+            else:
+                if now - looked > 2:   # a video over the whole screen: nothing of the bar shows
+                    looked, under = now, covered()
+                if under:
+                    continue
+                out, frame = (room, state["style"]), bytes(min(v, 255) for v in levels)
+                if frame != sent:
+                    try:
+                        sock.sendto(frame, to)
+                    except OSError:   # the bar is busy or ending: the next frame then
+                        pass
+                    sent = frame
+            if out != last:
+                emit(*out)
+                last = out
+        code = cava.wait()
+        if state["style"] != "off":   # it died by itself: waybar starts the script again
+            raise SystemExit(code)
+        if last[0]:
+            emit("", "silent")
+            last = ("", "silent")
+
+
 def frames(last):
     """cava's frames, drawn, until it ends (style "off" ends it). Returns the last thing shown."""
     heard = 0.0
@@ -592,6 +663,6 @@ if __name__ == "__main__":
     elif len(args) == 2 and args[0] == "set" and args[1] in STYLES:
         set_style(args[1])
     elif not args:
-        main()
+        drawn() if themelib.style() == "modern" else main()
     else:
         sys.exit(__doc__)

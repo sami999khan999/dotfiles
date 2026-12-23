@@ -12,7 +12,7 @@ from collections import deque
 
 sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
 sys.path.insert(0, os.path.expanduser("~/.local/lib/panels"))
-from bartip import card, level, temp_colour
+from bartip import card, chip, level, temp_colour
 import usage
 
 DELAY = 3
@@ -102,7 +102,7 @@ def main():
             blocks += [{"type": "rule"},
                        {"type": "table", "rows": [[n, f"{c:.0f}%"] for n, c in top]}]
         blocks.append({"type": "hints", "text": "Click: what's using it (System)"})
-        print(json.dumps({"text": f"{ICON}{total:3.0f}%", "tooltip": card(blocks),
+        print(json.dumps({"text": chip(ICON, f"{total:.0f}%", 4), "tooltip": card(blocks),
                           "class": "critical" if total >= 90 else level(total)}, ensure_ascii=False), flush=True)
 
 

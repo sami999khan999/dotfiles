@@ -7,12 +7,14 @@
 # one unplugged loses it, and a bar that stops is started again after a second.
 import json, os, signal, subprocess, sys, threading, time
 
-sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
+sys.path[:0] = [os.path.expanduser("~/.local/lib/hypr"), os.path.expanduser("~/.local/lib/theme")]
 from hyprsock import follow, query
+import themelib
 
 CONFIG = os.path.expanduser("~/.config/waybar/config.jsonc")
 STYLE = os.path.expanduser("~/.config/waybar/style.css")
 RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "waybar")
+STYLED = os.path.join(themelib.STYLES, themelib.style(), "waybar.jsonc")   # what the style shows differently (Modern)
 TIPS = os.path.expanduser("~/.config/waybar/bartips/bartips")   # the bar's tooltips (bartips.c), built here
 
 bars = {}   # screen name -> its waybar (Popen)
@@ -21,8 +23,9 @@ lock = threading.Lock()
 
 def start(name):
     conf = os.path.join(RUN, f"{name}.jsonc")
-    with open(conf, "w") as f:   # its own keys win over the included file's
-        json.dump({"include": [CONFIG], "output": name}, f)
+    include = [STYLED, CONFIG] if os.path.exists(STYLED) else [CONFIG]
+    with open(conf, "w") as f:   # its own keys win over the included files', the first file's over the second's
+        json.dump({"include": include, "output": name}, f)
     bars[name] = subprocess.Popen(["waybar", "-c", conf, "-s", STYLE])
 
 

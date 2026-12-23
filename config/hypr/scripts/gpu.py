@@ -11,7 +11,7 @@ and fan, a chip drawn with a gauge for each, and the apps using it. Click: the S
 import glob, json, os, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
-from bartip import card, level, temp_colour
+from bartip import card, chip, level, temp_colour
 
 DELAY = 2
 APPS_EVERY = 10
@@ -45,7 +45,8 @@ def nvidia_apps():
     for line in out.splitlines():
         name, _, mem = line.rpartition(",")
         if name:
-            rows.append((os.path.basename(name.strip()), num(mem) or 0))
+            # Chrome and VS Code report their whole command line: its program, not the last path in its arguments
+            rows.append((os.path.basename(name.strip().split(" --")[0]), num(mem) or 0))
     return sorted(rows, key=lambda r: -r[1])[:4]
 
 
@@ -118,7 +119,7 @@ def main():
         if top:
             blocks += [{"type": "rule"}, {"type": "table", "rows": [[n, f"{m:.0f} MiB"] for n, m in top]}]
         blocks.append({"type": "hints", "text": "Click: GPU and the rest (System)"})
-        print(json.dumps({"text": f"{ICON}{load:3.0f}%", "tooltip": card(blocks), "class": level(load)},
+        print(json.dumps({"text": chip(ICON, f"{load:.0f}%", 4), "tooltip": card(blocks), "class": level(load)},
                          ensure_ascii=False), flush=True)
 
 

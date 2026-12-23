@@ -135,9 +135,9 @@ that file), lazydocker, wiremix, and VS Code (Settings Sync).
 
 The style is a second choice beside the colours: the shapes, font and spacing. **Terminal** is the look described
 in this manual; **Modern**, after T3 Code and DevFlow, is being made. Finished in it: Settings, the Control Center,
-Audio, Network, Connections, Bluetooth, Pairing, Notifications, Power, the theme picker and Overview. The other panels
-have its controls and windows, not a layout of their own yet; the bar, the notification pop-ups, the volume pop-up and
-the launcher still look like Terminal. Any style goes with any colour theme. Switch in Settings → Theme & fonts, in the
+Audio, Network, Connections, Bluetooth, Pairing, Notifications, Power, the theme picker, Overview and the bar with its hover cards. The
+other panels have its controls and windows, not a layout of their own yet; the notification pop-ups, the volume pop-up
+and the launcher still look like Terminal. Any style goes with any colour theme. Switch in Settings → Theme & fonts, in the
 theme picker (`Super + Shift + T`, then `s`) or with `theme style`; panels already open keep theirs until reopened.
 
 ```bash
@@ -146,10 +146,18 @@ theme style modern     # switch (and back: theme style terminal)
 ```
 
 A style is a folder, `config/themes/styles/<id>/`: `style.json` (name, fonts), `gtk.css` (the panels, in place of
-gtkkit's own CSS), `panels/<module>.css` (what one panel needs more), and a file for an app named like its
-generated one (`waybar.css`, `hypr.lua`…), added after that app's colours in `current/`. The choice is
+gtkkit's own CSS), `panels/<module>.css` (what one panel needs more), a file for an app named like its
+generated one (`waybar.css`, `hypr.lua`…), added after that app's colours in `current/`, and `waybar.jsonc` (what the bar's
+config has different). The choice is
 `styles/active`. Terminal has no folder, so with it nothing here changes a byte; a missing or broken style is
 Terminal too.
+
+**The bar in Modern.** One solid strip, 31 px high, with a hairline under it and no dividers; a chip lights up under
+the pointer and when pressed. The icons are Lucide's, as in the panels. A window title that doesn't fit fades out, and
+shares its room with the audio graph; hover it to read it whole. When there isn't room for everything (a small screen
+with a download, the phone and a warning at once) the stats step aside, the frame rate first; one that warns stays. The
+hover cards show the same things as in Terminal; memory is a plain bar and the GPU's values are rings. Settings → Top
+bar → height works from 31 px up.
 
 **Windows in Modern.** A panel is a floating window: drag it by its title bar, resize it at its edges, keep several
 open. `Ctrl + M` (or the − in its title bar) minimizes it into a dock at the bottom of the screen; a click there, or the

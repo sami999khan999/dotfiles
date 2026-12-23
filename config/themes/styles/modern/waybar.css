@@ -1,0 +1,187 @@
+/* Modern: the top bar and its hover cards, after everything in config/waybar/style.css (`theme` puts this at the end
+   of current/waybar.css, in the theme's colours). One quiet surface with a hairline under it and no dividers: space makes
+   the groups. A chip is a rounded box that lights up under the pointer. Icons are Lucide's (ModernBarIcons.ttf, made
+   by .claude/skills/waybar/barfont.py). GTK 3: no CSS variables, so the names are @define-color. */
+@define-color modern   #1a1b26;   /* its being there tells bartips the style (dress.c) */
+@define-color bg       #16161e;
+@define-color card     #1a1b26;
+@define-color selected #292e42;
+@define-color quiet    mix(#737aa2, #a9b1d6, 0.15);
+@define-color bright   #7aa2f7;
+@define-color onaccent #15151d;
+@define-color part2    mix(#6b8fe0, #1a1b26, 0.45);   /* a stacked bar's second and third parts */
+@define-color part3    mix(#6b8fe0, #1a1b26, 0.7);
+@define-color hairline alpha(#c0caf5, 0.08);
+@define-color hover    alpha(#c0caf5, 0.08);
+@define-color pressed  alpha(#c0caf5, 0.14);
+
+* {
+  font-family: 'Modern Bar Icons', 'Adwaita Sans', 'JetBrainsMono Nerd Font Propo';
+  font-size: 13px;
+  font-feature-settings: 'tnum';
+}
+
+window#waybar {
+  background: @bg;
+  border-bottom: 1px solid @hairline;
+  color: @subtext;
+}
+window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
+
+/* ---- chips: 24 px high in a 32 px bar ----------------------------------------------------- */
+#custom-logo, #custom-clock, #custom-wsgroups, #custom-hub, #custom-setups, #custom-sysagent, #custom-keys, #custom-settings,
+#bluetooth, #network, #custom-warp, #pulseaudio, #battery, #temperature, #custom-fps,
+#custom-memory, #custom-storage, #custom-gpu, #custom-cpu, #custom-idle-indicator, #custom-notifications, #custom-load,
+#custom-window, #custom-power, #custom-codesync, #custom-downloads, #custom-mirror, #custom-lsend, #custom-visualizer,
+#custom-agentmux, #mpris.playing, #mpris.paused, #wsbuttons label {
+  min-height: 24px;
+  margin: 4px 1px 3px 1px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  color: @subtext;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+#custom-logo:hover, #custom-clock:hover, #custom-wsgroups:hover, #custom-window:hover, #custom-hub:hover, #custom-fps:hover, #custom-cpu:hover,
+#custom-gpu:hover, #custom-memory:hover, #custom-storage:hover, #temperature:hover, #battery:hover, #mpris:hover,
+#custom-codesync:hover, #custom-downloads:hover, #custom-mirror:hover, #custom-lsend:hover, #custom-agentmux:hover,
+#custom-visualizer:hover, #custom-notifications:hover, #custom-idle-indicator:hover, #wsbuttons label:hover {
+  background: @hover;
+}
+#custom-logo:active, #custom-clock:active, #custom-wsgroups:active, #custom-window:active, #custom-hub:active, #custom-fps:active, #custom-cpu:active,
+#custom-gpu:active, #custom-memory:active, #custom-storage:active, #temperature:active, #battery:active, #mpris:active,
+#custom-codesync:active, #custom-downloads:active, #custom-mirror:active, #custom-lsend:active, #custom-agentmux:active,
+#custom-visualizer:active, #custom-notifications:active, #custom-idle-indicator:active, #wsbuttons label:active {
+  background: @pressed;   /* waybar's chips get :hover and :active from bartips (dress.c) */
+  transition-duration: 40ms;
+}
+#stats, #custom-divider, #custom-clock, #custom-notifications, #custom-power, #custom-wsgroups { border-left: none; }
+#custom-divider { font-size: 1px; }
+
+/* ---- left ----------------------------------------------------------------------------------- */
+#custom-logo {
+  background: transparent;
+  color: @bright;
+  font-size: 15px;
+  padding: 0 9px 0 6px;   /* the logo is the Nerd Font's: drawn a little right of its box */
+  margin-left: 6px;
+  margin-right: 7px;
+}
+#wsbuttons label, #wsbuttons label#custom-ws1, #wsbuttons label#custom-ws2, #wsbuttons label#custom-ws3,
+#wsbuttons label#custom-ws4, #wsbuttons label#custom-ws7, #wsbuttons label#custom-ws8, #wsbuttons label#custom-ws9,
+#wsbuttons label#custom-ws10 { padding: 0 6px; min-width: 16px; }   /* Lucide's all sit in the middle of their box */
+#wsbuttons label:hover { color: @text; }
+#wsbuttons label.empty { color: alpha(@quiet, 0.75); }
+#wsbuttons label.empty:hover { color: @text; }
+#wsbuttons label.active, #wsbuttons label.active:hover { background: @selected; color: @bright; }
+#wsbuttons label.urgent { background: alpha(@alert, 0.15); color: @alert; }
+
+#custom-wsgroups { color: @quiet; padding: 0 6px; margin-left: 9px; margin-right: 0; }
+#custom-wsgroups.empty { padding: 0 6px; }
+#custom-wsgroups.none { color: @quiet; }
+#custom-wsgroups.switcher { color: @bright; background: alpha(@accent, 0.15); }
+#custom-window { color: @text; font-weight: 500; padding: 0 6px; margin-left: 0; }
+
+#custom-visualizer { color: @accent; font-size: 10px; padding: 4px 6px; min-height: 16px; margin-left: 6px; }
+
+/* ---- right ---------------------------------------------------------------------------------- */
+#mpris.playing { color: @bright; }
+#mpris.paused { color: @quiet; }
+#custom-agentmux.working { color: @green; }
+#custom-agentmux.done { color: @amber; }
+#custom-agentmux.needs { color: @alert; background: alpha(@alert, 0.15); }
+#custom-codesync { color: @quiet; }
+#custom-codesync.pending { color: @subtext; }
+#custom-codesync.syncing, #custom-codesync.restoring { color: @bright; }
+#custom-codesync.paused, #custom-codesync.restore { color: @amber; }
+#custom-codesync.error, #custom-codesync.off { color: @alert; }
+#custom-downloads, #custom-mirror, #custom-lsend { color: @bright; }
+#custom-downloads.done { color: @green; }
+#custom-downloads.paused, #custom-mirror.live, #custom-lsend.asking { color: @amber; }
+#custom-downloads.failed { color: @alert; }
+#custom-hub { color: @subtext; padding: 0 7px; }
+
+#stats { margin: 0 4px; }
+#battery, #temperature, #custom-fps, #custom-memory, #custom-storage, #custom-gpu, #custom-cpu {
+  color: @subtext;
+  padding: 0 9px;
+  min-width: 0;
+}
+/* these end in a blank digit, the room for 100 % (bartip.chip): it counts as padding */
+#custom-memory, #custom-storage, #custom-gpu, #custom-cpu { padding: 0 1px 0 9px; }
+#custom-fps.idle { color: @quiet; }
+#battery.warning, #battery.critical, #custom-cpu.critical, #custom-memory.alert, #custom-storage.alert, #custom-gpu.alert,
+#temperature.critical { color: @alert; }
+
+#custom-clock { color: @text; padding: 0 8px; }
+#custom-notifications { color: @subtext; padding: 0 6px; }
+#custom-notifications.unread { color: @bright; }
+#custom-notifications.silenced { color: @quiet; }
+#custom-idle-indicator { padding: 0 6px; }
+#custom-idle-indicator.active { color: @amber; }
+#custom-load { padding: 0 8px 0 6px; }
+#custom-load.busy { color: @alert; background: alpha(@alert, 0.12); }
+#custom-load.busy:hover { color: @alert; background: alpha(@alert, 0.20); }
+#custom-power { color: @subtext; padding: 0 6px; margin-left: 5px; margin-right: 7px; }
+#custom-power:hover { background: alpha(@alert, 0.15); color: @alert; }
+#custom-power:active { background: alpha(@alert, 0.25); }
+
+/* ---- the hover cards: Modern's menus and pop-overs -------------------------------------------- */
+.bartip-card {
+  background: @card;
+  border: 1px solid alpha(#c0caf5, 0.13);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 2px 14px 18px 14px;   /* room for the shadow */
+  box-shadow: 0 6px 14px alpha(black, 0.35);
+}
+.bartip-head { margin-bottom: 4px; }
+.bartip-icon { color: @quiet; font-size: 13px; }
+.bartip-title { font-weight: 600; }
+.bartip-detail, .bartip-kv-what, .bartip-hint, .bartip-sub, .bartip-time { color: @quiet; }
+.bartip-detail, .bartip-hint, .bartip-sub, .bartip-value, .bartip-time, .bartip-away { font-size: 12px; }
+.bartip-kv-value { color: @text; }
+.bartip-key {
+  color: @subtext;
+  background: alpha(#c0caf5, 0.06);
+  border: 1px solid alpha(#c0caf5, 0.10);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.bartip-rule { background: @hairline; margin: 8px 0 6px; }
+.bartip-art { margin: 8px 0; }
+.bartip-meterblock { margin: 5px 0 1px; }
+
+.bartip-heading { color: @quiet; font-size: 12px; font-weight: 500; letter-spacing: 0; margin: 6px 0 3px; }
+.bartip-row { padding: 5px 8px; border-radius: 8px; }
+.bartip-row:hover { background: @hover; }
+.bartip-tile { color: @subtext; background: alpha(#c0caf5, 0.06); border-radius: 8px; font-size: 13px; }
+.bartip-row:hover .bartip-tile { background: alpha(#c0caf5, 0.10); color: @text; }
+.bartip-big { font-weight: 500; }
+
+/* a level is only coloured when it's high */
+.bartip-rich .c-green, .bartip-rich .c-accent { color: @text; }
+.bartip-rich .c-amber { color: @amber; }
+.bartip-rich .c-alert { color: @alert; }
+.bartip-rich .c-muted { color: @quiet; }
+
+.bartip-cover { border: none; }
+.bartip-btn .bartip-tile { background: transparent; color: @subtext; }
+.bartip-btn.main .bartip-tile { background: @accent; color: @onaccent; border-radius: 99px; }
+.bartip-btn:hover .bartip-tile { background: alpha(#c0caf5, 0.10); color: @text; }
+.bartip-btn.main:hover .bartip-tile { background: mix(@accent, white, 0.16); color: @onaccent; }
+.bartip-btn.off .bartip-tile { background: transparent; color: alpha(@quiet, 0.4); }
+
+.bartip-away { color: @bright; }
+.bartip-cal { margin-top: 6px; }
+.bartip-cal label { min-width: 30px; min-height: 28px; border-radius: 99px; }
+.bartip-cal .cal-dow, .bartip-cal .cal-wk { color: @quiet; font-size: 12px; }
+.bartip-cal .cal-wk { color: alpha(@quiet, 0.7); min-width: 26px; }
+.bartip-cal .weekend { color: @quiet; }
+.bartip-cal .out { color: alpha(@quiet, 0.45); }
+.bartip-cal .today { color: @onaccent; font-weight: 600; }
+
+tooltip { background: @card; border: 1px solid alpha(#c0caf5, 0.13); border-radius: 6px; }

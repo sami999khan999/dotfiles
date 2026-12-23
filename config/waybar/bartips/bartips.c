@@ -23,17 +23,22 @@
  * The player (#mpris) has its own card: cover, title, a seek bar and buttons (media.c).
  * A tooltip that is JSON ({"bartip": 1, "blocks": […]}) is a rich card: meters, a memory stick, a GPU
  * die, tables (cards.c; the scripts storage.py, memory.py, gpu.py make them).
- * Colours and sizes are in style.css (.bartip-*), so the colour themes reach it too.
+ * Colours and sizes are in style.css (.bartip-*), so the colour themes reach it too. What the Modern style draws
+ * differently (round shapes, fading text, the audio graph) is dress.c.
  *
  * Built by scripts/waybars.py before it starts the bars, whenever this file is newer than the .so
  * (gcc, gtk3, gtk-layer-shell, json-glib). Nothing runs while the pointer is off the bar: no timers but the
  * show / hide delays.
  */
+#include <glib-unix.h>
 #include <gtk/gtk.h>
 #include <gtk-layer-shell/gtk-layer-shell.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 const size_t wbcffi_version = 2;
 
@@ -205,6 +210,8 @@ static gboolean on_bar(GtkWidget *w) {
     return top != popup && GTK_IS_WINDOW(top) && gtk_layer_is_layer_window(GTK_WINDOW(top));
 }
 
+#include "dress.c"   /* the Modern style */
+
 /* ---- the card's content ------------------------------------------------------------------------- */
 
 static void add_class(GtkWidget *w, const char *cls) {
@@ -227,13 +234,18 @@ static GtkWidget *text(const char *markup, const char *cls) {
         gtk_label_set_text(GTK_LABEL(l), markup);
     gtk_label_set_xalign(GTK_LABEL(l), 0);
     gtk_label_set_ellipsize(GTK_LABEL(l), PANGO_ELLIPSIZE_END);   /* a long window or song title */
+    add_class(l, cls);
+    fades(l);
+    if (modern()) {   /* a font whose letters aren't all as wide: the text's own width, up to this */
+        gtk_label_set_max_width_chars(GTK_LABEL(l), 60);
+        return l;
+    }
     int widest = 0;   /* its longest line, so the card sizes to the text, not to a label's minimum */
     gchar **lines = g_strsplit(gtk_label_get_text(GTK_LABEL(l)), "\n", -1);
     for (gchar **ln = lines; *ln; ln++) widest = MAX(widest, (int)g_utf8_strlen(*ln, -1));
     g_strfreev(lines);
     gtk_label_set_width_chars(GTK_LABEL(l), MIN(widest, 60));
     gtk_label_set_max_width_chars(GTK_LABEL(l), 60);
-    add_class(l, cls);
     return l;
 }
 
@@ -397,6 +409,13 @@ static void build_tooltip(const char *markup, const char *icon) {
             grid = NULL;
         } else if (first) {
             GtkWidget *head = title_widget(line, icon);
+            if (modern() && !ln[1]) {   /* a title alone is there to be read whole (the window's, cut on the bar) */
+                GtkWidget *t = find_label(head);
+                gtk_label_set_ellipsize(GTK_LABEL(t), PANGO_ELLIPSIZE_NONE);
+                gtk_label_set_line_wrap(GTK_LABEL(t), TRUE);
+                gtk_label_set_line_wrap_mode(GTK_LABEL(t), PANGO_WRAP_WORD_CHAR);
+                gtk_label_set_max_width_chars(GTK_LABEL(t), 46);
+            }
             add_class(head, "bartip-head");
             gtk_box_pack_start(GTK_BOX(card), head, FALSE, FALSE, 0);
         } else if (g_regex_match(hint_re, line, 0, NULL)) {
@@ -405,11 +424,12 @@ static void build_tooltip(const char *markup, const char *icon) {
             g_free(p);
         } else if (g_regex_match(kv_re, line, 0, &mi)) {     /* "60 fps  <dim>while something moved</dim>" */
             gchar *value = g_match_info_fetch(mi, 1), *what = g_match_info_fetch(mi, 2);
-            gchar *pv = plain(value), *pw = plain(what);
+            gchar *pv = plain(value), *named = plain(what), *pw = worded(named);
+            g_free(named);
             if (!grid) {
                 grid = gtk_grid_new();
                 gtk_grid_set_column_spacing(GTK_GRID(grid), 24);
-                gtk_grid_set_row_spacing(GTK_GRID(grid), 2);
+                gtk_grid_set_row_spacing(GTK_GRID(grid), modern() ? 5 : 2);
                 add_class(grid, "bartip-kv");
                 gtk_box_pack_start(GTK_BOX(card), grid, FALSE, FALSE, 0);
                 grid_rows = 0;
@@ -509,25 +529,27 @@ static gboolean slider_held;
 static gboolean slider_draw(GtkWidget *w, cairo_t *cr, gpointer d) {
     Slide *sl = d;
     int W = gtk_widget_get_allocated_width(w), H = gtk_widget_get_allocated_height(w);
-    int x0 = KNOB / 2, span = MAX(1, W - KNOB);   /* the knob stays inside at both ends */
     double mid = H / 2.0, f = CLAMP(sl->value, 0, 1);
+    int x0 = modern() ? 0 : KNOB / 2, span = MAX(1, W - 2 * x0);   /* the knob stays inside at both ends */
+    double knob = CLAMP(x0 + f * span, KNOB / 2.0, W - KNOB / 2.0) - KNOB / 2.0;
     gboolean active = sl->can && (sl->hover || sl->held);
     set_colour(cr, w, active ? "line" : "overlay", 1);
-    cairo_rectangle(cr, x0, mid - 2, span, 4);
+    shape(cr, x0, mid - 2, span, 4, 99);
     cairo_fill(cr);
     set_colour(cr, w, "accent", 1);
-    cairo_rectangle(cr, x0, mid - 2, f * span, 4);
+    shape(cr, x0, mid - 2, f * span, 4, 99);
     cairo_fill(cr);
     if (active) {
         set_colour(cr, w, "text", 1);
-        cairo_rectangle(cr, x0 + f * span - KNOB / 2.0, mid - KNOB / 2.0, KNOB, KNOB);
+        shape(cr, knob, mid - KNOB / 2.0, KNOB, KNOB, 99);
         cairo_fill(cr);
     }
     return TRUE;
 }
 
 static void slider_to(GtkWidget *w, Slide *sl, double x, gboolean done) {
-    sl->value = CLAMP((x - KNOB / 2.0) / MAX(1, gtk_widget_get_allocated_width(w) - KNOB), 0, 1);
+    double in = modern() ? 0 : KNOB / 2.0;   /* where its line starts, as drawn */
+    sl->value = CLAMP((x - in) / MAX(1, gtk_widget_get_allocated_width(w) - 2 * in), 0, 1);
     gtk_widget_queue_draw(w);
     sl->fn(w, sl->value, done);
 }
@@ -766,9 +788,9 @@ static void build_hub(void) {
         g_ptr_array_add(status ? state : open, row);
     }
     add_class(card, "bartip-hub");
-    if (open->len) add_heading("OPEN");
+    if (open->len) add_heading(modern() ? "Open" : "OPEN");
     for (guint i = 0; i < open->len; i++) gtk_box_pack_start(GTK_BOX(card), open->pdata[i], FALSE, FALSE, 0);
-    if (state->len) add_heading("STATUS");
+    if (state->len) add_heading(modern() ? "Status" : "STATUS");
     for (guint i = 0; i < state->len; i++) gtk_box_pack_start(GTK_BOX(card), state->pdata[i], FALSE, FALSE, 0);
     g_ptr_array_free(open, TRUE);
     g_ptr_array_free(state, TRUE);
@@ -796,6 +818,7 @@ static gboolean adopt(gpointer root) {
     static int tries;
     GtkWidget *top = gtk_widget_get_toplevel(root);
     GtkWidget *hub = gtk_widget_is_toplevel(top) ? find_named(top, "custom-hub") : NULL;
+    if (hub) dress(top);
     if (!hub) return ++tries < 50 ? G_SOURCE_CONTINUE : G_SOURCE_REMOVE;   /* 5 s; no hub: nothing to do */
     while (hub && !GTK_IS_EVENT_BOX(hub)) hub = gtk_widget_get_parent(hub);
     GtkWidget *group = hub ? gtk_widget_get_parent(hub) : NULL;
@@ -978,6 +1001,7 @@ static gboolean on_enter(GSignalInvocationHint *h, guint n, const GValue *v, gpo
         return TRUE;
     }
     if (!on_bar(w)) return TRUE;
+    chip_state(w, GTK_STATE_FLAG_PRELIGHT, TRUE);
     stop_tooltips(gtk_widget_get_toplevel(w));   /* cheap, and catches tray icons added since */
     int is = named(w, "custom-clock", TRUE) ? CLOCK : named(w, "custom-hub", TRUE) ? HUB
            : named(w, "mpris", TRUE) ? MEDIA : TIP;
@@ -1013,6 +1037,7 @@ static gboolean on_leave(GSignalInvocationHint *h, guint n, const GValue *v, gpo
         return TRUE;
     }
     if (!on_bar(w)) return TRUE;
+    chip_state(w, GTK_STATE_FLAG_PRELIGHT | GTK_STATE_FLAG_ACTIVE, FALSE);
     if (w == anchor || w == gtk_widget_get_toplevel(w)) {
         if (show_timer) { g_source_remove(show_timer); show_timer = 0; }
         if (!hide_timer) hide_timer = g_timeout_add(HIDE_DELAY, hide_due, NULL);
@@ -1025,6 +1050,7 @@ static gboolean on_leave(GSignalInvocationHint *h, guint n, const GValue *v, gpo
    closes the menu */
 static gboolean on_press(GSignalInvocationHint *h, guint n, const GValue *v, gpointer d) {
     GtkWidget *w = g_value_get_object(&v[0]);
+    if (on_bar(w)) chip_state(w, GTK_STATE_FLAG_ACTIVE, TRUE);
     if (!on_bar(w) || !anchor) return TRUE;
     if (w == anchor && kind == HUB && !(popup && gtk_widget_get_visible(popup))) {
         clicked = FALSE;
@@ -1033,6 +1059,12 @@ static gboolean on_press(GSignalInvocationHint *h, guint n, const GValue *v, gpo
     }
     clicked = TRUE;
     hide_card();
+    return TRUE;
+}
+
+static gboolean on_release(GSignalInvocationHint *h, guint n, const GValue *v, gpointer d) {
+    GtkWidget *w = g_value_get_object(&v[0]);
+    if (on_bar(w)) chip_state(w, GTK_STATE_FLAG_ACTIVE, FALSE);
     return TRUE;
 }
 
@@ -1087,9 +1119,11 @@ void *wbcffi_init(const wbcffi_init_info *info, const void *config, size_t n) {
         space_re = g_regex_new("\\s{2,}", 0, 0, NULL);
         pct_re = g_regex_new("^(\\d+)%$", 0, 0, NULL);
         keys_re = g_regex_new("^((Super|Ctrl|Alt|Shift) \\+ )+\\S+$", 0, 0, NULL);
+        if (modern()) graph_listen();
         hook("enter-notify-event", on_enter);
         hook("leave-notify-event", on_leave);
         hook("button-press-event", on_press);
+        hook("button-release-event", on_release);
         hook("scroll-event", on_scroll);
     }
     if (info) g_timeout_add(100, adopt, info->get_root_widget(info->obj));

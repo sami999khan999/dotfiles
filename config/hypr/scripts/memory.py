@@ -11,7 +11,7 @@ import json, os, re, sys, time
 
 sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
 sys.path.insert(0, os.path.expanduser("~/.local/lib/panels"))
-from bartip import card, gib, level
+from bartip import card, chip, gib, level
 import usage
 
 DELAY = 5
@@ -90,7 +90,7 @@ def main():
         blocks.append({"type": "rule"})
         blocks.append({"type": "table", "rows": [[name, gib(rss)] for name, rss in top]})
         blocks.append({"type": "hints", "text": "Click: what's using it (System)"})
-        print(json.dumps({"text": f"{ICON}{in_use:3.0f}%", "tooltip": card(blocks),
+        print(json.dumps({"text": chip(ICON, f"{in_use:.0f}%", 4), "tooltip": card(blocks),
                           "class": level(in_use, 75, 90)}, ensure_ascii=False), flush=True)
         time.sleep(DELAY)
 

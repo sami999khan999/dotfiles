@@ -269,6 +269,17 @@ static GtkWidget *media_cover(void) {
     int w = gdk_pixbuf_get_width(pb), h = gdk_pixbuf_get_height(pb), side = MIN(w, h);
     GdkPixbuf *sq = gdk_pixbuf_new_subpixbuf(pb, (w - side) / 2, (h - side) / 2, side, side);
     GdkPixbuf *small = gdk_pixbuf_scale_simple(sq, COVER, COVER, GDK_INTERP_BILINEAR);
+    if (modern()) {   /* round corners: the picture as a pattern in a round shape */
+        cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, COVER, COVER);
+        cairo_t *cr = cairo_create(s);
+        gdk_cairo_set_source_pixbuf(cr, small, 0, 0);
+        shape(cr, 0, 0, COVER, COVER, 8);
+        cairo_fill(cr);
+        cairo_destroy(cr);
+        g_object_unref(small);
+        small = gdk_pixbuf_get_from_surface(s, 0, 0, COVER, COVER);
+        cairo_surface_destroy(s);
+    }
     GtkWidget *img = gtk_image_new_from_pixbuf(small);
     g_object_unref(small); g_object_unref(sq); g_object_unref(pb);
     add_class(img, "bartip-cover");

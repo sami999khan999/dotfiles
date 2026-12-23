@@ -10,6 +10,8 @@ While nothing plays (the audio graph's silent) the title may be long: visualizer
 waybar-wintitle.long and sends SIGUSR1 to the pids in $XDG_RUNTIME_DIR/waybar-wintitle/ (one copy per bar),
 and the whole title goes out. The module has max-length (config.jsonc), so GTK cuts it ("…") to the room
 left of the right section rather than push it: the power button can't move, whatever the right side does.
+In Modern the title is always whole: GTK gives it and the audio graph their share of the room, and bartips
+fades it out where it's cut.
 """
 import json, os, re, signal, sys
 
@@ -30,8 +32,11 @@ POPUPS = ("TUI.float", "panels.")   # popup panels (and the backdrop behind one)
 shown = ""   # the address of the window whose title shows ("" on an empty workspace)
 
 
-sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
+sys.path[:0] = [os.path.expanduser("~/.local/lib/hypr"), os.path.expanduser("~/.local/lib/theme")]
 from hyprsock import follow, query as hypr   # the socket, not a hyprctl process per question
+import themelib
+
+MODERN = themelib.style() == "modern"
 
 
 def focused():
@@ -47,7 +52,9 @@ def focused():
 
 
 def long_allowed():
-    """Whether the title may be long: nothing plays (visualizer.py)."""
+    """Whether the title may be long: nothing plays (visualizer.py); in Modern always."""
+    if MODERN:
+        return True
     try:
         return open(LONG_FILE).read().strip() == "1"
     except OSError:
