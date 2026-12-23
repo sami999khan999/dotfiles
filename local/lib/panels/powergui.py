@@ -4,7 +4,8 @@
 # A tile's letter (L S O R P), ←→ and Enter, or a click; Log out, Restart and Shutdown ask once
 # (the tile turns red: the same key, Enter or a click again within 3 s does it).
 # Before Suspend, Log out, Restart or Shutdown, work only this PC has (uncommitted changes, commits not
-# pushed) in a project in ~/code turns the popup into a warning: each project and what it has, Commit…
+# pushed) in a project in ~/code, in a worktree of one, or on a side branch of ~/dotfiles (dotsync pushes only
+# the branch it's on) turns the popup into a warning: each project and what it has, Commit…
 # (commitgui.py), and the same key or "… anyway" to go regardless. What's shared with the other PCs (the
 # dotfiles, the project list, token usage: endsync.py) is pushed without asking: Suspend here, the
 # others in the session-end panel.
@@ -61,14 +62,67 @@ def unsaved_in(path):
     return out
 
 
+DOTFILES = os.path.expanduser("~/dotfiles")
+
+
+def worktrees(path):
+    """{folder: branch ("" if detached)} of the repo's other worktrees (git worktree add), not its own
+    folder, nor one whose folder is gone."""
+    ok, out = pj.git(path, "worktree", "list", "--porcelain", timeout=5)
+    found = {}
+    for block in out.split("\n\n") if ok else []:
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        folder = fields.get("worktree", "")
+        if folder and os.path.isdir(folder) and os.path.realpath(folder) != os.path.realpath(path):
+            found[folder] = fields.get("branch", "").removeprefix("refs/heads/")
+    return found
+
+
+def in_worktrees(path):
+    """[(folder, phrases)] of the repo's other worktrees with uncommitted changes (their commits are the
+    repo's own: unsaved_in counts those)."""
+    out = []
+    for folder in worktrees(path):
+        ok, st = pj.git(folder, "status", "--porcelain", timeout=10)
+        if ok and st:
+            n = len(st.splitlines())
+            out.append((folder, [f"{n} uncommitted change{'s' * (n != 1)}"]))
+    return out
+
+
+def in_dotfiles():
+    """[(folder, phrases)] for ~/dotfiles. Its own branch is dotsync's (it commits and pushes it as the session
+    ends), not the others: commits on another branch no remote has (shown on its worktree if it has one), and
+    uncommitted changes in its other worktrees."""
+    if not pj.is_repo(DOTFILES):
+        return []
+    found = dict(in_worktrees(DOTFILES))
+    _, current = pj.git(DOTFILES, "branch", "--show-current", timeout=5)
+    ok, refs = pj.git(DOTFILES, "for-each-ref", "--format=%(refname:short)", "refs/heads", timeout=5)
+    where = {b: f for f, b in worktrees(DOTFILES).items() if b}
+    for b in refs.splitlines() if ok else []:
+        if b == current:
+            continue
+        ok, n = pj.git(DOTFILES, "rev-list", "--count", b, "--not", "--remotes", current or "HEAD", timeout=10)
+        if ok and n not in ("", "0"):
+            folder = where.get(b, DOTFILES)
+            phrase = f"{n} commit{'s' * (n != '1')} not pushed" + ("" if folder in where.values() else f" ({b})")
+            found[folder] = found.get(folder, []) + [phrase]
+    return list(found.items())
+
+
 def unsaved():
-    """[(project path under ~/code, phrases)] of every project in the list that's here with work only
-    this PC has."""
+    """[(path relative to ~/code, phrases)] of every project in the list that's here with work only
+    this PC has, their worktrees, and ~/dotfiles' side branches (relative: Commit… takes it so)."""
     data = pj.load()
-    rels = sorted(e["path"] for e in data["projects"] + data["local_only"] if pj.is_repo(f"{pj.ROOT}/{e['path']}"))
+    paths = sorted(f"{pj.ROOT}/{e['path']}" for e in data["projects"] + data["local_only"]
+                   if pj.is_repo(f"{pj.ROOT}/{e['path']}"))
     with ThreadPoolExecutor(8) as pool:
-        found = list(pool.map(lambda rel: unsaved_in(f"{pj.ROOT}/{rel}"), rels))
-    return [(rel, what) for rel, what in zip(rels, found) if what]
+        found = [(p, what) for p, what in zip(paths, pool.map(unsaved_in, paths)) if what]
+        for more in pool.map(in_worktrees, paths):
+            found += more
+    found += in_dotfiles()
+    return [(os.path.relpath(p, pj.ROOT), what) for p, what in found]
 
 
 def uptime():
@@ -160,7 +214,7 @@ class Power(View):
             act = button("Commit…", lambda r=rel: self.commit(r), "flat")
             detail = label(" · ".join(what), "amber", ellipsize=True)
             detail.set_hexpand(True)
-            rows.append(box(False, 10, label(rel, "sub"), detail, act, classes=("unsaved-row",)))
+            rows.append(box(False, 10, label(rel.removeprefix("../"), "sub"), detail, act, classes=("unsaved-row",)))
         n = len(self.unsaved)
         self.warning.append(rule_heading("Not committed", f"{n} repo{'s' * (n != 1)}"))
         self.warning.append(scrolled(rows))
