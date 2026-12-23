@@ -10,7 +10,7 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (GLib, Gtk, View, box, button, dropdown, icon, label, rule_heading, run, scrolled, setting_row,
                     slider, spin, switch, themelib, wrap_box)
-from uikit import actions, busy, confirm
+from uikit import actions, busy, confirm, field, password, readonly, search, segments, text_area
 
 LONG = "A very long name that never fits its row, such as a_download_with_no_spaces_in_it-2026-12-23-final.tar.zst"
 CSS = """
@@ -159,11 +159,41 @@ class Gallery(View):
                      actions(button("Cancel", nothing, "flat"), button("Save as…", nothing), button("Save", nothing, "primary"))))
 
     def fields(self):
-        search = Gtk.SearchEntry(placeholder_text="Search")
-        return (row(Gtk.Entry(placeholder_text="Name"), Gtk.Entry(text="Typed text"), search,
-                    disabled(Gtk.Entry(text="Disabled")), spin(0, 100, 1, 12, nothing),
-                    dropdown([(str(i), f"Option {i}") for i in range(12)], "2", nothing),
-                    Gtk.CheckButton(label="Checked", active=True), Gtk.CheckButton(label="Not checked")),)
+        def wide(w, px=340):
+            w.set_size_request(px, -1)
+            return w
+
+        def checked(f, ok, text):   # as a form does: when the user leaves the field
+            leave = Gtk.EventControllerFocus()
+            leave.connect("leave", lambda *_: f.error(None if ok(f.control.get_text()) else text))
+            f.control.add_controller(leave)
+            return f
+        port = checked(field("Port", wide(Gtk.Entry(text="80a")), "From 1 to 65535."),
+                       lambda t: t.isdigit() and 1 <= int(t) <= 65535, "Use a number from 1 to 65535.")
+        port.error("Use a number from 1 to 65535.")
+        some = Gtk.CheckButton(label="Some of them", inconsistent=True)
+        few = [(str(i), f"Option {i}") for i in range(5)]
+        zones = [(z, z) for z in ("Africa/Cairo", "America/New_York", "Asia/Dhaka", "Asia/Tokyo", "Australia/Sydney",
+                                  "Europe/Berlin", "Europe/London", "Europe/Paris", "Pacific/Auckland", LONG)]
+        return (example("Text", "The name above, help below. Most fields are required, so the optional ones say so.",
+                        field("Name", wide(Gtk.Entry(placeholder_text="my-project")), "Also the folder's name."),
+                        field("Description", wide(Gtk.Entry()), "Shown in the project list.", optional=True)),
+                example("Something is wrong", "Says how to fix it, in the help's place. It goes as soon as the text changes.", port),
+                example("Search and password", "Search has a clear button, and Escape clears it. The eye shows the password.",
+                        wide(search("Search projects")), wide(password("Password"))),
+                example("Long text", "Grows with the text up to eight lines, then scrolls.",
+                        wide(text_area(placeholder="What changed, and why"), 690)),
+                example("Can't be changed", "Off for now, or read-only: that one can still be selected and copied.",
+                        wide(disabled(Gtk.Entry(text="Not available"))), wide(readonly("192.168.1.20:8080"))),
+                example("Number", "Minus and plus repeat while held.", spin(0, 100, 1, 12, nothing), disabled(spin(0, 100, 1, 12, nothing))),
+                example("One of a few", "2 to 5 short choices, all in view.",
+                        segments([("day", "Day"), ("week", "Week"), ("month", "Month")], "week", nothing)),
+                example("One of many", "A dropdown. With more than 7 choices, give it a search box.",
+                        dropdown(few, "2", nothing), wide(dropdown(zones, "Asia/Dhaka", nothing, search=True), 260),
+                        disabled(dropdown(few, "0", nothing))),
+                example("Checkboxes", "Several from a short list, saved with a form. What works at once is a switch.",
+                        Gtk.CheckButton(label="Checked", active=True), Gtk.CheckButton(label="Not checked"), some,
+                        disabled(Gtk.CheckButton(label="Off for now"))))
 
     def settings(self):
         return (card(setting_row("Blur", "Behind see-through windows", switch(True, nothing)),

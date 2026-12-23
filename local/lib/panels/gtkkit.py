@@ -155,11 +155,27 @@ dropdown arrow, spinbutton button { color: #565f89; }
    (black, on a desktop that isn't set to dark) */
 popover { font-family: "JetBrainsMono Nerd Font"; font-size: 10pt; }
 dropdown popover listview, dropdown popover listview > row { background: transparent; color: #c0caf5; }
+dropdown popover .dropdown-searchbar { border-color: alpha(#3b4261, .7); }
 dropdown popover listview > row { padding: 4px 10px; }
 dropdown popover listview > row:selected { background: #292e42; }
 spinbutton > text { padding: 4px 8px; min-width: 40px; }
 spinbutton button { background: transparent; border: none; border-left: 1px solid alpha(#3b4261, .7); border-radius: 0; padding: 2px 8px; }
 spinbutton button:hover { background: alpha(#c0caf5, .08); color: #c0caf5; }
+/* uikit's fields */
+entry.readonly { background: transparent; border-style: dashed; color: #a9b1d6; }
+.area { background: #16161e; border: 1px solid alpha(#3b4261, .7); }
+.area:focus-within { border-color: #6b8fe0; }
+.area-hint { color: #565f89; opacity: .5; }   /* as GTK's own placeholders */
+.area textview, .area textview > text { background: transparent; color: #c0caf5; caret-color: #6b8fe0; }
+.area textview selection { background: alpha(#6b8fe0, .35); color: #c0caf5; }
+entry.invalid, spinbutton.invalid, .area.invalid, dropdown.invalid > button { border-color: #f7768e; }
+.setting-sub.red { color: #f7768e; }
+.segments { border: 1px solid alpha(#3b4261, .7); }
+.segments button { background: transparent; color: #565f89; }
+.segments button:hover { color: #c0caf5; }
+.segments button:checked { background: #292e42; color: #c0caf5; }
+checkbutton check:indeterminate { background: #6b8fe0; border-color: #6b8fe0; color: #16161e;
+                                  -gtk-icon-source: -gtk-icontheme("list-remove-symbolic"); }
 scale trough { background: #292e42; border: none; min-height: 4px; padding: 0; }
 scale highlight { background: #6b8fe0; border: none; min-height: 4px; margin: 0; }
 scale slider { background: #c0caf5; border: none; min-width: 12px; min-height: 12px; margin: -5px; box-shadow: none; }

@@ -4,7 +4,12 @@
 #   busy(button, True)            working: the button keeps its width, shows a spinner, takes no clicks
 #   confirm(text, ask, fn, …)     a button that asks once: press, then press again within 3 s
 #   actions(cancel, …, save)      the buttons under a form or a dialog, on the right, the main one last
-from gtkkit import GLib, Gtk, box, button
+#   field(title, control, …)      a control with its name above, help or an error below: f.error("…"), f.error(None)
+#   search(placeholder, …)        Escape clears it, and leaves it when it's empty
+#   password(…), readonly(text)   a hidden text with its eye; a value to select and copy, not to change
+#   text_area(…)                  several lines; .text() and .set_text()
+#   segments(options, …)          one of 2 to 5, all in view (more: gtkkit's dropdown)
+from gtkkit import GLib, Gtk, box, button, label
 
 BUSY_AFTER = 500   # ms: anything quicker shows no spinner (it would only flash)
 
@@ -75,4 +80,92 @@ def confirm(text, ask, fn, *classes, icon=None, seconds=3):
 def actions(*buttons):
     row = box(False, 8, *buttons, classes=("actions",))
     row.set_halign(Gtk.Align.END)
+    return row
+
+
+def field(title, control, help=None, optional=False):
+    """The error takes the help's place, so a form moves only when there was no help. It goes as soon as the
+    text changes: check again when the user leaves the field or saves, not on every key."""
+    name = box(False, 6, label(title, "field-title"))
+    if optional:
+        name.append(label("optional", "setting-sub"))
+    note = label(help or "", "setting-sub", wrap=True)
+    note.set_visible(bool(help))
+    f = box(True, 6, name, control, note, classes=("field",))
+    control.update_property([Gtk.AccessibleProperty.LABEL], [title])
+
+    def error(text):
+        for w, cls in ((control, "invalid"), (note, "red")):
+            (w.add_css_class if text else w.remove_css_class)(cls)
+        note.set_label(text or help or "")
+        note.set_visible(bool(text or help))
+        control.update_state([Gtk.AccessibleState.INVALID],
+                             [int(Gtk.AccessibleInvalidState.TRUE if text else Gtk.AccessibleInvalidState.FALSE)])
+    f.error = error
+    f.control = control
+    changed = control.buffer if isinstance(control, TextArea) else control
+    if isinstance(control, (Gtk.Editable, TextArea)):
+        changed.connect("changed", lambda *_: control.has_css_class("invalid") and error(None))
+    return f
+
+
+def search(placeholder="Search", on_change=None, leave=None):
+    """on_change(text) once typing pauses. Escape clears; on an empty one it calls `leave` (back to the list)."""
+    e = Gtk.SearchEntry(placeholder_text=placeholder)
+    if on_change:
+        e.connect("search-changed", lambda w: on_change(w.get_text()))
+    e.connect("stop-search", lambda w: w.set_text("") if w.get_text() else leave and leave())
+    return e
+
+
+def password(placeholder=""):
+    return Gtk.PasswordEntry(placeholder_text=placeholder, show_peek_icon=True)
+
+
+def readonly(text):
+    return Gtk.Entry(text=text, editable=False, css_classes=["readonly"])
+
+
+class TextArea(Gtk.Overlay):
+    """Grows from `lines` to `most` lines with its text, then scrolls. Tab goes on to the next control."""
+
+    def __init__(self, text="", placeholder="", lines=3, most=8):
+        super().__init__(css_classes=["area"])
+        self.view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False,
+                                 left_margin=11, right_margin=11, top_margin=7, bottom_margin=7)
+        self.buffer = self.view.get_buffer()
+        line = self.view.create_pango_layout("Ag").get_pixel_size()[1]
+        self.set_child(Gtk.ScrolledWindow(child=self.view, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
+                                          min_content_height=line * lines + 14, max_content_height=line * most + 14))
+        hint = label(placeholder, "area-hint")
+        hint.set_can_target(False)
+        hint.set_valign(Gtk.Align.START)
+        hint.set_margin_start(11)
+        hint.set_margin_top(7)
+        self.add_overlay(hint)
+        self.buffer.connect("changed", lambda b: hint.set_visible(b.get_char_count() == 0))
+        self.set_text(text)
+
+    def text(self):
+        return self.buffer.get_text(*self.buffer.get_bounds(), False)
+
+    def set_text(self, text):
+        self.buffer.set_text(text)
+
+
+def text_area(text="", placeholder="", lines=3, most=8):
+    return TextArea(text, placeholder, lines, most)
+
+
+def segments(options, current, on_change):
+    """options: [(value, text)]. Left / Right move between them, as in any group of choices."""
+    row = box(False, 0, classes=("segments",))
+    row.set_halign(Gtk.Align.START)
+    row.set_valign(Gtk.Align.CENTER)
+    first = None
+    for value, text in options:
+        b = Gtk.ToggleButton(label=text, active=value == current, group=first)
+        first = first or b
+        b.connect("toggled", lambda w, v=value: w.get_active() and on_change(v))
+        row.append(b)
     return row

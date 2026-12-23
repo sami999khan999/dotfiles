@@ -41,6 +41,8 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    - look in the gallery first (`uipreview`): a component made there is used, not made again; a new one goes in
      `uikit.py` with its own page in `gallerygui.py`;
    - an icon → `icon(glyph)`, never a glyph inside a text: only then can a style draw its own;
+   - a form's fields → `uikit.field(title, control, help)`, its `error()` for what's wrong; `uikit.search`, `password`,
+     `readonly`, `text_area`; one of 2 to 5 → `uikit.segments`, of more → `dropdown` (`search=True` over 7);
    - asks once before destroying → `uikit.confirm`; work that takes time → `uikit.busy`;
    - buttons → `button(text, fn, classes)`; `fn` is called with **no arguments** (`lambda: self.x()`,
      `lambda i=i: self.remove(i)`, never `lambda _b: …`):
