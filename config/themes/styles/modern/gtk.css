@@ -52,6 +52,14 @@ window.panel.windowed { background: var(--raised); backdrop-filter: none; }
 window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); }
 .win-tools button { color: var(--quiet); }
 .win-card { background: var(--bg); border: 1px solid var(--hairline); border-radius: 10px; margin: 0 6px 6px 6px; padding-top: 8px; }
+/* a workspace app (uiframe.split): its list is on the frame, the page on the card */
+.split-side.side, .split-side.split-side { border: none; padding: 0; }
+.split-stage { margin-left: 2px; padding: 0; }
+.split-side .chips { padding: 2px; }
+.split-side .chips button.chip { padding: 0 6px; font-size: 13px; }
+.split-side dropdown > button { min-height: 28px; font-size: 13px; }
+.ws-pic { background: var(--field); border-radius: var(--r); min-width: 32px; min-height: 32px; }
+.ws-pic > .icon { color: var(--text-2); margin: 0 7px; }
 .windowed .foot { border-top: none; padding: 2px 16px 8px 16px; }
 
 .head { padding: 14px 20px 6px 20px; }
@@ -193,7 +201,7 @@ paned > separator:hover { background: alpha(var(--accent), .6); }
 
 menubutton arrow { -gtk-icon-source: none; min-width: 0; min-height: 0; margin: 0; }
 .tabs { border-bottom: 1px solid var(--hairline); padding: 0 14px; }
-.tab { background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--quiet);
+.tab { background: transparent; box-shadow: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--quiet);
        padding: 6px 10px; }
 .tab:hover { background: transparent; color: var(--text-2); }
 .tab.on { color: var(--text); border-bottom-color: var(--accent); }

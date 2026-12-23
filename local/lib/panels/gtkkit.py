@@ -445,6 +445,11 @@ def button(text, on_click, *classes, tooltip=None, icon=None):
 _glyph = icon   # button()'s own icon= hides the name
 
 
+def styled(value):
+    """value in a style of its own, None in Terminal: what only a style's button has (its icon=)."""
+    return value if themelib.style() != themelib.TERMINAL else None
+
+
 def box(vertical=False, spacing=0, *children, classes=()):
     b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL,
                 spacing=spacing)

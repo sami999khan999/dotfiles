@@ -34,6 +34,15 @@ def rounded(builder, x, y, w, h, r, square_foot=False):
     builder.add_rounded_rect(shape)
 
 
+def split(side, stage):
+    """A workspace app in a style: its list on the window's frame, the page on a card beside it (its view says
+    framed = False: the window adds no card of its own)."""
+    side.add_css_class("split-side")
+    stage.add_css_class("win-card")
+    stage.add_css_class("split-stage")
+    return box(False, 0, side, stage)
+
+
 def nav_list():
     """A sidebar's list. A row's widget may be anything; nav_row() makes the usual ones."""
     return Gtk.ListBox(css_classes=["nav"], selection_mode=Gtk.SelectionMode.SINGLE)

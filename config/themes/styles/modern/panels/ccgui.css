@@ -19,8 +19,6 @@
 .ws-hub > flowboxchild:selected { background: transparent; box-shadow: inset 0 0 0 1px var(--hairline); }
 .ws-hub > flowboxchild:selected:hover { background: var(--hover); }
 .ws-hub > flowboxchild.here { background: alpha(var(--accent), .13); }
-.ws-pic { background: var(--field); border-radius: var(--r); min-width: 32px; min-height: 32px; }
-.ws-pic > .icon { color: var(--text-2); margin: 0 7px; }
 .here .ws-pic { background: var(--accent); }
 .here .ws-pic > .icon { color: var(--on-accent); }
 .closed .ws-pic > .icon { color: var(--muted); }
