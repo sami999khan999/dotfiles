@@ -218,8 +218,93 @@ def rule_heading(title, right="", spaced=False):
     return head
 
 
+class _CutLayout(Gtk.LayoutManager):
+    """One label at its full width in whatever room there is: at the start of it, or (keep_end) at its end."""
+
+    def do_measure(self, w, orientation, for_size):
+        least, full, base, base_full = w.text.measure(orientation, -1)
+        if orientation == Gtk.Orientation.VERTICAL:
+            return least, full, base, base_full
+        full = min(full, w.chars(w.most)) if w.most > 0 else full
+        least = min(full, w.chars(max(w.least, 3)))   # as an ellipsized label: it gives way down to 3 letters
+        return least, max(full, w.chars(w.least)), -1, -1
+
+    def do_allocate(self, w, width, height, baseline):
+        full = w.text.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+        w.cut = full > width
+        rect = Gdk.Rectangle()
+        rect.x = width - full if w.cut and w.keep_end else 0
+        rect.width, rect.height = max(full, width), height
+        w.text.size_allocate(rect, baseline)
+
+
+class CutLabel(Gtk.Box):
+    """A one-line label that fades out where it's cut, where Gtk.Label can only write "…" (a style's; Terminal keeps
+    the "…"). It stands in for a Gtk.Label: what it doesn't have itself is asked of the one inside. Cut, its tooltip
+    is the whole text, unless it was given one. set_ellipsize START or MIDDLE: the end stays in view, the start fades.
+    The fade is a mask, so it's right on any background; it's only drawn while something is cut."""
+    __gtype_name__ = "CutLabel"
+    FADE = 40   # px: 2.5rem, as in the ui-design skill
+
+    def __init__(self, xalign=0.0):
+        super().__init__(css_name="cut", has_tooltip=True)
+        self.text = Gtk.Label(xalign=xalign)
+        self.cut, self.keep_end, self.least, self.most = False, False, -1, -1
+        self.append(self.text)
+        self.set_layout_manager(_CutLayout())
+        self.connect("query-tooltip", self._tooltip)
+
+    def __getattr__(self, name):   # set_text, set_markup, get_label, set_xalign…
+        if name == "text" or name.startswith("do_"):   # before __init__ made it
+            raise AttributeError(name)
+        return getattr(self.text, name)
+
+    def _tooltip(self, _w, _x, _y, _keyboard, tip):
+        if not self.cut or self.get_tooltip_text():
+            return False
+        tip.set_text(self.text.get_text())
+        return True
+
+    def chars(self, n):
+        return int(n * self.text.get_pango_context().get_metrics(None, None).get_approximate_char_width() / Pango.SCALE) if n > 0 else 0
+
+    def set_ellipsize(self, mode):
+        self.keep_end = mode in (Pango.EllipsizeMode.START, Pango.EllipsizeMode.MIDDLE)
+        self.queue_allocate()
+
+    def set_max_width_chars(self, n):
+        self.most = n
+        self.queue_resize()
+
+    def set_width_chars(self, n):
+        self.least = n
+        self.queue_resize()
+
+    def do_snapshot(self, snap):
+        if not self.cut:
+            self.snapshot_child(self.text, snap)
+            return
+        w, h = self.get_width(), self.get_height()
+        fade = min(self.FADE, w / 2)
+        area = Graphene.Rect().init(0, 0, w, h)
+        shown, gone = (fade, 0) if self.keep_end else (w - fade, w)
+        stops = []
+        for at, alpha in ((0, 1), (1, 0)):
+            stop = Gsk.ColorStop()
+            stop.offset, stop.color = at, Gdk.RGBA(0, 0, 0, alpha)
+            stops.append(stop)
+        snap.push_mask(Gsk.MaskMode.ALPHA)
+        snap.append_linear_gradient(area, Graphene.Point().init(shown, 0), Graphene.Point().init(gone, 0), stops)
+        snap.pop()
+        snap.push_clip(area)
+        self.snapshot_child(self.text, snap)
+        snap.pop()
+        snap.pop()
+
+
 def label(text="", *classes, xalign=0.0, ellipsize=False, wrap=False, markup=False):
-    w = Gtk.Label(xalign=xalign)
+    fades = ellipsize and not wrap and themelib.style() != themelib.TERMINAL
+    w = CutLabel(xalign=xalign) if fades else Gtk.Label(xalign=xalign)
     w.set_markup(text) if markup else w.set_text(text)
     for c in classes:
         w.add_css_class(c)
@@ -346,7 +431,7 @@ def dropdown(options, current, on_change, search=False):
 
 
 def _dress_dropdown(dd):
-    """A style's dropdown: long names cut short (whole in a tooltip) and not stretching the list, the tick at the
+    """A style's dropdown: long names fade out (whole in their tooltip), not stretching the list, the tick at the
     end of its row, the list arriving with the style's animation."""
     def cut(_f, item):
         item.set_child(label("", ellipsize=True))
@@ -369,7 +454,6 @@ def _dress_dropdown(dd):
     def fill(_f, item):
         text = item.get_child().get_first_child()
         text.set_text(item.get_item().get_string())
-        text.set_tooltip_text(text.get_text() if len(text.get_text()) > 36 else None)
         tick(item)
         item.watch = dd.connect("notify::selected-item", lambda *_: tick(item))
 

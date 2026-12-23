@@ -8,7 +8,7 @@
 import json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import (GLib, Gtk, View, box, button, dropdown, icon, label, rule_heading, run, scrolled, setting_row,
+from gtkkit import (GLib, Gtk, Pango, View, box, button, dropdown, icon, label, rule_heading, run, scrolled, setting_row,
                     slider, spin, switch, themelib, wrap_box)
 from uikit import actions, busy, confirm, field, group, off, pages, password, readonly, search, segments, text_area
 
@@ -137,7 +137,16 @@ class Gallery(View):
                            label("Started 2 hours ago. Uses 1.2 GB of memory, a little more than last week.", "setting-sub")),
                        box(False, 16, label("Done", "green"), label("Waiting", "amber"), label("Failed", "red"), label("A link", "accent")))
         scale.set_size_request(760, -1)
-        return scale, real
+        def narrow(text, *classes, end=False):
+            w = label(text, *classes, ellipsize=True)
+            if end:
+                w.set_ellipsize(Pango.EllipsizeMode.START)
+            w.set_max_width_chars(26)
+            w.set_hexpand(False)
+            return w
+        cut = example("Too long for its place", "Fades out where it's cut. Point at it for the whole text. A path keeps its end, where the name is.",
+                      narrow(LONG), narrow("~/code/clients/2026/my-project/apps/web/src/index.tsx", "mono", end=True), narrow("This one fits"))
+        return scale, real, cut
 
     def icons(self):
         """The style's own; Terminal shows the same list as glyphs."""
@@ -208,7 +217,7 @@ class Gallery(View):
                 example("Number", "Minus and plus repeat while held.", spin(0, 100, 1, 12, nothing), disabled(spin(0, 100, 1, 12, nothing))),
                 example("One of a few", "2 to 5 short choices, all in view.",
                         segments([("day", "Day"), ("week", "Week"), ("month", "Month")], "week", nothing)),
-                example("One of many", "A dropdown. With more than 7 choices it has a search box. A long name is cut short, whole in its tooltip.",
+                example("One of many", "A dropdown. With more than 7 choices it has a search box. A long name fades out, whole in its tooltip.",
                         dropdown(few, "2", nothing), wide(dropdown(zones, "Asia/Dhaka", nothing, search=True), 260),
                         disabled(dropdown(few, "0", nothing))),
                 example("Checkboxes", "Several from a short list, saved with a form. What works at once is a switch.",
