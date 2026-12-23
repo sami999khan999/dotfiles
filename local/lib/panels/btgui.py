@@ -13,7 +13,8 @@
 import os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, label, rule_heading, run, scrolled, switch
+from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, icon, label, rule_heading, run, scrolled, switch, themelib
+from uikit import carded_rows, empty
 
 BUS, ROOT = "org.bluez", "/"
 ADAPTER, DEVICE, BATTERY = "org.bluez.Adapter1", "org.bluez.Device1", "org.bluez.Battery1"
@@ -60,6 +61,9 @@ ERRORS = [("page-timeout", "not answering: is it on and close by?"),
 def friendly(err):
     text = err.message if hasattr(err, "message") else str(err)
     return next((say for key, say in ERRORS if key in text), text.split(": ")[-1])
+
+
+MODERN = themelib.style() != themelib.TERMINAL
 
 
 class Bluetooth(View):
@@ -280,7 +284,7 @@ class Bluetooth(View):
         self.list.connect("row-activated", lambda _l, row: getattr(row, "path", None) and self.act(row.path))
         wrap = box(True, 0, self.list)
         for edge in ("start", "end"):
-            getattr(wrap, f"set_margin_{edge}")(12)
+            getattr(wrap, f"set_margin_{edge}")(22 if MODERN else 12)
         wrap.set_margin_top(8)
         wrap.set_margin_bottom(12)
         self.load()
@@ -346,6 +350,14 @@ class Bluetooth(View):
             row.set_child(label(text, "bt-empty", wrap=True))
             self.list.append(row)
 
+        def nothing(*what):   # Modern: the whole list is this
+            self.list.append(Gtk.ListBoxRow(selectable=False, activatable=False, css_classes=["bt-plain"], child=empty(*what)))
+
+        if MODERN and not self.adapter:
+            return nothing(ICON_OTHER, "No Bluetooth adapter", "This PC has none that works. If it's a USB dongle, plug it in again.")
+        if MODERN and not powered:
+            return nothing(ICON_OTHER, "Bluetooth is off", "Turn it on to see your devices.",
+                           button("Turn on", lambda: self.set_power(True), "primary"))
         if not self.adapter:
             heading("No adapter")
             note("BlueZ sees no Bluetooth adapter. Check `rfkill list` and `systemctl status bluetooth`; "
@@ -366,6 +378,7 @@ class Bluetooth(View):
             note("Looking…" if scanning else "Nothing found. Press s to scan.")
         for p in near:
             self.add_row(p)
+        carded_rows(self.list)
         for row in self.rows.values():
             if row["row"].path == sel:
                 self.list.select_row(row["row"])
@@ -377,7 +390,7 @@ class Bluetooth(View):
 
     def add_row(self, path):
         d = self.devices[path]
-        icon = label(ICONS.get(d.get("Icon", ""), ICON_OTHER), "bt-icon", xalign=0.5)
+        mark = icon(ICONS.get(d.get("Icon", ""), ICON_OTHER), "bt-icon")
         name = label("", "bold", ellipsize=True)
         detail = label("", "dim", xalign=1.0)
         main = button("", lambda: self.act(path))
@@ -385,7 +398,12 @@ class Bluetooth(View):
         for b in (main, forget):
             b.set_focusable(False)   # keys go to the list: Enter acts on the selected row
             b.set_valign(Gtk.Align.CENTER)
-        line = box(False, 12, icon, name, detail, main, forget, classes=("bt-row",))
+        if MODERN:   # what it's doing under its name, not beside it
+            detail.set_xalign(0)
+            detail.add_css_class("setting-sub")
+            line = box(False, 12, mark, box(True, 0, name, detail), forget, main, classes=("bt-row",))
+        else:
+            line = box(False, 12, mark, name, detail, main, forget, classes=("bt-row",))
         row = Gtk.ListBoxRow()
         row.path = path
         row.set_child(line)
@@ -419,7 +437,8 @@ class Bluetooth(View):
         main = w["main"]
         main.set_label("Disconnect" if d.get("Connected") else "Connect" if d.get("Paired") else "Pair")
         main.set_sensitive(path not in self.busy)
-        (main.remove_css_class if d.get("Connected") else main.add_css_class)("primary")
+        if not MODERN:   # one main button per view, and here each device has one
+            (main.remove_css_class if d.get("Connected") else main.add_css_class)("primary")
         f = w["forget"]
         f.set_visible(bool(d.get("Paired")))
         f.set_label("Sure?" if self.armed == path else "Forget")

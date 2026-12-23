@@ -1,0 +1,6 @@
+/* Bluetooth (btgui.py) in Modern */
+.bt-row { padding: 0; }
+.bt-icon { color: var(--quiet); font-size: 16px; min-width: 24px; }
+.bt-empty { color: var(--quiet); padding: 4px 0; }
+.setting-sub.green { color: var(--success); }
+.setting-sub.amber { color: var(--warning); }
