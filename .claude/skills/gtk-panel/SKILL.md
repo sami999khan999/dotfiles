@@ -40,6 +40,9 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    - a section → `rule_heading("Name", right, spaced=True)` (`spaced` between blocks of a window);
    - look in the gallery first (`uipreview`): a component made there is used, not made again; a new one goes in
      `uikit.py` with its own page in `gallerygui.py`;
+   - text → a class of the text system (the gallery's Text page), never a size of its own: `heading` a page or section,
+     `bold` a name, none for text, `setting-sub` what explains it, `caption` a group's label, `micro` counts and keys,
+     `mono` ids and paths, `display` an empty page's title;
    - an icon → `icon(glyph)`, never a glyph inside a text: only then can a style draw its own;
    - a form's fields → `uikit.field(title, control, help)`, its `error()` for what's wrong; `uikit.search`, `password`,
      `readonly`, `text_area`; one of 2 to 5 → `uikit.segments`, of more → `dropdown` (`search=True` over 7);

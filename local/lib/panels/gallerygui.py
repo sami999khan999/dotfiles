@@ -49,7 +49,7 @@ def card(*children):
 
 def example(title, note, *widgets):
     """A component in one use: what it is, when to use it, and it."""
-    c = card(label(title, "bold"), label(note, "dim", wrap=True), Gtk.Box(height_request=4), row(*widgets))
+    c = card(box(True, 2, label(title, "bold"), label(note, "setting-sub", wrap=True)), Gtk.Box(height_request=2), row(*widgets))
     c.set_size_request(760, -1)
     return c
 
@@ -112,10 +112,32 @@ class Gallery(View):
         return (chips,)
 
     def text(self):
-        return (label("Heading", "heading"), label("Body text, what most rows say"),
-                label("Secondary text", "sub"), label("Quiet text: explanations, times, counts", "dim"),
-                row(label("1,284", "readout"), label("37 %", "readout-small"), label("accent", "accent"),
-                    label("done", "green"), label("waiting", "amber"), label("failed", "red")))
+        def style(name, what, *samples):
+            """What it's for at the left, it at the right, as in a type specimen."""
+            about = box(True, 0, label(name, "bold"), label(what, "setting-sub", wrap=True))
+            about.set_size_request(310 if themelib.style() == themelib.TERMINAL else 230, -1)   # its letters are wider
+            about.set_hexpand(False)
+            line = box(False, 24, about, box(True, 4, *samples), classes=("setting",))
+            line.get_last_child().set_valign(Gtk.Align.CENTER)
+            return line
+        scale = group("Styles",
+                      style("Display", "20, semibold. An empty page, a dialog", label("No projects yet", "display")),
+                      style("Heading", "16, semibold. A page, a section", label("Notifications", "heading")),
+                      style("Name", "14, medium. What a row is about", label("Gap between windows", "bold")),
+                      style("Text", "14. What you read", label("Your files were copied to the backup drive.")),
+                      style("Explanation", "12, quiet. Under a name",
+                            label("Space between tiled windows, in pixels. Large gaps leave less room on a small screen.", "setting-sub", wrap=True)),
+                      style("Caption", "12, medium, quiet. A group, a column", label("Last week", "caption")),
+                      style("Micro", "11, medium, quiet. Counts and keys", label("Ctrl + K", "micro")),
+                      style("Code", "Ids, paths, addresses", label("~/code/my-project   192.168.1.20:8080", "mono")),
+                      style("Numbers", "All digits the same width, so they line up", label("1,284", "readout"), label("37 %", "readout-small")),
+                      note="Two sizes do nearly everything: 14 for what you use, 12 for what explains it.")
+        real = example("Together", "Three steps from strong to quiet; colour only where it means something.",
+                       box(True, 3, box(False, 8, label("my-project", "bold"), label("main", "mono", "dim"), label("●  Running", "green")),
+                           label("Started 2 hours ago. Uses 1.2 GB of memory, a little more than last week.", "setting-sub")),
+                       box(False, 16, label("Done", "green"), label("Waiting", "amber"), label("Failed", "red"), label("A link", "accent")))
+        scale.set_size_request(760, -1)
+        return scale, real
 
     def icons(self):
         """The style's own; Terminal shows the same list as glyphs."""
@@ -153,7 +175,7 @@ class Gallery(View):
                 example("Ask first", "For what can't be undone: press it, then press again within 3 seconds.",
                         confirm("Delete", "Really delete?", nothing, "danger", icon="\uf1f8"),
                         confirm("Clear all", "Clear all?", nothing, "flat", "danger")),
-                card(label("Under a form", "bold"), label("On the right, the main one last.", "dim"),
+                card(box(True, 2, label("Under a form", "bold"), label("On the right, the main one last.", "setting-sub")),
                      actions(button("Cancel", nothing, "flat"), button("Save as…", nothing), button("Save", nothing, "primary"))))
 
     def fields(self):

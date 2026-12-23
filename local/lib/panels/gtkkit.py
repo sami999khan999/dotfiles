@@ -182,6 +182,8 @@ scale slider { background: #c0caf5; border: none; min-width: 12px; min-height: 1
 scale:disabled highlight { background: #565f89; }
 .setting { padding: 7px 0; border-bottom: 1px solid alpha(#c0caf5, .04); }
 .setting-title { color: #c0caf5; }
+.display { font-size: 15pt; font-weight: 700; }
+.caption, .micro { color: #565f89; font-size: 9pt; }
 .setting.off .setting-title { color: #565f89; }
 .setting-sub { color: #565f89; font-size: 9pt; }
 

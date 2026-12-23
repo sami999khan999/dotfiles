@@ -11,7 +11,8 @@ window {
   --selected: #292e42;
   --text: #c0caf5;
   --text-2: #a9b1d6;
-  --muted: #565f89;
+  --muted: #565f89;      /* icons, placeholders: too dark for words in some themes (Tokyo Night: 2.8 to 1) */
+  --quiet: mix(#737aa2, #a9b1d6, .15);   /* quiet words: at least 4.5 to 1 on a card in every theme */
   --accent: #6b8fe0;
   --accent-hover: #7f9fe8;
   --accent-text: #7aa2f7;
@@ -33,8 +34,8 @@ window {
   --r-card: 12px;
 }
 
-window.panel { background: alpha(var(--bg), .85); color: var(--text); font-size: 10.5pt;
-               font-family: "Adwaita Sans", "JetBrainsMono Nerd Font Propo"; }
+window.panel { background: alpha(var(--bg), .85); color: var(--text); font-size: 14px;
+               font-family: "Adwaita Sans", "JetBrainsMono Nerd Font Propo"; font-variation-settings: "opsz" 14; }
 window.panel, window.panel * { transition: none; }
 /* the blur behind a window is Hyprland's, as in the Terminal style (see gtkkit's CSS for each of these) */
 window.backdrop { background: transparent; }
@@ -44,30 +45,42 @@ window.backdrop.clear { background: transparent; backdrop-filter: none; }
 window.panel.over-backdrop { backdrop-filter: none; }
 
 .head { padding: 14px 20px 6px 20px; }
-.head .title { font-weight: 600; font-size: 12pt; }
+.head .title { font-weight: 600; font-size: 16px; font-variation-settings: "opsz" 16; }
 .head-icon { color: var(--muted); }
 .head-line-lead, .head-line { min-height: 0; background: none; }
-.foot { padding: 8px 20px 10px 20px; color: var(--muted); font-size: 9pt; min-height: 16px;
+.foot { padding: 8px 20px 10px 20px; color: var(--quiet); font-size: 12px; min-height: 16px;
         border-top: 1px solid var(--hairline); }
 .foot.bad { color: var(--danger); }
 
-.dim { color: var(--muted); }
+/* text: T3 Code's system. Two sizes do nearly all of it, 14 px for what you read and use, 12 px for what explains
+   it; weight 500 marks a name, 600 only a title; colour does the rest. opsz is the font's own drawing for a size
+   (wide and open when small, tight when large): a browser sets it by itself, GTK has to be told.
+     .display 20/600   a dialog's or an empty page's title        .setting-sub 12/400 quiet   explanations
+     .heading 16/600   a page, a section                          .caption     12/500 quiet   a group's label, a column's
+     .bold    14/500   the name of a thing                        .micro       11/500 quiet   counts, keys, badges
+     (none)   14/400   text                                       .mono        12.5   ids, paths, code, addresses */
+.dim { color: var(--quiet); }
+.display { font-size: 20px; font-weight: 600; line-height: 1.375; font-variation-settings: "opsz" 20; }
+.caption { font-size: 12px; font-weight: 500; color: var(--quiet); }
+.micro { font-size: 11px; font-weight: 500; color: var(--quiet); }
+.mono { font-family: "JetBrainsMono Nerd Font"; font-size: 12.5px; }
+.numbers { font-feature-settings: "tnum"; }
 .sub { color: var(--text-2); }
 .accent { color: var(--accent-text); }
-.bold { font-weight: 600; }
+.bold { font-weight: 500; }
 .red { color: var(--danger); }
 .amber, .yellow { color: var(--warning); }
 .green { color: var(--success); }
 .cyan { color: var(--info); }
 .magenta { color: var(--special); }
-.rule-title, .section { color: var(--text); font-weight: 600; }
+.rule-title, .section { color: var(--text); font-weight: 600; font-size: 14px; }
 .rule { min-height: 0; background: none; }
-.heading { font-weight: 600; font-size: 12pt; }
+.heading { font-weight: 600; font-size: 16px; font-variation-settings: "opsz" 16; }
 .section { margin: 20px 0 6px 0; }
 .section.flush { margin: 0; }
 .rule-head.spaced { margin: 20px 0 6px 0; }
-.readout { font-size: 16pt; font-weight: 600; font-feature-settings: "tnum"; }
-.readout-small { font-size: 12pt; font-weight: 600; font-feature-settings: "tnum"; }
+.readout { font-size: 22px; font-weight: 600; font-feature-settings: "tnum"; font-variation-settings: "opsz" 22; }
+.readout-small { font-size: 16px; font-weight: 600; font-feature-settings: "tnum"; }
 
 /* the colour too: the desktop's GTK theme has a .card of its own */
 .card { color: var(--text); background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 14px 16px; }
@@ -77,7 +90,9 @@ list { background: transparent; color: var(--text); }
 list > row { padding: 6px 10px; border-radius: var(--r); }
 list > row.activatable:hover { background: var(--hover); }
 list > row:selected { background: var(--selected); color: var(--text); }
-.side-group { font-size: 9pt; font-weight: 500; margin-top: 10px; }
+.side-group { font-size: 12px; font-weight: 500; margin-top: 10px; }
+.side list > row { color: var(--text-2); }
+.side list > row:selected, .side list > row.activatable:hover { color: var(--text); }
 list > row:focus { outline: none; }
 list > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
@@ -102,49 +117,50 @@ entry.invalid:focus-within, spinbutton.invalid:focus-within, .area.invalid:focus
 .field-title { font-weight: 500; }
 .setting-sub.red { color: var(--danger); }
 
-/* buttons: 32 px high (28 small), one box for every kind. Every kind answers in the same three steps:
-     hover   lighter, with a brighter edge
-     press   sinks: smaller, darker, a ring of its own colour around it
-     release springs back a little past its size while the ring fades
-   A ring is a shadow without blur, so it costs a flat rectangle. Without motion the same looks change at once */
-button { --ring: alpha(var(--text), .12);
-         background: var(--field); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r);
-         padding: 0 12px; min-height: 30px; font-weight: 500; text-shadow: none;
-         box-shadow: inset 0 1px var(--edge), 0 0 0 0 transparent; }
-button:hover { background: alpha(var(--text), .12); border-color: alpha(var(--text), .26); }
-button:active, button.keyboard-activating { background: alpha(var(--text), .05); border-color: alpha(var(--text), .20);
-         box-shadow: inset 0 1px transparent, 0 0 0 3px var(--ring); }
+/* buttons, after T3 Code: 32 px (28 small), the same 14 px medium text in both, and flat: a kind is a fill and a
+   text colour, the raised ones have one lighter line inside their top. The same three steps for every kind:
+     hover   one shade lighter          press   smaller and one shade darker, the light line gone, a thin ring
+     release springs back as the ring fades
+   The ring is a shadow without blur: a flat rectangle to draw. Without motion the looks change at once */
+button { --ring: alpha(var(--text), .10);
+         background: alpha(var(--text), .045); color: var(--text); border: 1px solid alpha(var(--text), .12); border-radius: var(--r);
+         padding: 0 12px; min-height: 30px; font-size: 14px; font-weight: 500; text-shadow: none;
+         box-shadow: inset 0 1px alpha(var(--text), .05), 0 0 0 0 transparent; }
+button:hover { background: alpha(var(--text), .10); border-color: alpha(var(--text), .20); }
+button:active, button.keyboard-activating { background: alpha(var(--text), .06); border-color: alpha(var(--text), .16);
+         box-shadow: inset 0 1px transparent, 0 0 0 2px var(--ring); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button.small { min-height: 26px; padding: 0 10px; font-size: 9.75pt; }
+button.small { min-height: 26px; padding: 0 9px; }
 button.icon-only { min-width: 30px; padding: 0; }
 button.icon-only.small { min-width: 26px; }
 button .icon { color: var(--muted); }
 button:hover .icon { color: var(--text); }
 button.primary { --ring: alpha(var(--accent), .35); background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+                 font-weight: 600;   /* dark letters on a light fill look thinner than light ones on dark */
                  box-shadow: inset 0 1px var(--edge-strong), 0 0 0 0 transparent; }
-button.primary:hover { background: mix(var(--accent), white, .22); border-color: mix(var(--accent), white, .22); }
+button.primary:hover { background: mix(var(--accent), white, .16); border-color: mix(var(--accent), white, .16); }
 button.primary:active, button.primary.keyboard-activating { background: mix(var(--accent), black, .14); border-color: mix(var(--accent), black, .14);
-                 box-shadow: inset 0 1px transparent, 0 0 0 3px var(--ring); }
+                 box-shadow: inset 0 1px transparent, 0 0 0 2px var(--ring); }
 button.primary .icon, button.primary:hover .icon { color: var(--on-accent); }
-button.flat { background: transparent; border-color: transparent; color: var(--text-2); box-shadow: 0 0 0 0 transparent; }
-button.flat:hover { background: alpha(var(--text), .10); color: var(--text); }
-button.flat:active, button.flat.keyboard-activating { background: alpha(var(--text), .16); box-shadow: 0 0 0 3px alpha(var(--text), .07); }
+button.flat { background: transparent; border-color: transparent; color: var(--text); box-shadow: 0 0 0 0 transparent; }
+button.flat:hover { background: alpha(var(--text), .08); }
+button.flat:active, button.flat.keyboard-activating { background: alpha(var(--text), .12); box-shadow: 0 0 0 2px alpha(var(--text), .05); }
 button.danger, button.danger .icon, button.danger:hover .icon, button.flat.danger, button.flat.danger:hover { color: var(--danger); }
-button.danger { --ring: alpha(var(--danger), .25); background: alpha(var(--danger), .10); border-color: alpha(var(--danger), .22);
-                box-shadow: 0 0 0 0 transparent; }
-button.danger:hover { background: alpha(var(--danger), .22); border-color: alpha(var(--danger), .45); }
-button.danger:active, button.danger.keyboard-activating { background: alpha(var(--danger), .14); box-shadow: 0 0 0 3px var(--ring); }
+/* red words on the ordinary button: only what's under the pointer, or asked once (armed), turns red itself */
+button.danger { --ring: alpha(var(--danger), .22); }
+button.danger:hover { background: alpha(var(--danger), .12); border-color: alpha(var(--danger), .40); }
+button.danger:active, button.danger.keyboard-activating { background: alpha(var(--danger), .08); border-color: alpha(var(--danger), .32); }
 button.flat.danger { background: transparent; border-color: transparent; }
-button.flat.danger:hover { background: alpha(var(--danger), .16); }
-button.flat.danger:active { background: alpha(var(--danger), .24); }
+button.flat.danger:hover { background: alpha(var(--danger), .12); border-color: transparent; }
+button.flat.danger:active { background: alpha(var(--danger), .18); border-color: transparent; }
 button.armed, button.flat.armed { background: var(--danger); border-color: var(--danger); color: var(--bg); }
 button.armed:hover, button.flat.armed:hover { background: mix(var(--danger), white, .18); border-color: mix(var(--danger), white, .18); color: var(--bg); }
 button.armed .icon, button.armed:hover .icon { color: var(--bg); }
 button:disabled { opacity: .5; }
 /* the way back is the resting state's transition, the way in the pressed one's: in at once, out with a spring */
 window.motion button { transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 150ms ease-out,
-                                   transform 150ms cubic-bezier(.34, 1.8, .64, 1); }
-window.motion button:active, window.motion button.keyboard-activating { transform: scale(.95);
+                                   transform 150ms cubic-bezier(.34, 1.6, .64, 1); }
+window.motion button:active, window.motion button.keyboard-activating { transform: scale(.97);
                                    transition: background-color 50ms, border-color 50ms, box-shadow 50ms, transform 50ms ease-out; }
 /* wide ones would visibly shrink away from their edges; ones inside another control stay where they are */
 window.motion dropdown > button:active { transform: scale(.985); }
@@ -154,13 +170,13 @@ spinbutton button:active, .tab:active, .segments button:active { box-shadow: non
 /* one of a few: a sunk track, the chosen one raised in it */
 .segments { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r); padding: 2px; }
 .segments button { background: transparent; border: none; box-shadow: none; border-radius: var(--r-small); min-height: 26px;
-                   color: var(--muted); }
+                   color: var(--quiet); }
 .segments button:hover { color: var(--text); }
 .segments button:checked { background: var(--selected); color: var(--text); }
 
 menubutton arrow { -gtk-icon-source: none; min-width: 0; min-height: 0; margin: 0; }
 .tabs { border-bottom: 1px solid var(--hairline); padding: 0 14px; }
-.tab { background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted);
+.tab { background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--quiet);
        padding: 6px 10px; }
 .tab:hover { background: transparent; color: var(--text-2); }
 .tab.on { color: var(--text); border-bottom-color: var(--accent); }
@@ -183,13 +199,13 @@ checkbutton:disabled { opacity: .5; }
 dropdown > button { min-width: 120px; }
 dropdown arrow, spinbutton button { color: var(--muted); }
 /* a list opens in a window of its own, where GTK's theme starts again with its font and text colour */
-popover { font-family: "Adwaita Sans", "JetBrainsMono Nerd Font Propo"; font-size: 10.5pt; }
+popover { font-family: "Adwaita Sans", "JetBrainsMono Nerd Font Propo"; font-size: 14px; font-variation-settings: "opsz" 14; }
 dropdown popover listview, dropdown popover listview > row { background: transparent; color: var(--text); }
 dropdown popover .dropdown-searchbar { border-color: var(--hairline); }
 dropdown popover listview > row { padding: 5px 8px; border-radius: var(--r-small); }
 dropdown popover listview > row:hover { background: var(--hover); }
 dropdown popover listview > row:selected { background: var(--selected); }
-spinbutton > text { padding: 0 10px; min-width: 40px; }
+spinbutton > text { padding: 0 10px; min-width: 40px; font-feature-settings: "tnum"; }
 spinbutton button { background: transparent; border: none; border-left: 1px solid var(--hairline); border-radius: 0; padding: 0 8px; }
 spinbutton button:hover { background: alpha(var(--text), .10); color: var(--text); }
 spinbutton button:active { background: alpha(var(--text), .18); }
@@ -201,9 +217,9 @@ scale:disabled highlight { background: var(--muted); }
 .group > .setting { padding: 11px 16px; border-top: 1px solid var(--hairline); }
 .group > .setting:first-child { border-top: none; }
 .group.card { padding: 0; }
-.setting.off .setting-title { color: var(--muted); }
-.setting-title { color: var(--text); font-weight: 500; }
-.setting-sub { color: var(--muted); font-size: 9pt; }
+.setting.off .setting-title { color: var(--quiet); }
+.setting-title { color: var(--text); font-weight: 500; line-height: 1.25; }
+.setting-sub { color: var(--quiet); font-size: 12px; line-height: 1.5; }
 
 popover > contents { background: var(--card); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r); padding: 4px; }
 tooltip { background: var(--card); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r-small); }
