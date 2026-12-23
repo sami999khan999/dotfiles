@@ -24,9 +24,14 @@ import json, os, re, shlex, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dockerlogs
 import dockerpanel as dp
-from gtkkit import (Gdk, GLib, Gtk, Pango, View, box, button, clear, hypr_socket, label, recolor, run_windows, scrolled,
-                    wrap_box)
+from gtkkit import (Gdk, GLib, Gtk, Pango, View, box, button, clear, hypr_socket, icon, label, recolor, run_windows, scrolled, styled,
+                    themelib, wrap_box)
+from uiframe import split
 
+MODERN = themelib.style() != themelib.TERMINAL
+
+# a style's buttons: an icon for what a container is told, by the word they start with
+ACT_ICONS = {"Start": "\uf04b", "Stop": "\uf0c8", "Restart": "\uf021", "Pause": "\U000f03e4", "Resume": "\uf04b"}
 TAB_NAMES = {"containers": "Containers", "images": "Images", "volumes": "Volumes", "networks": "Networks",
              "dokploy": "Apps"}   # the Dokploy window's one tab
 # the list's filter, per tab: (key, label); the first is everything
@@ -125,6 +130,7 @@ def in_lines(segments):
 class Docker(View):
     title, subtitle = "Docker", "containers, images, volumes, networks"
     icon = ""   # nf-linux-docker, as the terminal panel
+    framed = False   # Modern: the list is on the frame, the details on their card (uiframe.split)
     interval = 1.0
     css = CSS
     tab_list = dp.TABS
@@ -196,7 +202,7 @@ class Docker(View):
             self.tabs[t] = b
             bar.append(b)
 
-        self.search = Gtk.SearchEntry(placeholder_text="search  (/)", hexpand=True)
+        self.search = Gtk.SearchEntry(placeholder_text=styled("Search") or "search  (/)", hexpand=True)
         self.search.connect("search-changed", lambda e: self.set_query(e.get_text()))
         self.search.connect("stop-search", lambda *_: self.leave_search())
         self.search.connect("activate", lambda *_: self.list.grab_focus())
@@ -235,7 +241,7 @@ class Docker(View):
             self.pane_tabs[key] = b
             pane_tabs.append(b)
         self.pane_tabs_box = pane_tabs
-        self.pane_filter = Gtk.SearchEntry(placeholder_text="filter  (Ctrl+F)")
+        self.pane_filter = Gtk.SearchEntry(placeholder_text=styled("Filter") or "filter  (Ctrl+F)")
         self.pane_filter.set_size_request(220, -1)
         self.pane_filter.connect("search-changed", lambda e: self.set_pane_query(e.get_text()))
         self.pane_filter.connect("stop-search", lambda e: (e.set_text(""), self.list.grab_focus()))
@@ -279,6 +285,13 @@ class Docker(View):
         paned.set_position(560)
         self.update()
         GLib.idle_add(lambda: self.list.grab_focus() and False)
+        if MODERN:   # the tabs are the list's: over it, not over the details
+            left.prepend(bar)
+            left.add_css_class("split-side")
+            for w in ("win-card", "split-stage"):
+                right.add_css_class(w)
+            paned.set_position(500)
+            return paned
         return box(True, 0, bar, paned)
 
     def build(self):
@@ -293,14 +306,25 @@ class Docker(View):
         self.off_btn = button("", self.power, "primary")
         self.off_btn.set_halign(Gtk.Align.CENTER)
         self.off_btn.set_margin_top(22)
-        card = box(True, 4, self.off_icon, self.off_heading, self.off_state, self.off_kv, self.off_btn,
-                   classes=("off-card",))
+        if MODERN:   # what it is and the one thing to do; the facts under it, a line each
+            self.off_icon = box(False, 0, icon(self.icon, size=28), classes=("off-pic",))
+            self.off_icon.set_halign(Gtk.Align.CENTER)
+            self.off_heading.set_margin_top(12)
+            self.off_heading.add_css_class("display")
+            self.off_kv.set_row_spacing(0)
+            self.off_kv.set_column_spacing(0)
+            self.off_kv.set_margin_top(26)
+            self.off_kv.set_size_request(460, -1)
+            self.off_btn.set_margin_top(16)
+        parts = (self.off_btn, self.off_kv) if MODERN else (self.off_kv, self.off_btn)
+        card = box(True, 4, self.off_icon, self.off_heading, self.off_state, *parts, classes=("off-card",))
         card.set_halign(Gtk.Align.CENTER)
         card.set_valign(Gtk.Align.CENTER)
+        card.set_vexpand(True)
         self.off_keys = None
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vexpand=True)
         self.stack.add_named(main, "main")
-        self.stack.add_named(card, "off")
+        self.stack.add_named(box(True, 0, card, classes=("win-card", "off-page")) if MODERN else card, "off")
         self.update()
         return self.stack
 
@@ -323,6 +347,8 @@ class Docker(View):
 
     def paint_off(self):
         card = self.card()
+        if MODERN:   # the card has the button: not a second one in the title bar
+            self.power_btn.set_visible(not card)
         self.stack.set_visible_child_name("off" if card else "main")
         hints = self.off_hints if card else self.list_hints
         if hints is not self.hints:   # the list's keys only while there's a list
@@ -343,6 +369,10 @@ class Docker(View):
                 self.off_kv.attach(label(k, "kv-key"), 0, i, 1, 1)
                 self.off_vals.append(label("", ellipsize=True))
                 self.off_kv.attach(self.off_vals[-1], 1, i, 1, 1)
+                if MODERN:
+                    self.off_vals[-1].set_xalign(1.0)
+                    for w in (self.off_vals[-1], self.off_kv.get_child_at(0, i)):
+                        w.add_css_class("off-fact")
         for lab, (_, v) in zip(self.off_vals, pairs):
             lab.set_text(v)
         self.off_btn.set_label(text)
@@ -410,7 +440,7 @@ class Docker(View):
             bits.append(f"images {human(sum(size_bytes(i['size']) for i in m.images))}")
         if m.volumes and any(v["size"] for v in m.volumes):
             bits.append(f"volumes {human(sum(size_bytes(v['size']) for v in m.volumes))}")
-        self.set_subtitle("   ·   ".join(bits))
+        self.set_subtitle((" · " if MODERN else "   ·   ").join(bits))
 
     def paint_prune(self):
         """The header's red button: Delete stopped (containers) or Delete dangling (images), twice."""
@@ -488,7 +518,8 @@ class Docker(View):
                 b.add_css_class("on")
             self.chips.append(b)
         clear(self.col_head)
-        self.col_head.append(self.cols("NAME", *[(t, w, ()) for t, w in COLUMNS[m.tab]], dot=" "))
+        self.col_head.append(self.cols(styled("Name") or "NAME", *[(t if not MODERN or t == "CPU" else t.capitalize(), w, ())
+                                                                       for t, w in COLUMNS[m.tab]], dot=" "))
 
     # ---- the list --------------------------------------------------------------------------------
     def passes(self, e, words=None):
@@ -620,11 +651,14 @@ class Docker(View):
             else:
                 note = f"running {up}/{len(group)}" if up else f"exited 0/{len(group)}"
                 cls = ("green",) if up == len(group) else ("yellow",) if up else ("dim",)
+                if MODERN:
+                    note, cls = f"{up} of {len(group)} running" if up else "stopped", ("sub",) if up else ("dim",)
             folded = p in self.folded
             if folded:
                 note += " · collapsed"
             line = self.cols(p, (note, -30, cls), name_cls=("bold",))
-            toggle = button("+" if folded else "−", lambda: self.fold(eid), "flat", "fold",
+            toggle = button("" if MODERN else "+" if folded else "−", lambda: self.fold(eid), "flat", "fold",
+                            icon=styled("\uf054" if folded else "\uf078"),
                             tooltip="Expand (Enter)" if folded else "Collapse (Enter)")
             line.prepend(toggle)
             line.set_spacing(8)
@@ -767,11 +801,12 @@ class Docker(View):
             clear(self.kv)
             self.kv_vals = []
             for i, k in enumerate(keys):
-                self.kv.attach(label(k, "kv-key"), 0, i, 1, 1)
+                c, i = (i % 2 * 2, i // 2) if MODERN else (0, i)   # a style: two pairs a row, the logs get the height
+                self.kv.attach(label(k, "kv-key"), c, i, 1, 1)
                 self.kv_vals.append(label("", ellipsize=True, wrap=False))
                 self.kv_vals[-1].set_selectable(True)   # an ID, an IP, a path: copied from here
                 self.kv_vals[-1].set_can_focus(False)
-                self.kv.attach(self.kv_vals[-1], 1, i, 1, 1)
+                self.kv.attach(self.kv_vals[-1], c + 1, i, 1, 1)
         for lab, (_, v) in zip(self.kv_vals, pairs):
             if lab.get_text() != v:
                 lab.set_text(v)
@@ -818,7 +853,9 @@ class Docker(View):
             GLib.idle_add(lambda: self.text.scroll_to_iter(buf.get_end_iter(), 0, False, 0, 1) and False)
 
     def act_button(self, text, fn, *cls, tooltip=None, busy=False):
-        b = button(text, fn, *cls, tooltip=tooltip)
+        if MODERN and text.startswith("Stop"):   # the filled button is for getting something going
+            cls = tuple(c for c in cls if c != "primary")
+        b = button(text, fn, *cls, tooltip=tooltip, icon=styled(ACT_ICONS.get(text.split()[0])))
         b.set_sensitive(not busy)
         return b
 
@@ -1557,7 +1594,7 @@ class Dokploy(Docker):
         up = sum(c["State"] == "running" for c in shown)
         apps = {c["project"] or c["swarm"] for c in shown}
         state = busy or ("on" if ready else "starting…" if on else "off")
-        self.set_subtitle("   ·   ".join([state, f"{up} running · {len(shown) - up} stopped",
+        self.set_subtitle((" · " if MODERN else "   ·   ").join([state, f"{up} running · {len(shown) - up} stopped",
                                          f"{len(apps)} app{'' if len(apps) == 1 else 's'}"]))
 
 

@@ -13,3 +13,10 @@ textview, textview text { color: var(--text-2); }
 .pane-bar entry { min-height: 28px; margin: 7px 0; }
 .off-icon { color: var(--muted); }
 .off-card .heading { font-size: 18px; }
+.split-side .tabs { border-bottom: none; padding: 0 6px; }
+.split-side list { padding: 0 6px; }
+.off-page { margin-left: 6px; }
+.off-pic { background: var(--field); border: 1px solid var(--hairline); border-radius: 16px; min-width: 60px; min-height: 60px; }
+.off-pic > .icon { color: var(--text-2); margin: 0 16px; }
+.off-card .display { font-size: 20px; }
+.off-fact { padding: 9px 2px; border-bottom: 1px solid var(--hairline); }
