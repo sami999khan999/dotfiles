@@ -1,6 +1,6 @@
 {
   "name": "Onyx",
-  "description": "True black, neutral greys and one clear blue.",
+  "description": "True black, neutral greys and one soft blue.",
   "colors": {
     "bg": "000000",
     "base": "111111",
@@ -18,8 +18,8 @@
     "gray_bright": "d4d4d4",
     "text": "f5f5f5",
     "fg_warm": "e5e5e5",
-    "accent": "346bf1",
-    "accent_hover": "5285f8",
+    "accent": "5b8cf5",
+    "accent_hover": "7aa5fa",
     "blue": "51a2ff",
     "blue_bright": "8ec5ff",
     "alert": "ff6467",
@@ -34,6 +34,6 @@
     "cyan_dark": "00b8db",
     "teal": "00bba7",
     "teal_bright": "46ecd5",
-    "on_accent": "ffffff"
+    "on_accent": "0a0a0a"
   }
 }
