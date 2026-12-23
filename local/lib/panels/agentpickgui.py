@@ -119,6 +119,7 @@ def branch(path):
 
 class Picker(View):
     """A search line over a list; subclasses fill rows() and say what a choice does."""
+    floats = False   # picked from and gone: over its backdrop in every style
     css = CSS
     interval = 0
     placeholder = "type to filter"
@@ -1052,6 +1053,7 @@ class Project(Picker):
 class Quit(View):
     """Ctrl+Alt+Q: what quitting cuts short (agentmux passes it, a line each), what survives it, and
     the two buttons. Enter quits, Esc cancels."""
+    floats = False   # picked from and gone: over its backdrop in every style
     title, subtitle = "Quit agentmux", ""
     icon = "\U000f06a9"
     interval = 0
@@ -1099,6 +1101,7 @@ class Queue(View):
     """Ctrl+Alt+J: a line to write the thread's next message in (Enter queues it: typed in when its turn
     ends, at once if it's idle), over what's queued already, oldest first: a click on one takes it back
     into the line to edit, its × drops it. Only your text goes in, nothing added."""
+    floats = False   # picked from and gone: over its backdrop in every style
     title = "Queue"
     icon = "\U000f0c05"   # tray-full
     interval = 0
@@ -1164,6 +1167,7 @@ class Queue(View):
 class Rename(View):
     """e on a thread's row (agentmux rename): your own name for the thread, shown in Threads, the home screen
     and its notifications instead of the agent's title, kept across restarts. Empty: the agent's title again."""
+    floats = False   # picked from and gone: over its backdrop in every style
     title = "Name the thread"
     icon = "\U000f03eb"   # pencil
     interval = 0

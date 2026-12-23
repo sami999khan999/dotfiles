@@ -690,6 +690,9 @@ class View:
     icon = ""                # the Control Center card's header glyph
     footer = True            # False: the window shows no hint line (the Control Center's cards have their own)
     backdrop = True          # False: no blurred / dimmed backdrop behind the popup (the session-end panel)
+    floats = True            # Modern: a window to move, resize and minimize, over a desktop that stays in use (ViewHost.
+                             # windowed). False for what's picked from and gone: the launcher, the power menu…
+    framed = True            # False: its build() draws its own surface instead of getting the window's card
     on_change = None         # set by the Control Center: call after updating without refresh() (its card's header)
 
     @property
@@ -829,6 +832,20 @@ from hyprsock import request as hypr_socket   # one request ("j/clients", "dispa
 from hyprsock import query as hypr_query       # one question ("clients"), its answer parsed
 
 
+DOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "panels-dock")   # a minimized window's icon, by its address
+DOCK_SPACE = "special:panels"   # where they wait; windock.py lists what's on it
+
+
+def undock(address):
+    """A window out of the dock, onto the workspace in view, and to the front (also when it wasn't docked)."""
+    here = next((m["activeWorkspace"] for m in (hypr_query("monitors") or []) if m["focused"]), None)
+    if here:
+        place = str(here["id"]) if here["id"] > 0 else "name:" + here["name"]
+        hypr_socket(f'dispatch hl.dsp.window.move({{ workspace = "{place}", follow = false, window = "address:{address}" }})')
+    hypr_socket(f'dispatch hl.dsp.focus({{ window = "address:{address}" }})')
+    hypr_socket("dispatch hl.dsp.window.bring_to_top()")   # the one just focused
+
+
 def hypr_events(win, wanted, on_event):
     """Follow Hyprland's event socket while win is open: on_event(line) on the main thread for each
     event line starting with one of wanted (bytes). The thread ends when the window closes."""
@@ -926,6 +943,53 @@ class ViewHost:
     status_timer = 0
     backdrop = None
 
+    windowed = False   # a floating window (View.floats): set by PanelApp, a dialog or a workspace app isn't one
+
+    def window_bar(self, extra):
+        """A floating window's title bar, after DevFlow's: drag it to move the window, double-click it to fill
+        the screen. Hyprland does the moving, and the resizing at the edges (resize_on_border)."""
+        name = label(self.view.title, "win-title")
+        name.set_hexpand(False)
+        self.subtitle_label.set_xalign(0)
+        self.subtitle_label.set_hexpand(True)
+        tools = box(False, 2, button("", self.minimize, "flat", icon="\uf068", tooltip="Minimize (Ctrl+M)"),
+                    button("", self.win.close, "flat", icon="\uf00d", tooltip="Close (Esc)"), classes=("win-tools",))
+        bar = box(False, 10, *([icon(self.view.icon, "head-icon")] if self.view.icon else []), name, self.subtitle_label, *extra, tools,
+                  classes=("win-bar",))
+        for w in list(bar) + list(tools):
+            w.set_valign(Gtk.Align.CENTER)
+            if isinstance(w, Gtk.Button):
+                w.set_focusable(False)   # as in the other header (build_window)
+        return Gtk.WindowHandle(child=bar)
+
+    def minimize(self):
+        """Into the dock (windock.py): the window waits, as it is, on a hidden workspace of Hyprland's, so it
+        comes back at its place and size. Its timers rest meanwhile (watch_shown)."""
+        me = self.popup_client()
+        if not me:
+            return
+        os.makedirs(DOCK, exist_ok=True)
+        with open(os.path.join(DOCK, me["address"]), "w") as f:   # what the dock can't ask Hyprland
+            f.write(self.view.icon or "\uf2d0")
+        hypr_socket(f'dispatch hl.dsp.window.move({{ workspace = "{DOCK_SPACE}", follow = false, window = "address:{me["address"]}" }})')
+        subprocess.Popen([sys.executable, os.path.join(LIB, "panels", "windock.py")], start_new_session=True,
+                         env={**os.environ, "LD_PRELOAD": "/usr/lib/libgtk4-layer-shell.so"})   # ends at once if it's up
+
+    def bring_back(self):
+        """Its shortcut again: out of the dock, or to the front."""
+        me = self.popup_client()
+        if me:
+            undock(me["address"])
+
+    def dress(self):
+        """What only Hyprland can give a window, once it has it: DevFlow's corners, larger than the other
+        windows', and solid (windowrules.lua makes every window a little see-through; text showed through text)."""
+        me = self.popup_client()
+        for prop, value in (("rounding", 16), ("opaque", 1)) if me else ():
+            hypr_socket(f'dispatch hl.dsp.window.set_prop({{ window = "address:{me["address"]}", prop = "{prop}", value = "{value}" }})')
+        self.dress_tries = getattr(self, "dress_tries", 0) + 1
+        return not me and self.dress_tries < 100
+
     def build_window(self, application, size):
         self.win = Gtk.ApplicationWindow(application=application, title=self.view.title, decorated=False)
         self.win.add_css_class("panel")
@@ -945,14 +1009,11 @@ class ViewHost:
         for b in [close] + extra:
             if isinstance(b, Gtk.Button):
                 b.set_focusable(False)
-        top = box(False, 12, lead, self.subtitle_label, *extra, *([close] if self.toggle else []))
-        under_lead = Gtk.Box(css_classes=["head-line-lead"])
-        group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)   # blue exactly under icon + title
-        group.add_widget(lead)
-        group.add_widget(under_lead)
-        underline = box(False, 0, under_lead, Gtk.Box(hexpand=True, css_classes=["head-line"]))
-        underline.set_margin_top(8)
-        head = box(True, 0, top, underline, classes=("head",))
+        if self.windowed:
+            self.win.add_css_class("windowed")
+            head = self.window_bar(extra)
+        else:
+            head = self.panel_head(lead, extra, close)
 
         # the hints (or a message) shorten with … at the window's width: a long line of hints set the window's
         # minimum width, wider than a 1366 px screen, and the panel's right edge was cut off
@@ -960,8 +1021,10 @@ class ViewHost:
         self.status.set_visible(self.view.footer)
         body = self.view.build_modern() if modern and self.view.build_modern else self.view.build()
         body.set_vexpand(True)
+        if self.windowed and self.view.framed:
+            body = box(True, 0, body, classes=("win-card",))
         self.show_hints()
-        self.win.set_child(box(True, 0, *([head] if self.view.header else []), body, self.status))
+        self.win.set_child(box(True, 0, *([head] if self.view.header or self.windowed else []), body, self.status))
 
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._on_key)
@@ -974,6 +1037,17 @@ class ViewHost:
         self.timer, self.timer_every = 0, 0
         self.arm_timer()
         return self.win
+
+    def panel_head(self, lead, extra, close):
+        """The other panels' header: the title, and a line under it that is blue below the title."""
+        top = box(False, 12, lead, self.subtitle_label, *extra, *([close] if self.toggle else []))
+        under_lead = Gtk.Box(css_classes=["head-line-lead"])
+        group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)   # blue exactly under icon + title
+        group.add_widget(lead)
+        group.add_widget(under_lead)
+        underline = box(False, 0, under_lead, Gtk.Box(hexpand=True, css_classes=["head-line"]))
+        underline.set_margin_top(8)
+        return box(True, 0, top, underline, classes=("head",))
 
     def present(self):
         """Show the window: a popup over its backdrop (the screen blurred and darkened, a click on it
@@ -1225,6 +1299,9 @@ class ViewHost:
             return True
         if self.view.key(keyval, state):
             return True
+        if self.windowed and keyval == Gdk.KEY_m and state & Gdk.ModifierType.CONTROL_MASK:
+            self.minimize()
+            return True
         if keyval == Gdk.KEY_F11:   # any panel: F11 fullscreen (a viewer's own f / F11 hides its chrome too)
             self.set_fullscreen(not getattr(self, "full", False))
             return True
@@ -1290,13 +1367,19 @@ class PanelApp(ViewHost, Gtk.Application):
 
     def do_activate(self):
         if self.win:
-            self.win.close() if self.toggle else self.win.present()
+            if self.windowed and not self.win.is_active():
+                self.bring_back()
+            else:
+                self.win.close() if self.toggle else self.win.present()
             return
+        self.windowed = self.toggle and self.view.floats and themelib.style() != themelib.TERMINAL
         install_css(self.view.css, panel_module(self.view))
-        self.backdrop = self.make_backdrop() if self.toggle and self.view.backdrop else None
+        self.backdrop = self.make_backdrop() if self.toggle and self.view.backdrop and not self.windowed else None
         self.build_window(self, self.size)
         self.present()
-        if not self.toggle:
+        if self.windowed:
+            GLib.timeout_add(20, self.dress)
+        if not self.toggle or self.windowed:
             self.watch_shown()
 
 

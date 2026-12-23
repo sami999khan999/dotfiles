@@ -89,6 +89,7 @@ class App(Row):
 
 
 class SessionEnd(View):
+    floats = False   # picked from and gone: over its backdrop in every style
     interval = 0
     css = CSS
     backdrop = False

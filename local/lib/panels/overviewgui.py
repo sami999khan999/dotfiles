@@ -6,7 +6,7 @@
 # The first panel drawn for the Modern style, after DevFlow's app: a frame that holds the sidebar, and a rounded
 # stage whose edge opens into the current page's row. Its charts and frame are the reusable parts (uiframe.py).
 #
-#   Ctrl K  search     ↑ ↓  the pages     Alt ←  back     F5  read again     Esc  close
+#   Ctrl K  search     ↑ ↓  the pages     Alt ←  back     F5  read again     Ctrl M  minimize     Esc  close
 import datetime, importlib.machinery, importlib.util, os, subprocess, sys, threading, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -35,9 +35,6 @@ CSS = """
 .stage-head { padding: 20px 28px 14px 28px; }
 .stage-head .title { font-size: 18px; font-weight: 600; font-variation-settings: "opsz" 18; }
 .stage-body { padding: 4px 28px 28px 28px; }
-.brand { font-size: 15px; font-weight: 600; }
-.brand-mark { background: var(--accent); color: var(--on-accent); border-radius: var(--r); min-width: 30px; min-height: 30px; }
-.brand-mark .icon { color: var(--on-accent); }
 .nav-title { padding: 0 12px; min-height: 26px; }
 button.nav { background: transparent; border-color: transparent; box-shadow: none; border-radius: 10px; padding: 0 10px 0 12px;
              min-height: 32px; color: var(--text-2); font-weight: 400; }
@@ -224,7 +221,7 @@ def pill(status):
 class Overview(View):
     title = "Overview"
     icon = "\U000f0570"
-    header = footer = False
+    header = footer = framed = False   # its frame (uiframe.py) is the window's own
     interval = 0
     css = CSS
 
@@ -241,12 +238,10 @@ class Overview(View):
         self.read_label = label("Reading your projects", "setting-sub", ellipsize=True)
         self.read_label.set_hexpand(True)
         again = button("", self.read, "flat", "small", icon="\uf021", tooltip="Read again (F5)")
-        brand = box(False, 10, tile("\uea62", "brand-mark"), label("Projects", "brand"))
-        brand.set_margin_start(6)
         foot = box(False, 8, self.read_label, again)
         foot.set_margin_start(12)
         foot.set_margin_end(12)
-        self.frame = Frame(box(True, 14, brand, self.find, self.side, foot), self.stack)
+        self.frame = Frame(box(True, 12, self.find, self.side, foot), self.stack)
         self.fill_side()
         self.go("home", keep=False)
         self.read()
@@ -396,7 +391,7 @@ class Overview(View):
         for w in after:
             head.append(w)
         head.append(Gtk.Box(hexpand=True))
-        for w in (*actions, button("", self.close, "flat", icon="\uf00d", tooltip="Close (Esc)")):
+        for w in actions:
             head.append(w)
         for w in list(head):
             w.set_valign(Gtk.Align.CENTER)

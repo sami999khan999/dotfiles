@@ -150,6 +150,7 @@ def match(q, name, also, about):
 
 
 class Launcher(View):
+    floats = False   # picked from and gone: over its backdrop in every style
     title, icon = "Apps", G_LOGO
     interval = 0
     css = CSS

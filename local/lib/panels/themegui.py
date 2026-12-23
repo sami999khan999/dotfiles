@@ -64,6 +64,7 @@ def sketch(colors, size):
 
 
 class Themes(View):
+    floats = False   # picked from and gone: over its backdrop in every style
     title = "Theme"
     icon = "\U000f03d8"   # palette
     subtitle = "colours of the whole desktop"

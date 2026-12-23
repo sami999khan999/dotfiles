@@ -44,6 +44,16 @@ window.backdrop.frozen { background: var(--bg); backdrop-filter: none; }
 window.backdrop.clear { background: transparent; backdrop-filter: none; }
 window.panel.over-backdrop { backdrop-filter: none; }
 
+/* a floating window (gtkkit's ViewHost.windowed), after DevFlow's: a lighter frame with the title bar, the content on a
+   darker card in it. The one behind has a quieter title. Its corners are Hyprland's. */
+window.panel.windowed { background: var(--raised); backdrop-filter: none; }
+.win-bar { min-height: 44px; padding: 0 8px 0 16px; }
+.win-title { font-weight: 600; }
+window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); }
+.win-tools button { color: var(--quiet); }
+.win-card { background: var(--bg); border: 1px solid var(--hairline); border-radius: 10px; margin: 0 6px 6px 6px; padding-top: 8px; }
+.windowed .foot { border-top: none; padding: 2px 16px 8px 16px; }
+
 .head { padding: 14px 20px 6px 20px; }
 .head .title { font-weight: 600; font-size: 16px; font-variation-settings: "opsz" 16; }
 .head-icon { color: var(--muted); }

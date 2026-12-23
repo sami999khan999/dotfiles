@@ -52,15 +52,15 @@ class _FrameLayout(Gtk.LayoutManager):
 
 class Frame(Gtk.Box):
     __gtype_name__ = "ModernFrame"
-    SIDE, GAP, R, TAB_R = 224, 8, 16, 11
+    SIDE, TOP, GAP, R, TAB_R = 224, 2, 6, 10, 10   # TOP: the window's title bar is above it
 
     def __init__(self, side, stage):
         super().__init__(layout_manager=_FrameLayout())
         self.side, self.stage = side, stage
-        for edge, px in (("start", 12), ("top", 16), ("bottom", 12)):
+        for edge, px in (("start", 12), ("top", 6), ("bottom", 12)):
             getattr(side, f"set_margin_{edge}")(px)
-        for edge in ("top", "bottom", "end"):
-            getattr(stage, f"set_margin_{edge}")(self.GAP)
+        for edge, px in (("top", self.TOP), ("bottom", self.GAP), ("end", self.GAP)):
+            getattr(stage, f"set_margin_{edge}")(px)
         self.append(side)
         self.append(stage)
         self.row, self.at, self.start, self.began, self.tick = None, None, 0, 0, 0
@@ -97,7 +97,7 @@ class Frame(Gtk.Box):
         snap.append_color(rgba("#24283b"), rect(0, 0, w, h))
         path = Gsk.PathBuilder()
         left, r = self.SIDE, self.TAB_R
-        rounded(path, left, self.GAP, w - left - self.GAP, h - 2 * self.GAP, self.R)
+        rounded(path, left, self.TOP, w - left - self.GAP, h - self.TOP - self.GAP, self.R)
         stage = rgba("#16161e")
         snap.append_fill(path.to_path(), Gsk.FillRule.WINDING, stage)
         self.at, tall = self.place()

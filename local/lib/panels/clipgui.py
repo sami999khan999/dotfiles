@@ -116,6 +116,7 @@ def paste_later():
 
 
 class Clipboard(View):
+    floats = False   # picked from and gone: over its backdrop in every style
     icon = ICON
     title = "Clipboard"
     interval = 0

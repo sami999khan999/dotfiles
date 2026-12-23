@@ -135,6 +135,7 @@ def uptime():
 
 
 class Power(View):
+    floats = False   # picked from and gone: over its backdrop in every style
     icon = "\U000f0425"   # nf-md-power
     title = "System"
     interval = 0
