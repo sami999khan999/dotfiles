@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # barfont.py — the Modern bar's icon font (needs fontTools: uv run --with fonttools .claude/skills/waybar/barfont.py)
 # waybar's icons are text, one Nerd Font glyph each. This takes Phosphor's fonts (npm) and keeps only the icons that
-# stand for those glyphs (styles/modern/icons/bar.json: glyph → icon), each at the glyph's code point: named first in
-# the bar's font-family (styles/modern/waybar.css), it turns every icon with nothing else changed, and a glyph it
-# lacks still comes from the Nerd Font. Icons are solid ("cpu-fill"), as thin outlines are faint at 16 px; symbols
-# made of lines are bold ("power-bold"). Run it after changing bar.json.
+# stand for those glyphs, each at the glyph's code point: named first in the font-family (styles/modern/waybar.css,
+# and gtk.css for a glyph inside a panel's text), it turns every icon with nothing else changed, and a glyph it lacks
+# still comes from the Nerd Font. Which icon a glyph is: the panels' icons.json, then icons/bar.json, whose entries win
+# (the bar's CPU chip is a glyph the panels use for memory). Icons are solid ("cpu-fill"), as thin outlines are faint at 16 px; symbols
+# made of lines are bold ("power-bold"). Run it after changing either.
 # An icon is 16 px wide at the bar's 13 px text, centred on the height of its digits.
 import io, json, os, tarfile, urllib.request
 
@@ -22,7 +23,8 @@ EM, SIZE, BELOW = 1300, 1600, 300   # 100 units a pixel at 13 px: 16 px icons, 3
 
 
 def main():
-    names = json.load(open(f"{REPO}/config/themes/styles/modern/icons/bar.json"))
+    style = f"{REPO}/config/themes/styles/modern"
+    names = json.load(open(f"{style}/icons.json")) | json.load(open(f"{style}/icons/bar.json"))
     with urllib.request.urlopen(URL, timeout=60) as r:
         tar = tarfile.open(fileobj=io.BytesIO(r.read()))
     get = lambda path: tar.extractfile(f"package/src/{path}").read()

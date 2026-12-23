@@ -394,7 +394,7 @@ _icons = None
 
 
 def icon(glyph, *classes, size=16):
-    """An icon, named by its Nerd Font glyph (or a Lucide name's: icons.json). Terminal draws the glyph; a
+    """An icon, named by its Nerd Font glyph (icons.json). Terminal draws the glyph; a
     style with icons of its own (styles/<id>/icons.json: glyph → file in icons/) draws that, in the text's colour."""
     global _icons
     if _icons is None:

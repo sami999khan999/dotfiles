@@ -35,7 +35,7 @@ window {
 }
 
 window.panel { background: alpha(var(--bg), .85); color: var(--text); font-size: 14px;
-               font-family: "Adwaita Sans", "JetBrainsMono Nerd Font Propo"; font-variation-settings: "opsz" 14; }
+               font-family: "Geist", "Adwaita Sans", "Modern Bar Icons", "JetBrainsMono Nerd Font Propo"; }
 window.panel, window.panel * { transition: none; }
 /* the blur behind a window is Hyprland's, as in the Terminal style (see gtkkit's CSS for each of these) */
 window.backdrop { background: transparent; }
@@ -55,7 +55,7 @@ window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); 
 .windowed .foot { border-top: none; padding: 2px 16px 8px 16px; }
 
 .head { padding: 14px 20px 6px 20px; }
-.head .title { font-weight: 600; font-size: 16px; font-variation-settings: "opsz" 16; }
+.head .title { font-weight: 600; font-size: 16px; }
 .head-icon { color: var(--muted); }
 .head-line-lead, .head-line { min-height: 0; background: none; }
 .foot { padding: 8px 20px 10px 20px; color: var(--quiet); font-size: 12px; min-height: 16px;
@@ -63,14 +63,13 @@ window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); 
 .foot.bad { color: var(--danger); }
 
 /* text: T3 Code's system. Two sizes do nearly all of it, 14 px for what you read and use, 12 px for what explains
-   it; weight 500 marks a name, 600 only a title; colour does the rest. opsz is the font's own drawing for a size
-   (wide and open when small, tight when large): a browser sets it by itself, GTK has to be told.
+   it; weight 500 marks a name, 600 only a title; colour does the rest. The font is Geist, as on the bar.
      .display 20/600   a dialog's or an empty page's title        .setting-sub 12/400 quiet   explanations
      .heading 16/600   a page, a section                          .caption     12/500 quiet   a group's label, a column's
      .bold    14/500   the name of a thing                        .micro       11/500 quiet   counts, keys, badges
      (none)   14/400   text                                       .mono        12.5   ids, paths, code, addresses */
 .dim { color: var(--quiet); }
-.display { font-size: 20px; font-weight: 600; line-height: 1.375; font-variation-settings: "opsz" 20; }
+.display { font-size: 20px; font-weight: 600; line-height: 1.375; }
 .caption { font-size: 12px; font-weight: 500; color: var(--quiet); }
 .micro { font-size: 11px; font-weight: 500; color: var(--quiet); }
 .mono { font-family: "JetBrainsMono Nerd Font"; font-size: 12.5px; }
@@ -85,11 +84,11 @@ window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); 
 .magenta { color: var(--special); }
 .rule-title, .section { color: var(--text); font-weight: 600; font-size: 14px; }
 .rule { min-height: 0; background: none; }
-.heading { font-weight: 600; font-size: 16px; font-variation-settings: "opsz" 16; }
+.heading { font-weight: 600; font-size: 16px; }
 .section { margin: 20px 0 6px 0; }
 .section.flush { margin: 0; }
 .rule-head.spaced { margin: 20px 0 6px 0; }
-.readout { font-size: 22px; font-weight: 600; font-feature-settings: "tnum"; font-variation-settings: "opsz" 22; }
+.readout { font-size: 22px; font-weight: 600; font-feature-settings: "tnum"; }
 .readout-small { font-size: 16px; font-weight: 600; font-feature-settings: "tnum"; }
 
 /* the colour too: the desktop's GTK theme has a .card of its own */
@@ -207,7 +206,7 @@ dropdown arrow, spinbutton button { color: var(--muted); }
 dropdown > button:checked { background: alpha(var(--text), .08); border-color: alpha(var(--text), .24); box-shadow: none; }
 dropdown > button:checked arrow { color: var(--text); -gtk-icon-transform: rotate(180deg); }
 /* a list opens in a window of its own, where GTK's theme starts again with its font and text colour */
-popover { font-family: "Adwaita Sans", "JetBrainsMono Nerd Font Propo"; font-size: 14px; font-variation-settings: "opsz" 14; }
+popover { font-family: "Geist", "Adwaita Sans", "Modern Bar Icons", "JetBrainsMono Nerd Font Propo"; font-size: 14px; }
 /* the gap is a margin, not an offset: the list may open upwards */
 dropdown popover > contents { padding: 0; min-width: 180px; margin: 5px 0; }
 /* its search is a line at the top, not a box in a box: the caret says where typing goes */
@@ -268,7 +267,7 @@ list.nav > row:selected .icon { color: var(--accent-text); }
 .nav-title { padding: 0 12px; min-height: 26px; margin-top: 8px; }
 .nav-count { background: var(--hover); border-radius: 99px; padding: 1px 7px; }
 .stage-page { padding: 18px 28px 28px 28px; }
-.page-title { font-size: 18px; font-weight: 600; font-variation-settings: "opsz" 18; }
+.page-title { font-size: 18px; font-weight: 600; }
 .setting.off .setting-title { color: var(--quiet); }
 .setting-title { color: var(--text); font-weight: 500; line-height: 1.25; }
 .setting-sub { color: var(--quiet); font-size: 12px; line-height: 1.5; }
