@@ -1,0 +1,6 @@
+/* The theme picker (themegui.py) in Modern */
+.theme-card { border-radius: var(--r-card); padding: 3px; }
+.theme-card.chosen { border-color: var(--accent); }
+.theme-card picture, .theme-card .sketch { border-radius: var(--r); }
+.theme-name { font-size: 20px; font-weight: 600; font-variation-settings: "opsz" 20; }
+.theme-note { color: var(--quiet); }

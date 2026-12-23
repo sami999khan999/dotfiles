@@ -134,9 +134,11 @@ that file), lazydocker, wiremix, and VS Code (Settings Sync).
 ### Styles: Terminal, Modern
 
 The style is a second choice beside the colours: the shapes, font and spacing. **Terminal** is the look described
-in this manual; **Modern**, after T3 Code, is being made: the panels' shared controls and the windows' corners
-have it so far, not the bar, the notifications, the launcher or each panel's own parts. Any style goes with any
-colour theme.
+in this manual; **Modern**, after T3 Code and DevFlow, is being made. Finished in it: Settings, the Control Center,
+Audio, Network, Connections, Bluetooth, Pairing, Notifications, Power, the theme picker and Overview. The other panels
+have its controls and windows, not a layout of their own yet; the bar, the notification pop-ups, the volume pop-up and
+the launcher still look like Terminal. Any style goes with any colour theme. Switch in Settings → Theme & fonts, in the
+theme picker (`Super + Shift + T`, then `s`) or with `theme style`; panels already open keep theirs until reopened.
 
 ```bash
 theme style            # the styles, the active one marked
@@ -148,6 +150,15 @@ gtkkit's own CSS), `panels/<module>.css` (what one panel needs more), and a file
 generated one (`waybar.css`, `hypr.lua`…), added after that app's colours in `current/`. The choice is
 `styles/active`. Terminal has no folder, so with it nothing here changes a byte; a missing or broken style is
 Terminal too.
+
+**Windows in Modern.** A panel is a floating window: drag it by its title bar, resize it at its edges, keep several
+open. `Ctrl + M` (or the − in its title bar) minimizes it into a dock at the bottom of the screen; a click there, or the
+panel's own key, brings it back where it was. A minimized panel rests: nothing in it is refreshed. The dock closes
+with its last panel. What you pick from and leave (launcher, clipboard, power, theme picker) is still a pop-up over
+the blurred screen.
+
+**Overview** (`~/.local/lib/panels/overviewgui.py`, no key yet) shows your projects in numbers and charts: commits per
+day, a year of activity, languages, what isn't committed or pushed. It only reads.
 
 `uipreview` shows the **design gallery**, every shared control with made-up data, in the browser
 (`http://127.0.0.1:8088`, this PC only), and a saved stylesheet at once; `uipreview settingsgui` shows a real

@@ -15,6 +15,7 @@ from gtkkit import Gdk, GLib, Gtk, View, box, label, recolor, run
 from gi.repository import GdkPixbuf
 
 from gtkkit import themelib
+from uikit import style_choice
 
 THEME = os.path.expanduser("~/.local/bin/theme")
 BIG, SMALL = (540, 304), (320, 180)   # the chosen preview, the others (a 1366 × 768 screenshot, scaled)
@@ -78,6 +79,7 @@ class Themes(View):
         self.now = themelib.active()
         self.chosen = self.ids.index(self.now)
         self.cards = []
+        self.next_style = None
         self.textures = {}
 
     def build(self):
@@ -95,6 +97,13 @@ class Themes(View):
         self.strip = Gtk.DrawingArea(content_width=8 * 22, content_height=10, halign=Gtk.Align.CENTER)
         self.strip.set_draw_func(self.draw_strip)
         foot = box(True, 4, self.name, self.note, self.strip)
+        if len(themelib.styles()) > 1:
+            control, self.next_style = style_choice(self, __file__)
+            self.hints = [*self.hints[:2], ("s", "panel style"), self.hints[-1]]
+            styles = box(False, 12, label("Panel style", "dim"), control)
+            styles.set_halign(Gtk.Align.CENTER)
+            styles.set_margin_top(10)
+            foot.append(styles)
         foot.set_margin_bottom(14)
         page = box(True, 10, self.scroller, foot)
         page.set_margin_top(16)
@@ -188,6 +197,8 @@ class Themes(View):
             self.move(1)
         elif keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             self.apply()
+        elif keyval == Gdk.KEY_s and self.next_style:
+            self.next_style()
         else:
             return False
         return True
