@@ -1,7 +1,9 @@
 /* Modern: the top bar and its hover cards, after everything in config/waybar/style.css (`theme` puts this at the end
    of current/waybar.css, in the theme's colours). One quiet surface with a hairline under it and no dividers: space makes
-   the groups. A chip is a rounded box that lights up under the pointer. Icons are Lucide's (ModernBarIcons.ttf, made
-   by .claude/skills/waybar/barfont.py). GTK 3: no CSS variables, so the names are @define-color. */
+   the groups. A chip is a rounded box that lights up under the pointer. Icons are Phosphor's solid ones
+   (ModernBarIcons.ttf, made by .claude/skills/waybar/barfont.py), the words Geist (GeistBar.ttf): both hold at 1x.
+   Only what's in use shows: workspaces with windows, processor and memory (dress.c, quiet_stats). GTK 3: no CSS
+   variables, so the names are @define-color. */
 @define-color modern   #1a1b26;   /* its being there tells bartips the style (dress.c) */
 @define-color bg       #16161e;
 @define-color card     #1a1b26;
@@ -16,7 +18,7 @@
 @define-color pressed  alpha(#c0caf5, 0.14);
 
 * {
-  font-family: 'Modern Bar Icons', 'Adwaita Sans', 'JetBrainsMono Nerd Font Propo';
+  font-family: 'Modern Bar Icons', 'Geist', 'Adwaita Sans', 'JetBrainsMono Nerd Font Propo';
   font-size: 13px;
   font-feature-settings: 'tnum';
 }
@@ -28,18 +30,19 @@ window#waybar {
 }
 window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 
-/* ---- chips: 24 px high in a 32 px bar ----------------------------------------------------- */
+/* ---- chips: 26 px high in a 34 px bar ----------------------------------------------------- */
 #custom-logo, #custom-clock, #custom-wsgroups, #custom-hub, #custom-setups, #custom-sysagent, #custom-keys, #custom-settings,
 #bluetooth, #network, #custom-warp, #pulseaudio, #battery, #temperature, #custom-fps,
 #custom-memory, #custom-storage, #custom-gpu, #custom-cpu, #custom-idle-indicator, #custom-notifications, #custom-load,
 #custom-window, #custom-power, #custom-codesync, #custom-downloads, #custom-mirror, #custom-lsend, #custom-visualizer,
 #custom-agentmux, #mpris.playing, #mpris.paused, #wsbuttons label {
-  min-height: 24px;
+  min-height: 26px;
   margin: 4px 1px 3px 1px;
   padding: 0 7px;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   font-size: 13px;
+  font-weight: 500;
   color: @subtext;
   transition: background-color 120ms ease-out, color 120ms ease-out;
 }
@@ -70,18 +73,27 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 }
 #wsbuttons label, #wsbuttons label#custom-ws1, #wsbuttons label#custom-ws2, #wsbuttons label#custom-ws3,
 #wsbuttons label#custom-ws4, #wsbuttons label#custom-ws7, #wsbuttons label#custom-ws8, #wsbuttons label#custom-ws9,
-#wsbuttons label#custom-ws10 { padding: 0 6px; min-width: 16px; }   /* Lucide's all sit in the middle of their box */
+#wsbuttons label#custom-ws10 { padding: 0 8px; min-width: 16px; }   /* the icons all sit in the middle of their box */
 #wsbuttons label:hover { color: @text; }
-#wsbuttons label.empty { color: alpha(@quiet, 0.75); }
-#wsbuttons label.empty:hover { color: @text; }
-#wsbuttons label.active, #wsbuttons label.active:hover { background: @selected; color: @bright; }
+/* a workspace with nothing on it isn't there, unless you are on it */
+#wsbuttons label#custom-ws1.empty:not(.active),
+#wsbuttons label#custom-ws2.empty:not(.active),
+#wsbuttons label#custom-ws3.empty:not(.active),
+#wsbuttons label#custom-ws4.empty:not(.active),
+#wsbuttons label#custom-ws5.empty:not(.active),
+#wsbuttons label#custom-ws6.empty:not(.active),
+#wsbuttons label#custom-ws7.empty:not(.active),
+#wsbuttons label#custom-ws8.empty:not(.active),
+#wsbuttons label#custom-ws9.empty:not(.active),
+#wsbuttons label#custom-ws10.empty:not(.active) { font-size: 0; min-width: 0; padding: 0; margin: 0; }
+#wsbuttons label.active, #wsbuttons label.active:hover { background: @accent; color: @onaccent; }
 #wsbuttons label.urgent { background: alpha(@alert, 0.15); color: @alert; }
 
 #custom-wsgroups { color: @quiet; padding: 0 6px; margin-left: 9px; margin-right: 0; }
 #custom-wsgroups.empty { padding: 0 6px; }
 #custom-wsgroups.none { color: @quiet; }
-#custom-wsgroups.switcher { color: @bright; background: alpha(@accent, 0.15); }
-#custom-window { color: @text; font-weight: 500; padding: 0 6px; margin-left: 0; }
+#custom-wsgroups.switcher { color: @bright; }
+#custom-window { color: @text; padding: 0 6px; margin-left: 0; }
 
 #custom-visualizer { color: @accent; font-size: 10px; padding: 4px 6px; min-height: 16px; margin-left: 6px; }
 
@@ -90,8 +102,8 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #mpris.paused { color: @quiet; }
 #custom-agentmux.working { color: @green; }
 #custom-agentmux.done { color: @amber; }
-#custom-agentmux.needs { color: @alert; background: alpha(@alert, 0.15); }
-#custom-codesync { color: @quiet; }
+#custom-agentmux.needs { color: @alert; }
+#custom-codesync { color: @subtext; }
 #custom-codesync.pending { color: @subtext; }
 #custom-codesync.syncing, #custom-codesync.restoring { color: @bright; }
 #custom-codesync.paused, #custom-codesync.restore { color: @amber; }

@@ -470,10 +470,12 @@ static gboolean build_rich(const char *markup) {
     JsonObject *root = json_node_get_object(json_parser_get_root(p));
     JsonArray *blocks = json_object_has_member(root, "blocks") ? json_object_get_array_member(root, "blocks") : NULL;
     add_class(card, "bartip-rich");
+    gboolean cpu = FALSE;
     for (guint i = 0; blocks && i < json_array_get_length(blocks); i++) {
         JsonObject *b = json_array_get_object_element(blocks, i);
         const char *t = jstr(b, "type");
         GtkWidget *w = NULL;
+        if (!g_strcmp0(t, "head")) cpu = !g_strcmp0(jstr(b, "title"), "CPU");
         if (!g_strcmp0(t, "head")) w = head_block(b, FALSE);
         else if (!g_strcmp0(t, "section")) w = head_block(b, TRUE);
         else if (!g_strcmp0(t, "kv")) w = kv_block(b);
@@ -485,6 +487,7 @@ static gboolean build_rich(const char *markup) {
         else if (!g_strcmp0(t, "table")) w = table_block(b);
         else if (!g_strcmp0(t, "text")) w = coloured(jstr(b, "text"), "bartip-body", jstr(b, "color"));
         else if (!g_strcmp0(t, "rule")) add_rule(card);
+        else if (!g_strcmp0(t, "hints") && jstr(b, "text") && modern() && cpu) quiet_rows(card), add_footer(card, jstr(b, "text"));
         else if (!g_strcmp0(t, "hints") && jstr(b, "text")) add_footer(card, jstr(b, "text"));
         if (w) gtk_box_pack_start(GTK_BOX(card), w, FALSE, FALSE, 0);
     }

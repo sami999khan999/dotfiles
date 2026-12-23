@@ -152,12 +152,11 @@ config has different). The choice is
 `styles/active`. Terminal has no folder, so with it nothing here changes a byte; a missing or broken style is
 Terminal too.
 
-**The bar in Modern.** One solid strip, 31 px high, with a hairline under it and no dividers; a chip lights up under
-the pointer and when pressed. The icons are Lucide's, as in the panels. A window title that doesn't fit fades out, and
-shares its room with the audio graph; hover it to read it whole. When there isn't room for everything (a small screen
-with a download, the phone and a warning at once) the stats step aside, the frame rate first; one that warns stays. The
-hover cards show the same things as in Terminal; memory is a plain bar and the GPU's values are rings. Settings → Top
-bar → height works from 31 px up.
+**The bar in Modern.** One solid strip, 34 px high, no dividers, with only what's in use: a workspace's icon shows while
+it has windows (`Super + 1`–`0` still opens an empty one), and of the stats the processor and memory. Graphics, storage
+and the frame rate are rows of the processor's hover card; those and the temperature come onto the bar only while they
+warn. Icons are Phosphor's solid ones, the text is Geist. A window title that doesn't fit fades out; hover it to read it
+whole. Settings → Top bar → height works from 34 px up.
 
 **Windows in Modern.** A panel is a floating window: drag it by its title bar, resize it at its edges, keep several
 open. `Ctrl + M` (or the − in its title bar) minimizes it into a dock at the bottom of the screen; a click there, or the

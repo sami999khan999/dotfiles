@@ -243,67 +243,63 @@ static void chip_state(GtkWidget *w, GtkStateFlags flag, gboolean on) {
     }
 }
 
-/* ---- room for everything ---------------------------------------------------------------------------- */
+static GtkWidget *text(const char *markup, const char *cls);   /* bartips.c */
+static void add_rule(GtkWidget *box);
 
-#define TITLE_ROOM 120   /* px the window's title and the audio graph keep between them, whatever the right side shows */
+/* ---- the quiet stats -------------------------------------------------------------------------------- */
 
-/* The stats that step aside when the bar is full (a small screen with a download, the phone, a warning… all at once,
-   which ran over the title), first to go first; one that warns stays. Its contents are hidden, not its event box:
-   waybar shows that again on every update. */
-static struct { const char *name; GtkWidget *label, *inner; int width; gboolean gone; } spare[] = {
-    {"custom-fps"}, {"custom-storage"}, {"temperature"}, {"custom-gpu"}, {"custom-memory"}};
-static GtkWidget *bar_left, *bar_right;
-static guint fit_soon;
+/* The bar shows the processor and memory; these are rows of the processor's card, and come onto the bar only while
+   they warn. Its contents are hidden, not its event box: waybar shows that again on every update. */
+static struct { const char *name, *what; GtkWidget *label, *inner; } quiet[] = {
+    {"custom-gpu", "graphics"}, {"custom-storage", "storage"}, {"custom-fps", "frames a second"},
+    {"temperature", NULL}};   /* the card has it already */
 
-static int natural_width(GtkWidget *w, gboolean least) {
-    int min, nat;
-    gtk_widget_get_preferred_width(w, &min, &nat);
-    return least ? min : nat;
-}
-
-static gboolean fit(gpointer d) {
-    fit_soon = 0;
-    /* the left side's least width holds the title and the graph at a few characters each */
-    int over = natural_width(bar_left, TRUE) + TITLE_ROOM + natural_width(bar_right, FALSE)
-               - gtk_widget_get_allocated_width(gtk_widget_get_toplevel(bar_right));
-    for (guint i = 0; i < G_N_ELEMENTS(spare); i++)
-        if (spare[i].gone) over += spare[i].width;   /* as if they all showed */
-    for (guint i = 0; i < G_N_ELEMENTS(spare); i++) {
-        if (!spare[i].inner) continue;
-        GtkStyleContext *sc = gtk_widget_get_style_context(spare[i].label);
-        gboolean warns = gtk_style_context_has_class(sc, "alert") || gtk_style_context_has_class(sc, "critical");
-        if (!spare[i].gone) spare[i].width = natural_width(spare[i].inner, FALSE);
-        gboolean go = over > 0 && !warns && spare[i].width > 0;
-        if (go) over -= spare[i].width;
-        if (go != spare[i].gone) {
-            spare[i].gone = go;
-            gtk_widget_set_visible(spare[i].inner, !go);
-        }
-    }
+static gboolean quiet_check(gpointer d) {
+    guint i = GPOINTER_TO_UINT(d);
+    GtkStyleContext *sc = gtk_widget_get_style_context(quiet[i].label);
+    gtk_widget_set_visible(quiet[i].inner, gtk_style_context_has_class(sc, "alert") || gtk_style_context_has_class(sc, "critical"));
     return G_SOURCE_REMOVE;
 }
 
-static void right_moved(GtkWidget *w, GdkRectangle *at, gpointer d) {
-    static int x = -1;
-    if (at->x == x) return;   /* laid out again as it was: the graph does that with every frame */
-    x = at->x;
-    if (!fit_soon) fit_soon = g_idle_add(fit, NULL);
+static void quiet_changed(GtkWidget *w, GParamSpec *p, gpointer i) {
+    g_idle_add(quiet_check, i);   /* waybar sets the class after the text */
 }
 
-static void keep_room(GtkWidget *bar) {
-    GtkWidget *w = find_named(bar, "custom-power"), *title = find_named(bar, "custom-window");
-    for (; w && !gtk_style_context_has_class(gtk_widget_get_style_context(w), "modules-right"); w = gtk_widget_get_parent(w));
-    for (; title && !gtk_style_context_has_class(gtk_widget_get_style_context(title), "modules-left"); title = gtk_widget_get_parent(title));
-    if (!w || !title) return;
-    bar_right = w;
-    bar_left = title;
-    for (guint i = 0; i < G_N_ELEMENTS(spare); i++) {
-        GtkWidget *in = spare[i].label = find_named(bar, spare[i].name);
-        while (in && gtk_widget_get_parent(in) && !GTK_IS_EVENT_BOX(gtk_widget_get_parent(in))) in = gtk_widget_get_parent(in);
-        spare[i].inner = in;
+static void quiet_stats(GtkWidget *bar) {
+    for (guint i = 0; i < G_N_ELEMENTS(quiet); i++) {
+        GtkWidget *in = find_named(bar, quiet[i].name);
+        if (!in || !GTK_IS_LABEL(in)) continue;   /* switched off in Settings */
+        quiet[i].label = in;
+        while (gtk_widget_get_parent(in) && !GTK_IS_EVENT_BOX(gtk_widget_get_parent(in))) in = gtk_widget_get_parent(in);
+        quiet[i].inner = in;
+        g_signal_connect(quiet[i].label, "notify::label", G_CALLBACK(quiet_changed), GUINT_TO_POINTER(i));
+        quiet_check(GUINT_TO_POINTER(i));
     }
-    g_signal_connect(bar_right, "size-allocate", G_CALLBACK(right_moved), NULL);
-    fit(NULL);
+}
+
+/* their values now, for the processor's card (cards.c) */
+static void quiet_rows(GtkWidget *into) {
+    GtkWidget *grid = gtk_grid_new();
+    int n = 0;
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 5);
+    for (guint i = 0; i < G_N_ELEMENTS(quiet); i++) {
+        if (!quiet[i].label || !quiet[i].what) continue;
+        const char *s = gtk_label_get_text(GTK_LABEL(quiet[i].label));
+        while (*s && !g_ascii_isdigit(*s)) s = g_utf8_next_char(s);   /* past the icon */
+        if (!*s) continue;
+        gchar *what = worded(quiet[i].what), *value = g_strdup(s), *end = strstr(value, "\u2007");
+        if (end) *end = 0;   /* bartip.chip's room for more digits */
+        GtkWidget *a = text(what, "bartip-kv-what"), *b = text(value, "bartip-kv-value");
+        gtk_label_set_xalign(GTK_LABEL(b), 1);
+        gtk_widget_set_hexpand(b, TRUE);
+        gtk_grid_attach(GTK_GRID(grid), a, 0, n, 1, 1);
+        gtk_grid_attach(GTK_GRID(grid), b, 1, n++, 1, 1);
+        g_free(what);
+        g_free(value);
+    }
+    if (n) add_rule(into);
+    gtk_box_pack_start(GTK_BOX(into), grid, FALSE, FALSE, 0);
 }
 
 /* the bar's own labels, once it's built */
@@ -311,7 +307,7 @@ static void dress(GtkWidget *bar) {
     if (!modern()) return;
     GtkWidget *title = find_named(bar, "custom-window"), *drawn = find_named(bar, "custom-visualizer");
     if (title && GTK_IS_LABEL(title)) fades(title);
-    keep_room(bar);
+    quiet_stats(bar);
     if (!drawn || !GTK_IS_LABEL(drawn)) return;
     g_set_weak_pointer(&graph, drawn);
     g_signal_connect(drawn, "draw", G_CALLBACK(graph_draw), NULL);

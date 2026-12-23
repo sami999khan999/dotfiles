@@ -5,6 +5,6 @@
     "format": "<span alpha='60%'>󰔏</span> {temperatureC}°"
   },
   "custom/visualizer": {
-    "max-length": 2000   // it asks for all the room; GTK gives it what the title leaves
+    "max-length": 26   // its width at most: a long flat line says nothing
   }
 }

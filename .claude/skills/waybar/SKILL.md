@@ -119,18 +119,21 @@ other as it was.
   the colour `modern`, which is how the plugin knows the style (`modern()`).
 - `config/themes/styles/modern/waybar.jsonc`: config keys that differ; `waybars.py` includes it before `config.jsonc`.
 - `bartips/dress.c`: what the plugin draws only in Modern: `shape()` (round corners), text that fades instead of "…"
-  (`fades()`), the audio graph, `:hover` / `:active` on custom modules (waybar never sets them), and `fit()`, which
-  hides stats (`spare[]`) while the bar is full.
-- **Icons**: `local/share/fonts/ModernBarIcons.ttf` holds Lucide icons at the Nerd Font code points the modules
-  use, so nothing else changes. A new glyph: name its icon in `styles/modern/icons/bar.json` (or the panels'
-  `icons.json`), then `uv run --with fonttools .claude/skills/waybar/barfont.py`.
+  (`fades()`), the audio graph, `:hover` / `:active` on custom modules (waybar never sets them), and
+  `quiet[]`: the stats that stay off the bar unless they have the class `alert` / `critical`, and are rows of the CPU card.
+- An empty workspace's icon has no size (`.empty:not(.active)` in `waybar.css`).
+- **Icons**: `local/share/fonts/ModernBarIcons.ttf` holds Phosphor icons at the Nerd Font code points the modules
+  use, so nothing else changes. A new glyph: name its icon in `styles/modern/icons/bar.json` (`…-fill`, or `…-bold` for a
+  symbol made of lines: thin outlines were too faint at 1x), then `uv run --with fonttools .claude/skills/waybar/barfont.py`.
 - Scripts: `bartip.chip(ICON, "58%", 4)` for a stat, `bartip.cut()` for a name that may be long.
 - **The graph isn't measured**: `visualizer.py drawn()` sends cava's levels to the plugin's socket (`BARTIPS_GRAPH`,
-  so `cffi/bartips` stays the first module), its label asks for more room than there is and GTK shares the gap between
-  it and the title. Never send the levels as the module's text: each frame then lays out the whole bar (twice the CPU).
+  so `cffi/bartips` stays the first module), its label is `max-length` wide at most and GTK shares the gap between it and
+  the title. Never send the levels as the module's text: each frame then lays out the whole bar (twice the CPU).
 - To see it without touching the user's bar: a headless Hyprland inside a wlroots compositor with
   `WLR_BACKENDS=headless` (`noctalia-greeter-compositor`), its own `HOME` and `XDG_RUNTIME_DIR` linking to the
   worktree, `hyprctl output create headless`, and a `zwlr_virtual_pointer` to hover the cards.
+
+- Judge it at 1:1, never only enlarged: the first version looked fine at 250 % and weak on the screen.
 
 ## Apply and verify
 

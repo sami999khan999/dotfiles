@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # barfont.py — the Modern bar's icon font (needs fontTools: uv run --with fonttools .claude/skills/waybar/barfont.py)
-# waybar's icons are text, one Nerd Font glyph each. This takes Lucide's own font (the npm package lucide.py uses)
-# and keeps only the icons that stand for those glyphs, each at the glyph's code point: named first in the bar's
-# font-family (styles/modern/waybar.css), it turns every icon Lucide with nothing else changed, and a glyph it
-# lacks still comes from the Nerd Font. Which icon a glyph is: the panels' icons.json, then icons/bar.json, whose
-# entries win (the bar's CPU chip is a glyph the panels use for memory). Run it after changing either.
+# waybar's icons are text, one Nerd Font glyph each. This takes Phosphor's fonts (npm) and keeps only the icons that
+# stand for those glyphs (styles/modern/icons/bar.json: glyph → icon), each at the glyph's code point: named first in
+# the bar's font-family (styles/modern/waybar.css), it turns every icon with nothing else changed, and a glyph it
+# lacks still comes from the Nerd Font. Icons are solid ("cpu-fill"), as thin outlines are faint at 16 px; symbols
+# made of lines are bold ("power-bold"). Run it after changing bar.json.
 # An icon is 16 px wide at the bar's 13 px text, centred on the height of its digits.
 import io, json, os, tarfile, urllib.request
 
@@ -14,33 +14,33 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-VERSION = "1.96.0"   # as lucide.py's
-URL = f"https://registry.npmjs.org/lucide-static/-/lucide-static-{VERSION}.tgz"
+URL = "https://registry.npmjs.org/@phosphor-icons/web/-/web-2.1.2.tgz"
 REPO = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..")
-STYLE = os.path.join(REPO, "config/themes/styles/modern")
 OUT = os.path.join(REPO, "local/share/fonts/ModernBarIcons.ttf")   # linked into ~/.local/share/fonts by install.sh
 NAME = "Modern Bar Icons"
 EM, SIZE, BELOW = 1300, 1600, 300   # 100 units a pixel at 13 px: 16 px icons, 3 px of them under the baseline
 
 
 def main():
-    names = json.load(open(f"{STYLE}/icons.json")) | json.load(open(f"{STYLE}/icons/bar.json"))
+    names = json.load(open(f"{REPO}/config/themes/styles/modern/icons/bar.json"))
     with urllib.request.urlopen(URL, timeout=60) as r:
         tar = tarfile.open(fileobj=io.BytesIO(r.read()))
-    get = lambda path: tar.extractfile(f"package/{path}").read()
-    points = json.loads(get("font/codepoints.json"))
-    missing = sorted({n for n in names.values() if n not in points})
-    if missing:
-        raise SystemExit("barfont.py: Lucide has no " + ", ".join(missing))
-    lucide = TTFont(io.BytesIO(get("font/lucide.ttf")))
-    shapes, where = lucide.getGlyphSet(), lucide.getBestCmap()
-    k, low = SIZE / lucide["head"].unitsPerEm, lucide["hhea"].descent   # an icon goes from the descent up, one em high
+    get = lambda path: tar.extractfile(f"package/src/{path}").read()
     glyphs = {".notdef": TTGlyphPen(None).glyph()}
-    for name in sorted(set(names.values())):
-        pen, flat = TTGlyphPen(None), DecomposingRecordingPen(shapes)
-        shapes[where[points[name]]].draw(flat)
-        flat.replay(TransformPen(pen, (k, 0, 0, k, 0, -low * k - BELOW)))
-        glyphs[name] = pen.glyph()
+    for style in ("fill", "bold"):
+        font = TTFont(io.BytesIO(get(f"{style}/Phosphor-{style.capitalize()}.ttf")))
+        shapes, where = font.getGlyphSet(), font.getBestCmap()
+        points = {n.strip().removesuffix(f"-{style}"): i["properties"]["code"]   # an icon may have two names
+                  for i in json.loads(get(f"{style}/selection.json"))["icons"] for n in i["properties"]["name"].split(",")}
+        k, low = SIZE / font["head"].unitsPerEm, font["hhea"].descent   # an icon goes from the descent up, one em high
+        for name in sorted({n for n in names.values() if n.endswith(f"-{style}")}):
+            icon = name.removesuffix(f"-{style}")
+            if icon not in points:
+                raise SystemExit(f"barfont.py: Phosphor has no {name}")
+            pen, flat = TTGlyphPen(None), DecomposingRecordingPen(shapes)
+            shapes[where[points[icon]]].draw(flat)
+            flat.replay(TransformPen(pen, (k, 0, 0, k, 0, -low * k - BELOW)))
+            glyphs[name] = pen.glyph()
     font = FontBuilder(EM, isTTF=True)
     font.setupGlyphOrder(list(glyphs))
     font.setupCharacterMap({int(code, 16): name for code, name in names.items()})
@@ -48,7 +48,7 @@ def main():
     font.setupHorizontalMetrics({g: (SIZE, getattr(shape, "xMin", 0)) for g, shape in glyphs.items()})
     font.setupHorizontalHeader(ascent=SIZE - BELOW, descent=-BELOW)
     font.setupNameTable({"familyName": NAME, "styleName": "Regular", "uniqueFontIdentifier": NAME, "fullName": NAME,
-                         "psName": NAME.replace(" ", ""), "licenseDescription": "Icons from Lucide (lucide.dev), ISC License"})
+                         "psName": NAME.replace(" ", ""), "licenseDescription": "Icons from Phosphor (phosphoricons.com), MIT License"})
     font.setupOS2(sTypoAscender=SIZE - BELOW, sTypoDescender=-BELOW, sTypoLineGap=0, usWinAscent=SIZE - BELOW, usWinDescent=BELOW)
     font.setupPost()
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

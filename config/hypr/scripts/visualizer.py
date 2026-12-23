@@ -559,9 +559,9 @@ def main():
 
 def drawn():
     """The Modern style: cava's levels go to bartips, which draws them (a byte each, on the socket it names in
-    BARTIPS_GRAPH). The module itself only shows or hides, with the style as its class; its text is spaces, more than
-    fit any screen, so the graph asks for all the room there is, GTK gives it what the title leaves, and nothing is
-    measured. Silent or off: hidden."""
+    BARTIPS_GRAPH). The module itself only shows or hides, with the style as its class; its text is spaces, more
+    than fit, so its max-length (styles/modern/waybar.jsonc) is its width, GTK shrinks it beside a long title, and
+    nothing is measured. Silent or off: hidden."""
     global cava, wsgroups
     import wsgroups
     room = "\u2003" * int(screen_width() / 10)
