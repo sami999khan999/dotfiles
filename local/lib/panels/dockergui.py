@@ -203,7 +203,7 @@ class Docker(View):
         keys = Gtk.EventControllerKey()   # ↓ from the search goes into the list
         keys.connect("key-pressed", lambda _c, k, _code, _s: k == Gdk.KEY_Down and self.list.grab_focus())
         self.search.add_controller(keys)
-        self.chips = box(False, 2)
+        self.chips = box(False, 2, classes=("chips",))
         tools = box(False, 10, self.search, self.chips, classes=("list-tools",))
         self.col_head = box(False, 0, classes=("col-head",))
 

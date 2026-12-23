@@ -1,0 +1,6 @@
+/* Code Sync (syncgui.py) in Modern */
+.sync-col { margin: 18px 22px; }
+.sync-opts > row { padding: 6px 10px; }
+.sync-step { min-width: 26px; padding: 0; }
+separator { background: var(--hairline); }
+.red { color: var(--danger); }

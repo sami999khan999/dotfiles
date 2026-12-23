@@ -1,0 +1,7 @@
+/* Setups (setupsgui.py) in Modern */
+.end-row { border-bottom: 1px solid var(--hairline); padding: 6px 2px; }
+.end-row button { min-height: 26px; padding: 0 9px; }
+.setup-list > row { padding: 9px 12px; }
+button.ws-head { border: none; border-radius: var(--r); box-shadow: none; padding: 9px 10px; }
+button.ws-head .accent { color: var(--text); font-weight: 500; }
+button.ws-head .icon { color: var(--muted); }

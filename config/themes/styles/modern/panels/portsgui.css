@@ -1,0 +1,8 @@
+/* Ports (portsgui.py) in Modern: the filters are one control, as segments */
+.port-list > row { padding: 8px 12px; }
+.port-num { font-weight: 500; font-feature-settings: "tnum"; min-width: 60px; }
+.port-glyph { color: var(--quiet); }
+.port-name { color: var(--text); font-weight: 500; }
+.port-where { color: var(--quiet); }
+.port-wide { color: var(--warning); }
+.port-tools { padding: 0 0 10px 0; }

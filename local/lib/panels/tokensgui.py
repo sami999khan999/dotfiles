@@ -24,6 +24,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import PangoCairo
 from gtkkit import (Gdk, GLib, Graphene, Gtk, Pango, View, box, button, clear, dropdown, label, recolor, rgbf,
                     rule_heading, run, scrolled, wrap_box)
+import themelib   # on the path through gtkkit
 import tokenlib as tl
 
 RANGES = [(1, "Today"), (7, "7 days"), (30, "30 days"), (90, "90 days"), (0, "All time")]
@@ -32,8 +33,9 @@ GROUPS = [("project", "Stack by project"), ("harness", "Stack by harness"), ("mo
 SERIES = ("#6b8fe0", "#9ece6a", "#e0af68", "#bb9af7", "#7dcfff", "#ff9e64", "#73daca")
 OTHER = "#565f89"
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-FONT = "JetBrainsMono Nerd Font 8"
-INFO_FONT = "JetBrainsMono Nerd Font 10"   # the hovered bar's breakdown: a size up from the axes
+ROUND = themelib.style() != themelib.TERMINAL   # Modern: its own font, rounded marks, small gaps
+FONT = "Geist 8.5" if ROUND else "JetBrainsMono Nerd Font 8"
+INFO_FONT = "Geist 10" if ROUND else "JetBrainsMono Nerd Font 10"   # the hovered bar's breakdown: a size up from the axes
 # what was picked (range, stack by, PC), so the panel opens the way it was left
 CHOICES = os.path.expanduser("~/.local/state/tokens/panel.json")
 
@@ -53,6 +55,20 @@ CSS = """
 .split-row { padding: 2px 0; }
 .empty-note { color: #565f89; padding: 40px 0; }
 """
+
+
+def mark(cr, x, y, w, h, r=0, foot=True):
+    """A rectangle's path; in a rounded style its corners by r (foot False: the lower ones stay square)."""
+    r = min(r, w / 2, h / 2) if ROUND else 0
+    if not r:
+        return cr.rectangle(x, y, w, h)
+    low = r if foot else 0
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - low, y + h - low, low, 0, math.pi / 2)
+    cr.arc(x + low, y + h - low, low, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
+    cr.close_path()
 
 
 def text(cr, s, x, y, colour, align=0.0):
@@ -140,7 +156,8 @@ class BarChart(Gtk.DrawingArea):
                     continue
                 bh = v / top * plot_h
                 cr.set_source_rgb(*rgbf(self.colours[s]))
-                cr.rectangle(x, y - bh, bw, bh)
+                last = s == next(k for k in reversed(self.order) if d.get(k))
+                mark(cr, x, y - bh, bw, max(bh - (0 if last or not ROUND or bh < 3 else 1), 0), 4 if last else 0, foot=False)
                 cr.fill()
                 y -= bh
         every = max(math.ceil(48 / slot), 1)   # a label needs ~48 px
@@ -183,11 +200,11 @@ class BarChart(Gtk.DrawingArea):
         x = max(min(x, right - bw), left)
         y = self.TOP
         cr.set_source_rgba(*rgbf("#16161e"), 0.96)
-        cr.rectangle(x, y, bw, bh)
+        mark(cr, x, y, bw, bh, 8)
         cr.fill()
         cr.set_source_rgba(*rgbf("#3b4261"), 0.9)
         cr.set_line_width(1)
-        cr.rectangle(x + 0.5, y + 0.5, bw - 1, bh - 1)
+        mark(cr, x + 0.5, y + 0.5, bw - 1, bh - 1, 8)
         cr.stroke()
         cr.set_source_rgb(*rgbf("#c0caf5"))
         for i, layout in enumerate(layouts):
@@ -289,7 +306,7 @@ class Heatmap(Gtk.DrawingArea):
                     cr.set_source_rgba(*accent, 0.15 + 0.85 * (v / top) ** 0.6)
                 else:
                     cr.set_source_rgba(*track, 0.5)
-                cr.rectangle(x, y, cw - 2, ch - 2)
+                mark(cr, x, y, cw - 2, ch - 2, 3)
                 cr.fill()
 
     def tip(self, _w, x, y, _kb, tooltip):
@@ -555,7 +572,7 @@ class Tokens(View):
         row = box(False, 10)
         for name, value, sub, tip in stats:
             # the caption gives way (… and the tooltip) rather than widen the window past its size rule
-            cell = box(True, 2, label(name.upper(), "stat-name"), label(value, "readout"),
+            cell = box(True, 2, label(name.capitalize() if ROUND else name.upper(), "stat-name"), label(value, "readout"),
                        label(sub, "stat-sub", ellipsize=True), classes=("stat",))
             cell.set_hexpand(True)
             cell.set_tooltip_text(tip)

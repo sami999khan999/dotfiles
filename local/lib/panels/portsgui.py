@@ -132,7 +132,7 @@ class Ports(View):
         self.search.connect("stop-search", lambda e: (e.set_text(""), self.list.grab_focus()))
         self.search.connect("activate", lambda *_: self.list.grab_focus())
         self.chips = {}
-        chips = box(False, 2)
+        chips = box(False, 2, classes=("chips",))
         for key, text in FILTERS:
             b = button(text, lambda key=key: self.set_only(key), "chip")
             b.set_focusable(False)

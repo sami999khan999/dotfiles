@@ -1,0 +1,6 @@
+/* Shortcuts (keysgui.py) in Modern: each key is a cap */
+.keys-list > row { padding: 5px 4px; }
+.keys-head { margin-top: 20px; }
+.keycap { background: alpha(var(--text), .06); border: 1px solid var(--field-line); border-radius: 5px; padding: 1px 7px; font-size: 12px;
+          font-weight: 500; color: var(--text-2); }
+.cc-card .keys-list .amber { color: var(--quiet); }

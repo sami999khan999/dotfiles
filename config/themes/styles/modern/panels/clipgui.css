@@ -1,0 +1,8 @@
+/* Clipboard (clipgui.py) in Modern */
+.clip-tabs > row { padding: 8px 12px; }
+.clip-list > row { padding: 8px 10px; border-bottom: none; }
+.clip-glyph { color: var(--muted); }
+.clip-text { font-family: inherit; }
+.clip-actions button { padding: 0 10px; }
+.clip-search { margin: 12px 12px 6px 12px; }
+.clip-middle { border-right: 1px solid var(--hairline); }

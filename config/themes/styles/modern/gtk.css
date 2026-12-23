@@ -179,6 +179,18 @@ spinbutton button:active, .tab:active, .segments button:active { box-shadow: non
 .segments button:hover { color: var(--text); }
 .segments button:checked { background: var(--selected); color: var(--text); }
 
+/* filters made of buttons (the chosen one .on): the same */
+.chips { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r); padding: 2px; }
+.chips button.chip { background: transparent; border: none; box-shadow: none; border-radius: var(--r-small); min-height: 26px; padding: 0 11px;
+                     color: var(--quiet); }
+.chips button.chip:hover { color: var(--text); background: var(--hover); }
+.chips button.chip.on { background: var(--selected); color: var(--text); }
+window.motion .chips button.chip:active { transform: none; }
+
+/* the grip between two parts of a window: a hairline, lit while it's dragged */
+paned > separator { background: var(--hairline); min-width: 1px; min-height: 1px; margin: 0; padding: 0; }
+paned > separator:hover { background: alpha(var(--accent), .6); }
+
 menubutton arrow { -gtk-icon-source: none; min-width: 0; min-height: 0; margin: 0; }
 .tabs { border-bottom: 1px solid var(--hairline); padding: 0 14px; }
 .tab { background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--quiet);

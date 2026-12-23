@@ -1,0 +1,25 @@
+/* Storage (storagegui.py) in Modern */
+.disk { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 14px 16px; }
+.disk levelbar { margin: 4px 0; }
+.disk levelbar trough { background: var(--selected); border-radius: 99px; min-height: 6px; }
+.disk levelbar block { border-radius: 99px; min-height: 6px; }
+/* a drive is only coloured when it's nearly full */
+.disk levelbar.green block.filled, .disk levelbar.yellow block.filled { background: var(--accent); }
+.disk levelbar.red block.filled { background: var(--danger); }
+.disk .green, .disk .amber { color: var(--text); }
+.summary { padding: 10px 0 12px 0; border-bottom: none; }
+.total, .total.none { font-size: 22px; font-weight: 600; color: var(--text); }
+.item { padding: 14px 0; border-bottom: none; border-top: 1px solid var(--hairline); }
+.item-title { font-weight: 500; }
+.item-where { color: var(--quiet); font-size: 12px; }
+.item-disk { color: var(--text-2); font-size: 12px; font-weight: 500; }
+.item-where button, .sub-row .open { color: var(--accent-text); font-size: 12px; font-weight: 400; padding: 0 5px; min-height: 20px; border: none; box-shadow: none; }
+.item-size { color: var(--text); font-weight: 500; font-feature-settings: "tnum"; }
+.item-size.small { color: var(--quiet); }
+.share trough { background: var(--selected); border-radius: 99px; min-height: 4px; }
+.share block { border-radius: 99px; min-height: 4px; }
+.share block.filled { background: var(--accent); }
+.sub-row { padding: 4px 0 4px 30px; }
+.sub-row button { min-height: 26px; padding: 0 9px; }
+.fold { box-shadow: none; color: var(--quiet); }
+.done-row { padding: 5px 0 5px 4px; }

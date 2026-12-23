@@ -10,6 +10,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, clear, icon, label, recolor, rule_heading, run, scrolled
 import keys
+import themelib   # on the path through gtkkit
 
 
 def marked(text, hits, color):
@@ -90,7 +91,7 @@ class Shortcuts(View):
             row = Gtk.ListBoxRow(child=head, activatable=False)
             self.list.append(row)
             for k, d, khit, dhit in hits:
-                key = label(marked(k, khit, recolor("#7aa2f7")), "amber", markup=True)
+                key = self.key_label(k, khit)
                 keycol.add_widget(key)
                 desc = label(marked(d, dhit, recolor("#7aa2f7")), ellipsize=True, markup=True)
                 line = box(False, 16 if self.compact else 24, key, desc)
@@ -101,6 +102,17 @@ class Shortcuts(View):
                                             activatable=False))
         self.count.set_text(f"{shown} shortcuts")
         self.scroll.get_vadjustment().set_value(0)
+
+    def key_label(self, k, hits):
+        """The shortcut; a style of its own shows each key as a cap (not in the Control Center's small card)."""
+        if self.compact or themelib.style() == themelib.TERMINAL:
+            return label(marked(k, hits, recolor("#7aa2f7")), "amber", markup=True)
+        caps, at = box(False, 4), 0
+        for part in k.split(" + "):
+            inside = [h - at for h in hits if at <= h < at + len(part)]
+            caps.append(label(marked(part, inside, recolor("#7aa2f7")), "keycap", markup=True))
+            at += len(part) + 3
+        return caps
 
     def refresh(self):
         data = keys.sections()

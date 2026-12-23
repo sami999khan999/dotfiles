@@ -1,0 +1,7 @@
+/* Workspaces (wsgui.py) in Modern: the names are what's read, an app's class is a detail */
+.side .amber, list .amber { color: var(--quiet); }
+.side .green, list .green { color: var(--muted); }
+.side .accent.ws-num { color: var(--text-2); font-feature-settings: "tnum"; }
+.win-order > row.drop-above { box-shadow: inset 0 2px var(--accent); }
+.win-order > row.drop-below { box-shadow: inset 0 -2px var(--accent); }
+.drag-handle { color: var(--muted); }
