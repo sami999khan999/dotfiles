@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import endsync
-from gtkkit import Gdk, GLib, Gtk, View, box, button, label, rule_heading, run, scrolled
+from gtkkit import Gdk, GLib, Gtk, View, box, button, icon, label, rule_heading, run, scrolled
 
 _loader = importlib.machinery.SourceFileLoader("projects", os.path.expanduser("~/.local/bin/projects"))
 pj = importlib.util.module_from_spec(importlib.util.spec_from_loader("projects", _loader))
@@ -156,10 +156,10 @@ class Power(View):
         self.tiles = {}
         row = box(False, 10)
         row.set_halign(Gtk.Align.CENTER)
-        for key, name, icon, _cmd, _ask in ACTIONS:
+        for key, name, glyph, _cmd, _ask in ACTIONS:
             tile = Gtk.Button(css_classes=["tile"])
             tile.name_label = label(name, "tile-name", xalign=0.5)
-            tile.set_child(box(True, 6, label(icon, "tile-icon", xalign=0.5), tile.name_label,
+            tile.set_child(box(True, 6, icon(glyph, "tile-icon", size=26), tile.name_label,
                                     label(key.upper(), "tile-key", xalign=0.5)))
             tile.connect("clicked", lambda _b, k=key: self.press(k))
             self.tiles[key] = tile
