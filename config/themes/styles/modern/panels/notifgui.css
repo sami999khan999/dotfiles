@@ -1,0 +1,12 @@
+/* Notifications (notifgui.py) in Modern */
+.notes-bar { padding: 4px 2px 12px 2px; border-bottom: none; }
+.dnd-label { color: var(--text); }
+list.cards > row.in { padding: 10px 6px 10px 12px; }
+.note { padding: 0; }
+.edge { min-width: 3px; border-radius: 99px; margin: 2px 0; }
+.note.new .edge { background: var(--accent); }
+.note-icon { color: var(--muted); min-width: 16px; margin-top: 2px; }
+.note.urgent .note-icon { color: var(--danger); }
+.note-summary { font-weight: 500; }
+.note-body { color: var(--text-2); }
+.note-meta { color: var(--quiet); font-size: 12px; }

@@ -12,7 +12,9 @@
 import datetime, importlib.machinery, importlib.util, os, re, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import GLib, Gdk, Gtk, Pango, View, box, button, hypr_query, hypr_socket, label, rule_heading, run, scrolled, switch
+from gtkkit import (GLib, Gdk, Gtk, View, box, button, fading_lines, hypr_query, hypr_socket, icon, label, rule_heading,
+                    run, scrolled, switch, themelib)
+from uikit import carded_rows, empty
 
 _loader = importlib.machinery.SourceFileLoader("notifications", os.path.expanduser("~/.config/hypr/scripts/notifications.py"))
 notes = importlib.util.module_from_spec(importlib.util.spec_from_loader("notifications", _loader))
@@ -70,6 +72,9 @@ def app_window(app):
     return min(found, key=lambda c: c["focusHistoryID"])["address"] if found else None
 
 
+MODERN = themelib.style() != themelib.TERMINAL
+
+
 class Notifications(View):
     title = "Notifications"
     icon = "\U000f009a"
@@ -91,12 +96,13 @@ class Notifications(View):
         self.dnd.set_tooltip_text("Nothing pops up (right-click the bell, or Super + Ctrl + ,)")
         dnd = label("Do not disturb", "dnd-label")
         dnd.set_hexpand(True)
-        toolbar = box(False, 10, self.dnd, dnd, button("Clear all", self.clear, "flat"), classes=("notes-bar",))
+        self.clear_all = button("Clear all", self.clear, "flat")
+        toolbar = box(False, 10, self.dnd, dnd, self.clear_all, classes=("notes-bar",))
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.list.connect("row-activated", lambda _l, row: self.open(row.item))
         page = box(True, 0, toolbar, scrolled(self.list))
         for edge in ("start", "end"):
-            getattr(page, f"set_margin_{edge}")(10)
+            getattr(page, f"set_margin_{edge}")(16 if MODERN else 10)
         page.set_margin_top(8)
         more = box(False, 4, label("Choose what notifies:", "dim"),
                    button("Apps", lambda: self.settings([os.path.expanduser("~/.local/lib/panels/settingsgui.py")]), "flat",
@@ -130,10 +136,13 @@ class Notifications(View):
         n_new = sum(1 for i in self.items if i["time"] > self.new_since)
         self.set_subtitle(("silenced · " if notes.silenced() else "")
                           + (f"{n_new} new · " if n_new else "") + f"{len(self.items)} in all")
+        if MODERN:
+            self.clear_all.set_visible(bool(self.items))
         if not self.items:
             row = Gtk.ListBoxRow(activatable=False, selectable=False)
             row.item = None
-            row.set_child(label("No notifications", "empty", xalign=0.5))
+            row.set_child(empty("\uf0f3", "All caught up", "What apps and agents tell you is kept here.") if MODERN
+                          else label("No notifications", "empty", xalign=0.5))
             self.list.append(row)
             return
         last_day = None
@@ -147,28 +156,24 @@ class Notifications(View):
                 head.set_child(heading)
                 self.list.append(head)
             self.list.append(self.row(item))
+        carded_rows(self.list)
 
     def row(self, item):
         classes = ["note"] + (["new"] if item["time"] > self.new_since else []) \
             + (["urgent"] if item.get("urgency") == "critical" else [])
-        icon = label(ICONS.get(item["app"], "\U000f009a"), "note-icon")
-        icon.set_valign(Gtk.Align.START)
+        mark = icon(ICONS.get(item["app"], "\U000f009a"), "note-icon")
+        mark.set_valign(Gtk.Align.START)
         top = box(False, 8, label(item["summary"] or item["app"], "note-summary", ellipsize=True),
                   label(when(item["time"]), "note-meta", xalign=1.0))
         text = box(True, 2, top)
         if item["body"]:
-            body = label(item["body"], "note-body", wrap=True)
-            # a path or URL has no spaces to wrap at: break inside it, or it makes the whole panel wider
-            body.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            body.set_ellipsize(Pango.EllipsizeMode.END)   # set_lines only counts with it
-            body.set_lines(4)
-            text.append(body)
+            text.append(fading_lines(item["body"], 4, "note-body"))
         if item["app"] and item["summary"]:
             text.append(label(item["app"], "note-meta", ellipsize=True))
         text.set_hexpand(True)
         close = button("×", lambda: self.dismiss(item), "flat", tooltip="Dismiss (Delete)")
         close.set_valign(Gtk.Align.START)
-        content = box(False, 10, Gtk.Box(css_classes=["edge"]), icon, text, close, classes=classes)
+        content = box(False, 10, Gtk.Box(css_classes=["edge"]), mark, text, close, classes=classes)
         row = Gtk.ListBoxRow()
         row.item = item
         row.set_child(content)
