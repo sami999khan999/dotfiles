@@ -33,6 +33,7 @@
     "cyan": "8fa9ae",
     "cyan_dark": "759397",
     "teal": "759397",
-    "teal_bright": "8bb0aa"
+    "teal_bright": "8bb0aa",
+    "on_accent": "0d0809"
   }
 }
