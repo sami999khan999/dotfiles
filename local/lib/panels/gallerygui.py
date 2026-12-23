@@ -10,7 +10,7 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (GLib, Gtk, Pango, View, box, button, dropdown, icon, label, rule_heading, run, scrolled, setting_row,
                     slider, spin, switch, themelib, wrap_box)
-from uikit import actions, busy, confirm, field, group, off, pages, password, readonly, search, segments, text_area
+from uikit import actions, busy, carded_rows, confirm, empty, failed, field, group, item, loading, off, pages, password, readonly, search, segments, text_area
 
 LONG = "A very long name that never fits its row, such as a_download_with_no_spaces_in_it-2026-12-23-final.tar.zst"
 CSS = """
@@ -245,18 +245,17 @@ class Gallery(View):
     def lists(self):
         self.tabs = [button(t, nothing, "tab", *(("on",) if i == 0 else ())) for i, t in enumerate(("Apps", "Memory", "Ports"))]
         items = Gtk.ListBox()
-        for name, note, state in (("postgres", "2 h", "green"), ("redis", "stopped", "dim"), (LONG, "4 d", "amber")):
-            items.append(box(False, 10, label("●", state), label(name, ellipsize=True), label(note, "dim")))
-        items.select_row(items.get_row_at_index(0))
-        return rule_heading("Containers", "3"), box(False, 0, *self.tabs, classes=("tabs",)), items
+        items.append(Gtk.ListBoxRow(child=rule_heading("Containers", "3"), selectable=False, activatable=False))
+        for name, note, glyph in (("postgres", "running · 2 h", "\uf1c0"), ("redis", "stopped", "\uf1c0"), (LONG, "running · 4 d", "\uf308")):
+            items.append(item(icon(glyph, "dim"), name, note, button("Logs", nothing, "flat"), button("Stop", nothing)))
+        items.select_row(items.get_row_at_index(1))
+        carded_rows(items)
+        return box(False, 0, *self.tabs, classes=("tabs",)), items
 
     def states(self):
-        blocks = [Gtk.Box(css_classes=["gallery-block"]) for _ in range(3)]
-        return (card(label("Loading", "dim"), *blocks),
-                card(label("No downloads yet", "bold"), label("Files you download appear here.", "dim"),
-                     row(button("Add a link", nothing, "primary"))),
-                card(box(False, 8, icon("\uf071", "red"), label("Couldn't reach Docker", "red")), label("The service isn't running.", "dim"),
-                     row(button("Start it", nothing), button("Try again", nothing, "flat"))))
+        return (card(loading("Reading your containers")),
+                card(empty("\uf019", "No downloads yet", "Files you download appear here.", button("Add a link", nothing, "primary"))),
+                card(failed("Its service isn't running.", nothing, title="Couldn't reach Docker")))
 
 
 def make():

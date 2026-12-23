@@ -61,23 +61,23 @@ class _FrameLayout(Gtk.LayoutManager):
     def do_measure(self, frame, way, _for):
         side, stage = frame.side.measure(way, -1), frame.stage.measure(way, -1)
         if way == Gtk.Orientation.HORIZONTAL:
-            return Frame.SIDE + stage[0], Frame.SIDE + stage[1], -1, -1
+            return frame.wide + stage[0], frame.wide + stage[1], -1, -1
         return max(side[0], stage[0]), max(side[1], stage[1]), -1, -1
 
     def do_allocate(self, frame, w, h, _baseline):
         frame.side.measure(Gtk.Orientation.HORIZONTAL, -1)   # GTK wants a size asked for before it's given
         frame.stage.measure(Gtk.Orientation.HORIZONTAL, -1)
-        frame.side.allocate(Frame.SIDE, h, -1, None)
-        frame.stage.allocate(w - Frame.SIDE, h, -1, Gsk.Transform.new().translate(Graphene.Point().init(Frame.SIDE, 0)))
+        frame.side.allocate(frame.wide, h, -1, None)
+        frame.stage.allocate(w - frame.wide, h, -1, Gsk.Transform.new().translate(Graphene.Point().init(frame.wide, 0)))
 
 
 class Frame(Gtk.Box):
     __gtype_name__ = "ModernFrame"
     SIDE, TOP, GAP, R, TAB_R = 224, 2, 6, 10, 10   # TOP: the window's title bar is above it
 
-    def __init__(self, side, stage, nav=None):
+    def __init__(self, side, stage, nav=None, width=SIDE):
         super().__init__(layout_manager=_FrameLayout())
-        self.side, self.stage = side, stage
+        self.side, self.stage, self.wide = side, stage, width
         for edge, px in (("start", 12), ("top", 6), ("bottom", 12)):
             getattr(side, f"set_margin_{edge}")(px)
         for edge, px in (("top", self.TOP), ("bottom", self.GAP), ("end", self.GAP)):
@@ -137,7 +137,7 @@ class Frame(Gtk.Box):
         w, h = self.get_width(), self.get_height()
         snap.append_color(rgba("#24283b"), rect(0, 0, w, h))
         path = Gsk.PathBuilder()
-        left, r = self.SIDE, self.TAB_R
+        left, r = self.wide, self.TAB_R
         rounded(path, left, self.TOP, w - left - self.GAP, h - self.TOP - self.GAP, self.R)
         stage = rgba("#16161e")
         snap.append_fill(path.to_path(), Gsk.FillRule.WINDING, stage)

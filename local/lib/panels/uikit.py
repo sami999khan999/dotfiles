@@ -14,9 +14,13 @@
 #   loading(text)                 a spinner, once it takes longer than half a second
 #   failed(text, retry)           what went wrong, and Try again
 #   carded(page)                  a page of rule_heading()s and setting_row()s, each heading's rows made one card
+#   carded_rows(list)             the same for a list whose headings are rows of it
+#   style_choice(view, file)      Terminal / Modern: for the panels that switch it
 #   group(title, *rows, note=)    gtkkit's setting rows on one topic; off(row, why) turns one off and says why
 #   pages()                       a Gtk.Stack whose pages fade into each other
 #   segments(options, …)          one of 2 to 5, all in view (more: gtkkit's dropdown)
+import os, subprocess
+
 from gtkkit import GLib, Gtk, animations_on, box, button, dropdown, icon, label, rule_heading, themelib
 
 BUSY_AFTER = 500   # ms: anything quicker shows no spinner (it would only flash)
@@ -266,6 +270,9 @@ def carded(page):
             w.add_css_class("below" if card else "above")
             last = w
             continue
+        if w.has_css_class("bare"):   # stands by itself: a page's own head, the button under a form
+            card = last = None
+            continue
         if w.has_css_class("page-title") or isinstance(w, Gtk.FlowBox):
             continue
         if card is None:
@@ -284,6 +291,39 @@ def carded(page):
             w.add_css_class("part-rows")
         card.append(w)
     return page
+
+
+def carded_rows(lst):
+    """Modern: in a list whose headings are rows, the rows under each heading look like one card. After every rebuild."""
+    if themelib.style() == themelib.TERMINAL:
+        return
+    lst.add_css_class("cards")
+    rows = list(lst)
+
+    def plain(i):   # a heading, or what isn't in a card (an empty state)
+        if not 0 <= i < len(rows):
+            return True
+        child = rows[i].get_child()
+        return child.has_css_class("rule-head") or child.has_css_class("notice")
+    for i, row in enumerate(rows):
+        for name, on in (("in", not plain(i)), ("first", not plain(i) and plain(i - 1)), ("last", not plain(i) and plain(i + 1))):
+            (row.add_css_class if on else row.remove_css_class)(name)
+
+
+def style_choice(view, file):
+    """The style of every panel: (the control, what goes to the next one, for a key). Choosing one closes this panel and opens it again in it (`theme style`): a window keeps
+    the style it was made in."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    ids = themelib.styles()
+
+    def pick(sid):
+        if sid != themelib.style():
+            subprocess.Popen(["sh", "-c", '"$0" style "$1"; exec "$2"', os.path.join(here, "..", "..", "bin", "theme"), sid,
+                              os.path.abspath(file)], start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            view.close()
+    return choice([(i, themelib.style_info(i).get("name", "Terminal")) for i in ids], themelib.style(), pick), \
+        lambda: pick(ids[(ids.index(themelib.style()) + 1) % len(ids)])
 
 
 def group(title, *rows, note=None):

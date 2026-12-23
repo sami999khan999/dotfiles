@@ -54,6 +54,11 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    - a form's fields → `uikit.field(title, control, help)`, its `error()` for what's wrong; `uikit.search`, `password`,
      `readonly`, `text_area`; one of 2 to 5 → `uikit.segments`, of more → `dropdown` (`search=True` over 7);
    - settings → `uikit.group(title, *setting_rows)`, one that can't be used now → `uikit.off(row, why)`;
+   - a page of `rule_heading`s and `setting_row`s → `uikit.carded(page)` after it's filled: Modern puts each heading's rows
+     on a card (a widget with the class `bare` stays off them); a list whose headings are rows → `uikit.carded_rows(list)`
+     after every rebuild; Terminal keeps both as they were;
+   - a sidebar in Modern → `uiframe.Frame(side, stage, nav)` with `nav_list()` / `nav_row()`, and `framed = False`;
+   - nothing to show, waiting, failed → `uikit.empty`, `loading`, `failed`; several lines that may be cut → `fading_lines`;
    - asks once before destroying → `uikit.confirm`; work that takes time → `uikit.busy`;
    - buttons → `button(text, fn, classes)`; `fn` is called with **no arguments** (`lambda: self.x()`,
      `lambda i=i: self.remove(i)`, never `lambda _b: …`):
@@ -101,6 +106,7 @@ python3 .claude/skills/gtk-panel/snapshot.py <module> "<view expr>" out.png --si
   `fn()` with no arguments. A `lambda _b: …` handler raises a TypeError on every click and does nothing, which
   left all of Setups' buttons dead.
 - Look at each state: empty, full, the longest text, a sub-view (picker), progress.
+- Two at once: give the second `SNAPSHOT_DISPLAY=8`, or they disturb each other.
 - `DOTFILES_THEME=crimson` in front checks another theme, `DOTFILES_STYLE=modern` the other style. Check both styles.
 - `uipreview <module>` (`local/bin/uipreview`) shows it live in the browser, reloading a style's CSS on save.
 

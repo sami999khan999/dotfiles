@@ -11,7 +11,7 @@ import os, re, sys, threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (Gdk, GLib, Gtk, Pango, View, backdrop_setting, panel_opacity, box, button, clear, dropdown, label,
                     rule_heading, run, scrolled, setting_row, slider, spin, switch, themelib)
-from uikit import carded, choice, pages
+from uikit import carded, choice, pages, style_choice
 from uiframe import Frame, nav_list, nav_row
 import keys
 import settingslib as S
@@ -194,12 +194,6 @@ class Settings(View):
                          start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.close()
 
-    def pick_style(self, sid):
-        """`theme style`, then this panel again: a window keeps the style it was made in."""
-        S.spawn("sh", "-c", '"$0" style "$1"; exec "$2"', os.path.join(HERE, "..", "..", "bin", "theme"), sid,
-                os.path.join(HERE, "settingsgui.py"))
-        self.close()
-
     def done(self, where, err=None):
         """Status line after a change: where it was saved, or the error in red."""
         if err:
@@ -366,8 +360,7 @@ class Settings(View):
         if len(themelib.styles()) > 1:
             p.append(setting_row("Panel style", "Terminal: square and monospace. Modern: rounded windows to move and minimize. "
                                  "Any style with any colours; Settings opens again in it",
-                                 choice([(i, themelib.style_info(i).get("name", "Terminal")) for i in themelib.styles()],
-                                        themelib.style(), self.pick_style)))
+                                 style_choice(self, __file__)[0]))
         self.heading(p, "Style")
         p.append(setting_row("Dark mode", "GTK and libadwaita apps; Qt and KDE apps follow their own theme",
                              switch(t["dark"], lambda v: (S.theme_set_dark(v), self.done("gsettings + gtk-3.0")))))

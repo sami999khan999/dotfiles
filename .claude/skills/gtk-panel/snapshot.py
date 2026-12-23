@@ -15,6 +15,7 @@
 #               (another state: view.selected = "a"; view.paint() — or click("Add"))
 #
 # DOTFILES_THEME=crimson in front checks it in another colour theme, DOTFILES_STYLE=modern in another style.
+# SNAPSHOT_DISPLAY=8 in front uses a server of its own: two snapshots on one display disturb each other.
 # Broadway has no password: it listens on this PC only (--address), not on every network as it does by default.
 import argparse, fcntl, os, subprocess, sys, time
 
@@ -26,17 +27,18 @@ ap.add_argument("--size", default="900x560")
 ap.add_argument("--setup", default="")
 ap.add_argument("--then", default="")
 a = ap.parse_args()
+DISPLAY = f":{int(os.environ.get('SNAPSHOT_DISPLAY', 7))}"
 width, height = (int(x) for x in a.size.split("x"))
 
 # one server for all: snapshots started together would each start one, and the ones that lose the port have
 # already replaced the winner's socket ("no display" for everybody)
 with open(f"{os.environ.get('XDG_RUNTIME_DIR', '/tmp')}/snapshot-broadway.lock", "w") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
-    if subprocess.run(["pgrep", "-f", "^gtk4-broadwayd .*:7$"], capture_output=True).returncode != 0:
-        subprocess.Popen(["gtk4-broadwayd", "--address", "127.0.0.1", ":7"], stdout=subprocess.DEVNULL,
+    if subprocess.run(["pgrep", "-f", f"^gtk4-broadwayd .*{DISPLAY}$"], capture_output=True).returncode != 0:
+        subprocess.Popen(["gtk4-broadwayd", "--address", "127.0.0.1", DISPLAY], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
         time.sleep(1)
-os.environ.update(GDK_BACKEND="broadway", BROADWAY_DISPLAY=":7")
+os.environ.update(GDK_BACKEND="broadway", BROADWAY_DISPLAY=DISPLAY)
 
 # this checkout's panels, so a git worktree's snapshots show the worktree
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))

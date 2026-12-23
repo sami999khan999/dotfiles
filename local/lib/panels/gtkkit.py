@@ -318,6 +318,64 @@ class CutLabel(Gtk.Box):
         snap.pop()
 
 
+class _LinesLayout(Gtk.LayoutManager):
+    """A wrapped label, no taller than its box's number of lines."""
+
+    def do_get_request_mode(self, _w):
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+    def do_measure(self, w, orientation, for_size):
+        least, full, *_ = w.text.measure(orientation, for_size)
+        if orientation == Gtk.Orientation.VERTICAL:
+            least = full = min(full, w.line() * w.lines)
+        return least, full, -1, -1
+
+    def do_allocate(self, w, width, height, _baseline):
+        full = w.text.measure(Gtk.Orientation.VERTICAL, width)[1]
+        w.cut = full > height
+        w.text.allocate(width, max(full, height), -1, None)
+
+
+class CutLines(Gtk.Box):
+    """Text of several lines whose last one fades out when there's more (fading_lines)."""
+    __gtype_name__ = "CutLines"
+    FADE = 80   # px: 5rem, as in the ui-design skill
+
+    def __init__(self, text, lines):
+        super().__init__(css_name="cut")
+        self.text, self.lines, self.cut = text, lines, False
+        text.set_attributes(Pango.AttrList.from_string("0 -1 insert-hyphens false"))   # a broken URL has none of its own
+        self.append(text)
+        self.set_layout_manager(_LinesLayout())
+
+    def line(self):
+        return self.text.create_pango_layout("A").get_pixel_size()[1]
+
+    def do_snapshot(self, snap):
+        if not self.cut:
+            self.snapshot_child(self.text, snap)
+            return
+        w, h, line = self.get_width(), self.get_height(), self.line()
+        snap.push_clip(Graphene.Rect().init(0, 0, w, h - line))
+        self.snapshot_child(self.text, snap)
+        snap.pop()
+        push_fade(snap, Graphene.Rect().init(0, h - line, w, line), (max(w - self.FADE, 0), 0), (w, 0))
+        self.snapshot_child(self.text, snap)
+        snap.pop()
+        snap.pop()
+
+
+def fading_lines(text, lines, *classes):
+    """Text of at most so many lines. What doesn't fit ends in "…" in Terminal, and fades out in a style."""
+    w = label(text, *classes, wrap=True)
+    w.set_wrap_mode(Pango.WrapMode.WORD_CHAR)   # a path or URL has no spaces to wrap at: break inside it
+    if themelib.style() != themelib.TERMINAL:
+        return CutLines(w, lines)
+    w.set_ellipsize(Pango.EllipsizeMode.END)   # set_lines only counts with it
+    w.set_lines(lines)
+    return w
+
+
 def label(text="", *classes, xalign=0.0, ellipsize=False, wrap=False, markup=False):
     fades = ellipsize and not wrap and themelib.style() != themelib.TERMINAL
     w = CutLabel(xalign=xalign) if fades else Gtk.Label(xalign=xalign)
@@ -348,6 +406,14 @@ def icon(glyph, *classes, size=16):
     path = os.path.join(themelib.STYLES, themelib.style(), "icons", f"{name}-symbolic.svg")
     w = Gtk.Image(gicon=Gio.FileIcon.new(Gio.File.new_for_path(path)), pixel_size=size, css_classes=["icon", *classes])
     return w
+
+
+def show_icon(slot, glyph, *classes, size=16):
+    """The icon in a box that holds one, changed only when it's another one."""
+    if getattr(slot, "glyph", None) != glyph:
+        slot.glyph = glyph
+        clear(slot)
+        slot.append(icon(glyph, *classes, size=size))
 
 
 ARROWS = {"↑": "\uf062", "↓": "\uf063", "×": "\uf00d"}
@@ -991,7 +1057,10 @@ class ViewHost:
             f.write(self.view.icon or "\uf2d0")
         hypr_socket(f'dispatch hl.dsp.window.move({{ workspace = "{DOCK_SPACE}", follow = false, window = "address:{me["address"]}" }})')
         subprocess.Popen([sys.executable, os.path.join(LIB, "panels", "windock.py")], start_new_session=True,
-                         env={**os.environ, "LD_PRELOAD": "/usr/lib/libgtk4-layer-shell.so"})   # ends at once if it's up
+                         env={**os.environ, "LD_PRELOAD": "/usr/lib/libgtk4-layer-shell.so",
+                              # a small bar that hardly changes: drawn without the graphics card, whose driver
+                              # takes most of a window's memory
+                              "GSK_RENDERER": "cairo", "GDK_DISABLE": "vulkan,gl"})   # ends at once if it's up
 
     def bring_back(self):
         """Its shortcut again: out of the dock, or to the front."""

@@ -246,6 +246,17 @@ scale:disabled highlight { background: var(--muted); }
 .setting-sub.below { margin-top: 8px; }
 .setting-sub.above { margin-bottom: 8px; }
 .page-title + .group.card { margin-top: 14px; }
+/* carded_rows(): the rows of a list under each heading, drawn as one card */
+list.cards > row { background: transparent; }
+list.cards > row.in { background: var(--card); border: 1px solid var(--hairline); border-bottom-width: 0; border-radius: 0; padding: 10px 14px; }
+list.cards > row.in.activatable:hover { background: mix(var(--card), var(--text), .04); }
+list.cards > row.in:selected { background: var(--raised); }
+list.cards > row.first { border-top-left-radius: var(--r-card); border-top-right-radius: var(--r-card); }
+list.cards > row.last { border-bottom-width: 1px; border-bottom-left-radius: var(--r-card); border-bottom-right-radius: var(--r-card); }
+list.cards > row:not(.in) { padding: 18px 2px 8px 2px; }
+list.cards > row:not(.in):first-child { padding-top: 4px; }
+list.cards .rule-head { margin: 0; }
+.rule-head > .dim { font-size: 12px; }
 .item { padding: 8px 0; }
 .notice { padding: 28px 24px; }
 .notice-icon { color: var(--muted); margin-bottom: 8px; }
