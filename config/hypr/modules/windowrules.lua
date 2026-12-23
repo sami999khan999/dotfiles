@@ -142,6 +142,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.sessione
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.setups)$" }, size = { 900, 560 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.theme)$" }, size = { 1060, 560 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.gallery)$" }, size = { 900, 660 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.overview)$" }, size = { 1200, 690 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.shortcuts)$" }, size = { 760, 600 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.codesync)$" }, size = { 1180, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.settings)$" }, size = { 1000, 680 } })
