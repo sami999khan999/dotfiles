@@ -26,3 +26,12 @@ separator.branch-rule { background: var(--hairline); margin: 5px 0; }
 .folders > row:selected { background: var(--selected); }
 .changes > row { padding: 4px 8px; }
 .changes > row:hover { background: var(--hover); }
+.pj-facts, .pj-facts .dim, .pj-facts .sub { font-size: 13px; color: var(--quiet); }
+.manage .icon { color: var(--muted); }
+button.pinned .icon { color: var(--accent-text); }
+.tree > row { padding: 6px 10px; }
+.tree > row:selected { background: var(--selected); }
+.changes > row { padding: 6px 8px; }
+button.pj-tool .icon { color: var(--muted); }
+button.pj-tool:hover .icon { color: var(--text); }
+button.pj-tool.danger:hover .icon { color: var(--danger); }

@@ -29,9 +29,13 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, backdrop_setting, window_blur, box, button, clear, dropdown, label, recolor, rgbf, rule_heading, wrap_box,
-                    run, scrolled, switch)
+                    run, scrolled, styled, switch, themelib)
+from uiframe import split
+from uikit import empty
 from keys import fuzzy
 import envgui
+
+MODERN = themelib.style() != themelib.TERMINAL
 from keysgui import marked
 
 _loader = importlib.machinery.SourceFileLoader("projects", os.path.expanduser("~/.local/bin/projects"))
@@ -260,6 +264,19 @@ def tilde(path):
     return "~" + path[len(home):] if path.startswith(home) else path
 
 
+def against_main(b):
+    """(text, colour class, explanation) for how a local branch stands against main."""
+    main = b.get("main")
+    if b.get("vs_main") is None:
+        return "", "dim", ""
+    ahead, behind = b["vs_main"]
+    if ahead:
+        return f"{ahead} not in {main}", "amber", f"{ahead} commit{'s' * (ahead > 1)} on {b['name']} that {main} doesn't have yet"
+    if behind:
+        return f"in {main}", "green", f"all of {b['name']} is in {main}; {main} has {behind} newer commit{'s' * (behind > 1)}"
+    return f"same as {main}", "green", f"{b['name']} and {main} are the same"
+
+
 def branch_state(b):
     """(text, colour class) for a branch_states() row."""
     if not b["local"]:
@@ -370,6 +387,7 @@ class Projects(View):
     icon = "\uea62"
     interval = 2   # refresh(): the shown project's git status, live
     css = CSS + envgui.CSS
+    framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     hints = [("Enter", "VS Code"), ("t", "terminal"), ("a", "agent"), ("r", "start / stop"), ("c", "commit"), ("s", "sync"), ("p", "pin"), ("m", "move"), ("n", "new"),
              ("Tab", "next tab"), ("←→", "fold"), ("/", "search"), ("?", "ask")]
 
@@ -408,14 +426,14 @@ class Projects(View):
 
     # ---- layout ----------------------------------------------------------------------------------
     def header_extra(self):
-        self.new_btn = button("+ New", self.show_new, "flat", tooltip="n: a new project")
-        ask = button("Ask", self.ask, "flat", tooltip="?: a read-only chat about your projects")
+        self.new_btn = button("New" if MODERN else "+ New", self.show_new, "flat", tooltip="n: a new project", icon=styled("\uf067"))
+        ask = button("Ask", self.ask, "flat", tooltip="?: a read-only chat about your projects", icon=styled("\U000f0674"))
         self.missing_btn = button("", self.clone_missing, "flat", tooltip="clone the listed projects that aren't here")
         self.update_counts()
         return [self.missing_btn, ask, self.new_btn]
 
     def build(self):
-        self.search = Gtk.Entry(placeholder_text="/ search", hexpand=True)
+        self.search = Gtk.Entry(placeholder_text=styled("Search projects") or "/ search", hexpand=True)
         self.search.connect("changed", lambda *_: self.search_changed())
         self.search.connect("activate", lambda *_: self.focus_list())
         self.search.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, "clear (Esc)")
@@ -443,14 +461,28 @@ class Projects(View):
                                        "pushes or touches uncommitted work)")
         bar.append(self.sync_btn)
         self.sort_box = box(False, 0)   # the sort dropdown, under the tabs (paint_sort)
-        top = box(True, 6, self.org_box, self.search, bar, self.sort_box)
+        if MODERN:   # the search with Sync beside it, the filters as one control, the two dropdowns side by side
+            bar.remove(self.sync_btn)
+            bar.remove(bar.get_last_child())
+            for cls in ("tabs", "pj-filters"):
+                bar.remove_css_class(cls)
+            bar.add_css_class("chips")
+            for b in self.filter_btns.values():
+                b.remove_css_class("tab")
+                b.add_css_class("chip")
+                b.set_hexpand(True)
+            picks = box(False, 6, self.org_box, self.sort_box, classes=("pj-picks",))
+            picks.set_homogeneous(True)
+            top = box(True, 8, box(False, 6, self.search, self.sync_btn), bar, picks)
+        else:
+            top = box(True, 6, self.org_box, self.search, bar, self.sort_box)
         top.set_margin_bottom(8)
         left = box(True, 0, top, scrolled(self.tree))
         left.add_css_class("side")
-        left.set_size_request(400, -1)
+        left.set_size_request(340 if MODERN else 400, -1)
         left.set_hexpand(False)   # its rows expand; without this the column takes a share of the spare width
         for edge in ("start", "end", "top"):
-            getattr(left, f"set_margin_{edge}")(14)
+            getattr(left, f"set_margin_{edge}")(14 if not MODERN else 4 if edge == "top" else 8)
 
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE, hexpand=True, vexpand=True,
                                hhomogeneous=False)
@@ -458,7 +490,8 @@ class Projects(View):
         self.pages.add_named(self.build_new(), "new")
         self.pages.add_named(self.build_setup(), "setup")
         self.pages.add_named(self.build_progress(), "progress")
-        self.pages.add_named(box(True, 0, label("Pick a project on the left.", "dim")), "empty")
+        self.pages.add_named(empty(self.icon, "No project chosen", "Pick one on the left") if MODERN else
+                             box(True, 0, label("Pick a project on the left.", "dim")), "empty")
         for name in ("detail", "new", "setup", "progress", "empty"):
             page = self.pages.get_child_by_name(name)
             for edge in ("start", "end", "top"):
@@ -483,7 +516,7 @@ class Projects(View):
         self.card.set_size_request(560, -1)
         self.dim = box(True, 0, self.card, classes=("dialog-dim",))
         self.dim.set_visible(False)
-        self.content = box(False, 0, left, self.pages)
+        self.content = split(left, box(True, 0, self.pages)) if MODERN else box(False, 0, left, self.pages)
         overlay = Gtk.Overlay(child=self.content)
         overlay.add_overlay(self.dim)
         # behind a dialog the panel is blurred (the windows' blur, Appearance → Blur) and darkened like the
@@ -555,6 +588,23 @@ class Projects(View):
         self.live = None   # the shown project's (status, HEAD, refs) at the last look: refresh() redraws on a change
         self.live_busy = False
         self.switch_tab("changes")
+        if MODERN:   # no cards: the state is beside the name, the branches have their tab, the page is the tab's
+            for w in (self.heading, self.where, self.fetched_lbl, self.urls, self.chips, self.note):
+                w.get_parent().remove(w)
+            self.heading.add_css_class("display")
+            self.heading.set_hexpand(False)
+            self.chips.set_valign(Gtk.Align.CENTER)
+            self.chips.set_hexpand(True)
+            self.fetched_lbl.set_xalign(0)
+            self.where.set_hexpand(False)
+            self.urls.set_orientation(Gtk.Orientation.HORIZONTAL)
+            self.urls.set_spacing(12)
+            self.manage.set_valign(Gtk.Align.CENTER)
+            facts = box(False, 12, self.where, self.urls, self.fetched_lbl, classes=("pj-facts",))
+            self.actions.set_margin_top(16)
+            self.tabs_bar.set_margin_top(16)
+            return box(True, 0, box(False, 12, self.heading, self.chips, self.manage), facts, self.note, self.actions,
+                       self.tabs_bar, self.tab_pages)
         return box(True, 0, box(False, 12, self.title_col, self.manage), self.cards, self.actions, self.tabs_bar,
                    self.tab_pages)
 
@@ -910,8 +960,10 @@ class Projects(View):
             b.set_label(f"{name} {n}" if n or key == "all" else name)
             b.set_sensitive(bool(n) or key in ("all", self.filter))
             (b.add_css_class if key == self.filter else b.remove_css_class)("on")
-        self.sync_btn.set_label("\uf021 {} / {}".format(*self.sync_done) if self.syncing else "\uf021 Sync")
+        self.sync_btn.set_label("\uf021 {} / {}".format(*self.sync_done) if self.syncing else "\uf021" if MODERN else "\uf021 Sync")
         (self.sync_btn.add_css_class if self.syncing else self.sync_btn.remove_css_class)("busy")
+        if MODERN:
+            return
         n = sum(p.kind == "repo" for p in self.projects)   # as wide as its longest count: the tabs never move
         self.sync_btn.get_child().set_width_chars(len(f"\uf021 {n} / {n}"))
 
@@ -1012,6 +1064,9 @@ class Projects(View):
         # its status at the right end, lined up down the list (by status, its section says it)
         if p.rel in self.marks and self.marks[p.rel] in STATUS and self.sort != BY_STATUS:
             name, colour = STATUS[self.marks[p.rel]]
+            if MODERN:   # the colour on a dot, the word quiet: a list of coloured words is hard to read
+                line.append(label(name, "pj-status", "dim"))
+                name = "\u25cf"
             line.append(label(f"<span foreground='{recolor(colour)}'>{name.lower()}</span>", "pj-status", markup=True))
         s = lambda n, one, many: f"{n} {one if n == 1 else many}"
         parts, tips = [], []
@@ -1109,6 +1164,7 @@ class Projects(View):
             for name, url in e.get("remotes", {}).items():
                 self.urls.append(label(f"{name}  {bare(url)}", "dim", ellipsize=True))
             for w in children(self.urls):
+                w.set_hexpand(not MODERN)
                 w.set_tooltip_text(e["url"] if w is self.urls.get_first_child() else None)
         self.paint_actions(p)
         notes = {"missing": "Listed, but not cloned on this PC. Clone gets it with every branch.",
@@ -1174,25 +1230,26 @@ class Projects(View):
         if p.kind == "missing":
             self.actions.append(button("Clone", self.clone, "primary", tooltip="every branch, into its folder"))
         else:
-            self.actions.append(button("VS Code", self.open_code, "primary", tooltip="Enter"))
-            self.actions.append(button("Terminal", self.open_term, tooltip="t"))
-            self.actions.append(button("Agent", self.open_agent, tooltip="a: an agentmux thread here"))
+            self.actions.append(button("VS Code", self.open_code, "primary", tooltip="Enter", icon=styled("\U000f0a1e")))
+            self.actions.append(button("Terminal", self.open_term, tooltip="t", icon=styled("\U000f018d")))
+            self.actions.append(button("Agent", self.open_agent, tooltip="a: an agentmux thread here", icon=styled("\U000f06a9")))
             on = p.rel in self.running
             self.actions.append(button("Stop" if on else "Start", self.start_stop, *(("danger",) if on else ()),
                                        tooltip="r: " + ("stop its dev terminals and docker services" if on else
-                                                        "its docker services, its dev commands in agentmux, VS Code")))
+                                                        "its docker services, its dev commands in agentmux, VS Code"),
+                                       icon=styled("\uf0c8" if on else "\uf04b")))
             self.actions.append(button("Run setup…", self.ask_run_setup, "flat", tooltip="what Start starts"))
-            self.commit_btn = button("Commit…", self.ask_commit, tooltip="c: your changes, with a message")
+            self.commit_btn = button("Commit…", self.ask_commit, tooltip="c: your changes, with a message", icon=styled("\uf417"))
             self.commit_btn.set_visible(p.kind == "repo" and p.dirty > 0)
             self.actions.append(self.commit_btn)
             if p.kind == "repo":
                 self.actions.append(button("Sync", self.sync_one, tooltip="s: bring GitHub's changes down "
-                                           "(every branch; never merges, pushes or touches your edits)"))
-                self.push_btn = button("Push", self.push, tooltip="push the checked-out branch")
+                                           "(every branch; never merges, pushes or touches your edits)", icon=styled("\uf021")))
+                self.push_btn = button("Push", self.push, tooltip="push the checked-out branch", icon=styled("\uf062"))
                 self.push_btn.set_sensitive(False)
                 self.actions.append(self.push_btn)
         if p.kind != "local" and web_url(p.entry["url"]):
-            self.actions.append(button("GitHub", self.open_web, "flat", tooltip="g"))
+            self.actions.append(button("GitHub", self.open_web, "flat", tooltip="g", icon=styled("\uf08e")))
         if p.kind == "missing":   # nothing here: only the list entry (a repo that's gone, say)
             self.manage.append(button("Forget", self.ask_forget, "flat", "danger", tooltip="drop it from the list"))
         else:
@@ -1201,10 +1258,12 @@ class Projects(View):
             mark.set_tooltip_text("its status: the list shows it, Sort: by status groups by it (on every PC)")
             self.manage.append(mark)
             pinned = p.rel in self.pinned
-            self.manage.append(button("Unpin" if pinned else "Pin", self.toggle_pin, "flat",
-                                      tooltip="p: " + ("off the Pinned section" if pinned else "first in the list, on every PC")))
-            self.manage.append(button("Move…", self.ask_move, "flat", tooltip="m: to another folder in ~/code"))
-            self.manage.append(button("Delete", self.ask_delete, "flat", "danger", tooltip="Delete: the folder"))
+            self.manage.append(button("" if MODERN else "Unpin" if pinned else "Pin", self.toggle_pin, "flat", "pj-tool", *(["pinned"] if pinned else []),
+                                      icon=styled("\uf08d"),
+                                      tooltip=("Unpin (p)" if pinned else "Pin: first in the list, on every PC (p)") if MODERN else
+                                      "p: " + ("off the Pinned section" if pinned else "first in the list, on every PC")))
+            self.manage.append(button("" if MODERN else "Move…", self.ask_move, "flat", "pj-tool", tooltip="Move to another folder in ~/code (m)" if MODERN else "m: to another folder in ~/code", icon=styled("\uf07c")))
+            self.manage.append(button("" if MODERN else "Delete", self.ask_delete, "flat", "danger", "pj-tool", tooltip="Delete the folder (Delete)" if MODERN else "Delete: the folder", icon=styled("\uf1f8")))
         # Delete on GitHub: only once GitHub says this account may (admin on the repo); asked in a thread
         self.gh_btn = button("Delete on GitHub", self.ask_delete_github, "flat", "danger")
         self.gh_btn.set_visible(False)
@@ -1356,7 +1415,8 @@ class Projects(View):
             item.path = path.split(" -> ")[-1]
             self.change_list.append(item)
         if not any(len(l) >= 4 for l in lines):
-            self.change_list.append(Gtk.ListBoxRow(child=label("Nothing changed: the working tree is clean.", "dim"),
+            self.change_list.append(Gtk.ListBoxRow(child=empty("\uf058", "Nothing changed", "The working tree is clean") if MODERN else
+                                                   label("Nothing changed: the working tree is clean.", "dim"),
                                                    activatable=False))
         n = sum(len(l) >= 4 for l in lines)
         self.tab_btns["changes"].set_label(f"Changes {n}" if n else "Changes")
@@ -1440,17 +1500,7 @@ class Projects(View):
             first = 2
         for r, b in enumerate(others[:MAX_BRANCH_ROWS], first):
             gh, gcls = on_github(b)
-            if b["vs_main"] is None:
-                mn, mcls, tip = "", "dim", ""
-            elif b["vs_main"][0]:
-                n = b["vs_main"][0]
-                mn, mcls = f"{n} not in {main}", "amber"
-                tip = f"{n} commit{'s' * (n > 1)} on {b['name']} that {main} doesn't have yet"
-            elif b["vs_main"][1]:
-                mn, mcls = f"in {main}", "green"
-                tip = f"all of {b['name']} is in {main}; {main} has {b['vs_main'][1]} newer commit{'s' * (b['vs_main'][1] > 1)}"
-            else:
-                mn, mcls, tip = f"same as {main}", "green", f"{b['name']} and {main} are the same"
+            mn, mcls, tip = against_main(b)
             vs = label(mn, mcls)
             vs.set_tooltip_text(tip or None)
             for c, w in enumerate((label("●" if b["head"] else "", "accent", "dot-col"), name_button(b), label(gh, gcls), vs)):
@@ -1495,6 +1545,9 @@ class Projects(View):
         if self.push_btn:
             self.push_btn.set_sensitive(bool(ahead) or (ahead is None and has_origin))
         self.paint_branches(branches)
+        if MODERN:
+            n = sum(b["local"] for b in branches)
+            self.tab_btns["branches"].set_label(f"Branches {n}" if n > 1 else "Branches")
         self.branch_names = [b["name"] for b in branches]
         self.paint_filter()
         return False
@@ -1520,8 +1573,14 @@ class Projects(View):
             when = label(b["date"], "dim", ellipsize=True)
             when.set_max_width_chars(1)
             when.set_hexpand(True)
-            line = box(False, 8, label("●" if b["head"] else "", "accent", "pj-glyph"), column(name, 140),
-                       column(label(text, "state", cls), 130), column(up, 96), column(when, 96))
+            wide = (230, 150, 170, 110) if MODERN else (140, 130, 96, 96)
+            line = box(False, 8, label("●" if b["head"] else "", "accent", "pj-glyph"), column(name, wide[0]),
+                       column(label(text, "state", cls), wide[1]), column(up, wide[2]), column(when, wide[3]))
+            if MODERN:
+                against, acls, tip = against_main(b)
+                vs = label(against, acls)
+                vs.set_tooltip_text(tip or None)
+                line.insert_child_after(column(vs, 130), line.get_first_child().get_next_sibling().get_next_sibling())
             line.append(box(False, 0))
             line.get_last_child().set_hexpand(True)   # the buttons go to the right end
             if not b["head"]:
