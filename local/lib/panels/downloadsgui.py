@@ -10,6 +10,7 @@
 import gc, json, os, socket, subprocess, sys, threading, time, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gtkkit import themelib
 from gtkkit import (Gdk, GLib, Gtk, PanelApp, View, box, button, clear, collect, label, rule_heading, scrolled,
                     switch)
 
@@ -166,6 +167,9 @@ class Row:
         text = STATE_TEXT.get(st, st)
         if st == "complete" and it.get("path") and not os.path.exists(it["path"]):
             text = "done  ·  the file is gone"
+            if themelib.style() != themelib.TERMINAL:   # nothing left to open: not a green success
+                text = "file gone"
+                self.state.set_css_classes(["dim"])
         if st in MOVING and total:
             text += f"  {done * 100 // total} %"
         self.state.set_text(text)

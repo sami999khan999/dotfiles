@@ -1,11 +1,11 @@
 /* LocalSend (lsendgui.py) in Modern */
-.devices { border-right: 1px solid var(--hairline); padding: 14px 12px; }
+.split-side.devices { padding: 10px 12px 12px 12px; }
 .devices list > row { border-left: none; padding: 10px 12px; }
 .dev-glyph { color: var(--quiet); font-size: 18px; }
 .devices list > row:selected .dev-glyph { color: var(--accent-text); }
 .dev-name { font-weight: 500; }
 .dev-empty .big, .drop-empty .big { color: var(--muted); }
-.pane { padding: 14px 24px; }
+.pane, .split-stage.pane { padding: 14px 24px; }
 .drop { border: 1px dashed alpha(var(--text), .22); border-radius: var(--r-card); padding: 18px; }
 .drop.hover { border-color: var(--accent); background: alpha(var(--accent), .08); }
 .drop.hover .drop-empty .big { color: var(--accent-text); }

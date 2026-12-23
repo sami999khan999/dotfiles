@@ -10,7 +10,8 @@ import gc, json, os, socket, subprocess, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, label, qr,
-                    rule_heading, scrolled)
+                    rule_heading, scrolled, themelib)
+import uiframe
 
 HOME = os.path.expanduser("~")
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "lsend.sock")
@@ -81,6 +82,7 @@ def folder_size(path):
 
 
 class LSend(View):
+    framed = False   # Modern: the devices are on the frame, sending on its card (uiframe.split)
     title, icon = "LocalSend", G_SEND
     interval = 0
     css = CSS
@@ -171,7 +173,7 @@ class LSend(View):
                            button("Start it", self.start_service, "primary"), classes=("pane",))
         self.offline.set_valign(Gtk.Align.CENTER)
         self.offline.set_halign(Gtk.Align.CENTER)
-        self.body = box(False, 0, left, right)
+        self.body = box(False, 0, left, right) if themelib.style() == themelib.TERMINAL else uiframe.split(left, right)
         self.stack = Gtk.Stack()
         self.stack.add_named(self.body, "main")
         self.stack.add_named(self.offline, "offline")
