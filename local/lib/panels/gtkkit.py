@@ -1044,6 +1044,7 @@ class ViewHost:
     backdrop = None
 
     windowed = False   # a floating window (View.floats): set by PanelApp, a dialog or a workspace app isn't one
+    filled = False     # a workspace app in a style: the same frame, filling its workspace (nothing to minimize or close)
 
     def window_bar(self, extra):
         """A floating window's title bar, after DevFlow's: drag it to move the window, double-click it to fill
@@ -1054,13 +1055,14 @@ class ViewHost:
         self.subtitle_label.set_hexpand(True)
         tools = box(False, 2, button("", self.minimize, "flat", icon="\uf068", tooltip="Minimize (Ctrl+M)"),
                     button("", self.win.close, "flat", icon="\uf00d", tooltip="Close (Esc)"), classes=("win-tools",))
+        tools.set_visible(not self.filled)
         bar = box(False, 10, *([icon(self.view.icon, "head-icon")] if self.view.icon else []), name, self.subtitle_label, *extra, tools,
                   classes=("win-bar",))
         for w in list(bar) + list(tools):
             w.set_valign(Gtk.Align.CENTER)
             if isinstance(w, Gtk.Button):
                 w.set_focusable(False)   # as in the other header (build_window)
-        return Gtk.WindowHandle(child=bar)
+        return bar if self.filled else Gtk.WindowHandle(child=bar)
 
     def minimize(self):
         """Into the dock (windock.py): the window waits, as it is, on a hidden workspace of Hyprland's, so it
@@ -1112,7 +1114,8 @@ class ViewHost:
         for b in [close] + extra:
             if isinstance(b, Gtk.Button):
                 b.set_focusable(False)
-        if self.windowed:
+        framed = self.windowed or self.filled and self.view.header   # the Control Center: its cards are its frame
+        if framed:
             self.win.add_css_class("windowed")
             head = self.window_bar(extra)
         else:
@@ -1124,10 +1127,10 @@ class ViewHost:
         self.status.set_visible(self.view.footer)
         body = self.view.build_modern() if modern and self.view.build_modern else self.view.build()
         body.set_vexpand(True)
-        if self.windowed and self.view.framed:
+        if framed and self.view.framed:
             body = box(True, 0, body, classes=("win-card",))
         self.show_hints()
-        self.win.set_child(box(True, 0, *([head] if self.view.header or self.windowed else []), body, self.status))
+        self.win.set_child(box(True, 0, *([head] if self.view.header or framed else []), body, self.status))
 
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._on_key)
@@ -1475,7 +1478,8 @@ class PanelApp(ViewHost, Gtk.Application):
             else:
                 self.win.close() if self.toggle else self.win.present()
             return
-        self.windowed = self.toggle and self.view.floats and themelib.style() != themelib.TERMINAL
+        styled = themelib.style() != themelib.TERMINAL
+        self.windowed, self.filled = styled and self.toggle and self.view.floats, styled and not self.toggle
         install_css(self.view.css, panel_module(self.view))
         self.backdrop = self.make_backdrop() if self.toggle and self.view.backdrop and not self.windowed else None
         self.build_window(self, self.size)
@@ -1528,6 +1532,7 @@ class AppWindow(ViewHost):
             return
         self.view = self.make()
         self.view.host = self
+        self.filled = themelib.style() != themelib.TERMINAL
         self.build_window(self.app, self.size)
         # its own class (window rules, workspaces.conf), though one process: the toplevel's app id, set on
         # map too, as GTK sets the application's again then (on realize alone it stayed sami.docker)

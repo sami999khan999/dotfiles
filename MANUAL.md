@@ -161,7 +161,7 @@ that warns stays. The tile of the current workspace slides to the one you go to.
 button. Blue marks where you are, the sound and what's new; the rest is grey. Icons are Phosphor's solid ones, the text is Geist. A window title that doesn't fit fades out; hover it to read it
 whole. Settings → Top bar → height works from 34 px up.
 
-**Windows in Modern.** A panel is a floating window: drag it by its title bar, resize it at its edges, keep several
+**Windows in Modern.** The workspace apps (Projects, Databases, Files, Docker) fill their workspace in the same frame. A panel is a floating window: drag it by its title bar, resize it at its edges, keep several
 open. `Ctrl + M` (or the − in its title bar) minimizes it into a dock at the bottom of the screen; a click there, or the
 panel's own key, brings it back where it was. A minimized panel rests: nothing in it is refreshed. The dock closes
 with its last panel. What you pick from and leave (launcher, clipboard, power, theme picker) is still a pop-up over
