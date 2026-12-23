@@ -50,6 +50,21 @@ def inside(module):
                 watching.append(m)
         return provider
     gtkkit.install_css = install_css
+    build = gtkkit.ViewHost.build_window
+
+    def build_window(self, *args):
+        win = build(self, *args)
+        # the browser's whole page, and again when that changes size (it starts at 1024 x 768, before a browser is there)
+        mon = win.get_display().get_monitors()[0]
+
+        def fill(*_):
+            win.unmaximize()
+            win.set_default_size(mon.get_geometry().width, mon.get_geometry().height)
+            win.maximize()
+        mon.connect("notify::geometry", fill)
+        fill()
+        return win
+    gtkkit.ViewHost.build_window = build_window
     gtkkit.run(view, f"panels.preview{os.getpid()}", (1000, 680))
 
 

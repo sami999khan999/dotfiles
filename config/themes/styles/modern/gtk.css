@@ -26,6 +26,8 @@ window {
   --field: alpha(var(--text), .04);
   --hover: alpha(var(--text), .06);
   --pressed: alpha(var(--text), .10);
+  --edge: alpha(var(--text), .05);
+  --edge-strong: alpha(white, .16);
   --r-small: 6px;
   --r: 8px;
   --r-card: 12px;
@@ -72,8 +74,9 @@ window.panel.over-backdrop { backdrop-filter: none; }
 .hairline { border-top: 1px solid var(--hairline); }
 list { background: transparent; color: var(--text); }
 list > row { padding: 6px 10px; border-radius: var(--r); }
-list > row:hover { background: var(--hover); }
+list > row.activatable:hover { background: var(--hover); }
 list > row:selected { background: var(--selected); color: var(--text); }
+.side-group { font-size: 9pt; font-weight: 500; margin-top: 10px; }
 list > row:focus { outline: none; }
 list > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
@@ -89,18 +92,35 @@ entry > image { color: var(--muted); margin: 0 2px; }
 entry > image:hover { color: var(--text); }
 entry:disabled, spinbutton:disabled { opacity: .64; }
 
+/* buttons: 32 px high (28 small), one box for every kind. The raised ones have a light top edge, inside, so it
+   costs no blur; pressed, it goes and the button gives a little */
 button { background: var(--field); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r);
-         padding: 0 11px; min-height: 30px; font-weight: 500; box-shadow: none; text-shadow: none; }
-button:hover { background: var(--hover); }
-button:active { background: var(--pressed); }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+         padding: 0 12px; min-height: 30px; font-weight: 500; text-shadow: none; box-shadow: inset 0 1px var(--edge); }
+button:hover { background: var(--pressed); }
+button:active { background: var(--hover); box-shadow: none; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.small { min-height: 26px; padding: 0 10px; font-size: 9.75pt; }
+button.icon-only { min-width: 30px; padding: 0; }
+button.icon-only.small { min-width: 26px; }
+button .icon { color: var(--muted); }
+button:hover .icon { color: var(--text); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+                 box-shadow: inset 0 1px var(--edge-strong); }
 button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-button.flat { background: transparent; border-color: transparent; color: var(--text-2); min-height: 26px; padding: 0 9px; }
+button.primary:active { background: var(--accent); box-shadow: none; }
+button.primary .icon, button.primary:hover .icon { color: var(--on-accent); }
+button.flat { background: transparent; border-color: transparent; color: var(--text-2); box-shadow: none; }
 button.flat:hover { background: var(--hover); color: var(--text); }
-button.danger, button.flat.danger, button.flat.danger:hover { color: var(--danger); }
-button.armed, button.flat.armed, button.flat.armed:hover { background: var(--danger); border-color: var(--danger); color: var(--bg); }
-button:disabled { opacity: .64; }
+button.flat:active { background: var(--pressed); }
+button.danger, button.danger .icon, button.danger:hover .icon, button.flat.danger, button.flat.danger:hover { color: var(--danger); }
+button.danger { background: alpha(var(--danger), .10); border-color: alpha(var(--danger), .22); box-shadow: none; }
+button.danger:hover { background: alpha(var(--danger), .18); }
+button.flat.danger { background: transparent; border-color: transparent; }
+button.flat.danger:hover { background: alpha(var(--danger), .10); }
+button.armed, button.armed:hover, button.flat.armed, button.flat.armed:hover {
+  background: var(--danger); border-color: var(--danger); color: var(--bg); }
+button.armed .icon, button.armed:hover .icon { color: var(--bg); }
+button:disabled { opacity: .5; }
 window.motion button { transition: transform 100ms ease-out; }
 window.motion button:active { transform: scale(.97); }
 

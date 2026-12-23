@@ -38,6 +38,10 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    - on / off → `switch`;
    - numbers → `spin` / `slider`;
    - a section → `rule_heading("Name", right, spaced=True)` (`spaced` between blocks of a window);
+   - look in the gallery first (`uipreview`): a component made there is used, not made again; a new one goes in
+     `uikit.py` with its own page in `gallerygui.py`;
+   - an icon → `icon(glyph)`, never a glyph inside a text: only then can a style draw its own;
+   - asks once before destroying → `uikit.confirm`; work that takes time → `uikit.busy`;
    - buttons → `button(text, fn, classes)`; `fn` is called with **no arguments** (`lambda: self.x()`,
      `lambda i=i: self.remove(i)`, never `lambda _b: …`):
      - `"primary"` for the one main action (Open, Restore, Done);

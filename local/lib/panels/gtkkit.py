@@ -128,6 +128,8 @@ button.flat:hover { background: alpha(#c0caf5, .08); color: #c0caf5; }
 button.flat.danger, button.flat.danger:hover { color: #f7768e; }   /* a flat destructive action stays red */
 button.flat.armed, button.flat.armed:hover { background: #f7768e; color: #16161e; }   /* asked once: red, flat or not */
 button:disabled { background: alpha(#c0caf5, .03); color: #565f89; }
+button.small { min-height: 18px; padding: 2px 10px; }
+button.icon-only { min-width: 22px; padding: 5px; }
 
 menubutton arrow { -gtk-icon-source: none; min-width: 0; min-height: 0; margin: 0; }
 /* text tabs (Docker, System): the current one bright and underlined in blue */
@@ -207,14 +209,44 @@ def label(text="", *classes, xalign=0.0, ellipsize=False, wrap=False, markup=Fal
     return w
 
 
-def button(text, on_click, *classes, tooltip=None):
-    b = Gtk.Button(label=text)
+_icons = None
+
+
+def icon(glyph, *classes, size=16):
+    """An icon, named by its Nerd Font glyph (or a Lucide name's: icons.json). Terminal draws the glyph; a
+    style with icons of its own (styles/<id>/icons.json: glyph → file in icons/) draws that, in the text's colour."""
+    global _icons
+    if _icons is None:
+        import json
+        _icons = json.loads(themelib.style_text("icons.json") or "{}")
+    name = _icons.get(f"{ord(glyph):x}") if len(glyph) == 1 else None
+    if not name:
+        return label(glyph, "icon", *classes, xalign=0.5)
+    path = os.path.join(themelib.STYLES, themelib.style(), "icons", f"{name}-symbolic.svg")
+    w = Gtk.Image(gicon=Gio.FileIcon.new(Gio.File.new_for_path(path)), pixel_size=size, css_classes=["icon", *classes])
+    return w
+
+
+def button(text, on_click, *classes, tooltip=None, icon=None):
+    """A button. Its kind is a class: "primary" (the one main action), none (the others), "flat" (quiet), and
+    "danger" with either; "small" for one in a row. icon: a glyph before the text; with no text, a square button
+    (give it a tooltip: that's its name)."""
+    if icon and not text:
+        b = Gtk.Button(child=_glyph(icon), css_classes=["icon-only"])
+        b.update_property([Gtk.AccessibleProperty.LABEL], [tooltip or ""])
+    elif icon:
+        b = Gtk.Button(child=box(False, 8, _glyph(icon), label(text), classes=("button-content",)))
+    else:
+        b = Gtk.Button(label=text)
     for c in classes:
         b.add_css_class(c)
     if tooltip:
         b.set_tooltip_text(tooltip)
     b.connect("clicked", lambda *_: on_click())
     return b
+
+
+_glyph = icon   # button()'s own icon= hides the name
 
 
 def box(vertical=False, spacing=0, *children, classes=()):
@@ -701,7 +733,7 @@ class ViewHost:
             self.win.add_css_class("motion")   # the only windows a style may animate anything in
         self.win.set_default_size(*size)
 
-        lead = box(False, 10, *([label(self.view.icon, "head-icon")] if self.view.icon else []),
+        lead = box(False, 10, *([icon(self.view.icon, "head-icon")] if self.view.icon else []),
                    label(self.view.title, "title"))
         self.subtitle_label = label(self.view.subtitle, "dim", xalign=1.0, ellipsize=True)
         extra = self.view.header_extra()
