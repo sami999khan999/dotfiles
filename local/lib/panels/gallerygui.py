@@ -128,12 +128,10 @@ class Gallery(View):
         return (grid,)
 
     def buttons(self):
-        working = button("Pull", nothing)
-        busy(working, True)
-
         def work(b):
             busy(b, True)
             GLib.timeout_add(2000, lambda: busy(b, False) or False)
+        # never a spinner that just stays: each of its frames is drawn, and sent to the browser, for as long as it shows
         go = button("Press me", lambda: work(go), icon="\uf021")
         return (example("Kinds", "One main button per view. The others are quieter, and red is only for what destroys something. Point at one, press and hold it.",
                         button("Restore", nothing, "primary"), button("Open", nothing), button("Cancel", nothing, "flat"),
@@ -149,9 +147,9 @@ class Gallery(View):
                         button("Restore", nothing, "primary", "small"), button("Open", nothing, "small"),
                         button("Logs", nothing, "flat", "small"), button("Pull", nothing, "small", icon="\uf019"),
                         button("", nothing, "flat", "small", icon="\uf00d", tooltip="Close")),
-                example("Not now", "Off, and working. A working button keeps its width and takes no clicks.",
+                example("Not now", "Off, and working (press the last one). A working button keeps its width and takes no clicks.",
                         disabled(button("Restore", nothing, "primary")), disabled(button("Open", nothing)),
-                        working, go),
+                        go),
                 example("Ask first", "For what can't be undone: press it, then press again within 3 seconds.",
                         confirm("Delete", "Really delete?", nothing, "danger", icon="\uf1f8"),
                         confirm("Clear all", "Clear all?", nothing, "flat", "danger")),
