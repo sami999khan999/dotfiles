@@ -15,7 +15,7 @@ os.environ.setdefault("DOTFILES_STYLE", "modern")   # it has no Terminal version
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, icon, label, run, scrolled
 from uikit import pages, search, segments
-from uiframe import Bars, Frame, Ring, Year
+from uiframe import Bars, Frame, Ring, Year, nav_list, nav_row, nav_title
 
 _path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "bin", "projects")
 _loader = importlib.machinery.SourceFileLoader("projects", _path)
@@ -35,14 +35,6 @@ CSS = """
 .stage-head { padding: 20px 28px 14px 28px; }
 .stage-head .title { font-size: 18px; font-weight: 600; font-variation-settings: "opsz" 18; }
 .stage-body { padding: 4px 28px 28px 28px; }
-.nav-title { padding: 0 12px; min-height: 26px; }
-button.nav { background: transparent; border-color: transparent; box-shadow: none; border-radius: 10px; padding: 0 10px 0 12px;
-             min-height: 32px; color: var(--text-2); font-weight: 400; }
-button.nav:hover { background: var(--hover); color: var(--text); }
-button.nav:active { background: var(--pressed); box-shadow: none; }
-button.nav.on { background: transparent; color: var(--text); font-weight: 500; }
-button.nav.on .icon { color: var(--accent-text); }
-.nav-count { background: var(--hover); border-radius: 99px; padding: 1px 7px; }
 .stat { font-size: 26px; font-weight: 600; line-height: 1.2; font-variation-settings: "opsz" 26; }
 .big.card { padding: 16px 18px; border-radius: 16px; }
 .fact { background: var(--hover); border-radius: 10px; min-width: 34px; min-height: 34px; }
@@ -228,20 +220,20 @@ class Overview(View):
     # -- the frame --
     def build(self):
         self.data, self.page, self.before = Data(), "home", []
-        self.span, self.buttons, self.reading, self.serial = "2w", {}, False, 0
+        self.span, self.places, self.reading, self.serial = "2w", {}, False, 0
         self.stack = pages()
         self.stack.set_vexpand(True)
         self.find = search("Search projects", on_change=self.searched)
         self.find.set_margin_end(12)
-        self.side = box(True, 2)
-        self.side.set_vexpand(True)
+        self.side = nav_list()
+        self.side.connect("row-selected", lambda _l, r: r and not self.filling and r.page != self.page and self.pick(r.page))
         self.read_label = label("Reading your projects", "setting-sub", ellipsize=True)
         self.read_label.set_hexpand(True)
         again = button("", self.read, "flat", "small", icon="\uf021", tooltip="Read again (F5)")
         foot = box(False, 8, self.read_label, again)
         foot.set_margin_start(12)
         foot.set_margin_end(12)
-        self.frame = Frame(box(True, 12, self.find, self.side, foot), self.stack)
+        self.frame = Frame(box(True, 12, self.find, scrolled(self.side), foot), self.stack, self.side)
         self.fill_side()
         self.go("home", keep=False)
         self.read()
@@ -250,39 +242,27 @@ class Overview(View):
         return self.frame
 
     def fill_side(self):
-        while w := self.side.get_first_child():
-            self.side.remove(w)
-        self.buttons = {}
+        """The rows anew. The list picks the current page's by itself, which isn't somebody choosing it."""
+        self.filling = True
+        self.side.remove_all()
+        self.places = {}
         n = Counter(self.data.status.get(r) for r in self.data.repos)
 
         def entry(page, lead, name, number=None):
-            words = label(name, ellipsize=True)
-            words.set_hexpand(True)
-            line = box(False, 10, lead, words)
-            if number is not None:
-                line.append(label(f"{number}", "micro", "nav-count", "numbers"))
-                line.get_last_child().set_valign(Gtk.Align.CENTER)
-            b = Gtk.Button(child=line, css_classes=["nav"])
-            b.connect("clicked", lambda *_: self.pick(page))
-            b.set_margin_end(12)
-            self.buttons[page] = b
-            self.side.append(b)
-
-        def heading(text):
-            w = label(text, "caption", "nav-title")
-            w.set_margin_top(10)
-            self.side.append(w)
-        entry("home", icon("\uf015"), "Home")
-        entry("all", icon("\uf07b"), "All projects", len(self.data.repos))
-        heading("Status")
+            self.places[page] = row = nav_row(lead, name, number)
+            row.page = page
+            self.side.append(row)
+        entry("home", "\uf015", "Home")
+        entry("all", "\uf07b", "All projects", len(self.data.repos))
+        self.side.append(nav_title("Status"))
         for key in ("active", "in-progress", "paused", "done"):
             if n[key]:
-                dot = Gtk.Box(css_classes=["dot", key], valign=Gtk.Align.CENTER, margin_start=4, margin_end=4)
-                entry(f"is:{key}", dot, STATUS[key][0], n[key])
+                entry(f"is:{key}", Gtk.Box(css_classes=["dot", key], valign=Gtk.Align.CENTER, margin_start=4, margin_end=4), STATUS[key][0], n[key])
         if self.data.pinned:
-            heading("Pinned")
+            self.side.append(nav_title("Pinned"))
             for rel in self.data.pinned[:5]:
                 entry(f"at:{rel}", mark(rel), rel)
+        self.filling = False
 
     # -- moving around --
     def go(self, page, keep=True):
@@ -318,9 +298,7 @@ class Overview(View):
             self.stack.set_visible_child(new)
         if old:   # gone once it has faded out
             GLib.timeout_add(200, lambda: old.get_parent() and self.stack.remove(old) or False)
-        for page, b in self.buttons.items():
-            (b.add_css_class if page == self.page else b.remove_css_class)("on")
-        self.frame.point_at(self.buttons.get(self.page))
+        self.side.select_row(self.places.get(self.page))   # none for a project that isn't pinned
 
     def searched(self, text):
         if text and self.page.partition(":")[0] not in ("all", "is"):
@@ -337,7 +315,7 @@ class Overview(View):
         elif alt and keyval == Gdk.KEY_Left:
             self.back()
         elif keyval in (Gdk.KEY_Up, Gdk.KEY_Down) and not self.typing():
-            order = list(self.buttons)
+            order = list(self.places)
             at = order.index(self.page) if self.page in order else 0
             self.pick(order[(at + (1 if keyval == Gdk.KEY_Down else -1)) % len(order)])
         else:

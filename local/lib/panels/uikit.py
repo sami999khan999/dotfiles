@@ -8,10 +8,16 @@
 #   search(placeholder, …)        Escape clears it, and leaves it when it's empty
 #   password(…), readonly(text)   a hidden text with its eye; a value to select and copy, not to change
 #   text_area(…)                  several lines; .text() and .set_text()
+#   choice(options, …)            segments for a few short options, a dropdown for more (Terminal: always a dropdown)
+#   item(lead, title, sub, …)     a list's row: an icon, two lines, what can be done at the right
+#   empty(glyph, title, text, …)  nothing here: why, and the button that starts it
+#   loading(text)                 a spinner, once it takes longer than half a second
+#   failed(text, retry)           what went wrong, and Try again
+#   carded(page)                  a page of rule_heading()s and setting_row()s, each heading's rows made one card
 #   group(title, *rows, note=)    gtkkit's setting rows on one topic; off(row, why) turns one off and says why
 #   pages()                       a Gtk.Stack whose pages fade into each other
 #   segments(options, …)          one of 2 to 5, all in view (more: gtkkit's dropdown)
-from gtkkit import GLib, Gtk, animations_on, box, button, label, rule_heading, themelib
+from gtkkit import GLib, Gtk, animations_on, box, button, dropdown, icon, label, rule_heading, themelib
 
 BUSY_AFTER = 500   # ms: anything quicker shows no spinner (it would only flash)
 
@@ -182,6 +188,102 @@ def segments(options, current, on_change):
         b.connect("toggled", lambda w, v=value: w.get_active() and on_change(v))
         row.append(b)
     return row
+
+
+def choice(options, current, on_change):
+    if themelib.style() != themelib.TERMINAL and 2 <= len(options) <= 4 and sum(len(t) for _v, t in options) <= 28:
+        return segments(options, current, on_change)
+    return dropdown(options, current, on_change)
+
+
+def item(lead, title, sub=None, *controls):
+    """lead: an icon or a mark (None: none). Its lines fade where they're cut."""
+    text = box(True, 1, label(title, "bold", ellipsize=True), *([label(sub, "setting-sub", ellipsize=True)] if sub else []))
+    text.set_hexpand(True)
+    row = box(False, 12, *([lead] if lead else []), text, *controls, classes=("item",))
+    for w in (row.get_first_child(), text, *controls):
+        w.set_valign(Gtk.Align.CENTER)
+    return row
+
+
+def _notice(lead, title, text, buttons, *classes):
+    lead.set_halign(Gtk.Align.CENTER)
+    b = box(True, 4, lead, label(title, "bold", xalign=0.5, wrap=True), *([label(text, "setting-sub", xalign=0.5, wrap=True)] if text else []),
+            classes=("notice", *classes))
+    if buttons:
+        row = box(False, 8, *buttons)
+        row.set_halign(Gtk.Align.CENTER)
+        row.set_margin_top(10)
+        b.append(row)
+    b.set_valign(Gtk.Align.CENTER)
+    b.set_vexpand(True)
+    return b
+
+
+def empty(glyph, title, text=None, *buttons):
+    return _notice(icon(glyph, "notice-icon", size=28), title, text, buttons)
+
+
+def failed(text, retry=None, title="That didn't work"):
+    return _notice(icon("\uf071", "notice-icon", "red", size=28), title, text, [button("Try again", retry)] if retry else [])
+
+
+def loading(text="Loading"):
+    """Its spinner waits: what comes within half a second shows none. It goes with the box, so it never turns unseen."""
+    spin = Gtk.Spinner(width_request=20, height_request=20)
+    b = _notice(spin, text, None, ())
+    b.set_opacity(0)
+    timer = [0]
+
+    def show():
+        timer[0] = 0
+        b.set_opacity(1)
+        spin.start()
+        return False
+
+    def hide(*_):
+        if timer[0]:
+            GLib.source_remove(timer[0])
+            timer[0] = 0
+        spin.stop()
+    b.connect("map", lambda *_: timer.__setitem__(0, GLib.timeout_add(BUSY_AFTER, show)))
+    b.connect("unmap", hide)
+    return b
+
+
+def carded(page):
+    """Modern: what follows each rule_heading() goes into one card, a line between the rows. Text right after the
+    heading explains the group and stays above its card; text after the last row stays below it. Terminal: as it was.
+    The rows stay the same widgets, so a page that fills or changes them later doesn't notice."""
+    if themelib.style() == themelib.TERMINAL:
+        return page
+    card, last = None, None
+    for w in list(page):
+        if w.has_css_class("rule-head"):
+            card = last = None
+            continue
+        if w.has_css_class("setting-sub"):   # a note
+            w.add_css_class("below" if card else "above")
+            last = w
+            continue
+        if w.has_css_class("page-title") or isinstance(w, Gtk.FlowBox):
+            continue
+        if card is None:
+            before = w.get_prev_sibling()
+            page.remove(w)
+            card = box(True, 0, classes=("card", "group"))
+            page.insert_child_after(card, before)
+        else:
+            page.remove(w)
+            if last:   # a note between rows belongs to the row above it
+                page.remove(last)
+                last.remove_css_class("below")
+                card.append(box(True, 0, last, classes=("part",)))
+        last = None
+        if not (w.has_css_class("setting") or w.has_css_class("capture") or w.has_css_class("banner")):
+            w.add_css_class("part-rows")
+        card.append(w)
+    return page
 
 
 def group(title, *rows, note=None):

@@ -238,6 +238,26 @@ scale:disabled highlight { background: var(--muted); }
 .group > .setting { padding: 11px 16px; border-top: 1px solid var(--hairline); }
 .group > .setting:first-child { border-top: none; }
 .group.card { padding: 0; }
+/* carded(): rows that a page keeps in a box of their own, and notes between or under the rows */
+.group > .part { padding: 0 16px 12px 16px; }
+.group > .part-rows > .setting { padding: 11px 16px; border-top: 1px solid var(--hairline); }
+.group > .part-rows:first-child > .setting:first-child { border-top: none; }
+.group > .part-rows > label { padding: 14px 16px; }
+.setting-sub.below { margin-top: 8px; }
+.setting-sub.above { margin-bottom: 8px; }
+.page-title + .group.card { margin-top: 14px; }
+.item { padding: 8px 0; }
+.notice { padding: 28px 24px; }
+.notice-icon { color: var(--muted); margin-bottom: 8px; }
+/* a sidebar's rows (uiframe.nav_list), after DevFlow's: the current one is drawn by the frame, as part of the page */
+list.nav > row { min-height: 32px; padding: 0 10px 0 12px; margin: 0 12px 2px 0; border-radius: 10px; color: var(--text-2); }
+list.nav > row.activatable:hover { background: var(--hover); color: var(--text); }
+list.nav > row:selected, list.nav > row:selected:hover { background: transparent; color: var(--text); font-weight: 500; }
+list.nav > row:selected .icon { color: var(--accent-text); }
+.nav-title { padding: 0 12px; min-height: 26px; margin-top: 8px; }
+.nav-count { background: var(--hover); border-radius: 99px; padding: 1px 7px; }
+.stage-page { padding: 18px 28px 28px 28px; }
+.page-title { font-size: 18px; font-weight: 600; font-variation-settings: "opsz" 18; }
 .setting.off .setting-title { color: var(--quiet); }
 .setting-title { color: var(--text); font-weight: 500; line-height: 1.25; }
 .setting-sub { color: var(--quiet); font-size: 12px; line-height: 1.5; }
@@ -259,7 +279,7 @@ window.motion button { transition: background-color 120ms ease-out, border-color
 window.motion button:active, window.motion button.keyboard-activating { transition-duration: 40ms; }
 window.motion button .icon { transition: color 120ms ease-out; }
 window.motion dropdown arrow { transition: -gtk-icon-transform 150ms cubic-bezier(.22, 1, .36, 1), color 120ms ease-out; }
-window.motion .side list > row, window.motion dropdown popover listview > row { transition: background-color 100ms ease-out, color 100ms ease-out; }
+window.motion .side list > row, window.motion list.nav > row, window.motion dropdown popover listview > row { transition: background-color 100ms ease-out, color 100ms ease-out; }
 window.motion entry, window.motion spinbutton, window.motion .area { transition: border-color 120ms ease-out, outline-color 120ms ease-out; }
 window.motion switch, window.motion switch > slider { transition: background-color 150ms ease-out; }
 window.motion scale slider { transition: box-shadow 120ms ease-out; }

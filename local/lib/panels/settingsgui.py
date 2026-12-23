@@ -10,12 +10,15 @@ import os, re, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (Gdk, GLib, Gtk, Pango, View, backdrop_setting, panel_opacity, box, button, clear, dropdown, label,
-                    rule_heading, run, scrolled, setting_row, slider, spin, switch)
+                    rule_heading, run, scrolled, setting_row, slider, spin, switch, themelib)
+from uikit import carded, choice, pages
+from uiframe import Frame, nav_list, nav_row
 import keys
 import settingslib as S
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 THUMBS = os.path.expanduser("~/.cache/settings-thumbs")
+MODERN = themelib.style() != themelib.TERMINAL
 
 
 class Section:
@@ -27,6 +30,7 @@ class Settings(View):
     title, subtitle = "Settings", "every setting in one place"
     icon = ""
     interval = 0
+    framed = False   # Modern: the sidebar's frame (uiframe.py) is the window's own
     hints = [("type", "search"), ("↑↓", "sections"), ("Esc", "clear / close")]
     css = """
     .settings-side { min-width: 230px; border-right: 1px solid alpha(#c0caf5, .07); }
@@ -96,32 +100,34 @@ class Settings(View):
     # ---- frame -------------------------------------------------------------------------------
     def build(self):
         self.search = Gtk.Entry(placeholder_text="Search settings…")
-        self.search.set_margin_start(12)
-        self.search.set_margin_end(12)
-        self.search.set_margin_top(10)
+        for edge, px in (("start", 0), ("end", 12), ("top", 0)) if MODERN else (("start", 12), ("end", 12), ("top", 10)):
+            getattr(self.search, f"set_margin_{edge}")(px)   # Modern: the frame has a margin already
         self.search.connect("changed", lambda *_: self.filter())
         self.search.connect("activate", lambda *_: self.first_match())
 
-        self.side = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.side = nav_list() if MODERN else Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.side.set_header_func(self.group_header)
         self.side.connect("row-selected", self.selected)
         self.rows = {}
         for s in self.sections:
-            row = Gtk.ListBoxRow(child=box(False, 10, label(s.icon, "side-icon"), label(s.title)))
+            row = nav_row(s.icon, s.title) if MODERN else Gtk.ListBoxRow(child=box(False, 10, label(s.icon, "side-icon"), label(s.title)))
             row.section = s
             self.rows[s.key] = row
             self.side.append(row)
         self.side.set_filter_func(self.matches)
 
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE, hexpand=True, vexpand=True)
-        left = box(True, 6, self.search, scrolled(self.side), classes=("settings-side",))
+        self.stack = pages()   # they fade into each other in Modern
+        self.stack.set_vexpand(True)
+        left = box(True, 12 if MODERN else 6, self.search, scrolled(self.side), classes=() if MODERN else ("settings-side",))
+        whole = Frame(left, self.stack, self.side) if MODERN else box(False, 0, left, self.stack)
         self.side.select_row(self.rows["appearance"])
         GLib.idle_add(lambda: self.search.grab_focus() and False)
-        return box(False, 0, left, self.stack)
+        return whole
 
     def group_header(self, row, before):
         if before is None or before.section.group != row.section.group:
-            row.set_header(label(row.section.group.upper(), "settings-group"))
+            row.set_header(label(row.section.group, "caption", "nav-title") if MODERN else
+                           label(row.section.group.upper(), "settings-group"))
         else:
             row.set_header(None)
 
@@ -146,9 +152,10 @@ class Settings(View):
             return
         s = row.section
         if s.key not in self.pages:
-            content = box(True, 0, label(s.title, "page-title"), classes=("settings-page",))
+            content = box(True, 0, label(s.title, "page-title"), classes=("stage-page",) if MODERN else ("settings-page",))
             try:
                 s.build(content)
+                carded(content)
             except Exception as e:   # one broken page mustn't take the window down
                 content.append(label(f"Couldn't load this page: {e}", "red", wrap=True))
             self.pages[s.key] = scrolled(content)
@@ -185,6 +192,12 @@ class Settings(View):
         import subprocess
         subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "themegui.py")],
                          start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.close()
+
+    def pick_style(self, sid):
+        """`theme style`, then this panel again: a window keeps the style it was made in."""
+        S.spawn("sh", "-c", '"$0" style "$1"; exec "$2"', os.path.join(HERE, "..", "..", "bin", "theme"), sid,
+                os.path.join(HERE, "settingsgui.py"))
         self.close()
 
     def done(self, where, err=None):
@@ -287,7 +300,7 @@ class Settings(View):
         p.append(setting_row("Animations", "Off makes every change instant",
                              switch(S.hypr_get("animations:enabled"), self.hypr("animations:enabled"))))
         p.append(setting_row("Speed", "Scales every animation in animations.lua",
-                             dropdown([("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")], speed,
+                             choice([("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")], speed,
                                       lambda v: self.done("settings.json", S.anim_set(speed=v)))))
         p.append(setting_row("Slide between workspaces", "Off: workspaces switch instantly",
                              switch(ws, lambda v: self.done("settings.json", S.anim_set(workspaces=v)))))
@@ -319,7 +332,7 @@ class Settings(View):
             GLib.idle_add(self.load_thumb, path, pic)
         self.heading(p, "Options")
         p.append(setting_row("Fit", "Fill crops the picture to the screen; Fit shows all of it",
-                             dropdown([("fill", "Fill"), ("fit", "Fit"), ("center", "Centre"), ("tile", "Tile")],
+                             choice([("fill", "Fill"), ("fit", "Fit"), ("center", "Centre"), ("tile", "Tile")],
                                       S.wallpaper_mode(),
                                       lambda v: (S.wallpaper_set(mode=v), self.done("settings.json")))))
         p.append(setting_row("Wallpaper folder", S.WALLS.replace(S.HOME, "~"),
@@ -347,10 +360,14 @@ class Settings(View):
     def page_theme(self, p):
         t = S.theme_get()
         self.heading(p, "Colours")
-        from gtkkit import themelib
         name = themelib.load(themelib.active())["name"]
         p.append(setting_row("Colour theme", f"{name} · the bar, terminals, panels, notifications, borders (Super + Shift + T)",
                              button("Choose…", self.pick_theme)))
+        if len(themelib.styles()) > 1:
+            p.append(setting_row("Panel style", "Terminal: square and monospace. Modern: rounded windows to move and minimize. "
+                                 "Any style with any colours; Settings opens again in it",
+                                 choice([(i, themelib.style_info(i).get("name", "Terminal")) for i in themelib.styles()],
+                                        themelib.style(), self.pick_style)))
         self.heading(p, "Style")
         p.append(setting_row("Dark mode", "GTK and libadwaita apps; Qt and KDE apps follow their own theme",
                              switch(t["dark"], lambda v: (S.theme_set_dark(v), self.done("gsettings + gtk-3.0")))))
@@ -433,7 +450,7 @@ class Settings(View):
         p.append(setting_row("Speed", "-1 slowest, 0 default, 1 fastest",
                              slider(-1, 1, 0.05, g("input:sensitivity"), self.hypr("input:sensitivity"))))
         p.append(setting_row("Acceleration", "Flat: the same distance however fast you move",
-                             dropdown([("flat", "Flat"), ("adaptive", "Adaptive")], g("input:accel_profile") or "adaptive",
+                             choice([("flat", "Flat"), ("adaptive", "Adaptive")], g("input:accel_profile") or "adaptive",
                                       self.hypr("input:accel_profile"))))
         p.append(setting_row("Natural scrolling", "Content follows the wheel, like a phone",
                              switch(g("input:natural_scroll"), self.hypr("input:natural_scroll"))))
@@ -782,7 +799,7 @@ class Settings(View):
         b = S.bar_get()
         self.heading(p, "Bar")
         p.append(setting_row("Position", None,
-                             dropdown([("top", "Top"), ("bottom", "Bottom")], b["position"],
+                             choice([("top", "Top"), ("bottom", "Bottom")], b["position"],
                                       lambda v: (S.bar_set_position(v), self.done("waybar/config.jsonc")))))
         p.append(setting_row("Height", "In pixels",
                              spin(20, 44, 1, b["height"], lambda v: (S.bar_set_height(v), self.done("waybar/config.jsonc")))))
@@ -1031,11 +1048,16 @@ class Settings(View):
         self.heading(p, "This PC")
         grid = Gtk.Grid(column_spacing=18, row_spacing=6)
         for i, (k, v) in enumerate(rows):
-            grid.attach(label(k, "about-key"), 0, i, 1, 1)
             val = label(v, wrap=True)
             val.set_selectable(True)
-            grid.attach(val, 1, i, 1, 1)
-        p.append(box(False, 0, grid, classes=("setting",)))
+            if MODERN:   # a row each (a grid asked for its height at its narrowest: a card twice as tall)
+                val.set_hexpand(True)
+                p.append(box(False, 14, label(k, "about-key"), val, classes=("setting",)))
+            else:
+                grid.attach(label(k, "about-key"), 0, i, 1, 1)
+                grid.attach(val, 1, i, 1, 1)
+        if not MODERN:
+            p.append(box(False, 0, grid, classes=("setting",)))
 
         def copy():
             Gdk.Display.get_default().get_clipboard().set("\n".join(f"{k}: {v}" for k, v in rows))

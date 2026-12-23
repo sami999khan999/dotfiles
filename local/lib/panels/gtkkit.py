@@ -267,6 +267,14 @@ class CutLabel(Gtk.Box):
         self.append(self.text)
         self.set_layout_manager(_CutLayout())
         self.connect("query-tooltip", self._tooltip)
+        # GTK redraws a changed text a hair too small: the dots of an i or a j stayed behind when a shorter text
+        # took its place. A clear rectangle that differs each time has the label's whole area drawn again.
+        self.turn = 0
+        self.text.connect("notify::label", self._changed)
+
+    def _changed(self, *_):
+        self.turn ^= 1
+        self.queue_draw()
 
     def __getattr__(self, name):   # set_text, set_markup, get_label, set_xalign…
         if name == "text" or name.startswith("do_"):   # before __init__ made it
@@ -295,6 +303,9 @@ class CutLabel(Gtk.Box):
         self.queue_resize()
 
     def do_snapshot(self, snap):
+        clear_ = Gdk.RGBA()
+        clear_.alpha = self.turn / 1000
+        snap.append_color(clear_, Graphene.Rect().init(0, 0, self.get_width(), self.get_height()))
         if not self.cut:
             self.snapshot_child(self.text, snap)
             return
@@ -339,10 +350,15 @@ def icon(glyph, *classes, size=16):
     return w
 
 
+ARROWS = {"↑": "\uf062", "↓": "\uf063", "×": "\uf00d"}
+
+
 def button(text, on_click, *classes, tooltip=None, icon=None):
     """A button. Its kind is a class: "primary" (the one main action), none (the others), "flat" (quiet), and
     "danger" with either; "small" for one in a row. icon: a glyph before the text; with no text, a square button
     (give it a tooltip: that's its name)."""
+    if text in ARROWS and themelib.style() != themelib.TERMINAL:   # an arrow written as a letter: a style has it drawn
+        text, icon = "", ARROWS[text]
     if icon and not text:
         b = Gtk.Button(child=_glyph(icon), css_classes=["icon-only"])
         b.update_property([Gtk.AccessibleProperty.LABEL], [tooltip or ""])
@@ -376,6 +392,8 @@ def setting_row(title, sub, *controls):
     text = box(True, 1, label(title, "setting-title"), classes=())
     if sub:
         text.append(label(sub, "setting-sub", wrap=True))
+    elif themelib.style() != themelib.TERMINAL:   # one line: level with a taller control
+        text.set_valign(Gtk.Align.CENTER)
     text.set_hexpand(True)
     row = box(False, 14, text, classes=("setting",))
     for c in controls:

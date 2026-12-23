@@ -1,0 +1,20 @@
+/* Settings (settingsgui.py) in Modern */
+.stage-page > .page-title { margin: 0 0 2px 0; }
+.wall { padding: 3px; border: 2px solid transparent; border-radius: var(--r-card); background: transparent; box-shadow: none; }
+.wall picture { border-radius: var(--r); }
+.wall:hover { background: var(--hover); }
+.wall.current { border-color: var(--accent); }
+.banner { background: alpha(var(--warning), .12); border-radius: var(--r); padding: 10px 14px; margin: 0 16px 12px 16px; }
+/* one of a few buttons is on: as segments */
+.power, .bar-hide { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r); padding: 2px; }
+.power button, .bar-hide button { background: transparent; border: none; box-shadow: none; border-radius: var(--r-small); min-height: 26px;
+                                  color: var(--quiet); font-weight: 500; }
+.power button:hover, .bar-hide button:hover { color: var(--text); background: var(--hover); }
+.power button.on, .bar-hide button.on { background: var(--selected); color: var(--text); font-weight: 500; }
+.bar-hide button { min-width: 38px; padding: 0 4px; }
+.about-key { color: var(--quiet); min-width: 120px; }
+.ws-icon { color: var(--accent-text); font-size: 17px; min-width: 26px; }
+.ws-editor { background: var(--hover); border-radius: 0; padding: 14px 16px; margin: 0; }
+.capture { background: transparent; border: 1px dashed alpha(var(--text), .22); border-radius: var(--r); padding: 22px; margin: 16px; }
+.capture:hover { background: var(--hover); }
+.capture.listening { background: alpha(var(--accent), .08); border: 1px solid var(--accent); }

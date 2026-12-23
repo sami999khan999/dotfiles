@@ -2,6 +2,7 @@
 #
 #   Frame(sidebar, stage)      a lighter frame with the sidebar, and a rounded stage; point_at(row) opens the
 #                              stage's edge into that row of the sidebar (the current page's), sliding there
+#                              nav: its list, whose selected row that is, also as it scrolls (nav_list(), nav_row())
 #   Bars(colour, words)        a bar chart: .set([(label, tooltip's title, value)])
 #   Ring(parts, big, small, whole)   parts of a whole, [(name, value, colour)], a number in its middle
 #   Year(days)                 a year of days ({date: number}), darker to brighter
@@ -10,7 +11,7 @@
 # changes. Colours are Tokyo Night's, through recolor. Every chart says its exact values in a tooltip.
 import datetime, math
 
-from gtkkit import Gdk, Graphene, Gsk, Gtk, Pango, recolor
+from gtkkit import Gdk, GLib, Graphene, Gsk, Gtk, Pango, box, icon, label, recolor
 from uikit import moves
 
 SLIDE = 180_000   # µs, the current row's change of place
@@ -31,6 +32,26 @@ def rounded(builder, x, y, w, h, r, square_foot=False):
     shape, zero, r = Gsk.RoundedRect(), Graphene.Size().init(0, 0), Graphene.Size().init(r, r)
     shape.init(rect(x, y, w, h), r, r, *((zero, zero) if square_foot else (r, r)))
     builder.add_rounded_rect(shape)
+
+
+def nav_list():
+    """A sidebar's list. A row's widget may be anything; nav_row() makes the usual ones."""
+    return Gtk.ListBox(css_classes=["nav"], selection_mode=Gtk.SelectionMode.SINGLE)
+
+
+def nav_row(lead, name, number=None):
+    """lead: a glyph, or a widget (a dot, a mark)."""
+    words = label(name, ellipsize=True)
+    words.set_hexpand(True)
+    line = box(False, 10, icon(lead) if isinstance(lead, str) else lead, words)
+    if number is not None:
+        line.append(label(f"{number}", "micro", "nav-count", "numbers"))
+        line.get_last_child().set_valign(Gtk.Align.CENTER)
+    return Gtk.ListBoxRow(child=line)
+
+
+def nav_title(text):
+    return Gtk.ListBoxRow(child=label(text, "caption", "nav-title"), selectable=False, activatable=False, css_classes=["nav-head"])
 
 
 class _FrameLayout(Gtk.LayoutManager):
@@ -54,7 +75,7 @@ class Frame(Gtk.Box):
     __gtype_name__ = "ModernFrame"
     SIDE, TOP, GAP, R, TAB_R = 224, 2, 6, 10, 10   # TOP: the window's title bar is above it
 
-    def __init__(self, side, stage):
+    def __init__(self, side, stage, nav=None):
         super().__init__(layout_manager=_FrameLayout())
         self.side, self.stage = side, stage
         for edge, px in (("start", 12), ("top", 6), ("bottom", 12)):
@@ -64,6 +85,26 @@ class Frame(Gtk.Box):
         self.append(side)
         self.append(stage)
         self.row, self.at, self.start, self.began, self.tick = None, None, 0, 0, 0
+        self.view = None   # what the rows scroll in: the opening is cut at its edges, as they are
+        if nav:
+            nav.connect("row-selected", self.selected)
+            self.view = nav.get_ancestor(Gtk.ScrolledWindow)
+            if self.view:
+                self.view.get_vadjustment().connect("value-changed", lambda *_: self.queue_draw())
+
+    def selected(self, _nav, row):
+        self.point_at(row)
+        if row and self.view:   # chosen by a search or a key, it may be further down than what shows
+            GLib.idle_add(self.into_view, row)
+
+    def into_view(self, row):
+        ok, b = row.compute_bounds(self.view)
+        if ok and b.get_height():
+            a, edge = self.view.get_vadjustment(), 30   # clear of the fading edge
+            under, over = b.get_y() + b.get_height() + edge - self.view.get_height(), edge - b.get_y()
+            if under > 0 or over > 0:
+                a.set_value(a.get_value() + (under if under > 0 else -over))
+        return False
 
     def point_at(self, row):
         """row: the sidebar's widget for the current page (None: the page has none, the edge is closed)."""
@@ -115,7 +156,12 @@ class Frame(Gtk.Box):
             tab.arc_to(left, y + tall, left, y + tall + r)   # …and back
             tab.line_to(end, y + tall + r)
             tab.close()
+            ok, seen = self.view.compute_bounds(self) if self.view else (False, None)
+            if ok:
+                snap.push_clip(rect(0, seen.get_y() - r, end, seen.get_height() + 2 * r))
             snap.append_fill(tab.to_path(), Gsk.FillRule.WINDING, stage)
+            if ok:
+                snap.pop()
         Gtk.Box.do_snapshot(self, snap)
 
 
