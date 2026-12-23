@@ -210,6 +210,9 @@ dropdown popover listview > row { background: transparent; color: var(--text); p
 dropdown popover listview > row:hover { background: var(--hover); }
 dropdown popover listview > row:selected { background: var(--selected); }
 dropdown popover listview > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* the list scrolls by itself (no FadeViewport): GTK's own edge marks, as a fade into the list's solid background */
+dropdown popover undershoot.top { background: linear-gradient(to bottom, var(--card), transparent 24px); }
+dropdown popover undershoot.bottom { background: linear-gradient(to top, var(--card), transparent 24px); }
 dropdown popover listview > row .tick { color: var(--accent-text); }
 spinbutton > text { padding: 0 10px; min-width: 40px; font-feature-settings: "tnum"; }
 spinbutton button { background: transparent; border: none; border-left: 1px solid var(--hairline); border-radius: 0; padding: 0 8px; }

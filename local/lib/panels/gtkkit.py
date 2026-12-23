@@ -218,6 +218,20 @@ def rule_heading(title, right="", spaced=False):
     return head
 
 
+def push_fade(snap, area, shown, gone):
+    """What's drawn next, inside area only, goes from whole at the point `shown` to nothing at `gone`. Two pops end it.
+    A mask: right on any background, see-through ones too, but its area is drawn apart first, so keep that small."""
+    stops = []
+    for at, alpha in ((0, 1), (1, 0)):
+        stop = Gsk.ColorStop()
+        stop.offset, stop.color = at, Gdk.RGBA(0, 0, 0, alpha)
+        stops.append(stop)
+    snap.push_mask(Gsk.MaskMode.ALPHA)
+    snap.append_linear_gradient(area, Graphene.Point().init(*shown), Graphene.Point().init(*gone), stops)
+    snap.pop()
+    snap.push_clip(area)
+
+
 class _CutLayout(Gtk.LayoutManager):
     """One label at its full width in whatever room there is: at the start of it, or (keep_end) at its end."""
 
@@ -286,17 +300,8 @@ class CutLabel(Gtk.Box):
             return
         w, h = self.get_width(), self.get_height()
         fade = min(self.FADE, w / 2)
-        area = Graphene.Rect().init(0, 0, w, h)
         shown, gone = (fade, 0) if self.keep_end else (w - fade, w)
-        stops = []
-        for at, alpha in ((0, 1), (1, 0)):
-            stop = Gsk.ColorStop()
-            stop.offset, stop.color = at, Gdk.RGBA(0, 0, 0, alpha)
-            stops.append(stop)
-        snap.push_mask(Gsk.MaskMode.ALPHA)
-        snap.append_linear_gradient(area, Graphene.Point().init(shown, 0), Graphene.Point().init(gone, 0), stops)
-        snap.pop()
-        snap.push_clip(area)
+        push_fade(snap, Graphene.Rect().init(0, 0, w, h), (shown, 0), (gone, 0))
         self.snapshot_child(self.text, snap)
         snap.pop()
         snap.pop()
@@ -586,8 +591,46 @@ def clear(container):
         container.remove(child)
 
 
+class FadeViewport(Gtk.Viewport):
+    """What scrolls fades over the last 24 px of each edge that has more behind it (a style's; Terminal cuts straight).
+    The scrollbar is outside of this, so it stays sharp. Only the two strips are masked: a mask over all of it
+    would draw the whole area twice in every frame of a scroll."""
+    __gtype_name__ = "FadeViewport"
+    EDGE = 24
+
+    def do_snapshot(self, snap):
+        child, adj = self.get_child(), self.get_vadjustment()
+        if child is None:
+            return
+        w, h = self.get_width(), self.get_height()
+        above = adj.get_value() - adj.get_lower()
+        below = adj.get_upper() - adj.get_page_size() - adj.get_value()
+        # the first pixels scrolled bring the fade in little by little
+        top, bottom = (int(min(self.EDGE, max(more, 0), h / 3)) for more in (above, below))
+        if not top and not bottom:
+            self.snapshot_child(child, snap)
+            return
+        once = Gtk.Snapshot()
+        self.snapshot_child(child, once)
+        node = once.to_node()   # drawn in three parts, but made once
+        if node is None:
+            return
+        rect = lambda y, tall: Graphene.Rect().init(0, y, w, tall)
+        snap.push_clip(rect(top, h - top - bottom))
+        snap.append_node(node)
+        snap.pop()
+        for tall, y, shown, gone in ((top, 0, top, 0), (bottom, h - bottom, h - bottom, h)):
+            if tall:
+                push_fade(snap, rect(y, tall), (0, shown), (0, gone))
+                snap.append_node(node)
+                snap.pop()
+                snap.pop()
+
+
 def scrolled(child, vexpand=True):
     s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=vexpand)
+    if themelib.style() != themelib.TERMINAL and not isinstance(child, Gtk.Scrollable):
+        child = FadeViewport(child=child)   # GTK would put a plain one around it
     s.set_child(child)
     return s
 
