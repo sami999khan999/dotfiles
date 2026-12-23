@@ -1,0 +1,6 @@
+/* Audio (audiogui.py) in Modern */
+/* the default device's button says so, and does nothing */
+button.make-default { color: var(--quiet); }
+button.make-default:hover { color: var(--text); }
+button.make-default:disabled { opacity: 1; color: var(--accent-text); background: transparent; }
+button .icon.red, button:hover .icon.red { color: var(--danger); }

@@ -9,7 +9,8 @@
 import os, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, debounced, label, rule_heading, run, scrolled
+from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, debounced, icon, label, rule_heading, run, scrolled, themelib
+from uikit import carded_rows
 import audiopanel
 
 CSS = """
@@ -25,6 +26,11 @@ CSS = """
 """
 WHAT = {"sink": "sink", "source": "source", "input": "sink-input"}   # pactl's word for each kind
 TUI = os.path.expanduser("~/.config/hypr/scripts/tui.sh")
+
+
+MODERN = themelib.style() != themelib.TERMINAL
+G_LOUD, G_MUTED = "\U000f057e", "\U000f0581"
+G_KIND = {"sink": "\U000f04c3", "source": "\U000f036c", "input": "\U000f0387"}
 
 
 class Audio(View):
@@ -66,7 +72,7 @@ class Audio(View):
         self.list.connect("row-activated", lambda _l, row: self.act("ENTER", row.key))
         wrap = box(True, 0, self.list)
         for edge in ("start", "end"):
-            getattr(wrap, f"set_margin_{edge}")(8)
+            getattr(wrap, f"set_margin_{edge}")(22 if MODERN and not self.compact else 8)
         wrap.set_margin_bottom(12)
         wrap.set_margin_top(4 if self.compact else 12)
         self.refresh()
@@ -131,6 +137,8 @@ class Audio(View):
                 continue
             self.list.append(row)
         keys = [k for k in self.widgets]
+        if not self.compact:
+            carded_rows(self.list)
         if self.sel not in keys and keys:   # start on the default output
             self.sel = next((k for k, d in self.devices() if d["default"] and k[0] == "sink"), keys[0])
         if self.sel in self.widgets:
@@ -140,6 +148,7 @@ class Audio(View):
 
     def device_row(self, kind, d):
         key = (kind, d["id"])
+        look = MODERN and not self.compact   # an icon for the kind, Mute as an icon, "Default" as a word
         name = label(d["name"], ellipsize=True)
         name.set_hexpand(False)   # the slider takes the spare width
         name.set_size_request(150 if self.compact else 220, -1)
@@ -155,8 +164,12 @@ class Audio(View):
         pct.set_size_request(48 if self.compact else 56, -1)
         mute = button("Mute", lambda k=key: self.act("m", k))
         mute.set_size_request(70 if self.compact else 92, -1)
+        if look:
+            mute = button("", lambda k=key: self.act("m", k), "flat", tooltip="Mute (m)", icon=G_LOUD)
         # a dot for the default device (hollow for the others), as on the Control Center card
         mark = label(" " if kind == "input" else "\u25cb", "dim")
+        if look:
+            mark = icon(G_KIND[kind], "dim")
         if self.compact:
             line = box(False, 8, mark, name, scale, pct)
         else:
@@ -165,6 +178,9 @@ class Audio(View):
         if kind != "input" and not self.compact:   # compact (a Control Center tile): Enter / double-click
             default = button("Make default", lambda k=key: self.act("ENTER", k))
             default.set_size_request(140, -1)
+            if look:
+                default.add_css_class("flat")
+                default.add_css_class("make-default")
             line.append(default)
         elif not self.compact:   # a playing app has no default: keep the space so every slider lines up
             gap = Gtk.Box()
@@ -187,11 +203,15 @@ class Audio(View):
                 w["scale"].set_value(min(d["vol"], 100))
             w["scale"].set_sensitive(not d["mute"])
             w["pct"].set_text(("mute" if self.compact else "muted") if d["mute"] else f"{d['vol']}%")
-            if w["mark"] and key[0] != "input":
+            if key[0] != "input" and (self.compact or not MODERN):
                 w["mark"].set_text("\u25cf" if d["default"] else "\u25cb")
                 (w["mark"].add_css_class if d["default"] else w["mark"].remove_css_class)("accent")
             (w["pct"].add_css_class if d["mute"] else w["pct"].remove_css_class)("red")
-            w["mute"].set_label("Unmute" if d["mute"] else "Mute")
+            if MODERN and not self.compact:
+                w["mute"].set_child(icon(G_MUTED if d["mute"] else G_LOUD, *(["red"] if d["mute"] else [])))
+                w["mute"].set_tooltip_text("Unmute (m)" if d["mute"] else "Mute (m)")
+            else:
+                w["mute"].set_label("Unmute" if d["mute"] else "Mute")
             (w["name"].add_css_class if d["default"] else w["name"].remove_css_class)("bold")
             if w["default"]:
                 w["default"].set_label("Default" if d["default"] else "Make default")
