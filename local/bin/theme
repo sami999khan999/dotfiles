@@ -5,6 +5,8 @@
   theme current         the active theme's id
   theme apply <id>      switch to it: make the files, reload what's running
   theme next            the next theme in the list
+  theme style           every style (the active one marked *)
+  theme style <id>      switch the style: terminal (the look the files are written in) or modern
   theme restore         make the files for the active theme if they're missing or stale (no reload):
                         hyprland.lua runs this before the config loads, so a new PC or a synced
                         change comes up right
@@ -19,10 +21,13 @@ The GTK panels and agentmux's screens recolor their own text at start (themelib)
 active every file made is the original's bytes or empty: nothing changes. The login screen takes the theme
 when system/greeter/install.sh runs (root). Not themed: VS Code (Settings Sync), lazydocker,
 wiremix.
+
+A style (config/themes/styles/<id>/, any style with any colours) adds its own file for an app, named like
+the generated one (waybar.css, hypr.lua…), after that app's colours in current/. Terminal has no files.
+Run from another checkout (a git worktree), this makes that checkout's files and reloads nothing.
 """
 import hashlib, json, os, re, subprocess, sys, time
 
-sys.path.insert(0, os.path.expanduser("~/.local/lib/theme"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib", "theme"))
 import themelib as T
 
@@ -73,7 +78,12 @@ def css_statements(text):
     return [s for s in out if s]
 
 
-def make(name, tid):
+def make(name, tid, sid=T.TERMINAL):
+    """One generated file: the app's own in the theme's colours, then what the style adds, in them too."""
+    return make_colours(name, tid) + T.recolor(T.style_text(name, sid), tid)
+
+
+def make_colours(name, tid):
     sources, how, comment = TARGETS[name]
     if how == "full":
         return "\n".join(T.recolor(read(s), tid) for s in sources)
@@ -87,11 +97,17 @@ def make(name, tid):
     return head + "\n" + "\n".join(parts) + ("\n" if parts else "")
 
 
+def style_sources(sid):
+    """The style's files that go into the generated ones (not the panels': they read theirs themselves)."""
+    paths = [os.path.join(T.STYLES, sid, n) for n in TARGETS] if sid != T.TERMINAL else []
+    return [p for p in paths if os.path.exists(p)]
+
+
 def stamp(tid):
-    """What the files depend on: the theme, the reference palette and every source."""
+    """What the files depend on: the theme, the reference palette, every source and the style's files."""
     h = hashlib.sha1(tid.encode())
     for rel in [f"config/themes/{T.BASE}/theme.json", f"config/themes/{tid}/theme.json"] + \
-            sorted({s for srcs, *_ in TARGETS.values() for s in srcs}):
+            sorted({s for srcs, *_ in TARGETS.values() for s in srcs}) + style_sources(T.style()):
         try:
             h.update(read(rel).encode())
         except OSError:
@@ -103,7 +119,9 @@ def sources(tid):
     """Every file the generated ones depend on (absolute), and the active choice."""
     rels = [f"config/themes/{T.BASE}/theme.json", f"config/themes/{tid}/theme.json", "config/themes/active"] + \
         sorted({s for srcs, *_ in TARGETS.values() for s in srcs})
-    return [os.path.join(T.REPO, r) for r in rels]
+    sid = T.style()
+    folder = [os.path.join(T.STYLES, sid)] if sid != T.TERMINAL else []   # a file added or taken away
+    return [os.path.join(T.REPO, r) for r in rels] + [os.path.join(T.STYLES, "active")] + folder + style_sources(sid)
 
 
 def generate(tid, force=False):
@@ -124,7 +142,7 @@ def generate(tid, force=False):
     for name in TARGETS:
         path = os.path.join(T.CURRENT, name)
         with open(path, "w") as f:   # in place: a program reading it meanwhile never sees a missing file
-            f.write(make(name, tid))
+            f.write(make(name, tid, T.style()))
     # btop picks a theme by name from its themes folder
     link = os.path.join(T.REPO, "config", "btop", "themes", "current.theme")
     if os.path.islink(link) or not os.path.exists(link):
@@ -151,6 +169,17 @@ def write_sources(tid):
 def set_active(tid):
     with open(os.path.join(T.THEMES, "active"), "w") as f:   # in place: config/themes is a dotfiles link
         f.write(tid + "\n")
+
+
+def set_style(sid):
+    with open(os.path.join(T.STYLES, "active"), "w") as f:
+        f.write(sid + "\n")
+    T.refresh()
+
+
+def live():
+    """Is this the checkout the desktop runs from (~/.config/themes links into it)?"""
+    return os.path.realpath(os.path.expanduser("~/.config/themes")) == T.THEMES
 
 
 # ---- reloading what's running -----------------------------------------------------------------
@@ -240,8 +269,26 @@ def apply(tid):
     if tid not in T.ids():
         sys.exit(f"theme: no theme '{tid}' (theme list)")
     set_active(tid)
-    generate(tid, force=True)
-    reload_running()
+    remake()
+
+
+def remake():
+    generate(T.active(), force=True)
+    if live():
+        reload_running()
+    else:
+        print(f"theme: files made in {T.CURRENT}; not the live desktop's checkout, so nothing was reloaded")
+
+
+def style(args):
+    if not args:
+        for sid in T.styles():
+            print(("* " if sid == T.style() else "  ") + f"{sid}\t{T.style_info(sid).get('name', 'Terminal')}")
+        return
+    if args[0] not in T.styles():
+        sys.exit(f"theme: no style '{args[0]}' (theme style)")
+    set_style(args[0])
+    remake()
 
 
 def main(argv):
@@ -257,6 +304,8 @@ def main(argv):
     elif cmd == "next":
         order = T.ids()
         apply(order[(order.index(T.active()) + 1) % len(order)])
+    elif cmd == "style":
+        style(args)
     elif cmd == "restore":
         generate(T.active())
     else:

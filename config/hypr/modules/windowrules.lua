@@ -141,6 +141,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.clip)$" 
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.sessionend)$" }, size = { 620, 520 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.setups)$" }, size = { 900, 560 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.theme)$" }, size = { 1060, 560 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.gallery)$" }, size = { 900, 660 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.shortcuts)$" }, size = { 760, 600 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.codesync)$" }, size = { 1180, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.settings)$" }, size = { 1000, 680 } })
@@ -205,6 +206,7 @@ hl.window_rule({
     size        = { "monitor_w", "monitor_h" },
     move        = { 0, 0 },
     border_size = 0,
+    rounding    = 0,   -- the whole screen, whatever the style's corners are
     no_shadow   = true,
     animation   = "popin 100%",
     opacity     = "1.0 override 1.0 override",

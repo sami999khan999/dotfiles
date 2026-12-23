@@ -12,12 +12,19 @@
 # With Tokyo Night active, recolor() returns its text untouched (no map, no work): the original look
 # is the same bytes it was before themes existed. The files other programs read (kitty, waybar, swaync…)
 # are made from the same map by `theme apply` into config/themes/current/ (local/bin/theme).
+#
+# The style (shapes, font, spacing) is a second choice beside the colours: "terminal", the look the files
+# are written in, or a folder of config/themes/styles/ ("modern": style.json, gtk.css for the panels, and a
+# file per app named like its generated one), whose id is in styles/active. Any style goes with any theme:
+# a style's files are written in Tokyo Night's colours too. style() is the active one, style_text() its files.
 import json, os, re
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 THEMES = os.path.join(REPO, "config", "themes")
 CURRENT = os.path.join(THEMES, "current")   # generated, gitignored
 BASE = "tokyo-night"                        # the reference palette, and the fallback
+STYLES = os.path.join(THEMES, "styles")
+TERMINAL = "terminal"                       # the style everything is written in, and the fallback: no folder
 
 
 def ids():
@@ -47,6 +54,62 @@ def active():
     return tid if tid in ids() else BASE
 
 
+def styles():
+    """Every style's id, Terminal first; a folder without its style.json or gtk.css isn't one."""
+    try:
+        found = sorted(d for d in os.listdir(STYLES)
+                       if all(os.path.isfile(os.path.join(STYLES, d, f)) for f in ("style.json", "gtk.css")))
+    except OSError:   # the login screen's copy has none
+        found = []
+    return [TERMINAL] + found
+
+
+def style():
+    """The active style's id (styles/active); Terminal if that's missing or unknown. DOTFILES_STYLE=<id> in
+    the environment wins, like DOTFILES_THEME. Read once per process, as the theme is."""
+    global _style
+    if _style is None:
+        sid = os.environ.get("DOTFILES_STYLE")
+        if sid not in styles():
+            try:
+                with open(os.path.join(STYLES, "active")) as f:
+                    sid = f.read().strip()
+            except OSError:
+                sid = TERMINAL
+        _style = sid if sid in styles() else TERMINAL
+    return _style
+
+
+def style_text(name, sid=None):
+    """A file of a style (the active one), "" when it has none: Terminal never has any."""
+    sid = sid or style()
+    if sid == TERMINAL:
+        return ""
+    try:
+        with open(os.path.join(STYLES, sid, name)) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def style_info(sid=None):
+    """The style's style.json: name, description, fonts ({} for Terminal)."""
+    try:
+        return json.loads(style_text("style.json", sid) or "{}")
+    except ValueError:
+        return {}
+
+
+def style_files(sid=None):
+    """What a style depends on (absolute): the choice, its folders (a file added or gone) and its files."""
+    out = [os.path.join(STYLES, "active")]
+    sid = sid or style()
+    if sid != TERMINAL:
+        for folder, _dirs, names in sorted(os.walk(os.path.join(STYLES, sid))):
+            out += [folder] + [os.path.join(folder, n) for n in sorted(names)]
+    return out
+
+
 def mapping(tid):
     """{Tokyo Night hex: this theme's hex} (6 digits, lower case, no #), for the colours that differ."""
     if tid == BASE:
@@ -65,12 +128,13 @@ _DEC = re.compile(r"(rgba?\(\s*)(\d{1,3})(\s*,\s*)(\d{1,3})(\s*,\s*)(\d{1,3})")
 
 _cache = {}
 _active = None
+_style = None
 
 
 def refresh():
-    """Read the active theme again (a process lives on across a switch only when it asks to)."""
-    global _active
-    _active = None
+    """Read the active theme and style again (a process lives on across a switch only when it asks to)."""
+    global _active, _style
+    _active = _style = None
     _cache.clear()
 
 

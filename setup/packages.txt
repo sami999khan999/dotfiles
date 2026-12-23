@@ -1,4 +1,5 @@
 accountsservice
+adwaita-fonts
 alacritty
 alsa-firmware
 alsa-plugins

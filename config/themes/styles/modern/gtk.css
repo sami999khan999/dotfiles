@@ -1,0 +1,146 @@
+/* Modern: the panels' base stylesheet (gtkkit loads it in place of its own CSS). After T3 Code: 14 px text, 12 px
+   details, controls 32 px high with 8 px corners, white hairlines, one accent.
+   Colours are named once, here, in Tokyo Night's hexes: recolor() makes them the active theme's. Nothing
+   below writes one. Panels' own css and panels/<module>.css may use these names too.
+   Speed (measured on this PC, see gtkkit.py): no blur of its own, no shadow on rows, no rounded clipping of
+   a scrolling area, no loops; transitions only under window.motion, on small controls, 150 ms at most. */
+window {
+  --bg: #16161e;
+  --card: #1a1b26;
+  --raised: #24283b;
+  --selected: #292e42;
+  --text: #c0caf5;
+  --text-2: #a9b1d6;
+  --muted: #565f89;
+  --accent: #6b8fe0;
+  --accent-hover: #7f9fe8;
+  --accent-text: #7aa2f7;
+  --on-accent: #15151d;
+  --danger: #f7768e;
+  --warning: #e0af68;
+  --success: #9ece6a;
+  --info: #7dcfff;
+  --special: #bb9af7;
+  --hairline: alpha(var(--text), .08);
+  --field-line: alpha(var(--text), .13);
+  --field: alpha(var(--text), .04);
+  --hover: alpha(var(--text), .06);
+  --pressed: alpha(var(--text), .10);
+  --r-small: 6px;
+  --r: 8px;
+  --r-card: 12px;
+}
+
+window.panel { background: alpha(var(--bg), .85); color: var(--text); font-size: 10.5pt;
+               font-family: "Adwaita Sans", "JetBrainsMono Nerd Font Propo"; }
+window.panel, window.panel * { transition: none; }
+/* the blur behind a window is Hyprland's, as in the Terminal style (see gtkkit's CSS for each of these) */
+window.backdrop { background: transparent; }
+window.panel, window.backdrop { backdrop-filter: blur(10px); }
+window.backdrop.frozen { background: var(--bg); backdrop-filter: none; }
+window.backdrop.clear { background: transparent; backdrop-filter: none; }
+window.panel.over-backdrop { backdrop-filter: none; }
+
+.head { padding: 14px 20px 6px 20px; }
+.head .title { font-weight: 600; font-size: 12pt; }
+.head-icon { color: var(--muted); }
+.head-line-lead, .head-line { min-height: 0; background: none; }
+.foot { padding: 8px 20px 10px 20px; color: var(--muted); font-size: 9pt; min-height: 16px;
+        border-top: 1px solid var(--hairline); }
+.foot.bad { color: var(--danger); }
+
+.dim { color: var(--muted); }
+.sub { color: var(--text-2); }
+.accent { color: var(--accent-text); }
+.bold { font-weight: 600; }
+.red { color: var(--danger); }
+.amber, .yellow { color: var(--warning); }
+.green { color: var(--success); }
+.cyan { color: var(--info); }
+.magenta { color: var(--special); }
+.rule-title, .section { color: var(--text); font-weight: 600; }
+.rule { min-height: 0; background: none; }
+.heading { font-weight: 600; font-size: 12pt; }
+.section { margin: 20px 0 6px 0; }
+.section.flush { margin: 0; }
+.rule-head.spaced { margin: 20px 0 6px 0; }
+.readout { font-size: 16pt; font-weight: 600; font-feature-settings: "tnum"; }
+.readout-small { font-size: 12pt; font-weight: 600; font-feature-settings: "tnum"; }
+
+.card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 14px 16px; }
+.side { border-right: 1px solid var(--hairline); padding: 0 8px; }
+.hairline { border-top: 1px solid var(--hairline); }
+list { background: transparent; color: var(--text); }
+list > row { padding: 6px 10px; border-radius: var(--r); }
+list > row:hover { background: var(--hover); }
+list > row:selected { background: var(--selected); color: var(--text); }
+list > row:focus { outline: none; }
+list > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* fields: one box for text, number and dropdown; focus is a solid edge drawn inward */
+entry, spinbutton { background: var(--field); color: var(--text); border: 1px solid var(--field-line);
+                    border-radius: var(--r); box-shadow: none; outline: none; caret-color: var(--accent); min-height: 30px; }
+entry { padding: 0 11px; }
+entry:focus-within, spinbutton:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -2px; }
+entry > text, spinbutton > text { background: transparent; outline: none; box-shadow: none; }
+entry placeholder, entry > text > placeholder { color: var(--muted); }
+entry selection, spinbutton selection { background: alpha(var(--accent), .4); color: var(--text); }
+entry > image { color: var(--muted); margin: 0 2px; }
+entry > image:hover { color: var(--text); }
+entry:disabled, spinbutton:disabled { opacity: .64; }
+
+button { background: var(--field); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r);
+         padding: 0 11px; min-height: 30px; font-weight: 500; box-shadow: none; text-shadow: none; }
+button:hover { background: var(--hover); }
+button:active { background: var(--pressed); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+button.flat { background: transparent; border-color: transparent; color: var(--text-2); min-height: 26px; padding: 0 9px; }
+button.flat:hover { background: var(--hover); color: var(--text); }
+button.danger, button.flat.danger, button.flat.danger:hover { color: var(--danger); }
+button.armed, button.flat.armed, button.flat.armed:hover { background: var(--danger); border-color: var(--danger); color: var(--bg); }
+button:disabled { opacity: .64; }
+window.motion button { transition: transform 100ms ease-out; }
+window.motion button:active { transform: scale(.97); }
+
+menubutton arrow { -gtk-icon-source: none; min-width: 0; min-height: 0; margin: 0; }
+.tabs { border-bottom: 1px solid var(--hairline); padding: 0 14px; }
+.tab { background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted);
+       padding: 6px 10px; }
+.tab:hover { background: transparent; color: var(--text-2); }
+.tab.on { color: var(--text); border-bottom-color: var(--accent); }
+
+switch { background: var(--selected); border: none; border-radius: 99px; min-width: 32px; min-height: 18px; padding: 0; box-shadow: none; }
+switch:checked { background: var(--accent); }
+switch slider { background: var(--text-2); border-radius: 99px; min-width: 14px; min-height: 14px; margin: 2px; border: none; box-shadow: none; }
+switch:checked slider { background: var(--on-accent); }
+switch image { -gtk-icon-source: none; }
+window.motion switch, window.motion switch > slider { transition: background-color 150ms ease-out; }
+checkbutton check { background: var(--field); border: 1px solid var(--field-line); border-radius: 4px; min-width: 14px;
+                    min-height: 14px; margin-right: 8px; box-shadow: none; -gtk-icon-source: none; }
+checkbutton check:checked { background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+                            -gtk-icon-source: -gtk-icontheme("object-select-symbolic"); }
+dropdown > button { min-width: 120px; }
+dropdown arrow, spinbutton button { color: var(--muted); }
+dropdown popover listview { background: transparent; }
+dropdown popover listview > row { padding: 5px 8px; border-radius: var(--r-small); }
+dropdown popover listview > row:hover { background: var(--hover); }
+dropdown popover listview > row:selected { background: var(--selected); }
+spinbutton > text { padding: 0 10px; min-width: 40px; }
+spinbutton button { background: transparent; border: none; border-left: 1px solid var(--hairline); border-radius: 0; padding: 0 8px; }
+spinbutton button:hover { background: var(--hover); color: var(--text); }
+scale trough { background: var(--selected); border: none; border-radius: 99px; min-height: 4px; padding: 0; }
+scale highlight { background: var(--accent); border: none; border-radius: 99px; min-height: 4px; margin: 0; }
+scale slider { background: var(--text); border: none; border-radius: 99px; min-width: 14px; min-height: 14px; margin: -5px; box-shadow: none; }
+scale:disabled highlight { background: var(--muted); }
+.setting { padding: 10px 0; }
+.setting-title { color: var(--text); font-weight: 500; }
+.setting-sub { color: var(--muted); font-size: 9pt; }
+
+popover > contents { background: var(--card); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r); padding: 4px; }
+tooltip { background: var(--card); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r-small); }
+scrollbar, scrollbar trough { background: transparent; border: none; box-shadow: none; }
+scrollbar button { min-width: 0; min-height: 0; padding: 0; -gtk-icon-source: none; border: none; }
+scrollbar slider { background: alpha(var(--muted), .45); border: none; border-radius: 99px; min-width: 4px; min-height: 4px; margin: 0 2px; }
+scrollbar slider:hover, scrollbar.dragging slider { background: var(--muted); }
