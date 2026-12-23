@@ -69,7 +69,8 @@ window.panel.over-backdrop { backdrop-filter: none; }
 .readout { font-size: 16pt; font-weight: 600; font-feature-settings: "tnum"; }
 .readout-small { font-size: 12pt; font-weight: 600; font-feature-settings: "tnum"; }
 
-.card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 14px 16px; }
+/* the colour too: the desktop's GTK theme has a .card of its own */
+.card { color: var(--text); background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 14px 16px; }
 .side { border-right: 1px solid var(--hairline); padding: 0 8px; }
 .hairline { border-top: 1px solid var(--hairline); }
 list { background: transparent; color: var(--text); }
