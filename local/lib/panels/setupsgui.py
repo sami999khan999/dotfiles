@@ -20,9 +20,12 @@ import os, sys, threading, time, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, label, rule_heading, run, scrolled
+import uiframe
+from gtkkit import themelib
 import sessionlib
 from sessionendgui import STATES
 
+MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
 ICON = "\U000f0814"   # nf-md-briefcase_outline, as in waybar
 LAST = "last"         # the Last session's id in the list
 ACTIONS = {"poweroff": "Shutdown", "reboot": "Restart", "logout": "Log out"}
@@ -52,6 +55,7 @@ def ws_label(ws, groups):
 
 
 class Setups(View):
+    framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     icon = ICON
     title = "Setups"
     interval = 0
@@ -154,6 +158,8 @@ class Setups(View):
         threading.Thread(target=self.pull, daemon=True).start()
         page = scrolled(self.detail)
         page.set_hexpand(True)   # the detail takes the rest of the width (a wrapped line otherwise wraps per word)
+        if MODERN:
+            return uiframe.split(side, page)
         return box(False, 0, side, page)
 
     def paint(self):
@@ -171,7 +177,7 @@ class Setups(View):
             n = len(s["items"])
             entries.append((s["id"], s["name"], f"{n} window{'s' * (n != 1)}"))
         for sid, name, sub in entries:
-            row = Gtk.ListBoxRow(child=box(True, 1, label(name, "dim" if sid == LAST else "sub", ellipsize=True),
+            row = Gtk.ListBoxRow(child=box(True, 1, label(name, "dim" if sid == LAST and not MODERN else "sub", ellipsize=True),
                                            label(sub, "dim", ellipsize=True)))
             row.sid = sid
             self.list.append(row)
@@ -203,7 +209,7 @@ class Setups(View):
                 self.renaming.get_parent().remove(self.renaming)
             head.append(self.renaming)
         else:
-            head.append(label(name, "bold", ellipsize=True))
+            head.append(label(name, "display" if MODERN else "bold", ellipsize=True))
             head.get_last_child().set_hexpand(True)
         if self.opening:
             open_b = button("Stop", self.stop, "primary", tooltip="Nothing more opens; what's open stays")

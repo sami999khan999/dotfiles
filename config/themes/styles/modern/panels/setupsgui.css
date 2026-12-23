@@ -5,3 +5,7 @@
 button.ws-head { border: none; border-radius: var(--r); box-shadow: none; padding: 9px 10px; }
 button.ws-head .accent { color: var(--text); font-weight: 500; }
 button.ws-head .icon { color: var(--muted); }
+.split-side .setup-list { padding: 0 8px; }
+.setup-head { margin-bottom: 10px; }
+.setup-list > row .sub { color: var(--text); }
+.setup-list > row .dim { font-size: 12px; }

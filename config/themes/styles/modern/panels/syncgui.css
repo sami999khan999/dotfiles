@@ -4,3 +4,5 @@
 .sync-step { min-width: 26px; padding: 0; }
 separator { background: var(--hairline); }
 .red { color: var(--danger); }
+.sync-opts.card { padding: 4px; }
+.split-side .sync-col { margin: 12px 18px; }

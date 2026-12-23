@@ -11,6 +11,7 @@ import os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, hypr_events, icon, label, rule_heading, run, scrolled, themelib
+import uiframe
 
 
 def load_wsgroups():
@@ -30,6 +31,7 @@ CSS = """
 
 
 class Workspaces(View):
+    framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     title, subtitle = "Workspaces", "Super + X, then Super + Q…P switches windows"
     hints = [("1-0", "select"), ("Enter", "save"), ("l", "launch"), ("g", "go"), ("t", "tidy"), ("Esc", "close")]
     popup = "~/.local/bin/wsgroups"
@@ -95,6 +97,8 @@ class Workspaces(View):
         start = self.active if 1 <= self.active <= 10 else 1
         self.list.select_row(self.rows[start])
         GLib.idle_add(lambda: self.rows[start].grab_focus() and False)
+        if MODERN:
+            return uiframe.split(side, scrolled(self.detail))
         return box(False, 0, side, scrolled(self.detail))
 
     def build_tile(self):
@@ -199,8 +203,11 @@ class Workspaces(View):
             g, count = self.groups.get(n), len(self.windows(n))
             name = label(g["name"] if g else "—", "bold" if g else "dim")
             names.add_widget(name)
-            line = box(False, 10, label("\u25cf" if n == self.active else " ", "accent"),
-                       label(str(n % 10), "accent" if g else "dim"), name,
+            dot, number = label("\u25cf" if n == self.active else " ", "accent"), label(str(n % 10), "accent" if g else "dim")
+            if MODERN:   # its font isn't monospaced: the columns need their own widths
+                dot.set_size_request(12, -1)
+                number.set_size_request(10, -1)
+            line = box(False, 10, dot, number, name,
                        label(", ".join(g["cls"].split("|")) if g else "unassigned", "amber" if g else "dim",
                              ellipsize=True),
                        label("\u25cf" * min(count, 4), "green") if count else label("\u25cb", "dim"))

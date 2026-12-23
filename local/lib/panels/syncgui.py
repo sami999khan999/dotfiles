@@ -16,10 +16,13 @@ from fnmatch import fnmatch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, clear, label, rule_heading, run, scrolled
+import uiframe
+from gtkkit import themelib
 import syncpanel
 from syncpanel import CODESYNC, FOLDERPICK, FOLDERS, SETTINGS, load_codesync, secs, tilde, tree_size
 
 cs = syncpanel.cs
+MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
 STATUS = {  # words, and whether it's a problem (shown in red)
     "ok": ("Up to date", False),
     "pending": ("Changes waiting", False),
@@ -65,6 +68,7 @@ REASON = {"change": "after your edits", "periodic": "full check", "manual": "syn
 
 
 class CodeSync(View):
+    framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     title = "Code Sync"
     icon = "\U000f04e6"   # as the waybar sync icon
     interval = 1.0
@@ -147,6 +151,8 @@ class CodeSync(View):
         # right: the folders and settings are one selectable list (↑↓, Enter, ←→), kept across refreshes
         self.opts = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.opts.add_css_class("sync-opts")
+        if MODERN:
+            self.opts.add_css_class("card")
         self.opts.connect("row-activated", lambda _l, row: row.index < len(FOLDERS) and self.choose(FOLDERS[row.index][0]))
         self.opt_values = []
         for i, (key, title, role) in enumerate(FOLDERS):
@@ -181,6 +187,12 @@ class CodeSync(View):
         right.set_size_request(520, -1)
         self.paint()
         GLib.idle_add(lambda: self.opts.get_row_at_index(0).grab_focus() and False)
+        if MODERN:   # what it's doing on the frame; the folders and settings, which are used, on the card
+            side = scrolled(self.left)
+            side.set_size_request(480, -1)
+            side.set_hexpand(False)
+            right.set_hexpand(True)
+            return uiframe.split(side, right)
         return box(False, 0, scrolled(self.left), Gtk.Separator(), right)
 
     def add_opt(self, i, child, value):

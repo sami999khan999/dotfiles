@@ -5,3 +5,4 @@
 .win-order > row.drop-above { box-shadow: inset 0 2px var(--accent); }
 .win-order > row.drop-below { box-shadow: inset 0 -2px var(--accent); }
 .drag-handle { color: var(--muted); }
+.split-side > list { padding: 0 8px; }
