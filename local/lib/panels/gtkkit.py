@@ -328,10 +328,14 @@ def dropdown(options, current, on_change, search=False):
     dd = Gtk.DropDown.new_from_strings([t for _, t in options])
     if current in values:
         dd.set_selected(values.index(current))
+    if themelib.style() != themelib.TERMINAL:
+        search = search or len(options) > 7
     if search:   # long lists (time zones, keyboard layouts): type to filter
         dd.set_enable_search(True)
         dd.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
         dd.set_search_match_mode(Gtk.StringFilterMatchMode.SUBSTRING)
+    if themelib.style() != themelib.TERMINAL:
+        _dress_dropdown(dd)   # after the search: setting its expression puts GTK's own rows back
 
     def picked(w, _p):
         i = w.get_selected()
@@ -339,6 +343,54 @@ def dropdown(options, current, on_change, search=False):
             on_change(values[i])
     dd.connect("notify::selected", picked)
     return dd
+
+
+def _dress_dropdown(dd):
+    """A style's dropdown: long names cut short (whole in a tooltip) and not stretching the list, the tick at the
+    end of its row, the list arriving with the style's animation."""
+    def cut(_f, item):
+        item.set_child(label("", ellipsize=True))
+
+    def name(_f, item):
+        item.get_child().set_text(item.get_item().get_string())
+    face = Gtk.SignalListItemFactory()
+    face.connect("setup", cut)
+    face.connect("bind", name)
+    dd.set_factory(face)
+
+    def tick(item, *_):
+        item.get_child().get_last_child().set_opacity(1 if dd.get_selected_item() == item.get_item() else 0)
+
+    def row(_f, item):
+        text = label("", ellipsize=True)
+        text.set_max_width_chars(36)
+        item.set_child(box(False, 12, text, icon("\uf00c", "tick", size=14)))
+
+    def fill(_f, item):
+        text = item.get_child().get_first_child()
+        text.set_text(item.get_item().get_string())
+        text.set_tooltip_text(text.get_text() if len(text.get_text()) > 36 else None)
+        tick(item)
+        item.watch = dd.connect("notify::selected-item", lambda *_: tick(item))
+
+    def drop(_f, item):
+        dd.disconnect(item.watch)
+    rows = Gtk.SignalListItemFactory()
+    for signal, fn in (("setup", row), ("bind", fill), ("unbind", drop)):
+        rows.connect(signal, fn)
+    dd.set_list_factory(rows)
+    pop = dd.get_last_child()
+    while pop and not isinstance(pop, Gtk.Popover):
+        pop = pop.get_prev_sibling()
+    if pop:
+        arriving(pop)
+
+
+def arriving(pop):
+    """A popover that comes in with the style's animation every time: CSS plays one when a class arrives, not
+    when a window is shown again."""
+    pop.connect("map", lambda w: w.add_css_class("arrive"))
+    pop.connect("unmap", lambda w: w.remove_css_class("arrive"))
 
 
 def wheel_scrolls_page(widget):

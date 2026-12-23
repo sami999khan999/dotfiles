@@ -9,10 +9,21 @@
 #   password(…), readonly(text)   a hidden text with its eye; a value to select and copy, not to change
 #   text_area(…)                  several lines; .text() and .set_text()
 #   group(title, *rows, note=)    gtkkit's setting rows on one topic; off(row, why) turns one off and says why
+#   pages()                       a Gtk.Stack whose pages fade into each other
 #   segments(options, …)          one of 2 to 5, all in view (more: gtkkit's dropdown)
-from gtkkit import GLib, Gtk, box, button, label, rule_heading
+from gtkkit import GLib, Gtk, animations_on, box, button, label, rule_heading, themelib
 
 BUSY_AFTER = 500   # ms: anything quicker shows no spinner (it would only flash)
+
+
+def moves():
+    """Whether anything may animate: a style that does, and Settings → Animations on."""
+    return themelib.style() != themelib.TERMINAL and animations_on()
+
+
+def pages():
+    return Gtk.Stack(hexpand=True, transition_type=Gtk.StackTransitionType.CROSSFADE if moves() else Gtk.StackTransitionType.NONE,
+                     transition_duration=130)
 
 
 def busy(b, on):
@@ -91,15 +102,16 @@ def field(title, control, help=None, optional=False):
     if optional:
         name.append(label("optional", "setting-sub"))
     note = label(help or "", "setting-sub", wrap=True)
-    note.set_visible(bool(help))
-    f = box(True, 6, name, control, note, classes=("field",))
+    under = Gtk.Revealer(child=note, reveal_child=bool(help), transition_duration=150 if moves() else 0)
+    f = box(True, 6, name, control, under, classes=("field",))
     control.update_property([Gtk.AccessibleProperty.LABEL], [title])
 
     def error(text):
         for w, cls in ((control, "invalid"), (note, "red")):
             (w.add_css_class if text else w.remove_css_class)(cls)
-        note.set_label(text or help or "")
-        note.set_visible(bool(text or help))
+        if text or help:   # without either, the words stay while it closes
+            note.set_label(text or help)
+        under.set_reveal_child(bool(text or help))
         control.update_state([Gtk.AccessibleState.INVALID],
                              [int(Gtk.AccessibleInvalidState.TRUE if text else Gtk.AccessibleInvalidState.FALSE)])
     f.error = error

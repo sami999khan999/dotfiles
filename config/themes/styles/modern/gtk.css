@@ -100,6 +100,7 @@ list > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2p
 entry, spinbutton { background: var(--field); color: var(--text); border: 1px solid var(--field-line);
                     border-radius: var(--r); box-shadow: none; outline: none; caret-color: var(--accent); min-height: 30px; }
 entry { padding: 0 11px; }
+entry:hover, spinbutton:hover, .area:hover { border-color: alpha(var(--text), .22); }
 entry:focus-within, spinbutton:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -2px; }
 entry > text, spinbutton > text { background: transparent; outline: none; box-shadow: none; }
 entry placeholder, entry > text > placeholder, .area-hint { color: var(--muted); opacity: .8; }
@@ -119,8 +120,8 @@ entry.invalid:focus-within, spinbutton.invalid:focus-within, .area.invalid:focus
 
 /* buttons, after T3 Code: 32 px (28 small), the same 14 px medium text in both, and flat: a kind is a fill and a
    text colour, the raised ones have one lighter line inside their top. The same three steps for every kind:
-     hover   one shade lighter          press   smaller and one shade darker, the light line gone, a thin ring
-     release springs back as the ring fades
+     hover   one shade lighter          press   one pixel down and one shade darker, the light line gone, a thin ring
+     release back up as the ring fades
    The ring is a shadow without blur: a flat rectangle to draw. Without motion the looks change at once */
 button { --ring: alpha(var(--text), .10);
          background: alpha(var(--text), .045); color: var(--text); border: 1px solid alpha(var(--text), .12); border-radius: var(--r);
@@ -157,13 +158,8 @@ button.armed, button.flat.armed { background: var(--danger); border-color: var(-
 button.armed:hover, button.flat.armed:hover { background: mix(var(--danger), white, .18); border-color: mix(var(--danger), white, .18); color: var(--bg); }
 button.armed .icon, button.armed:hover .icon { color: var(--bg); }
 button:disabled { opacity: .5; }
-/* the way back is the resting state's transition, the way in the pressed one's: in at once, out with a spring */
-window.motion button { transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 150ms ease-out,
-                                   transform 150ms cubic-bezier(.34, 1.6, .64, 1); }
-window.motion button:active, window.motion button.keyboard-activating { transform: scale(.97);
-                                   transition: background-color 50ms, border-color 50ms, box-shadow 50ms, transform 50ms ease-out; }
-/* wide ones would visibly shrink away from their edges; ones inside another control stay where they are */
-window.motion dropdown > button:active { transform: scale(.985); }
+/* pressed, it goes down one pixel. Never a scale: GTK then draws the letters at a size between two and cuts their edges */
+window.motion button:active, window.motion button.keyboard-activating { transform: translateY(1px); }
 window.motion spinbutton button:active, window.motion .tab:active, window.motion .segments button:active { transform: none; }
 spinbutton button:active, .tab:active, .segments button:active { box-shadow: none; }
 
@@ -188,23 +184,33 @@ switch:checked:hover { background: mix(var(--accent), white, .22); }
 switch slider { background: var(--text-2); border-radius: 99px; min-width: 14px; min-height: 14px; margin: 2px; border: none; box-shadow: none; }
 switch:checked slider { background: var(--on-accent); }
 switch image { -gtk-icon-source: none; }
-window.motion switch, window.motion switch > slider { transition: background-color 150ms ease-out; }
 checkbutton check { background: var(--field); border: 1px solid var(--field-line); border-radius: 4px; min-width: 14px;
                     min-height: 14px; margin-right: 8px; box-shadow: none; -gtk-icon-source: none; }
+checkbutton:hover check { border-color: alpha(var(--text), .32); }
 checkbutton check:checked { background: var(--accent); border-color: var(--accent); color: var(--on-accent);
                             -gtk-icon-source: -gtk-icontheme("object-select-symbolic"); }
 checkbutton check:indeterminate { background: var(--accent); border-color: var(--accent); color: var(--on-accent);
                                   -gtk-icon-source: -gtk-icontheme("list-remove-symbolic"); }
 checkbutton:disabled { opacity: .5; }
-dropdown > button { min-width: 120px; }
+dropdown > button { min-width: 120px; font-weight: 400; }
 dropdown arrow, spinbutton button { color: var(--muted); }
+dropdown > button:checked { background: alpha(var(--text), .08); border-color: alpha(var(--text), .24); box-shadow: none; }
+dropdown > button:checked arrow { color: var(--text); -gtk-icon-transform: rotate(180deg); }
 /* a list opens in a window of its own, where GTK's theme starts again with its font and text colour */
 popover { font-family: "Adwaita Sans", "JetBrainsMono Nerd Font Propo"; font-size: 14px; font-variation-settings: "opsz" 14; }
-dropdown popover listview, dropdown popover listview > row { background: transparent; color: var(--text); }
-dropdown popover .dropdown-searchbar { border-color: var(--hairline); }
-dropdown popover listview > row { padding: 5px 8px; border-radius: var(--r-small); }
+/* the gap is a margin, not an offset: the list may open upwards */
+dropdown popover > contents { padding: 0; min-width: 180px; margin: 5px 0; }
+/* its search is a line at the top, not a box in a box: the caret says where typing goes */
+dropdown popover .dropdown-searchbar { padding: 0; border: none; border-bottom: 1px solid var(--hairline); }
+dropdown popover .dropdown-searchbar entry, dropdown popover .dropdown-searchbar entry:focus-within {
+  background: transparent; border: none; outline: none; border-radius: 0; min-height: 38px; padding: 0 12px; margin: 0; }
+dropdown popover listview { background: transparent; color: var(--text); padding: 4px; }
+dropdown popover listview > row { background: transparent; color: var(--text); padding: 0 8px; min-height: 30px;
+                                  border-radius: var(--r-small); margin-bottom: 1px; }
 dropdown popover listview > row:hover { background: var(--hover); }
 dropdown popover listview > row:selected { background: var(--selected); }
+dropdown popover listview > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+dropdown popover listview > row .tick { color: var(--accent-text); }
 spinbutton > text { padding: 0 10px; min-width: 40px; font-feature-settings: "tnum"; }
 spinbutton button { background: transparent; border: none; border-left: 1px solid var(--hairline); border-radius: 0; padding: 0 8px; }
 spinbutton button:hover { background: alpha(var(--text), .10); color: var(--text); }
@@ -212,6 +218,8 @@ spinbutton button:active { background: alpha(var(--text), .18); }
 scale trough { background: var(--selected); border: none; border-radius: 99px; min-height: 4px; padding: 0; }
 scale highlight { background: var(--accent); border: none; border-radius: 99px; min-height: 4px; margin: 0; }
 scale slider { background: var(--text); border: none; border-radius: 99px; min-width: 14px; min-height: 14px; margin: -5px; box-shadow: none; }
+scale slider:hover { box-shadow: 0 0 0 4px alpha(var(--text), .12); }
+scale slider:active { box-shadow: 0 0 0 4px alpha(var(--accent), .30); }
 scale:disabled highlight { background: var(--muted); }
 .setting { padding: 10px 0; }
 .group > .setting { padding: 11px 16px; border-top: 1px solid var(--hairline); }
@@ -227,3 +235,21 @@ scrollbar, scrollbar trough { background: transparent; border: none; box-shadow:
 scrollbar button { min-width: 0; min-height: 0; padding: 0; -gtk-icon-source: none; border: none; }
 scrollbar slider { background: alpha(var(--muted), .45); border: none; border-radius: 99px; min-width: 4px; min-height: 4px; margin: 0 2px; }
 scrollbar slider:hover, scrollbar.dragging slider { background: var(--muted); }
+
+/* motion, after DevFlow's: colours 120 ms, small moves 150 ms, all quick to start and slow to settle; what arrives
+   comes from 4 px away. One place, so it's one feel, and only where something small is drawn again: never a whole
+   list, a card or the window. Hyprland's animations off: the window has no .motion, and none of this runs */
+@keyframes arrive { from { opacity: 0; transform: translateY(-4px); } }
+window.motion popover.arrive > contents { animation: arrive 150ms cubic-bezier(.22, 1, .36, 1); }
+window.motion button { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out,
+                                   box-shadow 150ms ease-out, transform 120ms cubic-bezier(.22, 1, .36, 1); }
+window.motion button:active, window.motion button.keyboard-activating { transition-duration: 40ms; }
+window.motion button .icon { transition: color 120ms ease-out; }
+window.motion dropdown arrow { transition: -gtk-icon-transform 150ms cubic-bezier(.22, 1, .36, 1), color 120ms ease-out; }
+window.motion .side list > row, window.motion dropdown popover listview > row { transition: background-color 100ms ease-out, color 100ms ease-out; }
+window.motion entry, window.motion spinbutton, window.motion .area { transition: border-color 120ms ease-out, outline-color 120ms ease-out; }
+window.motion switch, window.motion switch > slider { transition: background-color 150ms ease-out; }
+window.motion scale slider { transition: box-shadow 120ms ease-out; }
+window.motion checkbutton check { -gtk-icon-transform: scale(.4); transition: background-color 120ms ease-out, border-color 120ms ease-out,
+                                  -gtk-icon-transform 150ms cubic-bezier(.34, 1.45, .64, 1); }
+window.motion checkbutton check:checked, window.motion checkbutton check:indeterminate { -gtk-icon-transform: none; }

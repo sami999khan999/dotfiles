@@ -10,7 +10,7 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (GLib, Gtk, View, box, button, dropdown, icon, label, rule_heading, run, scrolled, setting_row,
                     slider, spin, switch, themelib, wrap_box)
-from uikit import actions, busy, confirm, field, group, off, password, readonly, search, segments, text_area
+from uikit import actions, busy, confirm, field, group, off, pages, password, readonly, search, segments, text_area
 
 LONG = "A very long name that never fits its row, such as a_download_with_no_spaces_in_it-2026-12-23-final.tar.zst"
 CSS = """
@@ -74,13 +74,13 @@ class Gallery(View):
                          themelib.active(), lambda v: again("DOTFILES_THEME", v))]
 
     def build(self):
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE, hexpand=True)
+        self.stack = pages()
         side = Gtk.ListBox()
         start = os.environ.get("GALLERY_PAGE", "Buttons")
         chosen = None
-        for group, pages in self.pages:
+        for group, entries in self.pages:
             side.append(Gtk.ListBoxRow(child=label(group, "dim", "side-group"), selectable=False, activatable=False))
-            for name, glyph, fill in pages:
+            for name, glyph, fill in entries:
                 r = Gtk.ListBoxRow(child=box(False, 10, icon(glyph, "sub"), label(name)))
                 r.page = name
                 side.append(r)
@@ -208,7 +208,7 @@ class Gallery(View):
                 example("Number", "Minus and plus repeat while held.", spin(0, 100, 1, 12, nothing), disabled(spin(0, 100, 1, 12, nothing))),
                 example("One of a few", "2 to 5 short choices, all in view.",
                         segments([("day", "Day"), ("week", "Week"), ("month", "Month")], "week", nothing)),
-                example("One of many", "A dropdown. With more than 7 choices, give it a search box.",
+                example("One of many", "A dropdown. With more than 7 choices it has a search box. A long name is cut short, whole in its tooltip.",
                         dropdown(few, "2", nothing), wide(dropdown(zones, "Asia/Dhaka", nothing, search=True), 260),
                         disabled(dropdown(few, "0", nothing))),
                 example("Checkboxes", "Several from a short list, saved with a form. What works at once is a switch.",

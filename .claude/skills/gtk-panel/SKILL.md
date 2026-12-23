@@ -43,6 +43,9 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    - text → a class of the text system (the gallery's Text page), never a size of its own: `heading` a page or section,
      `bold` a name, none for text, `setting-sub` what explains it, `caption` a group's label, `micro` counts and keys,
      `mono` ids and paths, `display` an empty page's title;
+   - motion → what `modern/gtk.css` has at its end (colours 120 ms, small moves 150 ms), `uikit.pages()` for pages,
+     `gtkkit.arriving(popover)`; never `scale()` on anything with text: GTK cuts the letters' edges (only seen in a
+     real window, not off-screen);
    - an icon → `icon(glyph)`, never a glyph inside a text: only then can a style draw its own;
    - a form's fields → `uikit.field(title, control, help)`, its `error()` for what's wrong; `uikit.search`, `password`,
      `readonly`, `text_area`; one of 2 to 5 → `uikit.segments`, of more → `dropdown` (`search=True` over 7);
