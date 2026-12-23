@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""uipreview — a panel in the browser, drawn by GTK itself (its Broadway backend): for designing a style.
+
+  uipreview                      the design gallery (local/lib/panels/gallerygui.py)
+  uipreview settingsgui          a panel, by its module's name. It's the real one: its buttons act on this PC
+  uipreview --style modern --theme t3-dark [panel]     in a style and colours, whatever the desktop's are
+
+Open the address it prints. Saving a file of the style (config/themes/styles/<id>/) shows at once. Ctrl+C, or
+closing the panel, ends all of it. Run from a git worktree, it shows that worktree's panels. Only this PC can
+reach it: Broadway has no password. No blur, transparency or window corners here (they're Hyprland's), and
+nothing about speed: that's .claude/skills/gtk-panel/bench.py, in real windows.
+"""
+import argparse, os, signal, subprocess, sys, time
+
+DISPLAY, PORT = ":8", 8088   # not snapshot.py's :7, which is stopped after use
+HERE = os.path.realpath(__file__)
+PANELS = os.path.join(os.path.dirname(HERE), "..", "lib", "panels")
+
+
+def inside(module):
+    """The child: the panel, on Broadway, reloading its stylesheet when a file of the style changes."""
+    sys.path.insert(0, os.path.normpath(PANELS))
+    import importlib
+    import gtkkit
+    from gtkkit import Gio, GLib, themelib
+    gtkkit.panel_opacity = lambda: 1.0   # nothing behind it to show through
+    view = importlib.import_module(module).make()
+    view.backdrop = False                # it would be a picture of the real screen
+    install, watching, pending = gtkkit.install_css, [], [0]
+
+    def install_css(extra="", panel=""):
+        provider = install(extra, panel)
+        provider.connect("parsing-error", lambda _p, where, err: print(
+            f"css, line {where.get_start_location().lines + 1}: {err.message}", flush=True))
+
+        def load():
+            pending[0] = 0
+            provider.load_from_string(gtkkit.stylesheet(extra, panel))
+            print("reloaded", time.strftime("%H:%M:%S"), flush=True)
+            return False
+
+        def changed(*_):   # a save is several events
+            if pending[0]:
+                GLib.source_remove(pending[0])
+            pending[0] = GLib.timeout_add(80, load)
+        for path in themelib.style_files():
+            if os.path.isdir(path):   # a folder's monitor also sees a file an editor replaces
+                m = Gio.File.new_for_path(path).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+                m.connect("changed", changed)
+                watching.append(m)
+        return provider
+    gtkkit.install_css = install_css
+    gtkkit.run(view, f"panels.preview{os.getpid()}", (1000, 680))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="uipreview", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("panel", nargs="?", default="gallerygui")
+    ap.add_argument("--style")
+    ap.add_argument("--theme")
+    ap.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+    a = ap.parse_args()
+    if a.inside:
+        return inside(a.panel)
+    if not os.path.isfile(os.path.join(PANELS, a.panel + ".py")):
+        sys.exit(f"uipreview: no panel '{a.panel}' in local/lib/panels")
+    if subprocess.run(["pgrep", "-f", f"^gtk4-broadwayd .*{DISPLAY}$"], capture_output=True).returncode == 0:
+        sys.exit("uipreview: one is running already")
+    env = dict(os.environ, GDK_BACKEND="broadway", BROADWAY_DISPLAY=DISPLAY)
+    if a.style:
+        env["DOTFILES_STYLE"] = a.style
+    if a.theme:
+        env["DOTFILES_THEME"] = a.theme
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # so the finally below runs
+    kids = []
+    try:
+        kids.append(subprocess.Popen(["gtk4-broadwayd", "--address", "127.0.0.1", "--port", str(PORT), DISPLAY],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        time.sleep(.5)
+        if kids[0].poll() is not None:
+            sys.exit(f"uipreview: Broadway didn't start (is port {PORT} taken?)")
+        kids.append(subprocess.Popen([sys.executable, HERE, "--inside", a.panel], env=env))
+        print(f"http://127.0.0.1:{PORT}  ({a.panel}; Ctrl+C to stop)", flush=True)
+        kids[1].wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for k in reversed(kids):
+            if k.poll() is None:
+                k.terminate()
+                k.wait()
+
+
+if __name__ == "__main__":
+    main()

@@ -14,8 +14,9 @@
 #   --then      run once it's drawn, with the view as `view` and click("Label") / find("Label") for its buttons
 #               (another state: view.selected = "a"; view.paint() — or click("Add"))
 #
-# DOTFILES_THEME=crimson in front checks it in another colour theme.
-import argparse, os, subprocess, sys, time
+# DOTFILES_THEME=crimson in front checks it in another colour theme, DOTFILES_STYLE=modern in another style.
+# Broadway has no password: it listens on this PC only (--address), not on every network as it does by default.
+import argparse, fcntl, os, subprocess, sys, time
 
 ap = argparse.ArgumentParser()
 ap.add_argument("module")
@@ -27,13 +28,19 @@ ap.add_argument("--then", default="")
 a = ap.parse_args()
 width, height = (int(x) for x in a.size.split("x"))
 
-if subprocess.run(["pgrep", "-f", "^gtk4-broadwayd :7"], capture_output=True).returncode != 0:
-    subprocess.Popen(["gtk4-broadwayd", ":7"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
-    time.sleep(1)
+# one server for all: snapshots started together would each start one, and the ones that lose the port have
+# already replaced the winner's socket ("no display" for everybody)
+with open(f"{os.environ.get('XDG_RUNTIME_DIR', '/tmp')}/snapshot-broadway.lock", "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    if subprocess.run(["pgrep", "-f", "^gtk4-broadwayd .*:7$"], capture_output=True).returncode != 0:
+        subprocess.Popen(["gtk4-broadwayd", "--address", "127.0.0.1", ":7"], stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        time.sleep(1)
 os.environ.update(GDK_BACKEND="broadway", BROADWAY_DISPLAY=":7")
 
-sys.path.insert(0, os.path.expanduser("~/.local/lib/panels"))
+# this checkout's panels, so a git worktree's snapshots show the worktree
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
+sys.path.insert(0, os.path.join(REPO, "local", "lib", "panels"))
 import importlib
 import gtkkit
 from gtkkit import GLib, Gtk
