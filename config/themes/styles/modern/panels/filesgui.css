@@ -14,3 +14,6 @@
 .details-name { color: var(--text); font-weight: 600; }
 .details-key { color: var(--quiet); }
 .details-val { color: var(--text-2); }
+.files-side { padding: 0 8px; }
+.files-side > row { padding: 7px 10px; }
+.files columnview listview > row { min-height: 30px; }

@@ -11,7 +11,8 @@
 import gc, grp, json, os, pwd, shutil, stat, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, label, scrolled
+from gtkkit import Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, label, scrolled, styled
+from uiframe import split
 from gi.repository import GdkPixbuf, GObject, Graphene
 
 HOME = os.path.expanduser("~")
@@ -200,7 +201,7 @@ class Files(View):
         edit = Gtk.GestureClick()   # a click beside the crumbs: type a path (as Ctrl+L)
         edit.connect("released", lambda *_: self.edit_path())
         self.crumb_scroll.add_controller(edit)
-        self.filter = Gtk.SearchEntry(placeholder_text="/ filter")
+        self.filter = Gtk.SearchEntry(placeholder_text=styled("Filter this folder") or "/ filter")
         self.filter.set_size_request(220, -1)
         self.filter.connect("search-changed", lambda *_: self.filtered())
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)   # before the entry's own
@@ -221,8 +222,8 @@ class Files(View):
         cols = {}
         for title, kind, sort_key, width in (("Name", "name", lambda e: e.key, 0),
                                              ("Size", "size", lambda e: e.count if e.is_dir else e.size, 110),
-                                             ("Modified", "mtime", lambda e: e.mtime, 170),
-                                             ("Type", "type", lambda e: e.type.casefold(), 190)):
+                                             ("Modified", "mtime", lambda e: e.mtime, styled(130) or 170),
+                                             ("Type", "type", lambda e: e.type.casefold(), styled(150) or 190)):
             factory = Gtk.SignalListItemFactory()
             factory.connect("setup", self.cell_setup, kind)
             factory.connect("bind", self.cell_bind, kind)
@@ -280,6 +281,12 @@ class Files(View):
         self.details_btn.connect("toggled", lambda b: self.toggle_details(b.get_active()))
         self.paint_places()
         GLib.idle_add(lambda: self.go(self.start, remember=False) and False)
+        if self.host.filled:   # the counts are beside the title: the path is in the bar already
+            self.info.set_visible(False)
+            self.framed = False
+            side.set_margin_top(0)
+            self.details.set_margin_top(0)
+            return split(side, box(False, 0, main, self.details))
         return box(False, 0, side, main, self.details)
 
     def cell_setup(self, _f, item, kind):
@@ -343,7 +350,7 @@ class Files(View):
                     drives.append((G_DRIVE, os.path.basename(mp), mp))
         except OSError:
             pass
-        for head, rows in (("PLACES", places), ("DRIVES", drives)):
+        for head, rows in ((styled("Places") or "PLACES", places), (styled("Drives") or "DRIVES", drives)):
             h = Gtk.ListBoxRow(child=label(head, "place-head-text"), selectable=False, activatable=False)
             h.add_css_class("place-head")
             h.path = None
@@ -387,7 +394,8 @@ class Files(View):
         self.mark_place()
         self.nav_back.set_sensitive(bool(self.back))
         self.nav_fwd.set_sensitive(bool(self.forward))
-        self.set_subtitle(path.replace(HOME, "~", 1))
+        if not self.host.filled:
+            self.set_subtitle(path.replace(HOME, "~", 1))
         self.watch(path)
         self.save_state()
         self.gen += 1
@@ -600,6 +608,8 @@ class Files(View):
         except (OSError, TypeError):
             pass
         self.info.set_text("  ·  ".join(bits))
+        if self.host.filled:
+            self.set_subtitle(" · ".join(bits))
         q = self.filter.get_text().strip()
         self.empty_note.set_text(f"Nothing matches “{q}”." if q and not n else "This folder is empty." if not n else "")
         self.empty_note.set_visible(not n)
