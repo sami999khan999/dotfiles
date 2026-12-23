@@ -10,9 +10,12 @@ import os, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, label, rule_heading, run, scrolled, setting_row, switch
+from gtkkit import themelib
+import uiframe, uikit
 import keys
 import lib
 
+MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
 AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 DEFAULT_KEYS = {a: k for a, _, _, k in lib.ACTIONS}
 DEFAULT_OPTS = {o: d for o, _, _, d in lib.OPTIONS}
@@ -80,6 +83,7 @@ class Section:
 
 
 class AgentmuxSettings(View):
+    framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     title, subtitle = "agentmux", "settings"
     icon = "\U000f06a9"
     interval = 0
@@ -135,6 +139,8 @@ class AgentmuxSettings(View):
         grab.connect("key-pressed", self.record)
         self.window.add_controller(grab)
         GLib.idle_add(lambda: self.search.grab_focus() and False)
+        if MODERN:
+            return uiframe.split(left, self.stack)
         return box(False, 0, left, self.stack)
 
     def matches(self, row):
@@ -160,6 +166,7 @@ class AgentmuxSettings(View):
         if s.key not in self.pages:
             content = box(True, 0, label(s.title, "page-title"), classes=("settings-page",))
             s.build(content)
+            uikit.carded(content)
             self.pages[s.key] = scrolled(content)
             self.stack.add_named(self.pages[s.key], s.key)
         self.stack.set_visible_child_name(s.key)

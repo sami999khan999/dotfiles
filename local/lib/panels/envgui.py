@@ -17,11 +17,14 @@ import importlib.machinery, importlib.util, os, shutil, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, label, run, scrolled
+from gtkkit import themelib
+import uiframe, uikit
 
 _loader = importlib.machinery.SourceFileLoader("projects", os.path.expanduser("~/.local/bin/projects"))
 pj = importlib.util.module_from_spec(importlib.util.spec_from_loader("projects", _loader))
 _loader.exec_module(pj)
 
+MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
 EYE = ("\uf06e", "\uf070")   # nf-fa-eye / eye_slash: show a value, hide it again
 STATE_CLASS = {"synced": "green", "changed here": "amber", "newer there": "amber", "not synced": "amber",
                "only there": "amber", "both changed": "red", "": "dim"}
@@ -203,6 +206,7 @@ class EnvEditor:
 
 
 class EnvFiles(View):
+    framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     title, subtitle = ".env files", "every project's, synced encrypted"
     icon = ""   # nf-fa-key
     interval = 0
@@ -231,9 +235,10 @@ class EnvFiles(View):
         self.detail = box(True, 4)
         right = box(True, 10, self.banner, scrolled(self.detail))
         right.set_hexpand(True)
-        page = box(False, 18, left, right)
-        for edge in ("top", "start", "end", "bottom"):
-            getattr(page, f"set_margin_{edge}")(16)
+        page = uiframe.split(box(False, 0, left), box(False, 0, right)) if MODERN else box(False, 18, left, right)
+        for w in (left, right) if MODERN else (page,):   # Modern: inside the frame and the card
+            for edge in ("top", "start", "end", "bottom"):
+                getattr(w, f"set_margin_{edge}")(12 if w is left else 16)
         self.load()
         GLib.idle_add(lambda: self.list.grab_focus() and False)
         return page

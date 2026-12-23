@@ -1,5 +1,5 @@
 /* agentmux's settings (agentmuxgui.py) in Modern */
-.settings-side { border-right: 1px solid var(--hairline); padding: 0 8px; }
+.split-side.settings-side { padding: 0 8px; }
 .settings-side list > row { padding: 7px 12px; }
 .settings-side .side-icon { color: var(--muted); }
 .settings-side list > row:selected .side-icon { color: var(--accent-text); }
@@ -8,3 +8,4 @@
 button.keycap { color: var(--text); font-weight: 500; }
 button.keycap.recording { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .changed { color: var(--quiet); font-size: 12px; }
+.settings-page > .rule-head { margin-bottom: 6px; }
