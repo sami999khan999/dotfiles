@@ -347,8 +347,7 @@ class Settings(View):
     def page_theme(self, p):
         t = S.theme_get()
         self.heading(p, "Colours")
-        sys.path.insert(0, os.path.expanduser("~/.local/lib/theme"))
-        import themelib
+        from gtkkit import themelib
         name = themelib.load(themelib.active())["name"]
         p.append(setting_row("Colour theme", f"{name} · the bar, terminals, panels, notifications, borders (Super + Shift + T)",
                              button("Choose…", self.pick_theme)))

@@ -294,7 +294,7 @@ class Service(Gtk.Application):
     def do_startup(self):
         Gtk.Application.do_startup(self)
         self.hold()   # a service: it stays for the next dialog
-        install_css(CSS + OPENWITH_CSS)
+        install_css(CSS + OPENWITH_CSS, "pickergui")
         self.choosers = {}   # an AppChooser request's handle → its OpenWith (UpdateChoices)
         Gio.bus_own_name(Gio.BusType.SESSION, BUS, Gio.BusNameOwnerFlags.REPLACE, self.on_bus, None,
                          lambda *_: self.quit())   # the name taken by another one: this one goes

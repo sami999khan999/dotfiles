@@ -10,14 +10,14 @@
 import gc, grp, math, os, pwd, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import (Gdk, Gio, GLib, Gtk, View, ViewHost, box, button, collect, dropdown, install_css, label,
+from gtkkit import (LIB, Gdk, Gio, GLib, Gtk, View, ViewHost, box, button, collect, dropdown, install_css, label,
                     scrolled)
 import gi
 gi.require_version("Polkit", "1.0")
 gi.require_version("PolkitAgent", "1.0")
 from gi.repository import Polkit, PolkitAgent
 # the login screen's password field (squares popping in, a glow per state, a sweep while checking)
-sys.path.insert(0, os.path.expanduser("~/.local/lib/lockscreen"))
+sys.path.insert(0, os.path.join(LIB, "lockscreen"))
 from pwfield import FIELD_CSS, Dots, Sweep, keycaps
 
 PATH = "/org/sami/PolkitAgent"
@@ -349,7 +349,7 @@ class Service(Gtk.Application):
     def do_startup(self):
         Gtk.Application.do_startup(self)
         self.hold()   # a service: it stays for the next request
-        install_css(Auth.css)
+        install_css(Auth.css, "polkitgui")
         # kept: dropped, the connection closed a moment later, polkitd forgot the agent, and pkexec asked in the
         # terminal instead (the shared system bus connection, the one polkit's client uses too)
         self.conn = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)

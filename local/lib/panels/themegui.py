@@ -14,8 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, label, recolor, run
 from gi.repository import GdkPixbuf
 
-sys.path.insert(0, os.path.expanduser("~/.local/lib/theme"))
-import themelib
+from gtkkit import themelib
 
 THEME = os.path.expanduser("~/.local/bin/theme")
 BIG, SMALL = (540, 304), (320, 180)   # the chosen preview, the others (a 1366 × 768 screenshot, scaled)

@@ -21,7 +21,7 @@ os.environ["GDK_DISABLE"] = ",".join(filter(None, [os.environ.get("GDK_DISABLE")
 import importlib.machinery, marshal, subprocess, types
 import json, re, threading, time   # what nearly every panel imports
 import gtkkit
-from gtkkit import Gdk, Gio, GLib, Graphene, Gtk, Pango
+from gtkkit import Gdk, Gio, GLib, Graphene, Gtk, Pango, themelib
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))) + "/"
 
@@ -31,7 +31,7 @@ def loaded_files():
     files = [os.path.realpath(m.__file__) for m in list(sys.modules.values()) if getattr(m, "__file__", None)]
     files = [f for f in files if f.startswith(REPO)]
     out = {}
-    for f in files + [REPO + "config/themes/active", "/usr/lib/libgtk-4.so.1", "/usr/bin/python3"]:
+    for f in files + themelib.style_files() + [REPO + "config/themes/active", "/usr/lib/libgtk-4.so.1", "/usr/bin/python3"]:
         try:
             out[f] = os.stat(f).st_mtime_ns
         except OSError:
@@ -53,7 +53,7 @@ def warm_up():
     snap.push_blur(16)
     snap.append_color(colour, rect)
     snap.pop()
-    for font in ("JetBrainsMono Nerd Font 10", "JetBrainsMono Nerd Font Bold 10"):
+    for font in themelib.style_info().get("fonts", ("JetBrainsMono Nerd Font 10", "JetBrainsMono Nerd Font Bold 10")):
         layout.set_font_description(Pango.FontDescription.from_string(font))
         snap.append_layout(layout, colour)
     win.get_renderer().render_texture(snap.to_node(), None)
@@ -123,6 +123,7 @@ for i, fd in enumerate(fds):
 os.environ.clear()
 os.environ.update(env)
 os.environ.setdefault("GSK_RENDERER", "gl")   # as gtkkit does
+themelib.refresh()   # the caller's DOTFILES_STYLE / DOTFILES_THEME, if it has them
 os.chdir(folder)
 if loaded_files() != files:
     next_spare()

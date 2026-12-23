@@ -6,7 +6,9 @@
 # instance D-Bus app: the second launch just activates the first), so one bind toggles it; Esc
 # closes it too; Hyprland floats, sizes and centres every "panels.*" window (modules/windowrules.lua).
 # Style: the Control Center cards' look everywhere (icon + title, blue underline, blue rule headings,
-# amber keys / classes, green-amber-red levels, key hints) on translucent #16161e.
+# amber keys / classes, green-amber-red levels, key hints) on translucent #16161e. That is the Terminal style,
+# CSS below; another style (config/themes/styles/<id>/, `theme style`) has its own gtk.css in its place, a
+# panels/<module>.css for a panel that needs more, and a view's build_modern() for one laid out differently.
 import gc, os, subprocess
 # GTK's default Vulkan renderer runs on Mesa's hasvk here (Haswell iGPU), which drew flickering white
 # dots over re-filled text (the shortcut search). The GL renderer draws it cleanly. Must be set
@@ -23,16 +25,11 @@ from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk, Pango
 # The colour theme (local/bin/theme): everything here is written in Tokyo Night's colours and goes
 # through recolor() (CSS, markup, cairo colours via rgbf), which does nothing while Tokyo Night is active.
 import sys
-sys.path.insert(0, os.path.expanduser("~/.local/lib/theme"))
-try:
-    from themelib import recolor, rgbf
-except ImportError:   # a PC where setup/install.sh hasn't linked it yet: Tokyo Night as written
-    def recolor(text, tid=None):
-        return text
-
-    def rgbf(colour):
-        h = colour.lstrip("#")
-        return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+# beside this file, not ~/.local/lib: a git worktree's panels use the worktree's own
+LIB = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(LIB, "theme"))
+import themelib
+from themelib import recolor, rgbf
 
 CSS = """
 /* Tokens. bg: VS Code's Tokyo Night #16161e, 85 % opaque like kitty, so Hyprland blurs the wallpaper
@@ -417,11 +414,26 @@ def qr(text, px=190):
     return pic
 
 
-def install_css(extra=""):
-    provider = Gtk.CssProvider()
-    # the panel's background at its setting's opacity, after CSS so it wins over the .85 there
+def panel_module(view):
+    """The file a view (or its class) is written in, without .py: "settingsgui", also when that file was run."""
+    cls = view if isinstance(view, type) else type(view)
+    path = getattr(sys.modules.get(cls.__module__), "__file__", None) or ""
+    return os.path.splitext(os.path.basename(path))[0]
+
+
+def stylesheet(extra="", panel=""):
+    """The CSS of a panel in the active style and theme: the style's base, the panel's own (extra), then what
+    the style changes in that panel (panels/<panel>.css). One text, parsed once."""
+    base = themelib.style_text("gtk.css") or CSS
+    # the panel's background at its setting's opacity, after the base so it wins over the .85 there
     opacity = f"window.panel {{ background: alpha(#16161e, {panel_opacity():.2f}); }}\n"
-    provider.load_from_string(recolor(CSS + opacity + extra))
+    return recolor(base + opacity + extra + (themelib.style_text(f"panels/{panel}.css") if panel else ""))
+
+
+def install_css(extra="", panel=""):
+    """Style this process's windows; returns the provider (uipreview loads it again when a file changes)."""
+    provider = Gtk.CssProvider()
+    provider.load_from_string(stylesheet(extra, panel))
     # above USER priority: ~/.config/gtk-4.0/gtk.css (the Noctalia/GTK theme) mustn't restyle panels
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
                                               Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
@@ -429,6 +441,7 @@ def install_css(extra=""):
     # 10 s after each key or click (60 fps; the System agent's large window over its blurred backdrop
     # kept the GPU ~50 % busy and the desktop stuttered)
     Gtk.Settings.get_default().set_property("gtk-cursor-blink", False)
+    return provider
 
 
 class View:
@@ -463,6 +476,8 @@ class View:
     def build(self):
         """The content between the header and the status line. Called once."""
         return Gtk.Box()
+
+    build_modern = None      # the same for the Modern style, when a restyled build() isn't enough
 
     def header_extra(self):
         """Widgets at the right end of the header (e.g. a global action button)."""
@@ -540,6 +555,15 @@ def backdrop_setting():
     return on, max(0.0, min(float(p.get("darken", 0.25)), 0.9))
 
 
+def animations_on():
+    """Settings → Appearance → Animations: with Hyprland's off, a style's own small ones are too."""
+    import json
+    try:
+        return json.load(open(HYPR_SETTINGS)).get("hypr", {}).get("animations:enabled", True) not in (False, "false", 0)
+    except (OSError, ValueError):
+        return True
+
+
 def panel_opacity():
     """How solid a panel's own background is (Appearance → Panels → Panel opacity): lower lets more of
     the blur behind it show through."""
@@ -567,7 +591,7 @@ def window_blur():
     return int(blur["size"]) * int(blur["passes"]) if blur["enabled"] else 0
 
 
-sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
+sys.path.insert(0, os.path.join(LIB, "hypr"))
 from hyprsock import request as hypr_socket   # one request ("j/clients", "dispatch …"), its reply as text
 from hyprsock import query as hypr_query       # one question ("clients"), its answer parsed
 
@@ -672,6 +696,9 @@ class ViewHost:
     def build_window(self, application, size):
         self.win = Gtk.ApplicationWindow(application=application, title=self.view.title, decorated=False)
         self.win.add_css_class("panel")
+        modern = themelib.style() != themelib.TERMINAL
+        if modern and animations_on():
+            self.win.add_css_class("motion")   # the only windows a style may animate anything in
         self.win.set_default_size(*size)
 
         lead = box(False, 10, *([label(self.view.icon, "head-icon")] if self.view.icon else []),
@@ -698,7 +725,7 @@ class ViewHost:
         # minimum width, wider than a 1366 px screen, and the panel's right edge was cut off
         self.status = label("", "foot", ellipsize=True)
         self.status.set_visible(self.view.footer)
-        body = self.view.build()
+        body = self.view.build_modern() if modern and self.view.build_modern else self.view.build()
         body.set_vexpand(True)
         self.show_hints()
         self.win.set_child(box(True, 0, *([head] if self.view.header else []), body, self.status))
@@ -1032,7 +1059,7 @@ class PanelApp(ViewHost, Gtk.Application):
         if self.win:
             self.win.close() if self.toggle else self.win.present()
             return
-        install_css(self.view.css)
+        install_css(self.view.css, panel_module(self.view))
         self.backdrop = self.make_backdrop() if self.toggle and self.view.backdrop else None
         self.build_window(self, self.size)
         self.present()
@@ -1132,7 +1159,8 @@ class WindowsApp(Gtk.Application):
     def do_command_line(self, cmdline):
         if not self.started:
             self.started = True
-            install_css(next(iter(self.windows.values())).make.css)
+            first = next(iter(self.windows.values())).make
+            install_css(first.css, panel_module(first))
             # in their order, a moment apart, so the workspace lists them in it (wsgroups did the same
             # with two processes)
             self.hold()   # no window yet: the app would end before the first opens
