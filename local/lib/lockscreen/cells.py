@@ -2,6 +2,7 @@
 # cell's character a glyph from an A8 atlas and its colour one RGBA pixel, which the GPU scales up under
 # the glyphs (locker.py). An animation is a class taking (width, height, font, rgb: hex -> (r, g, b) floats)
 # with w, h (cells), px, py (the grid in px), ripple(kind, now) and frame(now) -> (mask bytes, colour bytes).
+# With .soft set (a style without characters: Modern) the mask is None and the colours are soften()'s, premultiplied.
 import numpy as np
 
 import gi
@@ -52,6 +53,20 @@ def rgba(colours, alpha=ALPHA):
     """A gradient's colours as RGBA bytes with the characters' opacity."""
     a = np.full((len(colours), 1), alpha)
     return (np.concatenate([colours, a], axis=1) * 255).astype(np.uint8)
+
+
+def soften(colour, light):
+    """The cells as one soft picture: the colours (h, w, RGBA bytes) times each cell's light (0..1), spread over their
+    neighbours, more along the rows since a cell is twice as tall as wide. RGBA bytes, premultiplied. Without it the
+    cells show as blocks once they're scaled up."""
+    v = colour.astype(np.float32)
+    v[..., 3] = 255
+    v *= (np.clip(light, 0, 1) * .75).astype(np.float32)[..., None]     # characters cover about half of a cell
+    for axis, passes in ((1, 5), (0, 2)):
+        v = np.pad(v, [(passes, passes) if a == axis else (0, 0) for a in range(3)], mode="edge")
+        for _ in range(passes):
+            v = v[1:-1] * .5 + (v[:-2] + v[2:]) * .25 if axis == 0 else v[:, 1:-1] * .5 + (v[:, :-2] + v[:, 2:]) * .25
+    return v.astype(np.uint8).tobytes()
 
 
 def ramp_index(v):

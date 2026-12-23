@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 
-from cells import RAMP, cell_size, glyph_atlas, gradient, ramp_index, rgba
+from cells import RAMP, cell_size, glyph_atlas, gradient, ramp_index, rgba, soften
 
 HORIZON = 0.43      # of the screen's height
 FOCAL = 900         # px: the camera's focal length
@@ -37,6 +37,8 @@ RIPPLE_SPEED, RIPPLE_LENGTH = 2.6, 1.3              # m/s, m
 
 
 class Ocean:
+    soft = False   # light only, no characters (cells.py)
+
     def __init__(self, width, height, font, rgb):
         """width x height px; rgb turns a Tokyo Night hex into the theme's (r, g, b) floats."""
         self.cw, self.ch = cell_size(font)
@@ -120,6 +122,7 @@ class Ocean:
         self.glyph[:top] = ramp_index(up)
         self.mask[:top] = self.atlas[self.glyph[:top]]
         self.colour[:top] = self.sky_rgba[np.minimum((up * 63).astype(np.intp), 63)]
+        self.sky_light = up
         seen = r[self.stars] > 1.15
         self.shown = tuple(a[seen] for a in self.stars)
         self.seen = seen
@@ -178,5 +181,9 @@ class Ocean:
             rgb = colour[top:, :, :3].astype(np.float32)
             rgb += (self.alert * 255 - rgb) * np.clip(red * 1.4, 0, 1)[..., None]
             colour[top:, :, :3] = rgb.astype(np.uint8)
+        if self.soft:
+            sky = self.sky_light.copy()
+            sky[self.shown] = np.maximum(sky[self.shown], stars[self.seen])
+            return None, soften(colour, np.concatenate([sky, sea]))
         mask = self.mask.transpose(0, 2, 1, 3).reshape(self.py, self.px)
         return mask.tobytes(), colour.tobytes()

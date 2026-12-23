@@ -1,0 +1,33 @@
+/* Modern: the lock and login screens' card and the password field (also the password prompt's), after the CSS in
+   local/lib/lockscreen (pwfield.py adds this file). Outside of gtk.css: Tokyo Night's colours by value, recoloured. */
+.lock-card { font-family: "Geist", "Adwaita Sans", sans-serif; }
+.lock-card .clock { font-size: 76px; font-weight: 600; letter-spacing: -2px; margin-top: 10px; font-feature-settings: "tnum"; }
+.lock-card .date { font-size: 15px; font-weight: 500; }
+.lock-card .who { font-size: 14px; font-weight: 500; color: #c0caf5; }
+.lock-card .who .face { border: none; border-radius: 99px; }
+.lock-card .who .initial { border-radius: 99px; font-weight: 600; color: #c0caf5; }
+
+.lock-card .field { background: alpha(#c0caf5, 0.06); border: 1px solid alpha(#c0caf5, 0.16); border-radius: 12px; box-shadow: none; }
+.lock-card .field:focus-within { border-color: #6b8fe0; box-shadow: inset 0 0 0 1px #6b8fe0; }
+.lock-card .field.caps:focus-within { border-color: #e0af68; box-shadow: inset 0 0 0 1px #e0af68; }
+.lock-card .field.fail, .lock-card .field.fail:focus-within { border-color: #f7768e; box-shadow: inset 0 0 0 1px #f7768e; background: alpha(#f7768e, 0.08); }
+.lock-card .field.ok, .lock-card .field.ok:focus-within { border-color: #9ece6a; box-shadow: inset 0 0 0 1px #9ece6a; }
+.lock-card .field .icon, .lock-card .field button { font-family: "Modern Bar Icons", "JetBrainsMono Nerd Font"; }
+.lock-card .field .icon { font-size: 16px; color: #a9b1d6; min-width: 42px; }
+.lock-card .field:focus-within .icon { color: #a9b1d6; }
+.lock-card .field entry { min-height: 44px; font-size: 15px; }
+.lock-card .field sweep { margin: 0 14px; }
+.lock-card .field .layout { border-radius: 6px; font-weight: 600; border-color: alpha(#c0caf5, 0.16); }
+.lock-card .field button { min-width: 34px; min-height: 34px; margin: 5px 0; border-radius: 8px; color: #a9b1d6; }
+.lock-card .field button.eye { min-width: 34px; font-size: 16px; color: #a9b1d6; }
+.lock-card .field button.eye:hover { background: alpha(#c0caf5, 0.09); }
+.lock-card .field button.eye.on { color: #c0caf5; }
+.lock-card .field button.go { min-width: 34px; margin: 5px 5px 5px 2px; border: none; color: #737aa2; }
+.lock-card .field.ready button.go, .lock-card .field.ok button.go { color: #15151d; }
+.lock-card .field.ready button.go:hover { background: mix(#6b8fe0, white, 0.14); }
+.lock-card .msg { font-size: 13px; color: #a9b1d6; }
+
+/* the login screen's power buttons */
+.power button { font-family: "Modern Bar Icons", "JetBrainsMono Nerd Font"; font-size: 17px; border-radius: 12px; min-width: 42px; min-height: 42px;
+                background: alpha(#1a1b26, 0.55); border: 1px solid alpha(#c0caf5, 0.13); }
+.power button.off:hover { color: #15151d; }

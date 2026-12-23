@@ -11,10 +11,14 @@ import gi  # noqa: E402
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Graphene", "1.0")
-from gi.repository import Gdk, GLib, Graphene, Gtk  # noqa: E402
+gi.require_version("Gsk", "4.0")
+from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "theme"))
 import themelib  # noqa: E402
+
+
+STYLED = themelib.style() != themelib.TERMINAL   # Modern: rounded, soft, its own fonts (styles/modern/lockscreen.css)
 
 
 def rgba(hex_, alpha=1.0):
@@ -26,6 +30,12 @@ def rgba(hex_, alpha=1.0):
 
 def rect(x, y, w, h):
     return Graphene.Rect().init(x, y, w, h)
+
+
+def rounded(area, radius):
+    r = Gsk.RoundedRect()
+    r.init_from_rect(area, radius)
+    return r
 
 
 def mix(a, b, t):
@@ -43,7 +53,7 @@ def ease_back(t):
 
 
 class Dots(Gtk.Widget):
-    """The password as squares, one per character, over the (then transparent) entry: each pops in, lit in the
+    """The password as squares (Modern: round), one per character, over the (then transparent) entry: each pops in, lit in the
     accent for a moment; the newest stay in view when there are more than fit. Its colour is the CSS one
     (.dots), so the field's states tint it."""
     SIZE, GAP, POP, GLOW = 8, 6, 0.16, 0.45
@@ -86,7 +96,12 @@ class Dots(Gtk.Widget):
             else:
                 c = mix(self.accent, colour, min(age / self.GLOW, 1))
             cx, cy = i * step + self.SIZE / 2, h / 2
-            snap.append_color(c, rect(cx - s / 2, cy - s / 2, s, s))
+            dot = rect(cx - s / 2, cy - s / 2, s, s)
+            if STYLED:
+                snap.push_rounded_clip(rounded(dot, s / 2))
+            snap.append_color(c, dot)
+            if STYLED:
+                snap.pop()
 
 
 class Sweep(Gtk.Widget):
@@ -95,6 +110,7 @@ class Sweep(Gtk.Widget):
 
     def __init__(self):
         super().__init__(can_target=False, valign=Gtk.Align.END, hexpand=True)
+        self.set_css_name("sweep")
         self.set_size_request(-1, 2)
         self.on = False
         self.colour = rgba("#6b8fe0")
@@ -122,8 +138,10 @@ class Sweep(Gtk.Widget):
 
 
 def keycaps(hints):
-    """[(key, what)…] as one line of markup: each key on a key cap (like the bar's cards)."""
+    """[(key, what)…] as one line of markup: each key on a key cap (like the bar's cards), in Modern just brighter."""
     cap = '<span background="#292e42" foreground="#a9b1d6" font_weight="bold"> {} </span>'
+    if STYLED:
+        cap = '<span foreground="#c0caf5" font_weight="600">{}</span>'
     return themelib.recolor("   ".join(cap.format(GLib.markup_escape_text(k)) + " " + GLib.markup_escape_text(w)
                                        for k, w in hints))
 
@@ -180,4 +198,4 @@ FIELD_CSS = """
 .lock-card .msg.caps { color: #e0af68; }
 .lock-card .msg.fail { color: #f7768e; }
 .lock-card .msg.ok { color: #9ece6a; }
-"""
+""" + themelib.style_text("lockscreen.css")

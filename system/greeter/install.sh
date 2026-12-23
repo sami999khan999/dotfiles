@@ -6,7 +6,7 @@
 # greeter.toml and the desktop's current wallpaper into /var/lib/noctalia-greeter, owned by the greeter user,
 # both in the active colour theme (config/themes/active); your picture for the login card (AccountsService).
 # greetd's PAM also unlocks the keyring at login.
-# Idempotent; run it again after changing the greeter, the wallpaper, the colour theme, the lock screen's
+# Idempotent; run it again after changing the greeter, the wallpaper, the colour theme, the style, the lock screen's
 # animation, the clock format or ~/.face.
 # Takes effect at the next login screen.
 # Run with: pkexec /home/sami/dotfiles/system/greeter/install.sh
@@ -53,6 +53,15 @@ for t in "$REPO"/config/themes/*/theme.json; do
   install -Dm644 "$t" "$APP/config/themes/$(basename "$(dirname "$t")")/theme.json"
 done
 install -m644 "$REPO/config/themes/active" "$APP/config/themes/active" 2>/dev/null || true
+# the style (Modern: its card, and the two fonts it's drawn in, which are only in your home otherwise)
+for s in "$REPO"/config/themes/styles/*/; do
+  for f in style.json gtk.css lockscreen.css; do
+    [[ -f "$s$f" ]] && install -Dm644 "$s$f" "$APP/config/themes/styles/$(basename "$s")/$f"
+  done
+done
+install -m644 "$REPO/config/themes/styles/active" "$APP/config/themes/styles/active" 2>/dev/null || true
+install -Dm644 -t /usr/local/share/fonts/dotfiles "$REPO"/local/share/fonts/{ModernBarIcons,GeistBar}.ttf
+fc-cache -f /usr/local/share/fonts >/dev/null || true
 install -m755 "$HERE/greeter" "$APP/greeter"
 install -m644 "$wall" "$APP/wallpaper"   # magick reads it whatever its type
 h24=true

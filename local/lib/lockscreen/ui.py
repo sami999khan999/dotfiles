@@ -32,7 +32,7 @@ sys.path.insert(0, HERE)
 import themelib  # noqa: E402
 from aurora import Aurora  # noqa: E402
 from ocean import Ocean  # noqa: E402
-from pwfield import FIELD_CSS, Dots, Sweep, keycaps, rect, rgba  # noqa: E402  (the password field)
+from pwfield import FIELD_CSS, STYLED, Dots, Sweep, keycaps, rect, rgba, rounded  # noqa: E402  (the password field)
 
 ANIMATIONS = {"ocean": Ocean, "aurora": Aurora}     # Settings' choices, and "random": another each time
 FPS = 30            # animation frames a second
@@ -41,6 +41,7 @@ SHAKE = 0.45        # s the password field shakes after a wrong password
 CARD = (440, 372)   # the card in the middle (px)
 FIELD = 356         # the password field's width (px)
 BLUR = 16           # the card's frosted glass
+RADIUS = 24 if STYLED else 0   # its corners
 FACES = "/var/lib/AccountsService/icons"   # the user's picture (system/greeter/install.sh puts it there)
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -86,6 +87,7 @@ class Field:
     def start(self, anim):
         self.name = anim
         self.anim = ANIMATIONS[anim](*self.size, FONT, themelib.rgbf)
+        self.anim.soft = STYLED     # Modern: the same light without the characters
         o = self.anim
         self.grid = rect(0, 0, o.px, o.py)
         self.t0 = time.monotonic()
@@ -95,8 +97,9 @@ class Field:
     def textures(self):
         o = self.anim
         mask, colour = o.frame(time.monotonic() - self.t0)
-        return (Gdk.MemoryTexture.new(o.px, o.py, Gdk.MemoryFormat.A8, GLib.Bytes.new(mask), o.px),
-                Gdk.MemoryTexture.new(o.w, o.h, Gdk.MemoryFormat.R8G8B8A8, GLib.Bytes.new(colour), o.w * 4))
+        kind = Gdk.MemoryFormat.R8G8B8A8 if mask else Gdk.MemoryFormat.R8G8B8A8_PREMULTIPLIED
+        return (mask and Gdk.MemoryTexture.new(o.px, o.py, Gdk.MemoryFormat.A8, GLib.Bytes.new(mask), o.px),
+                Gdk.MemoryTexture.new(o.w, o.h, kind, GLib.Bytes.new(colour), o.w * 4))
 
     def frame(self):
         """The textures for now: a new frame once 1/FPS has gone by, else the last one (every screen)."""
@@ -125,7 +128,7 @@ class Scene(Gtk.Widget):
         self.field, self.bg, self.last = field, bg, 0.0
         self.base = rgba("#1a1b26")
         self.tint = rgba("#1a1b26", 0.5)
-        self.edge = rgba("#3b4261", 0.7)
+        self.edge = rgba("#c0caf5", 0.13) if STYLED else rgba("#3b4261", 0.7)
         self.add_tick_callback(self.tick)
 
     def tick(self, _widget, clock):
@@ -141,6 +144,9 @@ class Scene(Gtk.Widget):
         else:
             snap.append_color(self.base, rect(0, 0, w, h))
         mask, colour = frame
+        if mask is None:     # soft: light only (cells.soften)
+            snap.append_scaled_texture(colour, Gsk.ScalingFilter.LINEAR, self.field.grid)
+            return
         snap.push_mask(Gsk.MaskMode.ALPHA)          # the mask: the characters
         snap.append_texture(mask, self.field.grid)
         snap.pop()
@@ -153,14 +159,16 @@ class Scene(Gtk.Widget):
         self.picture(snap, w, h, frame)
         cw, ch = CARD
         card = rect((w - cw) // 2, (h - ch) // 2, cw, ch)
-        snap.push_clip(card)                         # frosted glass: the same picture, blurred
+        border = rounded(card, RADIUS)
+        snap.push_rounded_clip(border) if RADIUS else snap.push_clip(card)   # frosted glass: the same picture, blurred
         snap.push_blur(BLUR)
         self.picture(snap, w, h, frame)
         snap.pop()
+        if RADIUS:
+            snap.append_color(self.tint, card)
         snap.pop()
-        snap.append_color(self.tint, card)
-        border = Gsk.RoundedRect()
-        border.init_from_rect(card, 0)
+        if not RADIUS:
+            snap.append_color(self.tint, card)
         snap.append_border(border, [1, 1, 1, 1], [self.edge] * 4)
 
 
@@ -240,6 +248,7 @@ class Prompt:
             pic = Gtk.Image.new_from_paintable(self.face)
             pic.set_pixel_size(26)
             pic.add_css_class("face")
+            pic.set_overflow(Gtk.Overflow.HIDDEN)     # cut to its corners, round in Modern
         else:
             pic = Gtk.Label(label=self.name[:1].upper())
             pic.add_css_class("initial")

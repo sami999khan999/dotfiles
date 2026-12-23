@@ -10,7 +10,7 @@ import math
 
 import numpy as np
 
-from cells import ALPHA, cell_size, glyph_atlas, gradient, ramp_index
+from cells import ALPHA, cell_size, glyph_atlas, gradient, ramp_index, soften
 
 LAKE = 0.80         # the shore, as a part of the screen's height
 MIRROR = 3.0        # a row of the lake mirrors this many above the shore: it reaches the lights
@@ -28,6 +28,8 @@ RIPPLE_SPEED, RIPPLE_LENGTH = 9.0, 2.2              # cells/s, cells
 
 
 class Aurora:
+    soft = False   # light only, no characters (cells.py)
+
     def __init__(self, width, height, font, rgb):
         """width x height px; rgb turns a Tokyo Night hex into the theme's (r, g, b) floats."""
         self.cw, self.ch = cell_size(font)
@@ -159,6 +161,10 @@ class Aurora:
         out = np.empty((self.h, self.w, 4), np.uint8)
         out[:top, :, :3] = np.clip(rgb * 255, 0, 255)
         out[top:, :, :3] = np.clip(lake_rgb * 255, 0, 255)
+        if self.soft:
+            bright = bright.copy()
+            bright[shown] = np.maximum(bright[shown], stars[on])
+            return None, soften(out, np.concatenate([bright, water]))
         out[..., 3] = int(ALPHA * 255)
         mask = self.atlas[glyph].transpose(0, 2, 1, 3).reshape(self.py, self.px)
         return mask.tobytes(), out.tobytes()

@@ -135,7 +135,8 @@ that file), lazydocker, wiremix, and VS Code (Settings Sync).
 
 The style is a second choice beside the colours: the shapes, font and spacing. **Terminal** is the look described
 in this manual; **Modern**, after T3 Code and DevFlow, is the other: every panel and pop-up, the bar with its hover
-cards, the notifications, the volume pop-up, the launcher and the quick clipboard. agentmux's own workspace is a terminal
+cards, the notifications, the volume pop-up, the launcher, the quick clipboard and the lock screen (the same scenes as
+soft light, without the characters). The login screen takes it when `pkexec ~/dotfiles/system/greeter/install.sh` is run again. agentmux's own workspace is a terminal
 and keeps its look. Any style goes with any colour theme. Switch in Settings → Theme & fonts, in the
 theme picker (`Super + Shift + T`, then `s`) or with `theme style`; panels already open keep theirs until reopened.
 
