@@ -139,3 +139,13 @@ at most 5 MB more. Off-screen (Broadway) its numbers mean nothing: that isn't th
 - A key goes in `config/hypr/modules/binds.lua` with a `-- description` (Super + K lists it). A bar icon
   follows the `waybar` skill.
 - Describe the panel in MANUAL.md: the panels table, plus its own section if it has keys.
+
+## A Modern layout for a panel
+
+The logic stays one copy; only `build()` branches on `MODERN = themelib.style() != themelib.TERMINAL`, and Terminal's
+picture must stay the same (compare old and new with `snapshot.py`).
+
+- A list beside a page: `framed = False` on the view and `uiframe.split(side, page)`: the list on the frame, the page on a card.
+- Setting rows: `uikit.carded(page)` under `rule_heading`s, `uikit.grouped(page)` without headings (after every repaint).
+- A page with nothing in it: `uikit.empty(glyph, title, text)`. An icon only Modern's button has: `icon=styled("\uf067")`.
+- Never open `sessionendgui.py` to photograph it: it ends the session.
