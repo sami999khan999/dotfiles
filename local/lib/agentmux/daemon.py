@@ -17,7 +17,8 @@ Protocol: one JSON object per line, both ways.
             {"op": "answer", "id", "answer"}    answer: {"allow": bool, "message"?, "answers"?} or null (in the terminal)
   hook   -> {"op": "ask", "thread", "kind": "permission" | "question", "tool", "input", "suggestions"?}
             <- {"answer": ...} once a window answers (null: show the agent's own dialog)
-  daemon -> {"ev": "threads", "threads": [{name, project, harness, kind, title, state, account, created}],
+  daemon -> {"ev": "threads", "threads": [{name, project, harness, kind, title, state, account, created, group
+             (0 pinned, 1, 2 settled, 3 snoozed, 4 shelved), note, parent, worktree}],
              "projects": [paths]}   on hello and whenever a thread opens, closes, changes state or name
             {"ev": "reset", "thread", "items" (the newest SHOWN), "first" (the first one's id), "context", "model"}
             {"ev": "earlier", "thread", "items", "first"}   {"ev": "items", "thread", "ops"}
@@ -228,9 +229,12 @@ class Daemon:
             if state == "idle" and t["name"] in finished:
                 state = "done"
             rec = st.get("sessions", {}).get(t["name"]) or {}
+            grp = lib.group(t, st)   # 0 pinned, 1 the rest, 2 settled, 3 snoozed, 4 shelved
             out.append({"name": t["name"], "project": t["project"], "harness": t["harness"], "kind": t["kind"],
                         "title": lib.thread_title(t, st), "state": state, "account": t["account"] or "main",
-                        "created": t["created"], "sid": rec.get("id", "")})
+                        "created": t["created"], "sid": rec.get("id", ""), "group": grp,
+                        "note": st.get("notes", {}).get(t["name"], ""), "parent": lib.parent_of(t["name"], st),
+                        "worktree": bool(rec.get("worktree"))})
         listed = {"ev": "threads", "threads": out, "projects": lib.projects(self.threads.rows)}
         if listed != self.listed:
             self.listed = listed

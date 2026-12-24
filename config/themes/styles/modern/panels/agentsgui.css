@@ -55,3 +55,9 @@ row:selected .am-thread-title { color: var(--text); }
 .chat-steps { padding: 2px 0; }
 .chat-steps-what { color: var(--quiet); font-size: 13px; }
 .chat-steps .chat-tool { margin-bottom: 0; }
+.am-picks dropdown > button { min-height: 28px; font-size: 13px; border-radius: var(--r); }
+.am-pin { color: var(--muted); }
+.am-note { color: var(--warning); font-size: 12px; }
+.am-fold { color: var(--quiet); padding: 6px 10px 6px 18px; font-size: 12.5px; }
+popover.am-menu > contents { border-radius: var(--r-card); padding: 6px; }
+button.am-menu-item { border-radius: var(--r-small); padding: 6px 10px; }

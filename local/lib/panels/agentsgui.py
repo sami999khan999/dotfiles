@@ -29,6 +29,10 @@ MODERN = themelib.style() != themelib.TERMINAL
 AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 STATE_GLYPH = {"needs": ("\uf071", "red"), "error": ("\uf00d", "red"), "working": ("\uf110", "green"),
                "done": ("\uf00c", "amber"), "idle": ("\uf111", "dim"), "shell": ("\uf120", "dim")}
+FILTERS = [("all", "All threads"), ("needs", "Needs you"), ("working", "Working"), ("done", "Done"),
+           ("idle", "Waiting"), ("pinned", "Pinned"), ("subthreads", "Subthreads"), ("worktree", "In a worktree")]
+SORTS = [("manual", "Your order"), ("recent", "Newest first"), ("state", "By state"), ("name", "By name")]
+STATE_RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "idle": 4, "shell": 5}
 STATE_WORD = {"needs": "needs you", "error": "error", "working": "working", "done": "done", "idle": "waiting",
               "shell": "exited"}
 
@@ -77,6 +81,12 @@ row:selected .am-thread-title { color: #c0caf5; }
 .composer-hint { color: #565f89; font-size: 12px; }
 .am-home-title { font-size: 20px; font-weight: bold; color: #c0caf5; }
 .am-badge { color: #f7768e; font-weight: bold; }
+.am-pin { color: #565f89; }
+.am-note { color: #e0af68; font-size: 12px; }
+.am-fold { color: #565f89; padding: 4px 18px; font-size: 12px; }
+button.am-more { min-height: 18px; min-width: 18px; padding: 0 4px; opacity: 0; }
+row:hover button.am-more, row:selected button.am-more { opacity: 1; }
+button.am-menu-item { padding: 4px 10px; }
 """
 
 
@@ -103,6 +113,9 @@ class Agents(View):
         self.all_items, self.first, self.context, self.model = [], 0, 0, ""   # the items had, from id first on
         self.project = lib.read_state().get("project") or ""
         self.home_agent = "claude"
+        view = lib.read_state().get("app_view") or {}
+        self.filter, self.sort = view.get("filter", "all"), view.get("sort", "manual")
+        self.unfolded = set()   # projects whose snoozed / shelved threads are shown
 
     # ---- the connection --------------------------------------------------------------------------
     def connect(self):
@@ -196,7 +209,10 @@ class Agents(View):
         top = box(False, 8, label("agentmux", "am-brand"), classes=("am-side-top",))
         top.get_first_child().set_hexpand(True)
         top.append(button("", self.new_thread, "flat", tooltip="New thread (Ctrl+N)", icon="\uf067"))
-        side = box(True, 8, top, self.search, scrolled(self.side_list), classes=("am-side",))
+        picks = box(False, 6, dropdown(FILTERS, self.filter, lambda v: self.set_view(filter=v)),
+                    dropdown(SORTS, self.sort, lambda v: self.set_view(sort=v)), classes=("am-picks",))
+        picks.set_homogeneous(True)
+        side = box(True, 8, top, self.search, picks, scrolled(self.side_list), classes=("am-side",))
         side.set_size_request(290, -1)
         for edge in ("start", "end", "top"):
             getattr(side, f"set_margin_{edge}")(10)
@@ -276,11 +292,31 @@ class Agents(View):
         self.query = text.strip().lower()
         self.paint_side()
 
+    def set_view(self, **kw):
+        """The filter or the sort, kept for next time (state "app_view")."""
+        for k, v in kw.items():
+            setattr(self, k, v)
+        lib.update_state(app_view={"filter": self.filter, "sort": self.sort})
+        self.paint_side()
+
     def matches(self, t):
+        f = self.filter
+        if f in STATE_RANK and t["state"] != f or f == "pinned" and t.get("group") != 0 \
+                or f == "subthreads" and not t.get("parent") or f == "worktree" and not t.get("worktree"):
+            return False
         if not self.query:
             return True
-        hay = f"{t['title']} {lib.project_name(t['project'])} {harness_name(t['harness'])} {t['name']}".lower()
+        hay = f"{t['title']} {t.get('note', '')} {lib.project_name(t['project'])} {harness_name(t['harness'])} {t['name']}".lower()
         return all(w in hay for w in self.query.split())
+
+    def sorted_threads(self, ts):
+        if self.sort == "recent":
+            return sorted(ts, key=lambda t: -t["created"])
+        if self.sort == "state":
+            return sorted(ts, key=lambda t: STATE_RANK.get(t["state"], 9))
+        if self.sort == "name":
+            return sorted(ts, key=lambda t: (t["title"] or t["name"]).lower())
+        return ts   # agentmuxd's order: pinned first, then as you placed them (lib.ordered)
 
     def paint_side(self):
         lst = self.side_list
@@ -288,33 +324,105 @@ class Agents(View):
             lst.remove(lst.get_first_child())
         self.rows = {}
         asked = {a["thread"] for a in self.asks.values()}
+        narrowed = bool(self.query) or self.filter != "all"
         for p in self.projects:
-            ts = [t for t in self.threads if t["project"] == p and t["kind"] == "agent" and self.matches(t)]
-            if self.query and not ts:
+            ts = self.sorted_threads([t for t in self.threads if t["project"] == p and t["kind"] == "agent"
+                                      and self.matches(t)])
+            if narrowed and not ts:
                 continue
+            # snoozed and shelved ones fold away (the shown one never), unless you're looking for them
+            folded = [] if narrowed or p in self.unfolded else \
+                [t for t in ts if t.get("group", 1) >= 3 and t["name"] != self.current]
             head = box(False, 6, label(lib.project_name(p), "am-project", ellipsize=True),
                        label(str(len(ts)) if ts else "", "am-project-count"))
             row = Gtk.ListBoxRow(child=head, css_classes=["am-project-row"])
-            row.project, row.thread = p, None
+            row.project, row.thread, row.fold = p, None, None
             lst.append(row)
             if p == self.project and not self.current:
                 lst.select_row(row)
             for t in ts:
-                glyph, colour = STATE_GLYPH.get("needs" if t["name"] in asked else t["state"], STATE_GLYPH["idle"])
-                title = t["title"] or f"#{t['name'].rsplit(lib.SEP, 1)[-1]} {harness_name(t['harness'])}"
-                line = box(False, 8, label(glyph, colour), label(title, "am-thread-title", ellipsize=True))
-                sub = label(f"{harness_name(t['harness'])} · {STATE_WORD.get(t['state'], t['state'])} · {ago(t['created'])}",
-                            "am-thread-sub", ellipsize=True)
-                r = Gtk.ListBoxRow(child=box(True, 2, line, sub, classes=("am-thread",)))
-                r.project, r.thread = p, t["name"]
+                if t in folded:
+                    continue
+                r = self.thread_row(t, t["name"] in asked)
+                r.project, r.thread, r.fold = p, t["name"], None
                 lst.append(r)
                 self.rows[t["name"]] = r
                 if t["name"] == self.current:
                     lst.select_row(r)
+            if folded or p in self.unfolded and any(t.get("group", 1) >= 3 for t in ts) and not narrowed:
+                n = sum(1 for t in ts if t.get("group", 1) >= 3)
+                word = "Hide snoozed and shelved" if p in self.unfolded else f"{n} snoozed or shelved"
+                r = Gtk.ListBoxRow(child=label(word, "am-fold"), css_classes=["am-fold-row"])
+                r.project, r.thread, r.fold = p, None, True
+                lst.append(r)
+
+    def thread_row(self, t, asked):
+        glyph, colour = STATE_GLYPH.get("needs" if asked else t["state"], STATE_GLYPH["idle"])
+        title = t["title"] or f"#{t['name'].rsplit(lib.SEP, 1)[-1]} {harness_name(t['harness'])}"
+        line = box(False, 8, label(glyph, colour, "am-state"), label(title, "am-thread-title", ellipsize=True))
+        if t.get("group") == 0:
+            line.append(label("\uf08d", "am-pin"))
+        more = button("", lambda: self.thread_menu(t, more), "flat", "am-more", tooltip="More", icon="\uf141")
+        line.append(more)
+        lines = [line, label(f"{harness_name(t['harness'])} · {STATE_WORD.get(t['state'], t['state'])} · {ago(t['created'])}"
+                             + (" · subthread" if t.get("parent") else ""), "am-thread-sub", ellipsize=True)]
+        if t.get("note"):
+            lines.append(label("\u270e " + t["note"], "am-note", ellipsize=True))
+        r = Gtk.ListBoxRow(child=box(True, 2, *lines, classes=("am-thread",)))
+        click = Gtk.GestureClick(button=3)   # right-click: the same menu
+        click.connect("pressed", lambda *_: self.thread_menu(t, more))
+        r.add_controller(click)
+        return r
+
+    def thread_menu(self, t, anchor):
+        """What you can do with a thread: name it, note, pin, snooze, shelve, details, its screen, close it."""
+        pop = Gtk.Popover(css_classes=["am-menu"])
+        name = t["name"]
+        def act(fn):
+            def run_():
+                pop.popdown()
+                fn()
+            return run_
+        agentmux = lambda *a: subprocess.Popen([AGENTMUX, *a], start_new_session=True, stdout=subprocess.DEVNULL,
+                                               stderr=subprocess.DEVNULL)
+        picker = lambda kind: subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentpickgui.py"),
+                                                kind, name], start_new_session=True)
+        items = [("\uf044", "Rename", lambda: picker("rename")),
+                 ("\U000f082e", "Note", lambda: picker("note")),
+                 ("\uf08d", "Unpin" if t.get("group") == 0 else "Pin", lambda: agentmux("mark", "pin", name)),
+                 ("\uf186", "Snooze (30 min, 2 h, tomorrow)", lambda: agentmux("mark", "snooze", name)),
+                 ("\uf187", "Back in the list" if t.get("group") == 4 else "Shelve", lambda: agentmux("mark", "shelve", name)),
+                 ("\uf05a", "Details", lambda: self.details_of(name)),
+                 ("\uf120", "Show its screen", lambda: (self.open_thread(name), self.show_term())),
+                 ("\uf00d", "Close thread…", lambda: self.close_thread(t))]
+        pop.set_child(box(True, 0, *[button(text, act(fn), "flat", "am-menu-item", icon=g) for g, text, fn in items]))
+        pop.set_parent(anchor)
+        pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
+        pop.popup()
+
+    def close_thread(self, t):
+        """Its agent ends (asked first); the conversation stays in Archived to reopen."""
+        title = t["title"] or t["name"]
+        d = Gtk.AlertDialog(message=f"Close {title}?", detail="Its agent stops. The conversation is kept: "
+                                                              "reopen it from the project's closed threads.",
+                            buttons=["Cancel", "Close thread"], cancel_button=0, default_button=0)
+        def done(dlg, res):
+            try:
+                if dlg.choose_finish(res) == 1:
+                    lib.forget_thread(t["name"])
+                    lib.agents("kill-session", "-t", f"={t['name']}")
+                    if self.current == t["name"]:
+                        self.show_home()
+            except GLib.Error:
+                pass
+        d.choose(self.main.get_root(), None, done)
 
     def picked(self, row):
         self.project = row.project
-        if row.thread:
+        if row.fold:
+            self.unfolded ^= {row.project}
+            self.paint_side()
+        elif row.thread:
             self.open_thread(row.thread)
         else:
             self.show_home()
@@ -327,6 +435,8 @@ class Agents(View):
         if self.current and self.current != name:
             self.send({"op": "unwatch", "thread": self.current})
         self.current = name
+        if name in self.rows and self.side_list.get_selected_row() is not self.rows[name]:
+            self.side_list.select_row(self.rows[name])
         self.all_items, self.items = [], {}
         self.stop_term()
         self.stack.set_visible_child_name("chat")
@@ -486,8 +596,11 @@ class Agents(View):
 
     def details(self):
         if self.current:
-            subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "threadgui.py"), self.current],
-                             start_new_session=True)
+            self.details_of(self.current)
+
+    def details_of(self, name):
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "threadgui.py"), name],
+                         start_new_session=True)
 
     # ---- the real screen -------------------------------------------------------------------------
     def toggle_term(self):
