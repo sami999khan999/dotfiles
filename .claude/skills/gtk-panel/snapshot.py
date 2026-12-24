@@ -66,10 +66,22 @@ view = eval(a.expr, vars(m))
 tries = [0]
 
 
+def words(w):
+    """The text of the first label inside w."""
+    child = w.get_first_child()
+    while child:
+        if isinstance(child, Gtk.Label) or type(child).__name__ == "CutLabel":
+            return child.get_label()
+        found = words(child)
+        if found:
+            return found
+        child = child.get_next_sibling()
+    return None
+
 def find(text, widget=None):
     """The button labelled text in the window (depth first), or None."""
     w = widget or view.host.win
-    if isinstance(w, Gtk.Button) and w.get_label() == text:
+    if isinstance(w, Gtk.Button) and text in (w.get_label(), words(w)):   # an icon button's words are in a label inside
         return w
     child = w.get_first_child()
     while child:
