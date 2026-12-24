@@ -60,6 +60,7 @@ def path_of(value):
 class Picker(fg.Files):
     state_file = os.path.join(os.path.dirname(fg.STATE), "picker.json")
     css = CSS
+    manages = False
 
     def __init__(self, mode, title, opts, done):
         """mode: "open", "save" or "saves" (SaveFiles: a folder for the files named in opts["files"]).

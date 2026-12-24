@@ -40,8 +40,9 @@ CSS = """
 .crumb-sep { color: #3b4261; }
 .crumb-last { color: #c0caf5; font-weight: 700; }
 .files columnview, .files columnview listview { background: transparent; color: #c0caf5; }
-.files columnview > header > button { background: transparent; border: none; box-shadow: none; color: #565f89; padding: 4px 8px; }
+.files columnview > header > button { background: transparent; border: none; box-shadow: none; color: #a9b1d6; padding: 4px 8px; }
 .files columnview > header > button:hover { color: #c0caf5; }
+.files columnview > header > button label { color: #a9b1d6; font-size: 9pt; opacity: 1; }
 .files columnview listview { padding-top: 3px; }
 .files columnview listview > row { padding: 0; margin-bottom: 2px; }
 .files columnview listview > row:hover { background: alpha(#292e42, .45); }
@@ -49,7 +50,7 @@ CSS = """
 .files columnview listview > row > cell { padding: 3px 8px; }
 .files columnview rubberband { background: alpha(#6b8fe0, .14); border: 1px solid alpha(#6b8fe0, .7); }   /* drag to select */
 .file-glyph { min-width: 18px; }
-.prompt { border-top: 1px solid alpha(#3b4261, .7); padding: 8px 2px 0 2px; }
+.prompt { border-bottom: 1px solid alpha(#3b4261, .7); padding: 2px 2px 8px 2px; }
 .menu-btn { padding: 4px 14px; }
 popover.files-menu > contents { padding: 4px; }
 .info { color: #565f89; padding-top: 6px; }
@@ -156,6 +157,7 @@ class Files(View):
     state_file = STATE   # the file picker (pickergui.py) keeps its own
     interval = 0
     css = CSS
+    manages = True       # it changes files, and says its counts beside its name (the picker: False)
     hints = [("Enter", "open"), ("Bksp", "back"), ("F2", "rename"), ("Del", "trash"), ("Ctrl+C/X/V", "copy / cut / paste"),
              ("Ctrl+Shift+N / N", "new folder / file"), ("Ctrl+E", "extract"), ("Ctrl+H", "hidden"), ("/", "filter"), ("Ctrl+I", "details"), ("F4", "terminal")]
 
@@ -195,7 +197,8 @@ class Files(View):
         # a long path scrolls, its end in view, rather than widening the window past a small screen
         self.crumb_scroll = Gtk.ScrolledWindow(child=self.crumbs, hexpand=True, vscrollbar_policy=Gtk.PolicyType.NEVER,
                                                hscrollbar_policy=Gtk.PolicyType.EXTERNAL)
-        self.crumb_scroll.get_hadjustment().connect("changed", lambda a: a.set_value(a.get_upper()))   # laid out: the end
+        self.crumb_scroll.get_hadjustment().connect(   # laid out: the end (after it, or the size it has then wins)
+            "changed", lambda a: GLib.idle_add(lambda: a.set_value(a.get_upper()) and False))
         self.path_entry = Gtk.Entry(hexpand=True)
         self.path_entry.connect("activate", lambda e: self.typed_path(e.get_text()))
         self.path_entry.set_visible(False)
@@ -203,7 +206,7 @@ class Files(View):
         edit.connect("released", lambda *_: self.edit_path())
         self.crumb_scroll.add_controller(edit)
         self.filter = Gtk.SearchEntry(placeholder_text=styled("Filter this folder") or "/ filter")
-        self.filter.set_size_request(220, -1)
+        self.filter.set_size_request(180, -1)
         self.filter.connect("search-changed", lambda *_: self.filtered())
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)   # before the entry's own
         keys.connect("key-pressed", lambda _c, keyval, _code, _state: self.filter_key(keyval))
@@ -235,6 +238,7 @@ class Files(View):
                 lambda a, b, _u, k=sort_key: (lambda x, y: (x > y) - (x < y))(k(a) or 0, k(b) or 0)))
             self.table.append_column(col)
             cols[kind] = col
+        self.cols = cols
         dirs_first = Gtk.CustomSorter.new(lambda a, b, _u: int(b.is_dir) - int(a.is_dir))
         sorter = Gtk.MultiSorter()
         sorter.append(dirs_first)        # folders stay first whichever way a column sorts
@@ -253,7 +257,7 @@ class Files(View):
         self.empty_note = label("", "dim")
         self.empty_note.set_margin_top(12)
 
-        # the question bar under the list: a name to type (rename, new folder) or a yes / no
+        # the question bar under the toolbar: a name to type (rename, new folder) or a yes / no
         self.prompt_text = label("", "sub")
         self.prompt_entry = Gtk.Entry(hexpand=True)
         self.prompt_entry.connect("activate", lambda *_: self.prompt_go())
@@ -263,7 +267,7 @@ class Files(View):
         self.prompt.set_visible(False)
         self.info = label("", "info", ellipsize=True)
 
-        main = box(True, 8, bar, self.list_scroll, self.empty_note, self.prompt, self.info)
+        main = box(True, 8, bar, self.prompt, self.list_scroll, self.empty_note, self.info)
         main.set_hexpand(True)
         self.main = main
         for edge in ("start", "end", "top", "bottom"):
@@ -279,11 +283,12 @@ class Files(View):
         self.details.set_margin_top(10)
         self.details.set_visible(bool(self.state.get("details", False)))
         self.details_btn.set_active(self.details.get_visible())
+        self.cols["type"].set_visible(not self.details.get_visible())   # the details say it: the names get its room
         self.details_btn.connect("toggled", lambda b: self.toggle_details(b.get_active()))
         self.paint_places()
         GLib.idle_add(lambda: self.go(self.start, remember=False) and False)
-        if self.host.filled:   # the counts are beside the title: the path is in the bar already
-            self.info.set_visible(False)
+        self.info.set_visible(not self.manages)   # else beside the title: the path is in the bar already
+        if self.host.filled:
             self.framed = False
             side.set_margin_top(0)
             self.details.set_margin_top(0)
@@ -406,7 +411,8 @@ class Files(View):
         self.nav_back.set_sensitive(bool(self.back))
         self.nav_fwd.set_sensitive(bool(self.forward))
         if not self.host.filled:
-            self.set_subtitle(path.replace(HOME, "~", 1))
+            if not self.manages:
+                self.set_subtitle(path.replace(HOME, "~", 1))
         self.watch(path)
         self.save_state()
         self.gen += 1
@@ -519,9 +525,11 @@ class Files(View):
         for name in rest.split("/") if rest else []:
             base = os.path.join(base, name)
             parts.append((name, base))
+        if len(parts) > 5:   # deep: the last three, the ones between behind an … (it goes to the nearest)
+            parts = [("\u2026", parts[-4][1]), *parts[-3:]]
         for i, (name, p) in enumerate(parts):
             last = i == len(parts) - 1
-            b = button(name, lambda p=p: self.go(p), "flat")
+            b = button(name, lambda p=p: self.go(p), "flat", tooltip=p.replace(HOME, "~", 1) if name == "\u2026" else None)
             if last:
                 b.get_child().add_css_class("crumb-last")
             self.crumbs.append(b)
@@ -619,7 +627,7 @@ class Files(View):
         except (OSError, TypeError):
             pass
         self.info.set_text("  ·  ".join(bits))
-        if self.host.filled:
+        if self.manages:
             self.set_subtitle(" · ".join(bits))
         q = self.filter.get_text().strip()
         self.empty_note.set_text(f"Nothing matches “{q}”." if q and not n else "This folder is empty." if not n else "")
@@ -860,6 +868,7 @@ class Files(View):
             self.details_btn.set_active(on)   # calls back here, once
             return
         self.details.set_visible(on)
+        self.cols["type"].set_visible(not on)
         self.details_gen += 1   # hidden: a tally still running stops
         self.save_state()
         self.details_soon()
@@ -893,13 +902,13 @@ class Files(View):
         if len(sel) > 1:
             dirs = [e for e in sel if e.is_dir and not e.link]
             self.details_head(G_MANY, "accent", f"{len(sel)} items")
+            self.details_acts(sel)
             row("Selected", ", ".join(filter(None, (dirs and plural(len(dirs), "folder"),
                                                     len(sel) > len(dirs) and plural(len(sel) - len(dirs), "file")))))
             files = sum(e.size for e in sel if e not in dirs)
             size = row("Size", "counting…" if dirs else human(files))
             if dirs:
-                self.tally([e.path for e in dirs], files, len(sel) - len(dirs), size, row("In all", ""))
-            row("Location", self.cwd.replace(HOME, "~", 1))
+                self.tally([e.path for e in dirs], files, len(sel) - len(dirs), size, row("Inside", ""))
             self.details_body.append(grid)
             return False
 
@@ -916,13 +925,14 @@ class Files(View):
         is_dir, link = stat.S_ISDIR(st.st_mode), stat.S_ISLNK(lst.st_mode)
         glyph, cls, kind = kind_of(name, is_dir)
         self.details_head(glyph, cls, name)
+        self.details_acts(sel)
         row("Type", f"Link to {kind.lower()}" if link else kind)
         if is_dir:
             try:
                 row("Contains", plural(len(os.listdir(path)), "item"))
             except OSError:
                 pass
-            self.tally([path], 0, 0, row("Size", "counting…"), row("In all", ""))
+            self.tally([path], 0, 0, row("Size", "counting…"), row("Inside", ""))
         else:
             row("Size", human(st.st_size) + (f" ({st.st_size:,} bytes)" if st.st_size >= 1024 else ""))
             if glyph == KINDS[0][1]:   # a picture: its size in pixels (read from its header)
@@ -932,18 +942,23 @@ class Files(View):
                     fmt = None
                 if fmt:
                     row("Dimensions", f"{w} × {h}")
-        row("Location", (os.path.dirname(path) or "/").replace(HOME, "~", 1))
+        if not sel:   # what's selected is in the folder the path bar names
+            row("Location", (os.path.dirname(path) or "/").replace(HOME, "~", 1))
         if link:
             row("Points to", os.readlink(path))
         row("Modified", when_full(st.st_mtime))
-        row("Accessed", when_full(st.st_atime))
         try:   # the birth time: Gio has it (statx), os.stat doesn't
             info = Gio.File.new_for_path(path).query_info("time::created", Gio.FileQueryInfoFlags.NONE, None)
             if info.has_attribute("time::created"):
                 row("Created", when_full(info.get_attribute_uint64("time::created")))
         except GLib.Error:
             pass
-        row("Permissions", f"{stat.filemode(st.st_mode)}  {stat.S_IMODE(st.st_mode):o}")
+        row("Opened", when_full(st.st_atime))
+        may = [w for w, bit in (("read", os.R_OK), ("change", os.W_OK)) if os.access(path, bit)]
+        if not is_dir and os.access(path, os.X_OK):
+            may.append("run")
+        row("You can", f"{', '.join(may) or 'do nothing with it'} ({stat.S_IMODE(st.st_mode):o})").set_tooltip_text(
+            stat.filemode(st.st_mode))
         try:
             owner = pwd.getpwuid(st.st_uid).pw_name
         except KeyError:
@@ -952,13 +967,26 @@ class Files(View):
             group = grp.getgrgid(st.st_gid).gr_name
         except KeyError:
             group = str(st.st_gid)
-        row("Owner", f"{owner} : {group}")
+        row("Owner", owner if owner == group else f"{owner}, group {group}")
         if not is_dir:
             ctype = Gio.content_type_guess(name, None)[0]
             if ctype:
                 row("MIME type", Gio.content_type_get_mime_type(ctype) or ctype)
         self.details_body.append(grid)
         return False
+
+    def details_acts(self, sel):
+        """What's done most with what's selected, a click away (the rest: right click)."""
+        if not self.manages:
+            return
+        acts = [button("Open", self.open_selected, "primary", tooltip="Enter"),
+                button("Rename", self.rename, tooltip="F2") if len(sel) == 1 else button("Copy", self.copy, tooltip="Ctrl+C"),
+                button("Trash", self.trash, "danger", tooltip="move to the trash (Del)")] if sel else [
+                button("Open terminal", self.terminal, tooltip="in this folder (F4)")]
+        row = box(False, 8, *acts)
+        row.set_halign(Gtk.Align.CENTER)
+        row.set_margin_bottom(4)
+        self.details_body.append(row)
 
     def details_head(self, glyph, cls, name):
         g = label(glyph, "details-glyph", cls, xalign=0.5)
