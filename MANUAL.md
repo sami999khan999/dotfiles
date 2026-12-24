@@ -162,7 +162,7 @@ button. Blue marks where you are, the sound and what's new; the rest is grey. Ic
 whole. Settings → Top bar → height works from 34 px up.
 
 **Windows in Modern.** The workspace apps fill their workspace in the same frame: the list
-on the frame, the page on a card beside it. Databases opens on a page of its connections, the ones you can open first; a
+on the frame, the page on a card beside it. Databases opens on a page of the connections you can open now; a
 click on a workspace in the Control Center goes there, and the arrow in a card's corner opens the whole panel. A panel is a floating window: drag it by its title bar, resize it at its edges, keep several
 open. `Ctrl + M` (or the − in its title bar) minimizes it into a dock at the bottom of the screen; a click there, or the
 panel's own key, brings it back where it was. A minimized panel rests: nothing in it is refreshed. The dock closes
@@ -625,8 +625,9 @@ or its workspace button. The program is `local/lib/panels/dbgui.py`; its drivers
   The list is `~/.local/share/dbclient/connections.json` (hosts and users only: it stays on this PC,
   never in this repo); passwords, keys and connection strings are in the keyring (gnome-keyring).
 - **Projects**: the list is grouped by project (a connection's *Project* in its form; the rest are under
-  *Other*). The arrow at a group's left, Enter or a double-click collapses it; its page on the right counts
-  what's in it. `Esc` closes the connection form without saving (also from one of its fields).
+  *Other*), what you can open first: a project whose Docker databases are all stopped comes last, folded, and
+  unfolds when it starts. The arrow at a group's left, Enter or a double-click folds it; its page on the right
+  shows its connections as cards, a click opens one. `Esc` closes the connection form without saving (also from one of its fields).
 - **Docker**: the databases running in Docker (Postgres and its variants such as pgvector / PostGIS / Timescale,
   Redis / Valkey / KeyDB / Dragonfly, MongoDB, MinIO as S3) are added by themselves, named after their
   compose service, in a group named after the compose project, with the user, password and database
@@ -652,11 +653,11 @@ or its workspace button. The program is `local/lib/panels/dbgui.py`; its drivers
 - **The right side**: the selected table / key / collection / file with its size and columns (a bucket or
   folder: every file under it, however deep, with its size and date; an image file, picked in the tree or
   in that list, shows beside the table), a page at a
-  time, and the selected row in full underneath. **Pages**: `«` `‹` `›` `»` (or `[` `]`), *rows 1,201–1,400
+  time, and the selected row in full beside it. **Pages**: `«` `‹` `›` `»` (or `[` `]`), *rows 1,201–1,400
   of 3,000*, a page number to type (Enter), and 50 to 1000 rows a page. A table, a Redis list or sorted set
   and a Mongo collection jump to any page; a Redis hash / set / stream and a query's result go page by page
   (a query's pages are kept: going back doesn't run it again; its total shows once the last page is in).
-  Postgres counts a table exactly when that's quick (else the planner's estimate, `~`). The **query box** runs SQL, a Redis
+  Postgres counts a table exactly when that's quick (else the planner's estimate, `~`). The **query box** (one line until you click in it) runs SQL, a Redis
   command (`HGETALL session:42`) or, on a collection, a Mongo filter `{…}` or pipeline `[…]`:
   **Ctrl + Enter** runs it, or just the selected part. **Stop** cancels a long Postgres / SQLite query.
   Full access: what you run applies at once. S3: Download, Upload…, Delete; Redis: Delete (click twice).
@@ -719,7 +720,7 @@ run of `filesgui.py <folder>` all open the running one there. Dolphin is still i
 workspace 7 too).
 
 - **Left:** Places (home, the XDG folders, `~/code`, `~/dotfiles`) and Drives (`/`, what's mounted under
-  `/mnt`, `/media`, `/run/media`). **Top:** back, forward, up, the path as crumbs (click one to go there;
+  `/mnt`, `/media`, `/run/media`). **Top:** back, forward, up, the path as crumbs (a deep one shows its last three folders after an …; click one to go there;
   click beside them or `Ctrl+L` to type a path), a filter (`/` or `Ctrl+F`: names containing what you type;
   the first match is selected, `↑` / `↓` move through the matches while you keep typing, `Enter` opens one),
   **+** (a new folder or file: the way in when the folder is too full to right-click its empty part), the
@@ -728,9 +729,10 @@ workspace 7 too).
   by a click on a column. The folder is watched: changes made anywhere show by themselves.
 - **Details** (`Ctrl+I`, the button at the top right, or Details in the right-click menu): a pane on the right
   for what's selected, or the folder you're in when nothing is — type, size (a folder's added up as you
-  watch: its files and folders in all, links not followed, not into another drive), where it is, what a link
-  points to, modified / accessed / created, permissions, owner, MIME type, a picture's size in pixels.
-  Several selected: how many and what they add up to. It stays open (or closed) next time.
+  watch: its files and folders, links not followed, not into another drive), where the folder is, what a link
+  points to, modified / created / opened, what you may do with it, owner, MIME type, a picture's size in pixels.
+  *Open*, *Rename* and *Trash* are buttons there. Several selected: how many and what they add up to. While it's
+  open the table leaves out the type, so names have the room. It stays open (or closed) next time.
 - **Keys:** `Enter` open (a file in its default app), `Backspace` / `Alt+←` back, `Alt+→` forward,
   `Alt+↑` up, `F2` rename, `Ctrl+Shift+N` new folder, `Ctrl+N` new file, `Del` to the trash, `Shift+Del` delete permanently
   (asks), `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy / cut / paste, `Ctrl+Shift+C` copy the path, `Ctrl+H` hidden
