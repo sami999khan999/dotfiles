@@ -42,7 +42,8 @@ CSS = """
 .crumbs button.flat, .crumbs button.flat label { color: #a9b1d6; font-weight: 400; }
 .crumbs button.flat:hover label { color: #c0caf5; }
 .crumbs button.crumb-here label { color: #c0caf5; font-weight: 700; }
-.crumbs button.crumb-start .icon { color: #6b8fe0; margin-right: 0; }
+.crumbs button.crumb-start .icon { margin-right: 0; }
+.crumbs button.crumb-start label.icon { color: #6b8fe0; }
 .crumbs button.crumb-start.crumb-here .icon { margin-right: 6px; }
 .crumb-sep { color: #565f89; font-size: 7pt; }
 .files columnview, .files columnview listview { background: transparent; color: #c0caf5; }

@@ -32,6 +32,8 @@ def layers(svg):
     found, group = [], [1.0]
     for tag in re.findall(r"<[^>]+>", svg):
         faint = float((re.search(r'(?<![-\w])opacity="([^"]+)"', tag) or [0, 1])[1])
+        if 'class="warning"' in tag:   # solar.py's name for an icon's lighter shade
+            faint = float(solar.FAINT)
         if tag.startswith("<g"):
             group.append(group[-1] * faint)
         elif tag == "</g>":

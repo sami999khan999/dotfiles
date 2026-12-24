@@ -36,8 +36,8 @@ button.tile { background: alpha(#c0caf5, .04); border: 1px solid alpha(#3b4261, 
               min-width: 104px; }
 button.tile:hover { background: alpha(#c0caf5, .08); }
 button.tile:focus-visible, button.tile:focus { background: #292e42; border-color: alpha(#6b8fe0, .55); }
-button.tile .tile-icon { font-size: 22pt; color: #a9b1d6; }
-button.tile:focus .tile-icon { color: #6b8fe0; }
+button.tile label.tile-icon { font-size: 22pt; color: #a9b1d6; }
+button.tile:focus label.tile-icon { color: #6b8fe0; }
 button.tile .tile-key { color: #e0af68; font-size: 9pt; }
 button.tile.armed { background: alpha(#f7768e, .16); border-color: #f7768e; }
 button.tile.armed .tile-icon, button.tile.armed .tile-name { color: #f7768e; }

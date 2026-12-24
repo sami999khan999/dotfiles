@@ -2,8 +2,7 @@
 button.tile { background: alpha(var(--text), .04); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 18px 0 14px 0; min-width: 104px; }
 button.tile:hover { background: alpha(var(--text), .08); border-color: alpha(var(--text), .16); }
 button.tile:focus, button.tile:focus-visible { background: var(--selected); border-color: var(--accent); outline: none; }
-button.tile .tile-icon { color: var(--text-2); margin-bottom: 4px; }
-button.tile:focus .tile-icon { color: var(--text); }
+button.tile .tile-icon { margin-bottom: 4px; }
 button.tile .tile-key { color: var(--quiet); font-size: 12px; font-weight: 400; }
 button.tile.armed { background: alpha(var(--danger), .14); border-color: var(--danger); }
 button.tile.armed .tile-icon, button.tile.armed .tile-name { color: var(--danger); }

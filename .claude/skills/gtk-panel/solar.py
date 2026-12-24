@@ -2,13 +2,14 @@
 # solar.py — the Modern style's icons: makes config/themes/styles/modern/icons/ hold what icons.json names
 # icons.json says which Solar icon (https://icon-sets.iconify.design/solar, "Bold Duotone") a Nerd Font glyph stands
 # for: panels keep naming icons by their glyph. Two shades of the text's own colour: the lighter part is half see-through,
-# so an icon is grey, white or red with the text beside it. The bar's own choices are in icons/bar.json.
+# so an icon is grey, white or red with the text beside it. In the files each shape says which shade it is by a class GTK
+# colours on its own (-gtk-icon-palette, gtk.css): "warning" the body, "success" what's drawn on it. The bar's own choices are in icons/bar.json.
 # The carets, the magnifier and the empty square stay Phosphor's ("caret-down-bold"): a line reads better there; their
 # files are kept.
 # In a panel an icon has a colour of its own by what it is: hues.json (none for what does something, an arrow, a cross).
 # To add one: name it there, run this, then .claude/skills/waybar/barfont.py (the same icons as fonts, for the bar and
 # for a glyph inside a text).
-import glob, json, os, urllib.request
+import glob, json, os, re, urllib.request
 
 URL = "https://cdn.jsdelivr.net/npm/@iconify-json/solar@1.2.18/icons.json"
 STYLE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "config/themes/styles/modern")
@@ -43,6 +44,24 @@ def wifi(full, arcs):
     return full[:start] + shades + full[end:]
 
 
+def shades(svg):
+    """Each shape with its shade as a class; an icon of one shade has none (it's the text's colour)."""
+    if f'opacity="{FAINT}"' not in svg:
+        return svg
+    out, group = [], [""]
+    for tag in re.findall(r"<[^>]+>", svg):
+        faint = f'opacity="{FAINT}"' in tag
+        if tag.startswith("<g"):
+            group.append(group[-1] or ("warning" if faint else ""))
+        elif tag == "</g>":
+            group.pop()
+        else:
+            kind = group[-1] or ("warning" if faint else "success")
+            tag = tag if "fill=" in tag else re.sub(r"^<(\w+)", r'<\1 fill="#000"', tag)
+            out.append(re.sub(r"^<(\w+)", rf'<\1 class="{kind}"', tag.replace(f' opacity="{FAINT}"', "")))
+    return "".join(sorted(out, key=lambda tag: 'class="success"' in tag))   # the body first: a whole colour would cover the rest
+
+
 def names():
     return {*json.load(open(f"{STYLE}/icons.json")).values(), *json.load(open(f"{STYLE}/icons/bar.json")).values()}
 
@@ -57,7 +76,7 @@ def main():
         shapes = None if name.endswith(PHOSPHOR) else body(data, name)
         if shapes:
             with open(out, "w") as f:
-                f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">{shapes}</svg>\n')
+                f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">{shades(shapes)}</svg>\n')
         elif not os.path.exists(out):
             print(f"solar.py: no icon '{name}'")
 

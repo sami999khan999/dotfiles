@@ -1,10 +1,12 @@
 {
- "amber": "bell bolt cup-star file-braces file-zip folder-2 folder-open key keyboard lock lock-keyhole lock-unlocked sd-card",
- "blue": "bluetooth bluetooth-wave box box-minimalistic clipboard-text code-square copy file file-text git-diff hamburger-menu home-2 info-circle laptop link-minimalistic-2 monitor plain-2 server-path text wifi-high wifi-low wifi-medium window-frame",
- "cyan": "chat-line cloud cloud-download cloud-upload cursor-square devices file-code mouse screencast-2 smartphone ssd-round table tablet text-field upload-minimalistic wind",
- "green": "battery-charge battery-full calculator calendar-check check-circle command cpu download-minimalistic gameboy history leaf planet play printer shield",
- "orange": "case chart-2 clock-circle cup-hot fire git-branch git-commit repeat rocket rocket-2 speaker thermometer",
- "purple": "database file-audio gamepad ghost headphones-round layers moon music-note paint-brush palette playlist stars structure subtitles tuning-2 volume volume-loud volume-small",
- "red": "bell-bing clapperboard danger-circle document file-video-camera microphone power videocamera-record",
- "teal": "camera eye file-image full-screen gallery inbox qr-code settings speedometer-middle user widget-5"
+ "amber": "bolt cup-star file-braces file-zip key moon",
+ "blue": "bluetooth bluetooth-wave box box-minimalistic clipboard-text code-square copy cpu file file-text git-diff home-2 info-circle laptop link-minimalistic-2 monitor restart rotate-anticlockwise text widget-plus wifi-high wifi-low wifi-medium window-frame",
+ "cyan": "chat-line cloud cloud-download cloud-upload cursor-square devices file-code mouse plain-2 server-path ssd-round structure table tablet text-field upload-minimalistic wind",
+ "gold": "folder-2 folder-open",
+ "green": "battery-charge battery-full calculator calendar-check check-circle command download-minimalistic history leaf lock lock-keyhole lock-unlocked planet play printer shield",
+ "orange": "case chart-2 clock-circle cup-hot fire git-branch git-commit logout-2 paint-brush repeat rocket rocket-2 speaker thermometer",
+ "pink": "camera file-image gallery gamepad palette sd-card smartphone square-transfer-horizontal",
+ "purple": "database file-audio gameboy ghost hamburger-menu headphones-round keyboard layers music-note playlist stars subtitles tuning-2 volume volume-loud volume-small",
+ "red": "bell bell-bing clapperboard danger-circle document file-video-camera microphone power videocamera-record",
+ "teal": "eye full-screen inbox qr-code screencast-2 settings speedometer-middle user widget-5"
 }

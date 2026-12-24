@@ -74,12 +74,20 @@ window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); 
 .head { padding: 14px 20px 6px 20px; }
 .head .title { font-weight: 600; font-size: 16px; }
 .head-icon { color: var(--muted); }
-/* an icon's own colour, by what it is (hues.json; the bar's stay black and white). What does something (a cross, an arrow)
-   has none. Off, armed or on a filled button, the rules after these win */
+/* an icon has two shades (solar.py): its body and what's drawn on it. Without a colour of its own the body is the text's,
+   part see-through; with one (hues.json, by what it is) the body is that colour whole and the rest a lighter one: on black a
+   see-through colour is mud. The bar's icons stay black and white. What does something (a cross, an arrow) has no colour.
+   Off, armed or on a filled button, the rules after these win */
+image.icon { -gtk-icon-palette: success currentColor, warning alpha(currentColor, .64); }
 image.icon.hue-blue { color: var(--accent-text); }  image.icon.hue-green { color: var(--success); }
 image.icon.hue-amber { color: var(--warning); }     image.icon.hue-orange { color: var(--orange); }
 image.icon.hue-red { color: var(--danger); }        image.icon.hue-purple { color: var(--special); }
 image.icon.hue-cyan { color: var(--info); }         image.icon.hue-teal { color: var(--teal); }
+image.icon.hue-pink { color: mix(var(--special), var(--danger), .6); }
+image.icon.hue-blue, image.icon.hue-green, image.icon.hue-amber, image.icon.hue-orange, image.icon.hue-red, image.icon.hue-purple,
+image.icon.hue-cyan, image.icon.hue-teal, image.icon.hue-pink { -gtk-icon-palette: success mix(currentColor, white, .6), warning currentColor; }
+/* a folder's front is what's "drawn on it": that is the yellow, its back the darker one */
+image.icon.hue-gold { color: var(--warning); -gtk-icon-palette: success currentColor, warning mix(currentColor, var(--orange), .75); }
 image.icon.red { color: var(--danger); }
 image.icon.amber { color: var(--warning); }  image.icon.green { color: var(--success); }
 .head-line-lead, .head-line { min-height: 0; background: none; }

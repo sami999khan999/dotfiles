@@ -11,7 +11,7 @@ import os, re, sys, threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import popups
 from gtkkit import (Gdk, GLib, Gtk, Pango, View, backdrop_setting, panel_opacity, box, button, clear, dropdown, label,
-                    rule_heading, run, scrolled, setting_row, slider, spin, switch, themelib)
+                    rule_heading, run, scrolled, setting_row, slider, spin, styled, switch, themelib)
 from uikit import carded, choice, pages, style_choice
 from uiframe import Frame, nav_list, nav_row
 import keys
@@ -70,7 +70,7 @@ class Settings(View):
                     "layout language switch repeat rate delay numlock typing", self.page_keyboard),
             Section("Input & display", "mouse", "", "Mouse",
                     "pointer sensitivity speed acceleration focus follows natural scroll zoom", self.page_mouse),
-            Section("Input & display", "keymap", "\U000f030c", "Key mapping",
+            Section("Input & display", "keymap", styled("\uf0ec") or "\U000f030c", "Key mapping",
                     "remap keys mouse buttons side back forward extra copy paste bind shortcut macro", self.page_keymap),
             Section("Input & display", "display", "", "Display",
                     "monitor screen resolution refresh rate hz scale vrr", self.page_display),
