@@ -395,3 +395,9 @@ flowbox.mtiles > flowboxchild:hover .mtile, flowbox.mtiles > flowboxchild:focus 
 .mark.amber { --mark: var(--warning); } .mark.red { --mark: var(--danger); } .mark.cyan { --mark: var(--info); }
 .mark.big { min-width: 40px; min-height: 40px; border-radius: 11px; font-size: 14px; }
 .fact.big { min-width: 40px; min-height: 40px; border-radius: 11px; }
+/* a chat's composer (Ask, System agent, database Ask): the question, the model and the button in one rounded card */
+.composer { background: var(--card); border: 1px solid var(--field-line); border-radius: 14px; padding: 6px 6px 6px 4px; }
+.composer:focus-within { border-color: alpha(var(--accent), .55); }
+.composer > entry, .composer > entry:focus-within { background: transparent; border: none; box-shadow: none; outline: none; }
+window.panel .composer dropdown > button { background: transparent; border-color: transparent; box-shadow: none; }
+window.panel .composer dropdown > button:hover { background: var(--hover); }
