@@ -286,8 +286,8 @@ def restart_panels():
         if not any(os.path.exists(f"/proc/{pid}") for pid in stopped):
             break
         time.sleep(0.1)
-    for ws in dict.fromkeys(stopped.values()):
-        sh(os.path.expanduser("~/.local/bin/wsgroups"), "launch", ws, "--background", detach=True)
+    for ws in dict.fromkeys(stopped.values()):   # -f: another app of the group (Dolphin beside Files) isn't it
+        sh(os.path.expanduser("~/.local/bin/wsgroups"), "launch", ws, "--background", "-f", detach=True)
 
 
 def apply(tid):
