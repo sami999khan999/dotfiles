@@ -40,6 +40,8 @@ levelbar.red block.filled, levelbar.hot block.filled { background: var(--danger)
 .audio-tile > row.default .dim { color: var(--accent-text); }
 .audio-tile scale trough, .audio-tile scale highlight { min-height: 4px; border-radius: 99px; }
 .audio-tile > row:not(.default) scale highlight { background: var(--muted); }
+.cc-card .audio-tile .rule-head { margin: 0; }
+.cc-card .audio-tile > row { padding: 1px 8px; }   /* what plays fits under the devices */
 /* Shortcuts */
 .cc-card .keys-list > row { padding: 3px 2px; }
 /* a dashboard: a greeting over the cards; a card's head as Overview's (its icon in a square, the name over a line) */

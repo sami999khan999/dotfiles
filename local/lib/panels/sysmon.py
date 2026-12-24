@@ -2,6 +2,7 @@
 # sysmon.py — minimal system monitor for the rice (Tokyo Night). q / Esc to quit.
 import os, subprocess, threading
 from datetime import datetime
+import usage
 
 INTERVAL = 1.5
 APPS_EVERY = 3   # ticks between two looks at the apps (every process in /proc)
@@ -126,10 +127,26 @@ def processes():
         procs[pid] = (app_name(pid, comm), int(fields[11]) + int(fields[12]), rss)
     return procs
 
+_whose = {}   # (pid, name) of an interpreter -> what it's part of
+
+
+def whose(pid, name):
+    """"python3" and "node" say nothing: the app, service or agent thread they run for instead."""
+    if name not in usage.INTERPRETERS:
+        return name
+    if (pid, name) not in _whose:
+        if len(_whose) > 2000:
+            _whose.clear()
+        cg = usage.cgroup_of(pid)
+        _whose[pid, name] = (usage.describe(cg, [pid])[0] if cg else "") or name
+    return _whose[pid, name]
+
+
 def top_apps(prev, cur, dtotal):
     apps = {}
     for pid, (name, ticks, rss) in cur.items():
         cpu = (ticks - prev[pid][1]) / dtotal * 100 if pid in prev and dtotal else 0
+        name = whose(pid, name)
         a = apps.setdefault(name, [0.0, 0])
         a[0] += cpu
         a[1] += rss

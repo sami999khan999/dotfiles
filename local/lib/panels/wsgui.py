@@ -30,6 +30,16 @@ CSS = """
 """
 
 
+def app_names(classes):
+    """A group's window classes as the apps they are: "sami.files|org.kde.dolphin" is "Files, Dolphin"."""
+    known = {"agentmux": "agentmux", "code": "VS Code", "vscode": "VS Code", "google-chrome": "Chrome", "controlcenter": "Control Center"}
+    names = []
+    for cls in classes.split("|"):
+        last = cls.rsplit(".", 1)[-1]
+        names.append(known.get(last.lower(), last[:1].upper() + last[1:]))
+    return ", ".join(dict.fromkeys(names))
+
+
 class Workspaces(View):
     framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     title, subtitle = "Workspaces", "Super + X, then Super + Q…P switches windows"
@@ -171,7 +181,7 @@ class Workspaces(View):
             num = label(str(n % 10), "accent" if g else "dim", "ws-num")
             name = label(g["name"] if g else "—", "bold" if g else "dim")
             names.add_widget(name)
-            cls = label(", ".join(g["cls"].split("|")) if g else "unassigned", "amber" if g else "dim", ellipsize=True)
+            cls = label(app_names(g["cls"]) if g else "unassigned", "amber" if g else "dim", ellipsize=True)
             dots = (label("\u25cf" * min(count, 4), "green") if count else label("\u25cb", "dim"))
             line = box(False, 10, here, num, name, cls, dots)
             if count:
@@ -208,7 +218,7 @@ class Workspaces(View):
                 dot.set_size_request(12, -1)
                 number.set_size_request(10, -1)
             line = box(False, 10, dot, number, name,
-                       label(", ".join(g["cls"].split("|")) if g else "unassigned", "amber" if g else "dim",
+                       label(app_names(g["cls"]) if g else "unassigned", "amber" if g else "dim",
                              ellipsize=True),
                        label("\u25cf" * min(count, 4), "green") if count else label("\u25cb", "dim"))
             if count:

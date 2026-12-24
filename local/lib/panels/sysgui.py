@@ -727,7 +727,7 @@ class System(View):
             detail.set_text(text)
         biggest = max((m for _, (_, m) in apps[:1]), default=1)
         for (name_l, cpu_l, bar, size_l), (name, (c, m)) in zip(self.app_rows, apps):
-            name_l.set_text(name[:1].upper() + name[1:])
+            name_l.set_text(name if "·" in name else name[:1].upper() + name[1:])   # a thread keeps its name
             cpu_l.set_text(f"{c:.1f}%")
             for k in ("green", "yellow", "red"):
                 cpu_l.remove_css_class(k)
