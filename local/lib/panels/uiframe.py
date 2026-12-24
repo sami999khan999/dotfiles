@@ -241,7 +241,10 @@ class Frame(Gtk.Box):
     def __init__(self, side, stage, nav=None, width=SIDE):
         super().__init__(layout_manager=_FrameLayout())
         self.side, self.stage, self.wide = side, stage, width
-        for edge, px in (("start", 12), ("top", 6), ("bottom", 12)):
+        view = nav.get_ancestor(Gtk.ScrolledWindow) if nav else None
+        # a list with nothing over it starts below the stage's round corner: the first row's curve ran into it
+        first = bool(view) and view in (side, side.get_first_child())
+        for edge, px in (("start", 12), ("top", self.TOP + self.R + self.TAB_R if first else 6), ("bottom", 16)):
             getattr(side, f"set_margin_{edge}")(px)
         for edge, px in (("top", self.TOP), ("bottom", self.GAP), ("end", self.GAP)):
             getattr(stage, f"set_margin_{edge}")(px)
@@ -307,17 +310,20 @@ class Frame(Gtk.Box):
         self.at, tall = self.place()
         if self.at is not None:
             y, x, end = self.at, 12, left + 1   # a pixel into the stage: no seam
+            # the curves only as big as the straight edge between the row and the stage's round corners
+            over = max(0, min(r, y - self.TOP - self.R))
+            under = max(0, min(r, h - self.GAP - self.R - y - tall))
             tab = Gsk.PathBuilder()
-            tab.move_to(end, y - r)
-            tab.line_to(left, y - r)
-            tab.arc_to(left, y, left - r, y)              # the edge curves out into the row…
+            tab.move_to(end, y - over)
+            tab.line_to(left, y - over)
+            tab.arc_to(left, y, left - over, y)              # the edge curves out into the row…
             tab.line_to(x + r, y)
             tab.arc_to(x, y, x, y + r)
             tab.line_to(x, y + tall - r)
             tab.arc_to(x, y + tall, x + r, y + tall)
-            tab.line_to(left - r, y + tall)
-            tab.arc_to(left, y + tall, left, y + tall + r)   # …and back
-            tab.line_to(end, y + tall + r)
+            tab.line_to(left - under, y + tall)
+            tab.arc_to(left, y + tall, left, y + tall + under)   # …and back
+            tab.line_to(end, y + tall + under)
             tab.close()
             ok, seen = self.view.compute_bounds(self) if self.view else (False, None)
             if ok:
