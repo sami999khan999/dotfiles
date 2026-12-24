@@ -47,12 +47,14 @@ def outputs():
 
 class Mirror(View):
     icon = G_MIRROR
-    title, subtitle = "Mirror", "screens with the phone, both ways"
+    title, subtitle = "Mirror", "this screen on the phone, or the phone here"
     interval = 1.0
     css = """
     .mirror-page { padding: 12px 26px 20px 22px; }
-    .code-card { padding: 14px 0 6px 0; }
-    .code-text { margin-top: 2px; }
+    .code-card { padding: 14px 0; }
+    .setting-sub.green { color: #9ece6a; }
+    .setting-sub.amber { color: #e0af68; }
+    .below { margin-top: 10px; }
     .url { font-size: 9pt; }
     .pair-entry { min-width: 150px; }
     """
@@ -128,45 +130,49 @@ class Mirror(View):
         clear(self.share_box)
         self.share_switch = switch(bool(s), self.set_share)
         self.share_box.append(setting_row(
-            "Share this screen", "The phone watches it in its browser, with the sound, and drives it by touch "
-            "and its keyboard. Stops by itself after 10 minutes without a phone", self.share_switch))
+            "Share this screen", "See and control this PC from the phone's browser, sound too. "
+            "Stops after 10 minutes without a phone", self.share_switch))
+        if s:   # what to do next, right under the switch; the choices after it
+            self.share_box.append(self.usb_card(s) if s.get("usb") is not None else self.scan_card(s) if s.get("url") else
+                                  label("This PC isn't on a private network, so the phone can't reach it.", "red", wrap=True))
         self.share_box.append(setting_row(
-            "The phone shows", "A second screen is one of its own, at the phone's size, right of this one: "
-            "move windows and workspaces to it as to any screen. Gone when sharing stops; its windows come back",
-            dropdown([("mirror", "This screen"), ("extend", "A second screen")],
-                     "extend" if self.extend else "mirror", self.set_extend)))
+            "The phone shows", "More room beside this screen: move windows to it. They come back when it stops"
+            if self.extend else "The same as here",
+            uikit.segments([("mirror", "This screen"), ("extend", "A second screen")],
+                           "extend" if self.extend else "mirror", self.set_extend)))
         self.share_box.append(setting_row(
-            "Connect by", "USB: plugged in with USB debugging on, the page opens on the phone by itself; "
-            "no Wi-Fi needed, and less lag",
-            dropdown([("wifi", "Wi-Fi"), ("usb", "USB cable")], "usb" if self.usb else "wifi", self.set_usb)))
+            "Connect by", "Opens on the phone by itself, with less lag. Needs USB debugging on" if self.usb else
+            "Scan a code with the phone, on the same Wi-Fi",
+            uikit.segments([("wifi", "Wi-Fi"), ("usb", "USB cable")], "usb" if self.usb else "wifi", self.set_usb)))
         names = [n for n in outputs() if n != PHONE_SCREEN]
         if len(names) > 1 and not self.extend:
             current = (s or {}).get("output") or self.picked_output()
-            self.share_box.append(setting_row("Screen", "Which one the phone sees (its Screen button cycles them)",
+            self.share_box.append(setting_row("Screen", "Which one the phone shows",
                                               dropdown([(n, n) for n in names], current, self.set_output)))
-        if not s:
-            return
-        self.share_box.append(setting_row(
-            "Files", "Both ways through the page (its Files button): the phone's land in ~/Downloads; these show "
-            "on the phone to save", button("Send files…", self.send_files, "flat")))
-        if s.get("usb") is not None:
-            self.share_box.append(self.usb_card(s))
-            return
-        if not s.get("url"):
-            self.share_box.append(label("This PC has no address on a private network: the phone can't reach it.",
-                                        "red", wrap=True))
-            return
-        text = box(True, 6,
-                   label("Scan with the phone's camera", "bold"),
-                   label("Best in a private tab (Chrome: a new Incognito tab, then the camera in its address bar): "
-                         "then nothing of it stays on the phone. A normal tab keeps only the bare address.",
-                         "sub", wrap=True),
-                   label("The browser warns that the connection isn't private: the certificate is made for this "
-                         "share only. Advanced → Proceed.", "dim", wrap=True),
-                   self.share_status(s), classes=("code-text",))
+        if s:
+            self.share_box.append(setting_row(
+                "Files", "To the phone: its Files button has them. From it: they land in Downloads",
+                button("Send files…", self.send_files)))
+
+    def scan_card(self, s):
+        text = self.steps("Scan the code with the phone's camera.",
+                          "The browser warns about the connection (this PC made its own certificate): Advanced → Proceed.",
+                          "To leave nothing on the phone, scan it from a private tab.")
+        text.append(self.share_status(s))
         text.append(label(s["url"], "dim", "url", wrap=True))   # not selectable: a copy would stay in the clipboard history
-        text.set_hexpand(True)
-        self.share_box.append(box(False, 20, qr(s["url"]), text, classes=("code-card",)))
+        return box(False, 20, qr(s["url"]), text, classes=("code-card",))
+
+    @staticmethod
+    def steps(*lines):
+        """Numbered steps, one under the other."""
+        out = box(True, 8, classes=("code-text",))
+        for i, line in enumerate(lines, 1):
+            n = label(str(i), "accent", "bold")
+            n.set_valign(Gtk.Align.START)
+            out.append(box(False, 10, n, label(line, "sub", wrap=True)))
+        out.set_hexpand(True)
+        out.set_valign(Gtk.Align.CENTER)
+        return out
 
     def share_status(self, s):
         if s.get("viewer"):
@@ -175,48 +181,52 @@ class Mirror(View):
                          f"{who} is watching and controlling this screen", "amber", wrap=True)
         return label("Waiting for the phone…", "accent")
 
+    def debugging(self):
+        """How USB debugging is turned on: once per phone."""
+        return box(True, 10, label("The first time on a phone", "bold"),
+                   self.steps("Settings → About phone: tap Build number 7 times.",
+                              "Settings → System → Developer options: turn USB debugging on."), classes=("code-card",))
+
     def usb_card(self, s):
-        steps = label("Once on the phone: Settings → About phone → tap Build number 7 times; then Settings → "
-                      "System → Developer options → USB debugging on. Every session uses a new key, thrown away "
-                      "at the end; unplug the phone and plug it in again to open the page again.", "dim", wrap=True)
-        return box(True, 8, label("Over the USB cable", "bold"), label(s["usb"], "sub", wrap=True),
-                   self.share_status(s), steps, classes=("code-card",))
+        steps = self.steps("Plug the phone in and allow USB debugging. Leave “Always allow” off.",
+                           "The page opens on it by itself. To open it again, unplug it and plug it in.")
+        return box(True, 10, label(s["usb"], "bold", wrap=True), steps, self.share_status(s),
+                   label("No USB debugging on the phone yet? Settings → About phone: tap Build number 7 times, then turn it on in "
+                         "Settings → System → Developer options.", "dim", wrap=True), classes=("code-card",))
 
     def paint_phone(self):
         p = self.phone
         clear(self.phone_box)
         if p:
             cls = "green" if p.get("live") else "red" if p["step"].startswith("Stopped") else "amber"
-            what = ("Shown in the Phone window: the mouse and keyboard drive it" if p.get("live") else p["step"])
-            self.phone_box.append(setting_row("Over " + ("USB" if p["how"] == "usb" else "Wi-Fi"), "",
-                                              button("Stop", self.stop_phone, "flat", "danger")))
-            self.phone_box.append(label(what, cls, wrap=True))
+            what = ("In the Phone window: the mouse and keyboard control it" if p.get("live") else p["step"])
+            row = setting_row("Over " + ("USB" if p["how"] == "usb" else "Wi-Fi"), what,
+                              button("Stop", self.stop_phone, "danger", tooltip="x"))
+            row.get_first_child().get_last_child().add_css_class(cls)
+            self.phone_box.append(row)
             if p.get("qr") and not p.get("live") and not p["step"].startswith("Stopped"):
                 self.phone_box.append(self.pair_card(*p["qr"]))
             return
-        self.phone_box.append(label("Once on the phone: Settings → About phone → tap Build number 7 times; then "
-                                    "Settings → System → Developer options → USB debugging on.", "dim", wrap=True))
         self.phone_box.append(setting_row(
-            "Over Wi-Fi", "Developer options → Wireless debugging → Pair device with QR code. "
-            "Wireless debugging is switched off again at the end", button("Show code", self.wifi, "primary")))
+            "Over Wi-Fi", "Scan a code from the phone's Wireless debugging, on the same Wi-Fi",
+            button("Show code", self.wifi, "primary", tooltip="w")))
         self.phone_box.append(setting_row(
-            "Over USB", "Plug it in and allow USB debugging; leave “Always allow” off, so the phone keeps nothing",
-            button("Connect", self.usb, "flat")))
-        self.phone_box.append(label("Every session pairs a new key that's thrown away at the end. Android lists "
-                                    "a Wi-Fi pairing under Paired devices until you forget it (it can't be used "
-                                    "again).", "dim", wrap=True))
+            "Over USB", "Plug it in and allow USB debugging. Leave “Always allow” off, so the phone keeps nothing",
+            button("Connect", self.connect_usb, tooltip="u")))
+        self.phone_box.append(self.debugging())
+        self.phone_box.append(label("Every session uses a new key, thrown away at the end. Android still lists a Wi-Fi pairing "
+                                    "under Paired devices until you forget it.", "setting-sub", "below", wrap=True))
 
     def pair_card(self, name, password):
         self.addr = Gtk.Entry(placeholder_text="IP address : port", css_classes=["pair-entry"])
-        self.code = Gtk.Entry(placeholder_text="Wi-Fi pairing code", css_classes=["pair-entry"])
+        self.code = Gtk.Entry(placeholder_text="Pairing code", css_classes=["pair-entry"])
         self.code.connect("activate", lambda *_: self.pair_code())
-        text = box(True, 8,
-                   label("Scan with the phone", "bold"),
-                   label("Wireless debugging → Pair device with QR code. Same Wi-Fi as this PC.", "sub", wrap=True),
-                   label("Or Pair device with pairing code, and type what it shows:", "dim", wrap=True),
-                   box(False, 8, self.addr, self.code, button("Pair", self.pair_code, "flat")),
-                   classes=("code-text",))
-        text.set_hexpand(True)
+        text = self.steps("On the phone: Settings → System → Developer options → Wireless debugging.",
+                          "Tap Pair device with QR code, and scan this one.")
+        other = label("Can't scan? Tap Pair device with pairing code, and type what it shows:", "dim", wrap=True)
+        other.set_margin_top(6)
+        text.append(other)
+        text.append(box(False, 8, self.addr, self.code, button("Pair", self.pair_code)))
         return box(False, 20, qr(f"WIFI:T:ADB;S:{name};P:{password};;"), text, classes=("code-card",))
 
     # ---- doing it ----
@@ -294,7 +304,7 @@ class Mirror(View):
             return self.say("Type the address with its port (192.168.1.20:37000) and the 6-digit code", "bad")
         self.mirror("start", "phone", "code", addr, code)
 
-    def usb(self):
+    def connect_usb(self):   # not "usb": self.usb is the other tab's choice
         self.mirror("start", "phone", "usb")
 
     def stop_phone(self):
@@ -315,7 +325,7 @@ class Mirror(View):
         elif k == "w" and self.tab == "phone" and not self.phone:
             self.wifi()
         elif k == "u" and self.tab == "phone" and not self.phone:
-            self.usb()
+            self.connect_usb()
         elif k == "x" and self.tab == "phone" and self.phone:
             self.stop_phone()
         else:
@@ -328,7 +338,7 @@ def make():
 
 
 def main():
-    run(make(), "panels.mirror", (760, 640))
+    run(make(), "panels.mirror", (760, 690))
 
 
 if __name__ == "__main__":
