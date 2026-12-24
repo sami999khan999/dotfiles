@@ -233,14 +233,27 @@ def update_tool(w, item):
     body = w.item_body
     while body.get_first_child():
         body.remove(body.get_first_child())
-    if item["name"] in ("Edit", "MultiEdit", "Write", "Patch"):
+    edit = item["name"] in ("Edit", "MultiEdit", "Write", "Patch")
+    if edit:
         body.append(diff_widget(edit_diff(item), 16))
     else:
-        given = item.get("input") or {}
-        text = given["command"] if isinstance(given.get("command"), str) else json.dumps(given, indent=2, ensure_ascii=False)
-        body.append(code_block(clip(text, 12)))
-    if item.get("result"):
+        text = given_text(item)
+        if text:
+            body.append(code_block(clip(text, 12)))
+    if item.get("result") and (item.get("error") or not edit):   # an edit's "done" says nothing its diff doesn't
         body.append(code_block(clip(item["result"]), "md-code" + (" chat-error" if item.get("error") else "")))
+
+
+def given_text(item):
+    """What a tool was given, as you'd read it: a command whole (unless the head already shows all of it),
+    plain fields as "name: value" lines, anything nested as JSON."""
+    given = item.get("input") or {}
+    if isinstance(given.get("command"), str):
+        cmd = given["command"]
+        return "" if "\n" not in cmd and len(cmd) <= 90 else cmd
+    if all(isinstance(v, (str, int, float, bool)) and "\n" not in str(v) for v in given.values()):
+        return "\n".join(f"{k}: {v}" for k, v in given.items())
+    return json.dumps(given, indent=2, ensure_ascii=False)
 
 
 def fold(head, children, cls, opened=False):
