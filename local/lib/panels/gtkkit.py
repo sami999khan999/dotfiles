@@ -504,8 +504,10 @@ def switch(active, on_change):
 
 
 def dropdown(options, current, on_change, search=False):
-    """options: [(value, text)]. on_change(value) when the user picks one."""
+    """options: [(value, text)]. on_change(value) when the user picks one. "name\tcount": the count at the row's end."""
     values = [v for v, _ in options]
+    if themelib.style() == themelib.TERMINAL:
+        options = [(v, t.replace("\t", "  ")) for v, t in options]
     dd = Gtk.DropDown.new_from_strings([t for _, t in options])
     if current in values:
         dd.set_selected(values.index(current))
@@ -533,7 +535,7 @@ def _dress_dropdown(dd):
         item.set_child(label("", ellipsize=True))
 
     def name(_f, item):
-        item.get_child().set_text(item.get_item().get_string())
+        item.get_child().set_text(item.get_item().get_string().replace("\t", "  "))
     face = Gtk.SignalListItemFactory()
     face.connect("setup", cut)
     face.connect("bind", name)
@@ -545,11 +547,15 @@ def _dress_dropdown(dd):
     def row(_f, item):
         text = label("", ellipsize=True)
         text.set_max_width_chars(36)
-        item.set_child(box(False, 12, text, icon("\uf00c", "tick", size=14)))
+        text.set_hexpand(True)
+        item.set_child(box(False, 12, text, label("", "count"), icon("\uf00c", "tick", size=14)))
 
     def fill(_f, item):
         text = item.get_child().get_first_child()
-        text.set_text(item.get_item().get_string())
+        name, _, count = item.get_item().get_string().partition("\t")
+        text.set_text(name)
+        text.get_next_sibling().set_text(count)
+        text.get_next_sibling().set_visible(bool(count))
         tick(item)
         item.watch = dd.connect("notify::selected-item", lambda *_: tick(item))
 
@@ -564,6 +570,12 @@ def _dress_dropdown(dd):
         pop = pop.get_prev_sibling()
     if pop:
         arriving(pop)
+        inner = [pop]   # as wide as its longest name, not as its button
+        while inner:
+            w = inner.pop()
+            if isinstance(w, Gtk.ScrolledWindow):
+                w.set_propagate_natural_width(True)
+            inner += list(w)
 
 
 def arriving(pop):

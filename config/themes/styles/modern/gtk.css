@@ -200,8 +200,8 @@ spinbutton button:active, .tab:active, .segments button:active { box-shadow: non
 .chips { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r); padding: 2px; }
 .chips button.chip { background: transparent; border: none; box-shadow: none; border-radius: var(--r-small); min-height: 26px; padding: 0 11px;
                      color: var(--quiet); }
-.chips button.chip:hover { color: var(--text); background: var(--hover); }
-.chips button.chip.on { background: var(--selected); color: var(--text); }
+.chips button.chip:hover { color: var(--text); background: transparent; }   /* filled is the chosen one, only */
+.chips button.chip.on, .chips button.chip.on:hover { background: alpha(var(--accent), .18); color: var(--accent-text); }
 window.motion .chips button.chip:active { transform: none; }
 
 /* the grip between two parts of a window: a hairline, lit while it's dragged */
@@ -212,7 +212,8 @@ menubutton arrow { -gtk-icon-source: none; min-width: 0; min-height: 0; margin: 
 .tabs { border-bottom: 1px solid var(--hairline); padding: 0 14px; }
 .tab { background: transparent; box-shadow: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--quiet);
        padding: 6px 10px; }
-.tab:hover { background: transparent; color: var(--text-2); }
+.tab:hover { background: transparent; color: var(--text-2); box-shadow: none; }
+.tab:focus-visible { outline: none; background: var(--hover); color: var(--text); }   /* a ring ran into the line under the tabs */
 .tab.on { color: var(--text); border-bottom-color: var(--accent); }
 
 switch { background: var(--selected); border: none; border-radius: 99px; min-width: 32px; min-height: 18px; padding: 0; box-shadow: none; }
@@ -242,16 +243,16 @@ dropdown popover > contents { padding: 0; min-width: 180px; margin: 5px 0; }
 dropdown popover .dropdown-searchbar { padding: 0; border: none; border-bottom: 1px solid var(--hairline); }
 dropdown popover .dropdown-searchbar entry, dropdown popover .dropdown-searchbar entry:focus-within {
   background: transparent; border: none; outline: none; border-radius: 0; min-height: 38px; padding: 0 12px; margin: 0; }
-dropdown popover listview { background: transparent; color: var(--text); padding: 4px; }
+dropdown popover listview { background: transparent; color: var(--text); padding: 6px 6px 4px 6px; }   /* + the last row's 2: the same on every side */
 dropdown popover listview > row { background: transparent; color: var(--text); padding: 0 8px; min-height: 30px;
-                                  border-radius: var(--r-small); margin-bottom: 1px; }
-dropdown popover listview > row { margin-bottom: 2px; }
+                                  border-radius: var(--r-small); margin: 0 0 2px 0; }
 dropdown popover listview > row:hover { background: var(--hover); }
 dropdown popover listview > row:selected { background: var(--selected); }
 dropdown popover listview > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* the list scrolls by itself (no FadeViewport): GTK's own edge marks, as a fade into the list's solid background */
 dropdown popover undershoot.top { background: linear-gradient(to bottom, var(--card), transparent 24px); }
 dropdown popover undershoot.bottom { background: linear-gradient(to top, var(--card), transparent 24px); }
+dropdown popover listview > row .count { color: var(--quiet); font-feature-settings: "tnum"; }
 dropdown popover listview > row .tick { color: var(--accent-text); }
 spinbutton > text { padding: 0 10px; min-width: 40px; font-feature-settings: "tnum"; }
 spinbutton button { background: transparent; border: none; border-left: 1px solid var(--hairline); border-radius: 0; padding: 0 8px; }
