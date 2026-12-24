@@ -1,0 +1,85 @@
+"""client.py — talking to agentmuxd (daemon.py) over its socket: the app's connection, and the hook side of
+an agent's question (`agentmux ask`).
+
+The hook is Claude Code's own (PermissionRequest; PreToolUse for AskUserQuestion), so answering there is
+the way Claude Code offers. When nothing can answer (no agentmuxd, no window open, the window says "in the
+terminal") the hook prints nothing and the agent shows its own dialog, as it would without agentmux."""
+import json, os, socket, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib
+
+SOCK = f"{lib.RUN}/app.sock"
+ASK_WAIT = 580   # a little under the hook's own 600 s, so the agent's dialog still comes when nobody answers
+
+
+def connect(timeout=2):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    s.connect(SOCK)
+    return s
+
+
+def ask(payload, wait=ASK_WAIT):
+    """The window's answer to an agent's question, or None (nobody to answer: the agent's own dialog)."""
+    try:
+        s = connect()
+        s.sendall((json.dumps({"op": "ask", **payload}) + "\n").encode())
+        s.settimeout(wait)
+        buf = b""
+        while b"\n" not in buf:
+            chunk = s.recv(65536)
+            if not chunk:
+                return None
+            buf += chunk
+        s.close()
+        return json.loads(buf.split(b"\n", 1)[0]).get("answer")
+    except (OSError, ValueError):
+        return None
+
+
+def hook_reply(event, thread):
+    """What the hook prints for Claude Code's event (stdin's JSON), or "" to leave it to its own dialog."""
+    name, tool = event.get("hook_event_name"), event.get("tool_name", "")
+    if name == "PermissionRequest":
+        answer = ask({"thread": thread, "kind": "permission", "tool": tool, "input": event.get("tool_input") or {}})
+        if not isinstance(answer, dict):
+            return ""
+        decision = {"behavior": "allow"} if answer.get("allow") else \
+            {"behavior": "deny", "message": answer.get("message") or "Denied in agentmux"}
+        return json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}})
+    if name == "PreToolUse" and tool == "AskUserQuestion":
+        given = event.get("tool_input") or {}
+        answer = ask({"thread": thread, "kind": "question", "tool": tool, "input": given})
+        if not isinstance(answer, dict) or not answer.get("answers"):
+            return ""
+        return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                                  "updatedInput": {**given, "answers": answer["answers"]}}})
+    return ""
+
+
+class Conn:
+    """The app's connection: send(obj), and lines() read by the caller's loop (a GLib watch in the window)."""
+
+    def __init__(self):
+        self.sock = connect()
+        self.sock.settimeout(None)
+        self.buf = b""
+
+    def send(self, obj):
+        self.sock.sendall((json.dumps(obj) + "\n").encode())
+
+    def lines(self):
+        """The whole lines that have come in (call when the socket is readable); None once it's closed."""
+        chunk = self.sock.recv(1 << 20)
+        if not chunk:
+            return None
+        self.buf += chunk
+        *done, self.buf = self.buf.split(b"\n")
+        out = []
+        for raw in done:
+            try:
+                out.append(json.loads(raw))
+            except ValueError:
+                pass
+        return out

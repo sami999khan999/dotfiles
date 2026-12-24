@@ -1852,6 +1852,45 @@ def close_done(args):
     msg(f"Closed {len(names)} thread{'s' * (len(names) != 1)}: in the archive on the home screen")
 
 
+def ask_hook():
+    """Claude Code's PermissionRequest / PreToolUse (AskUserQuestion) hook: the agentmux app answers if a
+    window is open (client.py); otherwise nothing is printed and Claude Code shows its own dialog."""
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return
+    thread = thread_of_hook()
+    if thread:
+        out = __import__("client").hook_reply(event, thread)
+        if out:
+            print(out)
+
+
+def chat_cmd(args):
+    """agentmux chat <thread> [--follow]: the thread's conversation as agentmuxd sends it (a check by hand)."""
+    import client, select
+    c = client.Conn()
+    c.send({"op": "watch", "thread": args[0]})
+    def show(item):
+        text = item.get("text") or item.get("name", "") + " " + json.dumps(item.get("input", {}))[:80]
+        print(f"{item['kind']:>9}  {' '.join(text.split())[:110]}")
+    while True:
+        select.select([c.sock], [], [])
+        lines = c.lines()
+        if lines is None:
+            return
+        for m in lines:
+            if m.get("ev") == "reset":
+                for item in m["items"][-15:]:
+                    show(item)
+                print(f"  context {m['context']:,} · {m['model']}")
+                if "--follow" not in args:
+                    return
+            elif m.get("ev") == "items":
+                for op, item in m["ops"]:
+                    show(item) if op == "add" else print(f"{'result':>9}  {item['name']}")
+
+
 def mark(args):
     """agentmux mark pin|settle|shelve|snooze|wake [thread] (the shown one): pin / settle / shelve flip; snooze
     steps through 30 min, 2 h, tomorrow 9:00, awake."""
@@ -2496,6 +2535,9 @@ def main(argv):
         "rename": lambda: rename(args),
         "note": lambda: note(args),
         "details": lambda: details(args),
+        "ask": ask_hook,
+        "daemon": lambda: __import__("daemon").main(),
+        "chat": lambda: chat_cmd(args),
         "hint": lambda: __import__("hint").main(argv),
         "tell": lambda: tell_cmd(args),
         "result": lambda: result_cmd(args),
