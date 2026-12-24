@@ -1461,6 +1461,22 @@ are open, on which workspace, with what in them — and opened again in one go.
   is moved.
 - `python3 ~/.local/lib/panels/sessionlib.py show` prints the last session and the tabs Chrome last reported.
 
+#### Recently closed windows
+
+`Super + Z` opens the last window you closed again, on the workspace it was on, and takes you to it; again, the one
+before that. Windows closed within 2 s of each other come back together. The last 20 are also in Setups under
+*Recently closed*: *Reopen* one, *Reopen all* of a group, *Clear* the list.
+
+- **What comes back** is what a setup keeps: Chrome's tabs (pinned ones too, not their groups or their back / forward
+  history), VS Code's folder, a new shell in the terminal's folder (not what was running in it), agentmux's project,
+  any other app started again. A VS Code folder that's open already is gone to instead.
+- **Not kept:** incognito windows, popups and panels, the kitty beside a VS Code window, a Chrome window with only a
+  new tab, and a splash (an app's window that closes as the same app opens its real one).
+- **How:** `closed-windows.service` (`closedlib.py watch`) follows Hyprland's events and knows each open window before
+  it closes; Chrome's tabs are read from its session file, once at the close and again 3 s later, when Chrome has
+  written it. The list is `$XDG_RUNTIME_DIR/setups/closed.json`: this login's only, never on disk, never synced.
+- `python3 ~/.local/lib/panels/closedlib.py show` prints the list; `systemctl --user status closed-windows` the service.
+
 ### System agent
 
 `Super + Ctrl + S` or the sparkles in the bar: a chat with a free AI model (through opencode, picked in the

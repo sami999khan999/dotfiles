@@ -1,0 +1,15 @@
+# Recently closed windows: remembers each window as it closes, so Super + Z can open it again
+# (local/lib/panels/closedlib.py). Linked into ~/.config/systemd/user by setup/install.sh, started by
+# modules/autostart.lua.
+[Unit]
+Description=Recently closed windows (closedlib.py)
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/lib/panels/closedlib.py watch
+Slice=session.slice
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5sec

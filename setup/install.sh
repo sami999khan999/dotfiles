@@ -97,6 +97,9 @@ link "$REPO/config/waybar/waybar.service.conf" "$HOME/.config/systemd/user/wayba
 head_ "the password prompt (polkit agent, a user service)"
 link "$REPO/setup/systemd/polkit-agent.service" "$HOME/.config/systemd/user/polkit-agent.service"
 
+head_ "recently closed windows, for Super + Z (a user service)"
+link "$REPO/setup/systemd/closed-windows.service" "$HOME/.config/systemd/user/closed-windows.service"
+
 head_ "tmux panes (dev servers, agents) swapped out last (systemd drop-ins)"
 link "$REPO/setup/systemd/tmux-pane-memory.conf" "$HOME/.config/systemd/user/tmux-spawn-.scope.d/memory.conf"
 for slice in app app-graphical; do

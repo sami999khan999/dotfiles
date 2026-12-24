@@ -4,7 +4,8 @@
 # folder, agentmux's project — and opened again in one go. `setupsgui.py --login` is the same panel after a
 # login (sessionlib.py ask): the last session selected, Enter opens it again, Esc leaves everything closed.
 #
-#   left   Last session (what the last Log out / Restart / Shutdown left; this PC's), then your setups
+#   left   Recently closed (closedlib.py: the windows closed since the login, Super + Z reopens the latest),
+#          Last session (what the last Log out / Restart / Shutdown left; this PC's), then your setups
 #   right  the selected one's workspaces, folded: a click shows its windows (× takes one out, + Add a window
 #          puts an open window or an app in that workspace)
 #
@@ -22,12 +23,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, label, rule_heading, run, scrolled
 import uiframe
 from gtkkit import themelib
+import closedlib
 import sessionlib
 from sessionendgui import STATES
 
 MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
 ICON = "\U000f0814"   # nf-md-briefcase_outline, as in waybar
 LAST = "last"         # the Last session's id in the list
+CLOSED = "closed"     # Recently closed's
 ACTIONS = {"poweroff": "Shutdown", "reboot": "Restart", "logout": "Log out"}
 CSS = """
 .end-row { padding: 5px 2px; border-bottom: 1px solid alpha(#c0caf5, .04); }
@@ -66,8 +69,9 @@ class Setups(View):
         self.login = login
         self.setups = sessionlib.load_setups()
         self.session, asking = sessionlib.last_session()
+        self.closed = [] if login else closedlib.groups()   # newest first
         self.selected = LAST if self.session and (login or not self.setups) else \
-            (self.setups[0]["id"] if self.setups else None)
+            (self.setups[0]["id"] if self.setups else CLOSED if self.closed else None)
         self.opening = None     # the restore under way (sessionlib's job) while the panel follows it
         self.monitor = None     # watching sessionlib.RESTORE for its progress
         self.picking = False
@@ -124,7 +128,7 @@ class Setups(View):
                 fresh = sessionlib.load_setups()   # read again: a change made here since is in it too
                 if fresh != self.setups:
                     self.setups = fresh
-                    if self.selected not in (LAST, None) and not self.setup(self.selected):
+                    if self.selected not in (LAST, CLOSED, None) and not self.setup(self.selected):
                         self.selected = self.setups[0]["id"] if self.setups else (LAST if self.session else None)
                     self.paint()
                 return False
@@ -170,6 +174,9 @@ class Setups(View):
         self.painting = True
         clear(self.list)
         entries = []
+        if self.closed:
+            n = sum(len(g) for g in self.closed)
+            entries.append((CLOSED, "Recently closed", f"{n} window{'s' * (n != 1)} · Super + Z"))
         if self.session:
             when = time.strftime("%a %H:%M", time.localtime(self.session.get("at", 0)))
             entries.append((LAST, "Last session", f"{ACTIONS.get(self.session.get('action'), 'ended')} · {when}"))
@@ -177,7 +184,7 @@ class Setups(View):
             n = len(s["items"])
             entries.append((s["id"], s["name"], f"{n} window{'s' * (n != 1)}"))
         for sid, name, sub in entries:
-            row = Gtk.ListBoxRow(child=box(True, 1, label(name, "dim" if sid == LAST and not MODERN else "sub", ellipsize=True),
+            row = Gtk.ListBoxRow(child=box(True, 1, label(name, "dim" if sid in (LAST, CLOSED) and not MODERN else "sub", ellipsize=True),
                                            label(sub, "dim", ellipsize=True)))
             row.sid = sid
             self.list.append(row)
@@ -198,6 +205,8 @@ class Setups(View):
         self.head_buttons = {}
         if self.picking:
             return self.paint_picker()
+        if self.selected == CLOSED and not self.opening:
+            return self.paint_closed()
         if self.selected is None:
             self.detail.append(label("No setups yet. Record current (r) saves the desktop as it is now; New (n) "
                                      "starts an empty one to add windows to.", "dim", wrap=True))
@@ -239,6 +248,43 @@ class Setups(View):
         if self.opening:
             for i, (state, text) in self.opening["states"].items():
                 self.set_state(int(i), state, text)
+
+    # ---- Recently closed ---------------------------------------------------------------------------------
+    def paint_closed(self):
+        """What closed since the login, newest first; windows closed together are one entry, reopened together."""
+        head = box(False, 8, label("Recently closed", "display" if MODERN else "bold", ellipsize=True),
+                   classes=("setup-head",))
+        head.get_last_child().set_hexpand(True)
+        head.append(button("Clear", self.forget_closed, "flat", tooltip="Forget these windows"))
+        head.append(button("Reopen last", lambda: self.reopen(self.closed[0]), "primary", tooltip="Enter, or Super + Z anywhere"))
+        self.detail.append(head)
+        for group in self.closed:
+            when = time.strftime("%H:%M", time.localtime(group[0]["at"]))
+            if len(group) > 1:
+                line = box(False, 10, label(f"{len(group)} windows closed together · {when}", "accent"), classes=("pick-row",))
+                line.get_last_child().set_hexpand(True)
+                line.append(button("Reopen all", lambda g=group: self.reopen(g), "flat"))
+                self.detail.append(line)
+            for entry in group:
+                item = entry["item"]
+                detail = label(item.get("detail", ""), "dim", ellipsize=True)
+                detail.set_hexpand(True)
+                self.detail.append(box(False, 10, label(item_glyph(item), "end-glyph", "dim"), label(item["name"], "sub"),
+                                       detail, label(f"{ws_label(item['workspace'], self.groups)} · {when}", "dim"),
+                                       button("Reopen", lambda e=entry: self.reopen([e]), "flat"), classes=("end-row",)))
+
+    def reopen(self, entries):
+        """In a unit of its own, as a restore: it goes on once the panel is closed."""
+        if closedlib.start_reopen([e["id"] for e in entries]):
+            self.close()
+        else:
+            self.say("couldn't reopen it (systemd-run failed)", "bad", 8)
+
+    def forget_closed(self):
+        closedlib.clear()
+        self.closed = []
+        self.selected = self.setups[0]["id"] if self.setups else (LAST if self.session else None)
+        self.paint()
 
     def workspaces(self, items, saved):
         """The workspaces to list: a setup's all ten (so an empty one can be filled) and any other it uses;
@@ -358,6 +404,8 @@ class Setups(View):
 
     # ---- actions -----------------------------------------------------------------------------------------
     def open_selected(self):
+        if self.selected == CLOSED and self.closed and not self.opening:
+            return self.reopen(self.closed[0])
         name, items, _saved = self.current()
         if self.opening or self.picking or self.renaming or not items or sessionlib.restoring():
             return

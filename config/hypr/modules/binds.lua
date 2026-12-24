@@ -77,6 +77,7 @@ bind("XF86PowerOff",                 scripts .. "power-menu.sh", { locked = true
 
 bind("SUPER + W",                    hl.dsp.window.close())
 bind("SUPER + Q",                    hl.dsp.window.close())
+bind("SUPER + Z",                    panels .. "closedlib.py reopen") -- reopen the last closed window (again = the one before)
 bind("SUPER + J",                    hl.dsp.layout("togglesplit"))
 bind("SUPER + P",                    hl.dsp.window.pseudo())
 bind("SUPER + T",                    function() toggleDesktopFloat() end) -- float like a desktop window: drag, resize at the edges (again = back in the tiles)

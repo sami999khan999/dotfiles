@@ -115,7 +115,8 @@ def resolve_folder(name):
 def shell_cwd(pid):
     """The folder of the shell a terminal (its process) runs."""
     try:
-        kids = open(f"/proc/{pid}/task/{pid}/children").read().split()
+        kids = [k for k in open(f"/proc/{pid}/task/{pid}/children").read().split()
+                if open(f"/proc/{k}/comm").read().strip() != "kitten"]   # kitty's own helpers, often its first child
         return os.readlink(f"/proc/{kids[0]}/cwd") if kids else os.readlink(f"/proc/{pid}/cwd")
     except OSError:
         return None
@@ -175,13 +176,15 @@ def chrome_windows():
     return chrome_session(session) if session else None
 
 
-def chrome_session(path):
+def chrome_session(path, closed=False):
     """Chrome's session file (SNSS: a log of commands Chrome appends as you browse) replayed into its open
     windows and their tabs, in the extension's shape. Incognito windows are never in it. The commands used
     (Chrome's session_service_commands.cc): 0 tab → window, 2 tab's place in its window, 6 a tab's
     navigation entry (a pickle: tab, index, url, title), 7 a tab's current entry, 8 a window's selected tab,
     9 window type (0 = normal), 12 pinned, 16 tab closed, 17 window closed, 25 a tab's group (tab, its token,
-    in one or not), 27 a group's look (a pickle: token, title, colour, collapsed)."""
+    in one or not), 27 a group's look (a pickle: token, title, colour, collapsed).
+    closed: the windows closed since the file was started instead, each with the tabs it still had and "closed",
+    when (for closedlib.py): 16 and 17 carry the time, and a window's own tabs all close at the same instant."""
     try:
         data = open(path, "rb").read()
     except OSError:
@@ -190,7 +193,7 @@ def chrome_session(path):
         return None
     window_of, place, entries, current, pinned, selected, kind = {}, {}, {}, {}, {}, {}, {}
     group_of, looks = {}, {}   # tab -> its group's token; token -> {title, color, collapsed}
-    closed_tabs, closed_windows = set(), set()
+    closed_tabs, closed_windows = {}, {}   # id -> when (Unix time)
     pos = 8   # "SNSS", version
     while pos + 2 <= len(data):
         size = struct.unpack_from("<H", data, pos)[0]
@@ -214,9 +217,9 @@ def chrome_session(path):
             elif cmd == 12 and len(body) >= 5:
                 pinned[struct.unpack_from("<i", body)[0]] = bool(body[4])
             elif cmd == 16 and len(body) >= 4:
-                closed_tabs.add(struct.unpack_from("<i", body)[0])
+                closed_tabs[struct.unpack_from("<i", body)[0]] = chrome_time(body)
             elif cmd == 17 and len(body) >= 4:
-                closed_windows.add(struct.unpack_from("<i", body)[0])
+                closed_windows[struct.unpack_from("<i", body)[0]] = chrome_time(body)
             elif cmd == 25 and len(body) >= 28:
                 tab, token, has = struct.unpack_from("<i", body)[0], body[8:24], struct.unpack_from("<i", body, 24)[0]
                 group_of[tab] = token if has else None
@@ -229,10 +232,15 @@ def chrome_session(path):
                                 "collapsed": bool(collapsed)}
         except struct.error:   # a command cut short (Chrome writing as we read): skip it
             continue
+    last_tab = {}   # window -> when its last tab closed
+    for tab, when in closed_tabs.items():
+        last_tab[window_of.get(tab)] = max(when, last_tab.get(window_of.get(tab), 0))
     windows = {}
     for tab, win in window_of.items():
-        if tab in closed_tabs or win in closed_windows or kind.get(win, 0) != 0 or not entries.get(tab):
+        if kind.get(win, 0) != 0 or not entries.get(tab) or (win in closed_windows) != closed:
             continue
+        if tab in closed_tabs and not (closed and last_tab[win] - closed_tabs[tab] < 0.1):
+            continue   # closed by itself, before its window
         nav = entries[tab]
         url, title = nav.get(current.get(tab), nav[max(nav)])
         windows.setdefault(win, []).append((place.get(tab, 0), {"url": url, "title": title,
@@ -251,7 +259,14 @@ def chrome_session(path):
             t["group"] = tokens.index(token) if token else -1
         out.append({"title": tabs[min(active, len(tabs) - 1)]["title"], "tabs": tabs,
                     "groups": [looks.get(t, {"title": "", "color": "grey", "collapsed": False}) for t in tokens]})
+        if closed:
+            out[-1]["closed"] = closed_windows[win]
     return out
+
+
+def chrome_time(body):
+    """When a tab or window closed: microseconds since 1601 after its id, as Unix time (0: not there)."""
+    return struct.unpack_from("<q", body, 8)[0] / 1e6 - 11644473600 if len(body) >= 16 else 0
 
 
 def words(text):
@@ -502,6 +517,7 @@ def open_gently(item, stop, held=None, opened=None, timeout=30, calm=0.5, settle
     """Open one item and wait until its window is up, then until the CPU is under `calm` (at most `settle`
     s): the next one starts on a quiet system, not on top of this one's start-up. Its window goes to the
     workspace it was on, the screen stays where it is. Returns the seconds its window took, or None (no window).
+    settle=0: back as soon as the window is up (Super + Z, closedlib.py).
     held: a dict the caller releases (release_quiet) once everything is open: the window an app shows first may
     be a splash (Discord's updater), and the app's own one, seconds later, switched the screen to its workspace
     once the group rules were back."""
@@ -538,6 +554,8 @@ def open_gently(item, stop, held=None, opened=None, timeout=30, calm=0.5, settle
     if home and now != home and now in (new["workspace"]["name"], item["workspace"]):
         wsgroups.dispatch(f'hl.dsp.focus({{ workspace = "{home}" }})')
     after_open(item)
+    if not settle:
+        return took
     time.sleep(1.5)   # the app's own start-up continues after its first window
     end = time.monotonic() + settle
     while time.monotonic() < end and not stop() and cpu_busy() > calm:
