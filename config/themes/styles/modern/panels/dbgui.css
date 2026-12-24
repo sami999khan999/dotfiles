@@ -45,3 +45,16 @@ entry.page-entry { min-height: 26px; }
 .db-tile-pic { background: var(--field); border: 1px solid var(--hairline); border-radius: var(--r-small); min-width: 28px; min-height: 28px; }
 .db-tile-pic .db-glyph { margin: 0 7px; }
 .db-tile-note { font-size: 11.5px; }
+/* a stack's letters in the list, as Docker's; each kind's icon its own colour on the home page; stopped ones quieter */
+.mark.db-mark { min-width: 20px; min-height: 20px; border-radius: 6px; font-size: 8.5px; }
+.mark.db-mark.faded { opacity: .5; }
+.ws-pic.kind-postgres { color: var(--accent-text); background: alpha(var(--accent), .14); }
+.ws-pic.kind-redis { color: var(--danger); background: alpha(var(--danger), .12); }
+.ws-pic.kind-mongo { color: var(--success); background: alpha(var(--success), .12); }
+.ws-pic.kind-s3 { color: var(--warning); background: alpha(var(--warning), .12); }
+.ws-pic.kind-sqlite { color: var(--info); background: alpha(var(--info), .12); }
+.db-card.off { opacity: .6; }
+.db-card.off:hover { opacity: 1; }
+.ws-pic.kind-postgres > .icon { color: var(--accent-text); } .ws-pic.kind-redis > .icon { color: var(--danger); }
+.ws-pic.kind-mongo > .icon { color: var(--success); } .ws-pic.kind-s3 > .icon { color: var(--warning); }
+.ws-pic.kind-sqlite > .icon { color: var(--info); }

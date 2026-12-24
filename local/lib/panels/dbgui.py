@@ -41,7 +41,7 @@ import dbagent
 import dbliam
 import dblib as db
 from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, icon, label, recolor, run, scrolled, styled, themelib
-from uiframe import split, tile
+from uiframe import mark, split, stats, tile
 from gi.repository import GObject
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -521,7 +521,9 @@ class Databases(View):
         fold = button(FOLD_GLYPHS[project not in self.folded], lambda: self.fold(row.group), "db-fold",
                       tooltip="collapse / expand (Enter)")
         fold.set_focusable(False)
-        row.set_child(box(False, 6, fold, label(DOCKER_GLYPH if docker and project else GROUP_GLYPH, "db-glyph"),
+        lead = (mark(project, "db-mark", *(() if up else ("faded",))) if MODERN and docker and project else
+                label(DOCKER_GLYPH if docker and project else GROUP_GLYPH, "db-glyph"))   # Modern: a stack's letters, as Docker's
+        row.set_child(box(False, 6, fold, lead,
                           label(project or "Other", "db-group", ellipsize=True),
                           label(note, "dim", xalign=1.0, ellipsize=True)))
         row.get_child().get_last_child().set_hexpand(True)
@@ -556,7 +558,8 @@ class Databases(View):
                 port = conn.get("port") or conn.get("endpoint", "").rsplit(":", 1)[-1]
                 up = conn["docker"] in self.docker_up
                 mark = "" if MODERN else f"{DOCKER_GLYPH} "
-                note = label(f"{mark}:{port}" if up else f"{mark}stopped", "dim", "db-port", xalign=1.0)
+                # Modern: a stopped one's name is dimmed already; "stopped" on most rows was noise
+                note = label(f"{mark}:{port}" if up else "" if MODERN else f"{mark}stopped", "dim", "db-port", xalign=1.0)
                 if not up:
                     name.add_css_class("off")
             else:
@@ -1051,7 +1054,12 @@ class Databases(View):
         off = [c for c in shown if c.get("docker") and c["docker"] not in self.docker_up]
         ready = [c for c in shown if c not in off]
         self.home.append(label("Databases", "display"))
-        self.home.append(label(f"{len(ready)} ready to open, {len(off)} stopped" if off else f"{len(ready)} ready to open", "dim"))
+        kinds = sorted({db.KINDS[c["kind"]][0] for c in shown})
+        tiles = stats([("Ready to open", str(len(ready)), "a click connects"),
+                       ("Stopped", str(len(off)), "their Docker stack is down" if off else "none", *(() if off else ("quiet",))),
+                       ("Kinds", str(len(kinds)), ", ".join(kinds))])
+        tiles.set_margin_top(14)
+        self.home.append(tiles)
         for title, conns in (("Ready", ready), ("Stopped", off)):
             if not conns:
                 continue
@@ -1062,7 +1070,7 @@ class Databases(View):
                 kind = db.KINDS[c["kind"]]
                 port = c.get("port") or c.get("endpoint", "").rsplit(":", 1)[-1]
                 where = f"localhost:{port}" if c.get("docker") else c.get("host") or os.path.basename(c.get("path", "")) or c.get("endpoint", "").split("://")[-1]
-                pic = box(False, 0, icon(kind[1], size=18), classes=("ws-pic",))
+                pic = box(False, 0, icon(kind[1], size=18), classes=("ws-pic", f"kind-{c['kind']}"))   # each kind its colour
                 pic.set_valign(Gtk.Align.CENTER)
                 child = Gtk.FlowBoxChild(child=box(False, 12, pic, box(
                     True, 1, label(c["name"], "bold", ellipsize=True),
