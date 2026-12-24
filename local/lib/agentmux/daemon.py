@@ -16,10 +16,12 @@ Protocol: one JSON object per line, both ways.
             {"op": "answer", "id", "answer"}    answer: {"allow": bool, "message"?, "answers"?} or null (in the terminal)
   hook   -> {"op": "ask", "thread", "kind": "permission" | "question", "tool", "input", "suggestions"?}
             <- {"answer": ...} once a window answers (null: show the agent's own dialog)
-  daemon -> {"ev": "reset", "thread", "items", "context", "model"}   {"ev": "items", "thread", "ops"}
+  daemon -> {"ev": "threads", "threads": [{name, project, harness, kind, title, state, account, created}],
+             "projects": [paths]}   on hello and whenever a thread opens, closes, changes state or name
+            {"ev": "reset", "thread", "items", "context", "model"}   {"ev": "items", "thread", "ops"}
             {"ev": "ask", "id", "thread", "kind", "tool", "input"}   {"ev": "asked", "id"} (answered or gone)
             {"ev": "sent", "thread", "ok"}"""
-import json, os, sys, threading, time
+import json, os, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gi
@@ -30,6 +32,10 @@ import chat
 import lib
 
 SOCK = f"{lib.RUN}/app.sock"
+FS, RS = "\x1f", "\x1e"
+# every thread, one subscription: tmux re-checks it once a second and says so only when it changed (as the
+# sidebars do; nothing polls). The fields are lib.FIELDS'.
+SUB = "#{S:" + FS.join(lib.FORMAT.split("\t")) + RS + "}"
 SENDS = f"{lib.CACHE}/sends.log"   # every message sent: when, to which thread, how long (never its text)
 
 
@@ -137,9 +143,59 @@ class Follow:
             self.mon.cancel()
 
 
+class Threads:
+    """The agents server's threads, from a control-mode client's subscription; on_change(list) on a change."""
+
+    def __init__(self, on_change):
+        self.on_change, self.ctl, self.buf, self.value, self.rows = on_change, None, "", None, []
+        self.connect()
+
+    def connect(self):
+        lib.agents("new-session", "-d", "-s", lib.WATCH)   # an invisible session to sit on
+        self.ctl = subprocess.Popen(lib.AGENTS + ["-C", "attach", "-t", f"={lib.WATCH}"], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, env=lib.no_tmux_env())
+        self.ctl.stdin.write(f"refresh-client -B 'threads::{SUB}'\n".encode())
+        self.ctl.stdin.flush()
+        GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, self.ctl.stdout.fileno(), GLib.IOCondition.IN | GLib.IOCondition.HUP,
+                              self.readable)
+
+    def readable(self, fd, cond):
+        chunk = os.read(fd, 1 << 16) if cond & GLib.IOCondition.IN else b""
+        if not chunk:   # the server went away: try again in a while (it comes back with the next thread)
+            self.ctl.wait()
+            GLib.timeout_add_seconds(5, lambda: self.connect() and False)
+            if self.rows:
+                self.rows = []
+                self.on_change(self.rows)
+            return False
+        self.buf += chunk.decode(errors="replace")
+        *lines, self.buf = self.buf.split("\n")
+        for line in lines:
+            if line.startswith("%subscription-changed threads ") and " : " in line:
+                value = line.split(" : ", 1)[1]
+                if value != self.value:
+                    self.value = value
+                    self.parse(value.replace("\\037", FS).replace("\\036", RS))
+        return True
+
+    def parse(self, value):
+        rows = []
+        for rec in value.split(RS):
+            parts = rec.split(FS)
+            if len(parts) != len(lib.FIELDS) or parts[0].startswith("_"):
+                continue
+            t = dict(zip(lib.FIELDS, parts))
+            for k in ("attached", "created", "activity"):
+                t[k] = int(t[k] or 0)
+            rows.append(t)
+        self.rows = rows
+        self.on_change(rows)
+
+
 class Daemon:
     def __init__(self):
         self.conns, self.follows, self.asks, self.next_id = set(), {}, {}, 1
+        self.listed = {"ev": "threads", "threads": [], "projects": []}
         os.makedirs(lib.RUN, exist_ok=True)
         try:
             os.unlink(SOCK)
@@ -155,6 +211,25 @@ class Daemon:
         self.state_mon = Gio.File.new_for_path(os.path.dirname(lib.STATE)).monitor_directory(
             Gio.FileMonitorFlags.NONE, None)
         self.state_mon.connect("changed", self.state_changed)
+        self.threads = Threads(lambda rows: self.list_threads())
+
+    def list_threads(self):
+        """What the windows list: each thread with its state and name (yours, else its agent's title)."""
+        st = lib.read_state()
+        finished = set(st.get("finished", []))
+        out = []
+        for t in lib.ordered(self.threads.rows, st):
+            state = lib.state_of(t)
+            if state == "idle" and t["name"] in finished:
+                state = "done"
+            rec = st.get("sessions", {}).get(t["name"]) or {}
+            out.append({"name": t["name"], "project": t["project"], "harness": t["harness"], "kind": t["kind"],
+                        "title": lib.thread_title(t, st), "state": state, "account": t["account"] or "main",
+                        "created": t["created"], "sid": rec.get("id", "")})
+        listed = {"ev": "threads", "threads": out, "projects": lib.projects(self.threads.rows)}
+        if listed != self.listed:
+            self.listed = listed
+            self.tell(self.apps(), listed)
 
     def apps(self):
         return [c for c in self.conns if c.role == "app" and not c.closed]
@@ -169,12 +244,14 @@ class Daemon:
             for fl in self.follows.values():
                 if fl.open():
                     self.tell(fl.watchers, fl.snapshot())
+            self.list_threads()   # a name, a finish mark
 
     def handle(self, c, m):
         op = m.get("op")
         if op == "hello":
             c.role = m.get("role", "")
-            if c.role == "app":   # questions already waiting
+            if c.role == "app":   # the threads, and questions already waiting
+                c.send(self.listed)
                 for a in self.asks.values():
                     c.send(a["ev"])
         elif op == "watch" and m.get("thread"):
