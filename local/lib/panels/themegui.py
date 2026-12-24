@@ -86,9 +86,11 @@ class Themes(View):
         self.row = box(False, 24)
         self.row.set_halign(Gtk.Align.CENTER)
         self.row.set_valign(Gtk.Align.CENTER)
+        # no scrollbar (EXTERNAL): it was drawn over the cards, and the row follows the chosen one by itself
         self.scroller = Gtk.ScrolledWindow(vscrollbar_policy=Gtk.PolicyType.NEVER,
-                                           hscrollbar_policy=Gtk.PolicyType.AUTOMATIC, vexpand=True)
+                                           hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vexpand=True)
         self.scroller.set_child(self.row)
+        self.scroller.get_hadjustment().connect("changed", lambda _a: GLib.idle_add(self.center))
         for i, tid in enumerate(self.ids):
             self.cards.append(self.card(i, tid))
             self.row.append(self.cards[-1][0])
@@ -164,12 +166,15 @@ class Themes(View):
         GLib.idle_add(self.center)
 
     def center(self):
-        """Scroll the row so the chosen card is in the middle."""
-        frame = self.cards[self.chosen][0]
+        """Scroll the row so the chosen card is in the middle: the first and last too, with room beside them."""
+        widths = [frame.measure(Gtk.Orientation.HORIZONTAL, -1)[1] for frame, _shot, _data in self.cards]
         adj = self.scroller.get_hadjustment()
-        ok, rect = frame.compute_bounds(self.row)
-        if ok:
-            adj.set_value(rect.get_x() + rect.get_width() / 2 - adj.get_page_size() / 2)
+        room = max(0, int(adj.get_page_size() - widths[self.chosen]) // 2)
+        if room != self.row.get_margin_start():
+            self.row.set_margin_start(room)
+            self.row.set_margin_end(room)   # laid out again: "changed" comes back here
+        # with that room before the row, a card is in the middle when what's before it is scrolled away
+        adj.set_value(sum(widths[:self.chosen]) + self.row.get_spacing() * self.chosen)
         return False
 
     def move(self, step):
