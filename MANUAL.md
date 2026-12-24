@@ -1598,7 +1598,7 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   `Ctrl+Tab` and the home screen go by; a new thread goes last. **Hold a dragged row on `↑ more` / `↓ more`** (or past
   the list's edge) and it keeps moving a place at a time, the list scrolling with it, until you let go or move back
   into the list. Moving by hand works in the list's own order: with a sort or a search on, it says so instead.
-- **Search, filter and sort** both sidebars. **`/`** searches as you type (Backspace, `Ctrl+U` clears, Enter opens
+- **Search, filter and sort** both sidebars, in a box under the header (square, in the panels' lines). **`/`** searches as you type (Backspace, `Ctrl+U` clears, Enter opens
   the selected match and keeps the search, **`Esc`** clears it), the matched letters lit: Projects by name, folder,
   branch and their threads' titles, names and notes; Threads by title, your name, note, agent, account, model,
   branch and `#number`. **`>words`** searches what you typed to the threads instead (their prompts, from the agents'

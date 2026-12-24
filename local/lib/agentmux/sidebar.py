@@ -42,7 +42,6 @@ SUB = ("#{S:" + FS.join(["#{session_name}", "#{@project}", "#{@harness}", "#{@ki
 # "0": lib.FIELDS' activity, not shown here; #{session_activity} changed on every redraw of an agent's
 # screen (an idle one's too), and each change rebuilt the sidebars. #{pane_pid} never changes (no
 # extra updates): its cgroup is where the thread's CPU is read
-CAP_L, CAP_R = "\ue0b6", "\ue0b4"   # half circles: the search field's and the chips' rounded ends
 EDGE_EVERY = 0.12   # s: a row dragged onto the list's edge moves a place this often
 LIMIT_BAR = 6   # columns of a thread's usage bar
 BUSY_CPU = 10   # % of one core: a thread using this much shows it, e.g. "· vitest 180%"
@@ -760,32 +759,38 @@ class Sidebar(App):
         v, kind = self.view, self.kind
         typing = self.typing and self.focused
         out, rows = [], {}
-        # the field: a rounded band (the font's half-circle caps), lighter while typing; its buttons at the end
-        band = "overlay" if typing else "hover"
-        f = Line().pad(PAD).add(CAP_L, band)
-        parts, start = [], f.w
-        f.add(" \uf002  ", "accent" if typing or v["q"] else "muted", band)
-        text = v["q"] or ("" if typing else f"Search {kind}")
+        # the field: a box in the panels' 1px lines (square corners), its buttons in a cell of their own at the
+        # right end; the box goes accent while you type
+        edge = "accent" if typing else "line"
         right = [("\uf0b0", "amber" if v["filter"] != "all" else "muted", "filter"),
                  ("\uf0dc", "green" if v["sort"] != "manual" else "muted", "sort")]
         if kind == "threads":
             right.append(("\uf0ac", "accent" if v.get("scope") == "all" else "muted", "scope"))
-        tail = 3 * len(right) + 2   # "│ " then each button with air
-        room = w - PAD - 1 - f.w - tail - 1
-        shown = text if width(text) <= room else "\u2026" + text[-(room - 1):]
-        f.add(shown, "text" if v["q"] else "muted", band)
+        inner = w - 2 * PAD - 2              # between the box's sides
+        cell = 3 * len(right)                 # the buttons' cell
+        text_room = inner - cell - 1 - 4      # "│" before the cell; " \uf002  " before the text
+        top = Line().pad(PAD).add("\u250c" + "\u2500" * (inner - cell - 1) + "\u252c" + "\u2500" * cell + "\u2510", edge)
+        f = Line().pad(PAD).add("\u2502", edge)
+        parts, start = [], f.w
+        f.add(" \uf002  ", "accent" if typing or v["q"] else "muted")
+        text = v["q"] or ("" if typing else f"Search {kind}")
+        shown = text if width(text) <= text_room - 1 else "\u2026" + text[-(text_room - 2):]
+        f.add(shown, "text" if v["q"] else "muted")
         if typing:
-            f.add("\u258f", "accent", band)
+            f.add("\u258f", "accent")
+        f.pad(start + 4 + text_room - f.w)
         parts.append((start, f.w, "q"))
-        f.add(" " * max(w - PAD - 1 - f.w - tail, 0), bg=band)
-        f.add("\u2502 ", "line", band)
+        f.add("\u2502", edge)
         for glyph, fg, what in right:
             x = f.w
-            f.add(" " + glyph + " ", fg, band)
+            f.add(" " + glyph + " ", fg)
             parts.append((x, f.w, what))
-        f.add(CAP_R, band)
-        rows[0] = parts
+        f.add("\u2502", edge)
+        bottom = Line().pad(PAD).add("\u2514" + "\u2500" * (inner - cell - 1) + "\u2534" + "\u2500" * cell + "\u2518", edge)
+        out.append(top)
+        rows[1] = parts
         out.append(f)
+        out.append(bottom)
         # the chips: what's on, each its own pill
         chips = []
         if v["filter"] != "all":
@@ -797,15 +802,15 @@ class Sidebar(App):
         c, parts = Line().pad(PAD), []
         for name, fg, what in chips:   # as many to a line as fit, then the next line
             name = fit(name, w - 2 * PAD - 5)
-            if parts and c.w + width(name) + 4 > w - PAD:
+            if parts and c.w + width(name) + 5 > w - PAD:
                 rows[len(out)] = parts
                 out.append(c)
                 c, parts = Line().pad(PAD), []
             x = c.w
-            c.add(CAP_L, "hover").add(name + " ", fg, "hover")
+            c.add(" " + name + " ", fg, "overlay")
             parts.append((x, c.w, what))
             parts.append((c.w, c.w + 2, "off-" + what))
-            c.add(CLOSE, "muted", "hover").add(CAP_R, "hover").add(" ")
+            c.add(CLOSE + " ", "muted", "overlay").add(" ")
         if parts:
             rows[len(out)] = parts
             out.append(c)
