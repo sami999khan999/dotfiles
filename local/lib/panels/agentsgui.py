@@ -13,6 +13,7 @@
 #   Ctrl+K / Ctrl+F  search threads     Ctrl+N  new thread     Enter  send (Shift+Enter: a new line)
 #   Alt+Up / Down  previous / next thread     Ctrl+T  the thread's real screen     Ctrl+`  the project's terminals
 #   Ctrl+G  its changes     Ctrl+I  its details     Esc  stop the agent (in the composer)     Ctrl+V  pastes an image too
+#   Ctrl+O  open a project     in the composer: /  the agent's commands     @  the project's files
 import os, socket, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -400,10 +401,11 @@ class Agents(View):
         # kept at the newest message while you're there (it grows as the agent works); scrolled up, it stays put
         self.stick = True
         adj = self.chat_scroll.get_vadjustment()
-        # grown while you're at the end: follow it — on the next frame, a value set while the chat is being
-        # sized doesn't move it (the chat opened at its top)
+        # grown while you're at the end: follow it — once the layout is done, a value set while the chat is
+        # being sized doesn't move it (the chat opened at its top)
         self.end_tick = 0
-        adj.connect("changed", lambda a: self.stick and self.end_soon())
+        adj.connect("changed", self.grew)
+        self.keep_from_end = None   # "Show earlier": the place to keep, as distance from the end
         adj.connect("value-changed", lambda a: setattr(self, "stick", a.get_value() + a.get_page_size() >= a.get_upper() - 60))
         self.term = terminal()
         self.term.add_css_class("am-term")
@@ -990,8 +992,8 @@ class Agents(View):
             self.chat.append(more)
         for item in self.all_items:
             self.append_item(item)
-        if keep_place:
-            GLib.timeout_add(80, lambda: adj.set_value(adj.get_upper() - from_end) or False)
+        if keep_place:   # once the earlier messages have their height (they take a few frames)
+            self.keep_from_end = from_end
         if not self.all_items:
             self.chat.append(label("Nothing said yet in this thread.", "am-sub"))
         self.paint_head()
@@ -1021,14 +1023,24 @@ class Agents(View):
         adj = self.chat_scroll.get_vadjustment()
         return adj.get_value() + adj.get_page_size() >= adj.get_upper() - 60
 
+    def grew(self, adj):
+        if self.keep_from_end is not None and adj.get_upper() > self.keep_from_end + 1:
+            keep = self.keep_from_end
+            # after this layout pass (a value set inside it doesn't move the view)
+            GLib.idle_add(lambda: adj.set_value(adj.get_upper() - keep) and False, priority=GLib.PRIORITY_LOW)
+            if adj.get_upper() - keep > adj.get_page_size():   # all of them in: done
+                GLib.timeout_add(1500, lambda: setattr(self, "keep_from_end", None) or False)
+        elif self.stick:
+            self.end_soon()
+
     def end_soon(self):
         if not self.end_tick:
-            def tick(*_):
+            def later():
                 self.end_tick = 0
                 if self.stick:
                     self.scroll_end()
                 return False
-            self.end_tick = self.chat_scroll.add_tick_callback(tick)
+            self.end_tick = GLib.idle_add(later, priority=GLib.PRIORITY_LOW)
 
     def scroll_end(self):
         self.stick = True
