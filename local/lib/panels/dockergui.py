@@ -42,8 +42,8 @@ FILTERS = {"containers": (("all", "All"), ("running", "Running"), ("stopped", "S
 FILTERS["dokploy"] = FILTERS["containers"]
 # the list's columns, per tab (the name first): (title, width), as cols() draws the rows
 COLUMNS = {"containers": (("CPU", -6), ("MEM", -6), ("PORT", -7), ("", -9)),
-           "images": (("SIZE", -6), ("CREATED", -14)),
-           "volumes": (("SIZE", -6), ("USED BY", 18)),
+           "images": (("SIZE", -10), ("CREATED", -14)),
+           "volumes": (("USED BY", 18), ("SIZE", -10)),
            "networks": (("DRIVER", 8), ("SUBNET", 16), ("#", -3))}
 COLUMNS["dokploy"] = COLUMNS["containers"]
 PANES = (("logs", "Logs"), ("env", "Env"), ("mounts", "Mounts"), ("inspect", "Inspect"))
@@ -200,6 +200,7 @@ class Docker(View):
         bar = box(False, 0, classes=("tabs",))
         for i, t in enumerate(self.tab_list, 1):
             b = button("", lambda t=t: self.switch(t), "tab", tooltip=f"{i}")
+            b.set_focusable(False)   # its key is its number; the keyboard stays in the list
             self.tabs[t] = b
             bar.append(b)
 
@@ -606,6 +607,10 @@ class Docker(View):
                 if project in self.folded and not narrowed:
                     continue
             else:
+                if m.tab == "volumes":
+                    used, size = sum(bool(e["used"]) for e in group), sum(size_bytes(e["size"]) for e in group)
+                    note = " · ".join(x for x in ("all in use" if used == len(group) else f"{used} of {len(group)} in use" if used
+                                                  else "not in use", human(size) if size else "") if x)
                 out.append(("header", None, (title, note)))
             out += [("entry", e["ID"], e) for e in shown]
         return out
@@ -643,6 +648,7 @@ class Docker(View):
             self.shown_rows = None
             text = "Docker is off" if m.docker_off else m.error or (
                 f"nothing matches “{self.query}”" if self.query else
+                "Reading…" if m.tab not in dp.CONTAINER_TABS and not m.read else
                 "nothing here" if self.only[m.tab] == "all" else "none like that")
             self.list.append(Gtk.ListBoxRow(child=label(text, "red" if m.error and not m.docker_off else "dim"),
                                             selectable=False))
@@ -702,7 +708,11 @@ class Docker(View):
         m = self.model
         if kind == "header":
             title, note = p
-            return self.cols(title, (note, -14, ("dim",)), name_cls=("dim",))
+            line = self.cols(title[:1].upper() + title[1:] if m.tab != "volumes" else title, (note, -26, ("dim",)), name_cls=("bold",))
+            if MODERN and m.tab == "volumes":
+                line.prepend(mark(title, "dock-mark"))
+                line.set_spacing(8)
+            return line
         if kind == "project":
             group = [c for c in m.items if c["project"] == p]
             up = sum(c["State"] == "running" for c in group)
@@ -730,13 +740,15 @@ class Docker(View):
         if m.tab == "images":
             name = e["ref"] if not e["dangling"] else f"<none> {e['ID']}"
             dot = (DOT, ("green",) if e["used"] else ("amber",) if e["dangling"] else ("dim",))
-            return self.cols(name, *([busy] if busy else [(dp.short_size(e["size"]), -6, ()),
+            return self.cols(name, *([busy] if busy else [(human(size_bytes(e["size"])), -10, ()),
                                                           (e["created"], -17 if MODERN else -14, ("dim",))]), dim=not e["used"], dot=dot)
         if m.tab == "volumes":
-            users = ", ".join(m.short(n, e["project"]) for n in e["used"]) or "unused"
-            return self.cols(e["short"], *([busy] if busy else [(dp.short_size(e["size"]), -6, ()),
-                                                                (users, 18, ("dim",))]), dim=not e["used"],
-                             dot=(DOT, ("green",) if e["used"] else ("dim",)))
+            users = ", ".join(m.short(n, e["project"]) for n in e["used"])   # none: the grey dot says it
+            line = self.cols(e["short"], *([busy] if busy else [(users, 18, ("dim",)), (human(size_bytes(e["size"])) if e["size"] else "…", -10, ())]),
+                             dim=not e["used"], dot=(DOT, ("green",) if e["used"] else ("dim",)))
+            if MODERN:
+                line.set_margin_start(28)   # under its project's name, as a stack's containers
+            return line
         return self.cols(e["name"], *([busy] if busy else [(e["driver"], 8, ("dim",)), (e["subnet"], 16, ()),
                                                            (str(len(e["members"])), -3, ("dim",))]),
                          dim=not e["members"], dot=(DOT, ("green",) if e["members"] else ("dim",)))
@@ -842,6 +854,10 @@ class Docker(View):
                 if m.docker_off else [])
             self.lower_title.set_text("")
             self.set_text([])
+            if MODERN:
+                self.where.set_visible(False)
+            self.set_tiles([])
+            self.lower_shown(False)   # not the last tab's
             self.fit_split()
             return
         if MODERN:

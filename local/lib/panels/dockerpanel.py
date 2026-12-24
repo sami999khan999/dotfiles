@@ -123,6 +123,7 @@ class DockerPanel(Panel):
         self.tab = tab   # before the first tick: only the Dokploy tab reads Dokploy's services
         self.items, self.error = [], ""                 # containers
         self.images, self.volumes, self.networks = [], [], []
+        self.read = False   # those three are known: until then an empty tab is loading, not empty
         self.sel = {t: None for t in ALL_TABS}          # selected ID per tab (survives refreshes)
         self.scroll = {t: 0 for t in ALL_TABS}
         self.was_up = set()                             # compose projects seen running
@@ -259,6 +260,8 @@ class DockerPanel(Panel):
         while True:
             self.awake.wait()
             try:
+                if not self.read:   # the names at once; measuring every volume takes seconds
+                    self.load_resources(sizes=False)
                 self.load_resources(sizes=self.tab == "volumes" or not self.volume_sizes)
             except (OSError, subprocess.TimeoutExpired, ValueError, KeyError):
                 pass
@@ -316,7 +319,9 @@ class DockerPanel(Panel):
                 short = f"anonymous {name[:12]}"
             volumes.append(dict(ID=name, short=short, project=project, driver=v["Driver"], size=v["Size"],
                                 mount=v["Mountpoint"], used=[n for n, _, m in users if name in m]))
-        volumes.sort(key=lambda v: (not v["project"], v["project"], v["short"]))
+        # projects with a volume in use first, as the running stacks are
+        in_use = {v["project"] for v in volumes if v["used"]}
+        volumes.sort(key=lambda v: (v["project"] not in in_use, not v["project"], v["project"], v["short"]))
 
         networks = []
         ids = docker("network", "ls", "-q").stdout.split()
@@ -335,6 +340,7 @@ class DockerPanel(Panel):
         self.keep_selection("images", [i["ID"] for i in images])
         self.keep_selection("volumes", [v["ID"] for v in volumes])
         self.keep_selection("networks", [n["ID"] for n in networks])
+        self.read = True
 
     def follow_logs(self, sid):
         """`docker logs --follow` for one container: its last 300 lines, then new ones as they come (a
