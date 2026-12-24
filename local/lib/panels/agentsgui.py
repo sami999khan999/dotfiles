@@ -14,6 +14,7 @@
 #   Alt+Up / Down  previous / next thread     Ctrl+T  the thread's real screen     Ctrl+`  the project's terminals
 #   Ctrl+G  its changes     Ctrl+I  its details     Esc  stop the agent (in the composer)     Ctrl+V  pastes an image too
 #   Ctrl+O  open a project     in the composer: /  the agent's commands     @  the project's files
+#   Accounts and Settings (the sidebar's foot) are pages of this window: Back or Esc returns
 import os, socket, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,6 +26,7 @@ from gi.repository import Vte
 from gtkkit import Gdk, Gio, GLib, Gtk, Pango, View, box, button, dropdown, label, recolor, run, scrolled, themelib
 import agentchat
 import agentcomplete
+import gtkkit
 import client
 import lib
 import uiframe
@@ -153,6 +155,21 @@ def terminal():
 
 
 SHELLS = {"fish", "zsh", "bash", "sh", "tmux"}   # (tmux: a window just made, its shell not started yet)
+
+
+class Guest:
+    """The host an embedded panel (Accounts, Settings) is given: this window's, except that being done with
+    it (close()) goes back to the threads instead of closing anything."""
+
+    def __init__(self, host, back):
+        self._host, self._back = host, back
+        self.view = None   # (not the window's own view: it sets no subtitle)
+
+    def close_view(self):
+        self._back()
+
+    def __getattr__(self, name):
+        return getattr(self._host, name)
 
 
 class Terms(Gtk.Box):
@@ -426,6 +443,8 @@ class Agents(View):
         self.composer = self.build_composer()
         # the project's terminals, under the chat (Ctrl+`): its height dragged on the line between
         self.terms = Terms(lambda: self.project)
+        self.pages, self.page, self.page_tick, self.page_from = {}, None, 0, None   # Accounts, Settings
+        self.page_css = set()
         self.body = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, start_child=self.stack, end_child=self.terms,
                               resize_start_child=True, shrink_end_child=False, vexpand=True)
         self.terms.set_visible(False)
@@ -832,6 +851,7 @@ class Agents(View):
 
     # ---- the middle: a thread ----------------------------------------------------------------------
     def open_thread(self, name):
+        self.page_done()
         if self.current and self.current != name:
             self.send({"op": "unwatch", "thread": self.current})
         self.current = name
@@ -857,6 +877,7 @@ class Agents(View):
         self.send({"op": "watch", "thread": name})
 
     def show_home(self):
+        self.page_done()
         if self.current:
             self.send({"op": "unwatch", "thread": self.current})
         self.current = None
@@ -1187,14 +1208,86 @@ class Agents(View):
                          start_new_session=True)
 
     def accounts(self):
-        t = self.thread()
-        harness = t["harness"] if t and t["harness"] in lib.ACCOUNT_AGENTS else "claude"
-        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentpickgui.py"), "account", harness],
-                         start_new_session=True)
+        """The Accounts panel as a page of this window (the same view agentmux's popup shows)."""
+        import agentpickgui
+        # made again each time: it's about the thread shown ("this thread", Enter moves it to an account)
+        self.show_page("accounts", lambda: agentpickgui.Account(self.page_from or self.current or ""), "Accounts",
+                       fresh=True)
 
     def settings(self):
-        subprocess.Popen([AGENTMUX, "settings"], start_new_session=True, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
+        import agentmuxgui
+        self.show_page("settings", agentmuxgui.make, "Settings")
+
+    def show_page(self, name, make_view, title, fresh=False):
+        """Another panel's view as a page here, with a way back: built once, its CSS added (its own and the
+        style's panels/<its module>.css, scoped to its classes), refreshed on its timer only while shown."""
+        if not self.page:   # where Back goes
+            self.page_from = self.current
+        if fresh and name in self.pages and self.page != name:
+            self.stack.remove(self.stack.get_child_by_name(name))
+            del self.pages[name]
+        if name not in self.pages:
+            view = make_view()
+            view.host = Guest(self.host, self.leave_page)
+            module = gtkkit.panel_module(view)
+            if module not in self.page_css:   # once per panel, also when its page is made again
+                css = Gtk.CssProvider()
+                css.load_from_string(recolor(view.css + (themelib.style_text(f"panels/{module}.css") or "")))
+                Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                          Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+                self.page_css.add(module)
+            extra = view.header_extra()   # (asked before build(), as its own window does: build may use them)
+            content = view.build()
+            content.set_vexpand(True)
+            back = button("Back", self.leave_page, "flat", tooltip="Back to the threads (Esc)", icon="\uf060")
+            name_lbl = label(title, "am-title")
+            name_lbl.set_hexpand(True)
+            head = box(False, 10, back, name_lbl, *extra, classes=("am-head", "am-page-head"))
+            self.stack.add_named(box(True, 0, head, content, classes=("am-page",)), name)
+            self.pages[name] = view
+        view = self.pages[name]
+        if not self.page:   # the thread unwatched meanwhile (its events would paint over this)
+            if self.current:
+                self.send({"op": "unwatch", "thread": self.current})
+            self.current = None
+        self.page = name
+        self.stop_term()
+        self.stack.set_visible_child_name(name)
+        for w in (self.head, self.composer, self.working, self.queue_box, self.ask_box):
+            w.set_visible(False)
+        view.refresh()
+        if self.page_tick:
+            GLib.source_remove(self.page_tick)
+            self.page_tick = 0
+        if view.interval:
+            self.page_tick = GLib.timeout_add(int(view.interval * 1000), self.tick_page)
+
+    def tick_page(self):
+        view = self.pages.get(self.page)
+        if not view:
+            self.page_tick = 0
+            return False
+        view.refresh()
+        return True
+
+    def leave_page(self):
+        """Back where you were: the thread, or the project's home."""
+        name = self.page_from
+        if name and any(t["name"] == name for t in self.threads):
+            self.open_thread(name)
+        else:
+            self.show_home()
+
+    def page_done(self):
+        """Something else takes the middle (a thread, home): the page stops, the chat's parts come back."""
+        if not self.page:
+            return
+        if self.page_tick:
+            GLib.source_remove(self.page_tick)
+            self.page_tick = 0
+        self.page = self.page_from = None
+        self.ask_box.set_visible(True)
+        self.composer.set_visible(True)
 
     def changes(self):
         """agentmux's diff panel on the thread: its changes per turn, from its checkpoints."""
@@ -1270,6 +1363,9 @@ class Agents(View):
         ctrl = state & Gdk.ModifierType.CONTROL_MASK
         if state & Gdk.ModifierType.ALT_MASK and keyval in (Gdk.KEY_Up, Gdk.KEY_Down):
             self.step(1 if keyval == Gdk.KEY_Down else -1)
+            return True
+        if keyval == Gdk.KEY_Escape and self.page and not self.typing():
+            self.leave_page()
             return True
         if ctrl and keyval in (Gdk.KEY_k, Gdk.KEY_f):
             self.search.grab_focus()
