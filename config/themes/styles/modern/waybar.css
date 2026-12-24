@@ -19,7 +19,7 @@
 
 * {
   font-family: 'Modern Bar Icons', 'Geist', 'Adwaita Sans', 'JetBrainsMono Nerd Font Propo';
-  font-size: 13px;
+  font-size: 12px;   /* the bar's sizes are the Terminal style's: 27 px high, 12 px words, an icon every 30 px */
   font-feature-settings: 'tnum';
 }
 
@@ -30,18 +30,18 @@ window#waybar {
 }
 window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 
-/* ---- chips: 26 px high in a 34 px bar ----------------------------------------------------- */
+/* ---- chips: 22 px high in a 27 px bar ----------------------------------------------------- */
 #custom-logo, #custom-clock, #custom-wsgroups, #custom-hub, #custom-setups, #custom-sysagent, #custom-keys, #custom-settings,
 #bluetooth, #network, #custom-warp, #pulseaudio, #battery, #temperature, #custom-fps,
 #custom-memory, #custom-storage, #custom-gpu, #custom-cpu, #custom-idle-indicator, #custom-notifications, #custom-load,
 #custom-window, #custom-power, #custom-codesync, #custom-downloads, #custom-mirror, #custom-lsend, #custom-visualizer,
 #custom-agentmux, #mpris.playing, #mpris.paused, #wsbuttons label {
-  min-height: 26px;
-  margin: 4px 1px 3px 1px;   /* one grid: an icon every 32 px, everywhere */
-  padding: 0 7px;
+  min-height: 22px;
+  margin: 2px 1px;   /* one grid: an icon every 30 px, everywhere */
+  padding: 0 6px;
   border: none;
-  border-radius: 8px;
-  font-size: 13px;
+  border-radius: 6px;
+  font-size: 12px;
   font-weight: 500;
   color: @subtext;
   transition: background-color 120ms ease-out, color 120ms ease-out;
@@ -62,18 +62,18 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #stats, #custom-divider, #custom-clock, #custom-notifications, #custom-power, #custom-wsgroups { border-left: none; }
 #custom-divider { font-size: 0; padding: 0; margin: 0; }
 #wsbuttons, #stats { margin: 0; padding: 0; }
-.group-line { background: alpha(#c0caf5, 0.16); min-width: 1px; margin: 9px 6px; }   /* put in by dress.c, group_lines */
+.group-line { background: alpha(#c0caf5, 0.16); min-width: 1px; margin: 6px 6px; }   /* put in by dress.c, group_lines */
 
 /* ---- left ----------------------------------------------------------------------------------- */
 #custom-logo {
   background: transparent;
   color: @bright;
-  font-size: 15px;
+  font-size: 13px;
   margin-left: 6px;
 }
 #wsbuttons label, #wsbuttons label#custom-ws1, #wsbuttons label#custom-ws2, #wsbuttons label#custom-ws3,
 #wsbuttons label#custom-ws4, #wsbuttons label#custom-ws7, #wsbuttons label#custom-ws8, #wsbuttons label#custom-ws9,
-#wsbuttons label#custom-ws10 { padding: 0 7px; min-width: 16px; }   /* the icons all sit in the middle of their box */
+#wsbuttons label#custom-ws10 { padding: 0 6px; min-width: 16px; }   /* the icons all sit in the middle of their box */
 #wsbuttons label:hover { color: @text; }
 /* a workspace with nothing on it stays, quieter: a click opens its app (Discord's was gone when it was closed) */
 #wsbuttons label#custom-ws1.empty:not(.active),
@@ -94,7 +94,7 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #custom-wsgroups.switcher { color: @subtext; }
 #custom-window { color: @text; padding: 0 7px 0 5px; margin-left: 0; }
 
-#custom-visualizer { color: @accent; font-size: 10px; padding: 4px 7px; min-height: 16px; }
+#custom-visualizer { color: @accent; font-size: 10px; padding: 3px 7px; min-height: 16px; }
 
 /* ---- right ---------------------------------------------------------------------------------- */
 /* blue is for where you are, what's new and what's moving: the rest stays grey */
@@ -113,6 +113,7 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #custom-downloads.paused, #custom-mirror.live, #custom-lsend.asking { color: @amber; }
 #custom-downloads.failed { color: @alert; }
 #custom-hub { color: @subtext; }
+#custom-hub, #custom-codesync, #custom-notifications, #custom-idle-indicator, #custom-power { min-width: 16px; }
 
 #battery, #temperature, #custom-fps, #custom-memory, #custom-storage, #custom-gpu, #custom-cpu {
   color: @subtext;
@@ -124,19 +125,20 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #temperature.critical { color: @alert; }
 
 #custom-clock { color: @text; padding: 0 7px; }
-#custom-notifications { color: @subtext; padding: 0 7px; }
+#custom-notifications { color: @subtext; padding: 0 6px; }
 #custom-notifications.unread { color: @bright; }
 #custom-notifications.silenced { color: @quiet; }
-#custom-idle-indicator { padding: 0 7px; }
+#custom-idle-indicator { padding: 0 6px; }
 #custom-idle-indicator.active { color: @amber; }
 #custom-load { padding: 0 7px; }
 #custom-load.busy { color: @alert; background: alpha(@alert, 0.12); }
 #custom-load.busy:hover { color: @alert; background: alpha(@alert, 0.20); }
-#custom-power { color: @subtext; padding: 0 7px; margin-left: 1px; margin-right: 6px; }
+#custom-power { color: @subtext; padding: 0 6px; margin-left: 1px; margin-right: 6px; }
 #custom-power:hover { background: alpha(@alert, 0.15); color: @alert; }
 #custom-power:active { background: alpha(@alert, 0.25); }
 
 /* ---- the hover cards: Modern's menus and pop-overs -------------------------------------------- */
+.bartip-card, .bartip-card * { font-size: 13px; }   /* the cards keep their own size */
 .bartip-card {
   background: @card;
   border: 1px solid alpha(#c0caf5, 0.13);
