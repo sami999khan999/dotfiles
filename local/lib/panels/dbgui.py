@@ -41,7 +41,7 @@ import dbagent
 import dbliam
 import dblib as db
 from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, icon, label, recolor, run, scrolled, styled, themelib
-from uiframe import split
+from uiframe import split, tile
 from gi.repository import GObject
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -321,6 +321,21 @@ class Databases(View):
         self.back_btn.set_margin_bottom(6)
         self.back_btn.set_visible(False)
         head = box(True, 2, self.back_btn, self.heading, self.rename_entry, self.state, self.actions)
+        if MODERN:   # a page's head, as Overview's: the kind's icon in a square, the name over what it is, the
+            # buttons at the right of the same row
+            for w in (self.back_btn, self.heading, self.rename_entry, self.state, self.actions):
+                head.remove(w)
+            self.heading.add_css_class("display")
+            self.pic_slot = box(False, 0)
+            self.pic_slot.set_valign(Gtk.Align.CENTER)
+            names = box(True, 2, self.heading, self.rename_entry, self.state)
+            names.set_hexpand(True)
+            names.set_valign(Gtk.Align.CENTER)
+            self.actions.set_margin_top(0)
+            self.actions.set_valign(Gtk.Align.CENTER)
+            self.back_btn.set_margin_bottom(0)
+            self.back_btn.set_valign(Gtk.Align.CENTER)
+            head.append(box(False, 12, self.back_btn, self.pic_slot, names, self.actions))
 
         self.query = Gtk.TextView(monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=2, bottom_margin=2)
         self.query.add_css_class("query")
@@ -1089,6 +1104,9 @@ class Databases(View):
         self.stack.set_visible_child_name("browse")
         kind = c["kind"]
         self.heading.set_text(node.name if node else c["name"])
+        if MODERN:
+            clear(self.pic_slot)
+            self.pic_slot.append(tile(GLYPHS.get(node.kind, KEY_GLYPH) if node else db.KINDS[kind][1], "big"))
         where = c.get("host") or c.get("path") or c.get("endpoint") or ""
         self.state.set_text(" · ".join(x for x in (db.KINDS[kind][0], node.kind if node else where,
                                                    f"via {c['ssh']}" if c.get("ssh") else "") if x))
@@ -1343,7 +1361,8 @@ class Databases(View):
         if self.diagram_of(c, node):
             add(button("Diagram", lambda: self.show_diagram(cid, *self.diagram_of(c, node)), tooltip="d"))
         if node is None:
-            add(button("Open" if cid not in self.live else "Reload", lambda: self.reload(cid), "primary", tooltip="Enter / F5"))
+            add(button("Open" if cid not in self.live else "Reload", lambda: self.reload(cid),
+                       *(() if MODERN and cid in self.live else ("primary",)), tooltip="Enter / F5"))   # Modern: Run is the one then
             add(button("Edit", lambda: self.form(c), tooltip="e"))
             add(button("Rename", lambda: self.start_rename(("conn", cid)), "flat", tooltip="F2"))
             if c["kind"] == "redis":

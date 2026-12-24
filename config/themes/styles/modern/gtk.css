@@ -390,3 +390,4 @@ flowbox.mtiles > flowboxchild:hover .mtile, flowbox.mtiles > flowboxchild:focus 
 .mark.blue { --mark: var(--accent-text); } .mark.green { --mark: var(--success); } .mark.violet { --mark: var(--special); }
 .mark.amber { --mark: var(--warning); } .mark.red { --mark: var(--danger); } .mark.cyan { --mark: var(--info); }
 .mark.big { min-width: 40px; min-height: 40px; border-radius: 11px; font-size: 14px; }
+.fact.big { min-width: 40px; min-height: 40px; border-radius: 11px; }
