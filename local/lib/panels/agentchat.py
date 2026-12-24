@@ -322,8 +322,11 @@ class AskCard(Gtk.Box):
                 b.connect("toggled", self.toggled, q, o.get("label", ""), opts)
                 opts.append(b)
             self.append(opts)
+        # one question, one choice: a click on it answers (no Answer button to press as well)
+        self.at_once = len(qs) == 1 and not qs[0].get("multiSelect")
         self.send = button("Answer", self.answer, "primary")
         self.send.set_sensitive(False)
+        self.send.set_visible(not self.at_once)
         self.append(box(False, 8, self.send, button("Answer in the terminal", lambda: self.on_answer(None), "flat")))
 
     def toggled(self, b, q, choice, opts):
@@ -342,7 +345,10 @@ class AskCard(Gtk.Box):
             chosen.discard(choice)
         self.picked[text] = ", ".join(sorted(chosen))
         qs = (self.ask.get("input") or {}).get("questions") or []
-        self.send.set_sensitive(all(self.picked.get(q.get("question", "")) for q in qs))
+        ready = all(self.picked.get(q.get("question", "")) for q in qs)
+        self.send.set_sensitive(ready)
+        if ready and self.at_once:
+            self.answer()
 
     def answer(self):
         self.on_answer({"answers": dict(self.picked)})

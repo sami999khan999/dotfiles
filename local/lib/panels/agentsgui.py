@@ -19,7 +19,7 @@ import gi
 gi.require_version("Vte", "3.91")
 from gi.repository import Vte
 
-from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, dropdown, label, run, scrolled, themelib
+from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, dropdown, label, recolor, run, scrolled, themelib
 import agentchat
 import client
 import lib
@@ -221,6 +221,11 @@ class Agents(View):
         adj.connect("value-changed", lambda a: setattr(self, "stick", a.get_value() + a.get_page_size() >= a.get_upper() - 60))
         self.term = Vte.Terminal(hexpand=True, vexpand=True)
         self.term.set_font(Pango.FontDescription("JetBrainsMono Nerd Font 10"))
+        # Tokyo Night's terminal colours, through recolor (the active theme's)
+        rgba = lambda c: (lambda r: (r.parse(recolor(c)), r)[1])(Gdk.RGBA())
+        palette = ["#32344a", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6",
+                   "#444b6a", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5"]
+        self.term.set_colors(rgba("#c0caf5"), rgba("#16161e"), [rgba(c) for c in palette])
         self.term_child = None
         self.stack = Gtk.Stack(hexpand=True, vexpand=True)
         self.stack.add_named(self.chat_scroll, "chat")
@@ -500,6 +505,7 @@ class Agents(View):
         self.term.spawn_async(Vte.PtyFlags.DEFAULT, None, lib.AGENTS + ["attach", "-t", f"={self.current}"], env,
                               GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None, self.spawned)
         self.stack.set_visible_child_name("term")
+        self.composer.set_visible(False)   # you type into the screen itself
         self.term.grab_focus()
 
     def spawned(self, _t, pid, _err, *_):
@@ -507,6 +513,7 @@ class Agents(View):
 
     def stop_term(self):
         """The screen's client goes (the thread keeps running: it's only a view of it)."""
+        self.composer.set_visible(True)
         if self.term_child:
             try:
                 os.kill(self.term_child, 15)
