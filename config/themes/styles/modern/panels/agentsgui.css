@@ -77,3 +77,7 @@ button.am-terms-tab.active { background: var(--raised); color: var(--text); }
 .am-sub-mark { color: var(--quiet); }
 togglebutton.am-tree { color: var(--muted); border-radius: 999px; padding: 3px 12px; }
 togglebutton.am-tree:checked { color: var(--accent); }
+popover.am-complete > contents { padding: 6px; background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); min-width: 420px; }
+.am-complete row { padding: 6px 10px; border-radius: var(--r); }
+.am-complete-name { color: var(--text); }
+.am-complete-what { color: var(--quiet); font-size: 12.5px; }

@@ -23,6 +23,7 @@ from gi.repository import Vte
 
 from gtkkit import Gdk, Gio, GLib, Gtk, Pango, View, box, button, dropdown, label, recolor, run, scrolled, themelib
 import agentchat
+import agentcomplete
 import client
 import lib
 import uiframe
@@ -97,6 +98,10 @@ button.am-terms-tab.active { color: #c0caf5; border-bottom-color: #6b8fe0; }
 .am-closed-head { color: #565f89; font-size: 12px; margin-bottom: 4px; }
 .am-closed-row { padding: 6px 10px; border-top: 1px solid alpha(#3b4261, 0.7); }
 .am-pin { color: #565f89; }
+popover.am-complete > contents { padding: 2px; background: #1a1b26; border: 1px solid alpha(#3b4261, 0.7); border-radius: 0; }
+.am-complete row { padding: 3px 8px; }
+.am-complete-name { color: #c0caf5; font-family: "JetBrainsMono Nerd Font"; }
+.am-complete-what { color: #565f89; font-size: 12px; }
 togglebutton.am-tree { color: #565f89; padding: 2px 8px; }
 togglebutton.am-tree:checked { color: #6b8fe0; }
 .am-sub-mark { color: #565f89; }
@@ -419,7 +424,16 @@ class Agents(View):
                       icon="\uf0c6")
         wrap.append(box(False, 8, clip, self.home_opts, self.composer_hint, self.send_btn))
         self.agent_picked(self.home_agent)
+        self.complete = agentcomplete.Completer(self.text, wrap, self.complete_context)
         return wrap
+
+    def complete_context(self):
+        """(agent, project, its account's folder) for the composer's / and @ suggestions."""
+        t = self.thread()
+        harness = t["harness"] if t else self.home_agent
+        account = (t or {}).get("account") or self.home_account or "main"
+        folder = lib.account_dir(harness, account) if harness == "claude" and account != "main" else None
+        return harness, (t or {}).get("project") or self.project, folder
 
     def agent_picked(self, harness):
         self.home_agent = harness
@@ -852,6 +866,8 @@ class Agents(View):
         return True
 
     def composer_key(self, _c, keyval, _code, state):
+        if self.complete.key(keyval):
+            return True
         if keyval == Gdk.KEY_v and state & Gdk.ModifierType.CONTROL_MASK and self.paste_image():
             return True
         if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and not state & Gdk.ModifierType.SHIFT_MASK:
