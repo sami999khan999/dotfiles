@@ -993,13 +993,17 @@ pasted (`Ctrl+V`) or typed at the top is downloaded too (`downloads add <url>…
 
 `Super + Ctrl + O` (`panels/portsgui.py`): everything listening on this PC, one row a port: who can reach
 it (**this PC** only, or the **network**, amber), what it is and how long it's been up. A dev server shows
-its program (`next-server`, `vite`, `http.server`) and its project in `~/code` (the folder it runs in); an
+its project in `~/code` (the folder it runs in), then its program (`next-server`, `vite`, `http.server`); an
 app or service its name (its cgroup, as the System panel's Apps tab names it); a Docker container its name
 and compose project; root's services (DNS, mDNS…) are named by their port. The chips (`f` cycles) show
-**All**, **Dev** (your processes in `~/code` and agentmux terminals), **Docker** or **System**; `/` searches.
+**All**, **Dev** (your processes in `~/code` and agentmux terminals), **Docker** or **System**; `/` searches; the
+list can be ordered by kind, port, name or newest first. The random high ports apps (VS Code, Chrome, the agents)
+open for themselves are left out and counted under the list: **Show all** (`a`), or a search, has them too. The
+selected row has the buttons (its tooltip the PID and the whole command):
 **Open** (Enter) opens `http://localhost:<port>`, **Copy URL** (`y`), **Stop** (`d`, twice within 3 s):
 SIGTERM to the process (its whole job when a shell started it, so `pnpm dev` and its node stop together),
-`docker stop` for a container; root's services can't be stopped here. It asks `ss` every 2 s while open
+`docker stop` for a container; root's services can't be stopped here. One that still listens after Stop gets **Kill**
+in its place (`Shift + D`: at once). It asks `ss` every 2 s while open
 (docker at most every 10 s), nothing when closed.
 
 ## .env files
@@ -1021,11 +1025,11 @@ clash. `projects clone` pulls a project's files after cloning it. Command line: 
 ## Updates
 
 `Super + Ctrl + U` (`panels/updatesgui.py`). **Updates**: what pacman (`checkupdates`, which never locks the
-database) and paru (`paru -Qua`) would update, the ones worth a look first in amber with why: the kernels
-(in use after a reboot; the LTS one stays bootable), the graphics stack and drivers, Hyprland (a new version
-can change the config's syntax: `hyprctl configerrors` after), the core (systemd, glibc), the boot loader,
-what the panels run on (GTK, PyGObject, VTE), tmux (`agentmux reload` after), waybar, Docker, and a Python
-version change (pip-installed packages stop loading), each warning once over the packages it's about. Above
+database) and paru (`paru -Qua`) would update. *After the update* lists what needs something from you, a line each
+with what to do: the kernel, the graphics driver, the core system, the boot loader, Hyprland (a new version can
+change the config's syntax), Docker, what the panels run on, tmux, waybar, a Python version change. Everything else
+is one line; click a line for its packages and versions. When pacman's repos or the AUR can't be asked (offline), a
+red line says the list isn't complete. Above
 them, Arch's news since your last full upgrade (a manual intervention is announced there). **Update all**
 (`u`) runs `paru -Syu` in the terminal popup, where sudo asks for the password. It runs in a tmux session of
 its own (`tmux -L update`), so closing the popup doesn't stop it: `Super + Ctrl + U` while it runs opens it
@@ -1034,7 +1038,8 @@ looks when it opens (`F5` again).
 
 **Snapshots**: snap-pac snapshots the system before and after every pacman run and grub-btrfs lists them in
 the boot menu. After a bad update: reboot, open GRUB's **Arch Linux snapshots** submenu, boot the one from
-before it (read-only: check it works), then **Open btrfs-assistant** → Snapper → Restore, and reboot. `/home`
+before it (read-only: check it works), then **Open btrfs-assistant** → Snapper → Restore, and reboot. The list says when, what changed and the number of the
+snapshot before and after it. `/home`
 isn't in them: only the system goes back. The last 10 are kept (5 updates, a pre and a post each), plus up to 4
 kernel updates; snapper's daily cleanup deletes older ones. Listing them here and that limit need
 `system/root-setup.sh` once.
@@ -1042,20 +1047,20 @@ kernel updates; snapper's daily cleanup deletes older ones. Listing them here an
 ## Storage
 
 `Super + Ctrl + F` (`panels/storagegui.py`): the SSD and the HDD (which drive each is: its model, partition,
-filesystem and kind; used / free; the bar green, amber from 60 %, red from 85 %), then what can be freed, each with its size (measured when it opens; `F5` again), where it is
-on disk and on which drive ("on the SSD"; **Open** shows the folder in Files; Docker's `/var/lib/docker` is root's, so only its path) and a
-**Clean** button (twice within 3 s). The drives sit side by side at the top, then the total that can be freed and
+filesystem and kind; used / free; the bar green, amber from 60 %, red from 85 %), then what can be freed, each with what cleaning it means, its size (measured when it opens; `F5` again; the biggest first), **Open** (the folder in Files;
+Docker's is root's, so it has none; the path is in the row's tooltip) and a
+**Clean** button (twice within 3 s; its tooltip says how it's cleaned). The drives sit side by side at the top, then the total that can be freed and
 **Clean all** (twice within 3 s: every row in turn, the package cache's terminal first so it asks for the password
 while the rest is cleaned). The rows with something in them come first, each with a bar for its share; the empty
 ones are listed under *Already clean*:
-- **Docker build cache** (`docker builder prune -af`), **images no container uses** (`docker image prune -af`;
+- **Docker build cache** (`docker builder prune -af`), **unused images** (`docker image prune -af`;
   a stopped container's image stays), **stopped containers** (`docker container prune -f`). Volumes never:
   they hold databases (the Docker panel deletes one by one).
-- **node_modules** of `~/code` projects untouched for 30+ days (last commit, else newest file): codesync never
+- **Old projects' node_modules**: of `~/code` projects untouched for 30+ days (last commit, else newest file): codesync never
   backs them up, `pnpm install` brings them back. The arrow lists them, to delete one project's.
-- **Package cache**: older versions of installed packages (the newest kept) and uninstalled ones
+- **Old package downloads**: older versions of installed packages (the newest kept) and uninstalled ones
   (`paccache -rk1`, `paccache -ruk0`), in the terminal popup where sudo asks for the password.
-- **~/.cache** (the arrow lists its folders, to delete one) and the **Trash** (what Files and the image viewer deleted: its files and their records).
+- **App caches**, `~/.cache` (the arrow lists its folders, to delete one) and the **Trash** (what Files and the image viewer deleted: its files and their records).
 It deletes only inside `~/.cache` and `node_modules` folders in `~/code`; never `/mnt/data` (codesync's
 `.code-trash` is codesync's).
 
@@ -1274,7 +1279,7 @@ new one starts after each popup. Started at login; by hand: `panel --spare`. Wit
 |---|---|---|
 | Apps (`launchergui.py`) | `Super + Space`, waybar logo | the app launcher, in place of walker's. Type to search: an app's name first (whole, its start, a word's start), then what it's for (generic name, keywords, command), then its letters in order (`ffx`: Firefox); an app's own actions too (`chrome incog`: New Incognito Window). The apps you open most come first, empty or searching (counts in `~/.local/state/launcher.json`, per PC). `=` calculates (`= 2^10`, `= sqrt(2)`; a plain `12*7` too): `Enter` copies the result. `@` searches the web; the last row offers it for anything typed. Apps open through uwsm, each in its own scope. Walker stays for emoji (`Super + Ctrl + E`) and the clipboard quick list (`Super + Ctrl + V`) |
 | Workspaces (`wsgui.py`) | `Super + Ctrl + G`, waybar groups icon | above |
-| System (`sysgui.py`) | `Super + Ctrl + T`, waybar CPU / memory, the busy warning | tabs (`1`–`5`): **Overview** (CPU, memory, GPU — a 90 s graph and the details: temperature, clocks, swap, video memory, power…), **Apps** (CPU by what caused it: each app, service, Docker container and agentmux thread, with what in it is busy — `vitest 150%` — and the new processes a minute. From the cgroups systemd gives each of them, so the short processes a list never catches count too: a test runner's helper commands, Docker's health checks. `Enter`: its processes, or the Docker panel for a container. 100% is one whole core), **Processes** (every process; sort by a column, `/` search, End process / Kill on a second click), **Storage** (each drive: SSD / HDD, read / write now, each partition's usage), **Ports** (`4`: what's listening — port, *this PC* or *network*, the program, its project in `~/code`, how long it's been up; Docker ports show their container. Open / Copy URL / Process, and **Close port** (`Delete`, click twice: stops what holds it, `docker stop` for a container; Kill forces it). *Show all* adds UDP, the system's, and the random high ports apps open for themselves). In Processes a program's ports follow its name (`node · :3100`); `Enter` on it opens them in Ports |
+| System (`sysgui.py`) | `Super + Ctrl + T`, waybar CPU / memory, the busy warning | tabs (`1`–`5`): **Overview** (CPU, memory, GPU — a 90 s graph and the details: temperature, clocks, swap, video memory, power…), **Apps** (CPU by what caused it: each app, service, Docker container and agentmux thread, with what in it is busy — `vitest 150%` — and the new processes a minute. From the cgroups systemd gives each of them, so the short processes a list never catches count too: a test runner's helper commands, Docker's health checks. `Enter`: its processes, or the Docker panel for a container. 100% is one whole core), **Processes** (every process, by what it is — a script's name, not `python3`; `chrome · page` — and what it's part of: an app, a service, a container, an agentmux thread; sort by a column, `/` search, the selected one's whole command and End process / Kill, on a second click, in a bar under the list), **Storage** (each drive: SSD / HDD, read / write now, each partition's usage; one that isn't mounted is a line at the end; *Free up space* opens the Storage panel), **Ports** (the [Ports](#ports) panel's own list, with **Process** on a row to find it in Processes). In Processes a program's ports follow its name (`node · :3100`); `Enter` on it opens them in Ports |
 | Audio (`audiogui.py`) | `Super + Ctrl + A`, waybar volume | outputs, inputs, what's playing: volume, mute, make default; the Wiremix button opens wiremix |
 | Network (`netgui.py`) | `Super + Ctrl + W`, waybar network | connection, traffic graph, the 1.1.1.1 switch (`v`, see below), addresses; "Manage connections" (`Enter`) opens Connections |
 | Connections (`connectionsgui.py`) | the Network panel's "Manage connections" | in place of nmtui. **Wi-Fi** in range, strongest first (Connect asks a new secured one's password; enterprise / WEP ones aren't supported), **Hidden network** to join one by name, **Saved** (wired, VPN, Wi-Fi out of range), **This PC** (the hostname: asks for your password). A saved one's **Settings**: name, connect automatically, IPv4 automatic or a fixed address, DNS servers (replace the network's own), the Wi-Fi password; Save applies them at once if it's up. `Enter` connect / disconnect, `f` forget (twice), `r` scan, `w` Wi-Fi on / off. A wrong password on a new network removes it again; passwords go to NetworkManager over D-Bus, never on a command line |
