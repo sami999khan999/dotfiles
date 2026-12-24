@@ -152,6 +152,7 @@ class Docker(View):
         self.actions_sig = None
         self.text_key = None
         self.folded = set()                      # compose projects shown as just their row
+        self.stacks_up = None                    # the ones that ran since the window opened (fold_stopped)
         self.armed = None                        # (ID, time): Remove was pressed once
         self.query = ""                          # the list's search
         self.only = {t: "all" for t in dp.ALL_TABS}  # the list's filter, per tab
@@ -609,7 +610,19 @@ class Docker(View):
             out += [("entry", e["ID"], e) for e in shown]
         return out
 
+    def fold_stopped(self):
+        """A stopped stack starts folded: what runs is what you look for. One that starts unfolds."""
+        m = self.model
+        if m.tab not in dp.CONTAINER_TABS or not m.items:
+            return
+        if self.stacks_up is None:
+            self.folded |= {c["project"] for c in m.items if c["project"]} - m.was_up
+            self.stacks_up = set()
+        self.folded -= m.was_up - self.stacks_up
+        self.stacks_up |= m.was_up
+
     def paint_list(self):
+        self.fold_stopped()
         m, rows = self.model, self.layout()
         shape = [(k, i) for k, i, _ in rows]
         if shape != self.shown_rows:          # new / removed / folded rows: build the list again
@@ -696,13 +709,11 @@ class Docker(View):
             if eid in m.busy:
                 note, cls = m.busy[eid], ("accent",)
             else:
-                note = f"running {up}/{len(group)}" if up else f"exited 0/{len(group)}"
+                note = f"{up} of {len(group)} running" if up else f"stopped · {len(group)}"
                 cls = ("green",) if up == len(group) else ("yellow",) if up else ("dim",)
                 if MODERN:
                     note, cls = f"{up} of {len(group)} running" if up else "stopped", ("sub",) if up else ("dim",)
             folded = p in self.folded
-            if folded:
-                note += " · collapsed"
             line = self.cols(p, (note, -30, cls), name_cls=("bold",))
             toggle = button("" if MODERN else "+" if folded else "−", lambda: self.fold(eid), "flat", "fold",
                             icon=styled("\uf054" if folded else "\uf078"),
@@ -720,7 +731,7 @@ class Docker(View):
             name = e["ref"] if not e["dangling"] else f"<none> {e['ID']}"
             dot = (DOT, ("green",) if e["used"] else ("amber",) if e["dangling"] else ("dim",))
             return self.cols(name, *([busy] if busy else [(dp.short_size(e["size"]), -6, ()),
-                                                          (e["created"], -14, ("dim",))]), dim=not e["used"], dot=dot)
+                                                          (e["created"], -17 if MODERN else -14, ("dim",))]), dim=not e["used"], dot=dot)
         if m.tab == "volumes":
             users = ", ".join(m.short(n, e["project"]) for n in e["used"]) or "unused"
             return self.cols(e["short"], *([busy] if busy else [(dp.short_size(e["size"]), -6, ()),
@@ -836,6 +847,7 @@ class Docker(View):
         if MODERN:
             self.lower.set_visible_child_name("text")
             self.fit_lower(False)
+            self.lower_shown(True)
             self.set_tiles([])   # the pages with numbers set them again
             self.where.set_visible(False)
         if dp.is_project(e):
@@ -854,6 +866,11 @@ class Docker(View):
         self.lower_card.set_valign(Gtk.Align.START if short else Gtk.Align.FILL)
         self.lower.set_vexpand(not short)
         self.lower.set_vhomogeneous(False)
+
+    def lower_shown(self, shown):
+        """Modern: no lower card on a page with nothing to put in it (a volume no container uses)."""
+        if hasattr(self, "lower_card"):
+            self.lower_card.set_visible(shown)
 
     def set_tiles(self, items):
         """Modern: [(name, value, note)] as number tiles; none hides them. Only their text changes each second."""
@@ -920,7 +937,14 @@ class Docker(View):
              else main).append(b)
         if MODERN:   # one row: what to do, then the quieter links and Delete at its end; one main button, the
             # others quiet, as Overview's (made so as they're sorted, above)
+            if not main.get_first_child():   # only links (a volume): at the left like any page's buttons
+                links.set_hexpand(True)
+                links.set_margin_start(-10)
+                self.actions.append(box(False, 6, links, end))
+                return
             main.set_hexpand(True)
+            for w in (links, end):   # on the first line, if a narrow window wraps the main ones
+                w.set_valign(Gtk.Align.START)
             self.actions.append(box(False, 6, main, links, end))
             return
         self.actions.append(main)
@@ -983,9 +1007,9 @@ class Docker(View):
         # only the columns something fills: a stopped stack had empty CPU / Memory / Ports
         live = any(r[5] for r in rows)
         has_ports = any(r[7] for r in rows)
-        cols = [("", 14, None), ("Name", 240, None), ("State", 260 if live or has_ports else None, None)]
+        cols = [("", 14, None), ("Name", 190, None), ("State", 180 if live or has_ports else None, None)]
         if live:
-            cols += [("CPU", 80, 1.0), ("Memory", 90, 1.0)]
+            cols += [("CPU", 60, 1.0), ("Memory", 70, 1.0)]
         if has_ports:
             cols.append(("Ports", None, None))
         widths = [w for _, w, _ in cols]
@@ -1193,7 +1217,7 @@ class Docker(View):
         workdir = group[0]["workdir"]
         self.heading.set_text(p["project"])
         self.state.set_text(m.busy[p["ID"]] if busy else
-                            f"running {len(up)}/{len(group)}" if up else "exited")
+                            f"{len(up)} of {len(group)} running" if up else "stopped")
         self.set_state_class("accent" if busy else "green" if len(up) == len(group) else "amber" if up else "dim")
         pairs = [("Folder", workdir.replace(dp.HOME, "~") or "—"),
                  ("Containers", f"{len(up)} running · {len(group) - len(up)} stopped")]
@@ -1204,20 +1228,13 @@ class Docker(View):
         pp = [f"{h} {c['short']}" for c in up for h, _, _ in dp.ports(c["Ports"])]
         if pp:
             pairs.append(("Ports", "  ".join(pp)))
-        if MODERN and not up:   # stopped: no dashes for CPU and memory, but what stopped and how
-            failed = sum(dp.status(c)[2].startswith("exited (") for c in group)
-            self.set_tiles([("Running", f"0/{len(group)}", "all stopped"),
-                            ("Exited with an error", str(failed), "see their logs" if failed else "all stopped cleanly"),
-                            ("Images", str(len({c.get("Image") for c in group})), "to start them from")])
-            pairs = [(k, v) for k, v in pairs if k not in ("Containers", "Folder")]
-        elif MODERN:   # the numbers as tiles, the facts that are words under them
+        if MODERN and not up:   # stopped: its containers are what there is to see, the pill says the rest
+            failed = [c["short"] for c in group if dp.status(c)[2].startswith("exited (")]
+            pairs = [("Failed", ", ".join(failed) + ": see the logs")] if failed else []
+        elif MODERN:   # what it takes altogether; the table under it has each container's
             mem = sum(size_bytes(s["MemUsage"].split("/")[0]) for s in stats)
-            self.set_tiles([("Running", f"{len(up)}/{len(group)}", "containers" if up else "all stopped"),
-                            ("CPU", f"{sum(dp.percent(s['CPUPerc']) for s in stats):.1f}%" if stats else "–", "all of them" if stats else ""),
-                            ("Memory", human(mem) if stats else "–",
-                             f"{sum(dp.percent(s['MemPerc']) for s in stats):.1f}% of RAM" if stats else ""),
-                            ("Ports", str(len(pp)), "published" if pp else "none published")])
-            pairs = [(k, v) for k, v in pairs if k not in ("Containers", "CPU", "Memory", "Folder", "Ports")]   # the table has them
+            pairs = [("CPU", f"{sum(dp.percent(s['CPUPerc']) for s in stats):.1f}%"),
+                     ("Memory", human(mem))] if stats else []
         if MODERN:
             self.where.set_text(workdir.replace(dp.HOME, "~") or "no folder")
             self.where.set_visible(True)
@@ -1225,10 +1242,9 @@ class Docker(View):
         if dokploy:
             pairs.append(("Deployed by", "Dokploy: redeploy, update or delete it there"))
         self.kv_rows(pairs)
-        folded = p["project"] in self.folded
         has_files = bool(self.compose_files(p)) and not dokploy
         here = bool(workdir) and os.path.isdir(workdir)
-        self.set_actions((p["ID"], bool(up), busy, folded, self.armed_on(p), has_files, here, dokploy), lambda: [
+        self.set_actions((p["ID"], bool(up), busy, self.armed_on(p), has_files, here, dokploy), lambda: [
             self.act_button("Stop all" if up else "Start all", lambda: self.project_action("s", p), "primary",
                             tooltip="s", busy=busy),
             self.act_button("Restart all", lambda: self.project_action("r", p), tooltip="r", busy=busy),
@@ -1242,7 +1258,6 @@ class Docker(View):
                             tooltip="Open its folder in Files (F)"),
             self.act_button("VS Code", lambda: self.launch("code", workdir), "flat", busy=not here,
                             tooltip="Open its folder in VS Code (C)"),
-            button("Expand" if folded else "Collapse", lambda: self.fold(p["ID"]), "flat", tooltip="Enter"),
             *([] if dokploy else [self.remove_button(p, busy, "Delete all", "Stop and delete its containers and "
                                   "network, twice to confirm (d); volumes stay (start it again from the project: "
                                   "docker compose up)")])])
@@ -1375,6 +1390,8 @@ class Docker(View):
             button("Copy name", lambda: self.copy(v["ID"], "name"), "flat", tooltip="y"), self.remove_button(v, busy)])
         self.lower_title.set_text(f"Used by ({len(v['used'])})")
         self.set_text([(n + "\n", None) for n in v["used"]] or [("no containers", "dim")])
+        if MODERN:
+            self.lower_shown(bool(v["used"]))
 
     def network_detail(self, n):
         m = self.model
@@ -1394,6 +1411,8 @@ class Docker(View):
         for name, ip in n["members"]:
             seg += [(f"{name:<36}", None), (ip + "\n", "dim")]
         self.set_text(seg or [("none attached", "dim")])
+        if MODERN:
+            self.lower_shown(bool(seg))
 
     def remove_button(self, e, busy, text="Delete", tooltip="Press twice to delete (d)"):
         """Delete (an image, volume, network, container; a project's Delete all): the first press arms

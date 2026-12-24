@@ -125,6 +125,7 @@ class DockerPanel(Panel):
         self.images, self.volumes, self.networks = [], [], []
         self.sel = {t: None for t in ALL_TABS}          # selected ID per tab (survives refreshes)
         self.scroll = {t: 0 for t in ALL_TABS}
+        self.was_up = set()                             # compose projects seen running
         self.docker_off = False                         # the daemon is stopped (not just failing)
         self.dokploy = []                               # Dokploy's Swarm services (dokployctl.services)
         self.stats = {}
@@ -199,8 +200,10 @@ class DockerPanel(Panel):
                                   "no container: Dokploy is off (its apps start with it)", CreatedAt="",
                                   project="", service="", workdir="", short=s["name"], swarm=s["name"],
                                   dokploy="app", configs=[], is_service=True))
-        # compose projects A–Z, containers not in a project last
-        items.sort(key=lambda c: (not c["project"], c["project"], c["short"]))
+        # compose projects A–Z, the ones that run first (or ran since this opened: a restart doesn't move
+        # them), containers not in a project last
+        self.was_up |= {c["project"] for c in items if c["project"] and c["State"] == "running"}
+        items.sort(key=lambda c: (not c["project"], c["project"] not in self.was_up, c["project"], c["short"]))
         self.items, self.error = items, ""
         for tab in CONTAINER_TABS:
             shown = self.entries(tab)
