@@ -2,7 +2,7 @@
 .cc-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 10px 14px 8px 14px; }
 .cc-card.focused { border-color: alpha(var(--text), .22); }
 .card-icon { color: var(--muted); }
-.focused .card-icon { color: var(--accent-text); }
+.focused .card-icon { color: var(--text); }
 .card-title { font-weight: 600; }
 .cc-card .dim { font-size: 13px; }
 .card-foot { font-size: 12px; margin-top: 2px; color: var(--quiet); }
@@ -37,7 +37,7 @@ levelbar.red block.filled, levelbar.hot block.filled { background: var(--danger)
 /* Audio: the default device is lit, the others wait */
 .audio-tile > row { color: var(--quiet); }
 .audio-tile > row.default { color: var(--text); }
-.audio-tile > row.default .dim { color: var(--accent-text); }
+.audio-tile > row.default .dim { color: var(--text); }
 .audio-tile scale trough, .audio-tile scale highlight { min-height: 4px; border-radius: 99px; }
 .audio-tile > row:not(.default) scale highlight { background: var(--muted); }
 .cc-card .audio-tile .rule-head { margin: 0; }
@@ -48,7 +48,7 @@ levelbar.red block.filled, levelbar.hot block.filled { background: var(--danger)
 .cc-head { padding: 7px 16px 5px 18px; }
 .cc-card { border-radius: 16px; padding: 12px 16px 7px 16px; }
 .cc-card .card-pic { min-width: 32px; min-height: 32px; border-radius: 9px; }
-.cc-card.focused .card-pic { color: var(--accent-text); background: alpha(var(--accent), .14); }
+.cc-card.focused .card-pic { color: var(--text); background: var(--pressed); }
 .cc-card .card-title { font-size: 14px; }
 /* the same two tones as the framed windows (gtk.css window.panel.windowed): the cards the Terminal style's
    background, on a page a step deeper, solid (the desktop showing through made them grey) */

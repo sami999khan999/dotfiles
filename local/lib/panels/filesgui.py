@@ -11,12 +11,13 @@
 import gc, grp, json, os, pwd, shutil, stat, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, icon, label, scrolled, styled
+from gtkkit import Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, icon, icon_file, label, scrolled, styled, themelib
 from uiframe import split
 from uikit import empty
 from gi.repository import GdkPixbuf, GObject, Graphene
 
 HOME = os.path.expanduser("~")
+MODERN = themelib.style() != themelib.TERMINAL
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state", "files", "state.json")
 G_FOLDER, G_FILE, G_LINK = "\uf07b", "\uf15b", "\uf0c1"
 G_HOME, G_DRIVE, G_ROOT, G_UP = "\uf015", "\uf0a0", "\uf0a0", "\uf062"
@@ -321,7 +322,7 @@ class Files(View):
 
     def cell_setup(self, _f, item, kind):
         if kind == "name":
-            w = box(False, 8, label("", "file-glyph"), label("", ellipsize=True))
+            w = box(False, 8, Gtk.Image(pixel_size=16, css_classes=["file-icon"]) if MODERN else label("", "file-glyph"), label("", ellipsize=True))
             if isinstance(w.get_last_child(), Gtk.Label):   # a fading one keeps the name's start in view: fades can't be in the middle
                 w.get_last_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         else:
@@ -337,10 +338,14 @@ class Files(View):
         e, w = item.get_item(), item.get_child()
         if kind == "name":
             glyph, name = w.get_first_child(), w.get_last_child()
-            glyph.set_text(e.glyph if not e.link or e.is_dir else G_LINK)
-            for c in ("accent", "magenta", "amber", "red", "cyan", "sub", "dim"):
-                glyph.remove_css_class(c)
-            glyph.add_css_class(e.cls)
+            drawn = e.glyph if not e.link or e.is_dir else G_LINK
+            if MODERN:   # black and white, in two shades: the shape says what it is
+                glyph.set_from_gicon(icon_file(drawn) or icon_file(G_FILE))
+            else:
+                glyph.set_text(drawn)
+                for c in ("accent", "magenta", "amber", "red", "cyan", "sub", "dim"):
+                    glyph.remove_css_class(c)
+                glyph.add_css_class(e.cls)
             name.set_text(e.name + (" →" if e.link else ""))   # a link shows → (its target in the tooltip)
             name.set_tooltip_text(os.path.realpath(e.path) if e.link else None)
             name.set_opacity(0.6 if e.hidden else 1.0)
@@ -386,7 +391,7 @@ class Files(View):
             h.path = None
             self.places.append(h)
             for glyph, title, p in rows:
-                row = Gtk.ListBoxRow(child=box(False, 8, label(glyph, "place-glyph"), label(title, ellipsize=True)))
+                row = Gtk.ListBoxRow(child=box(False, 8, (icon if MODERN else label)(glyph, "place-glyph"), label(title, ellipsize=True)))
                 row.set_tooltip_text(p)
                 row.path = p
                 self.places.append(row)
@@ -1051,7 +1056,7 @@ class Files(View):
         self.details_body.append(row)
 
     def details_head(self, glyph, cls, name):
-        g = label(glyph, "details-glyph", cls, xalign=0.5)
+        g = icon(glyph, "details-glyph", size=44) if MODERN else label(glyph, "details-glyph", cls, xalign=0.5)
         if self.host.filled:   # Modern draws the icon in a square: only as wide as it
             g.set_halign(Gtk.Align.CENTER)
         n = label(name, "details-name", wrap=True, xalign=0.5)

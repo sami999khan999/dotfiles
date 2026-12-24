@@ -16,7 +16,7 @@ import functools, json, os, re, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, label, level, rule_heading, run, scrolled
+from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, icon, label, level, rule_heading, run, scrolled, themelib
 
 HOME = os.path.expanduser("~")
 CODE = f"{HOME}/code"
@@ -337,7 +337,7 @@ class Storage(View):
         if done:
             self.body.append(rule_heading("Already clean", str(len(done)), spaced=True))
             for _key, title, *_ in done:
-                self.body.append(box(False, 10, label("\uf00c", "green"), label(title, "dim", ellipsize=True),
+                self.body.append(box(False, 10, (icon if themelib.style() != themelib.TERMINAL else label)("\uf00c", "green"), label(title, "dim", ellipsize=True),
                                      label("0 B", "dim"), classes=("done-row",)))
 
     def item_row(self, key, title, what, how, paths, biggest):

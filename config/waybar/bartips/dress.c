@@ -395,7 +395,7 @@ static gboolean tile_draw(GtkWidget *row, cairo_t *cr, gpointer d) {
         tile.seen = TRUE;
     }
     GdkRGBA c;
-    if (!gtk_style_context_lookup_color(sc, "accent", &c)) return FALSE;
+    if (!gtk_style_context_lookup_color(sc, "here", &c)) return FALSE;
     gdk_cairo_set_source_rgba(cr, &c);
     shape(cr, tile.x, y + m.top, tile.w, gtk_widget_get_allocated_height(now) - m.top - m.bottom, 6);
     cairo_fill(cr);

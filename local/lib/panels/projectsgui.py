@@ -28,7 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, backdrop_setting, window_blur, box, button, clear, dropdown, label, recolor, rgbf, rule_heading, wrap_box,
+from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, backdrop_setting, window_blur, box, button, clear, dropdown, icon, label, recolor, rgbf, rule_heading, wrap_box,
                     run, scrolled, setting_row, styled, switch, themelib)
 from uiframe import card, mark, split
 from uikit import carded, empty
@@ -451,7 +451,7 @@ class Projects(View):
         self.tree.add_controller(click)
         self.org_box = box(False, 0)   # the owner filter, above the search (paint_orgs)
         self.filter_btns = {}
-        bar = box(False, 0, classes=("tabs", "pj-filters"))
+        bar = box(False, 0, classes=("chips",) if MODERN else ("tabs", "pj-filters"))
         for i, (key, _name) in enumerate(FILTERS, 1):
             self.filter_btns[key] = button("", lambda k=key: self.set_filter(k), "tab", tooltip=str(i))
             bar.append(self.filter_btns[key])
@@ -464,9 +464,6 @@ class Projects(View):
         if MODERN:   # the search with Sync beside it, the filters as one control, the two dropdowns side by side
             bar.remove(self.sync_btn)
             bar.remove(bar.get_last_child())
-            for cls in ("tabs", "pj-filters"):
-                bar.remove_css_class(cls)
-            bar.add_css_class("chips")
             for b in self.filter_btns.values():
                 b.remove_css_class("tab")
                 b.add_css_class("chip")
@@ -1821,7 +1818,7 @@ class Projects(View):
         tree.add_css_class("folders")
         for g in folders:
             depth = g.count("/") + 1 if g else 0
-            line = box(False, 8, label("\uf07b", "accent"), label(os.path.basename(g) or "~/code", *(() if g else ("bold",))))
+            line = box(False, 8, icon("\uf07b") if MODERN else label("\uf07b", "accent"), label(os.path.basename(g) or "~/code", *(() if g else ("bold",))))
             line.set_margin_start(depth * 18)
             row = Gtk.ListBoxRow(child=line)
             row.rel = g

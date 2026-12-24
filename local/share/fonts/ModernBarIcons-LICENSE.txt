@@ -1,3 +1,8 @@
+Icons named "caret-down-bold", "caret-right-bold", "magnifying-glass-bold" and "square-bold": Phosphor Icons, MIT License (below).
+All the others: Solar icons by 480 Design (https://www.figma.com/community/file/1166831539721848736),
+CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), from Iconify's @iconify-json/solar. Changed here: the Wi-Fi
+strengths; put into fonts.
+
 MIT License
 
 Copyright (c) 2020-2021 Phosphor Icons

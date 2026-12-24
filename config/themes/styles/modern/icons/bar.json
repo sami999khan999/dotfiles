@@ -1,6 +1,9 @@
 {
- "f035b": "cpu-fill",
- "f0814": "app-window-fill",
- "f092e": "wifi-slash-fill",
- "f1da": "briefcase-fill"
+ "f035b": "cpu",
+ "f04c5": "bolt",
+ "f050f": "fire",
+ "f0570": "layers",
+ "f0814": "window-frame",
+ "f092e": "wi-fi-off",
+ "f1da": "case"
 }

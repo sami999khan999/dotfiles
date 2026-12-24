@@ -13,7 +13,7 @@
 .power button.on, .bar-hide button.on { background: var(--selected); color: var(--text); font-weight: 500; }
 .bar-hide button { min-width: 38px; padding: 0 4px; }
 .about-key { color: var(--quiet); min-width: 120px; }
-.ws-icon { color: var(--accent-text); font-size: 17px; min-width: 26px; }
+.ws-icon { color: var(--text); font-size: 17px; min-width: 26px; }
 .ws-editor { background: var(--hover); border-radius: 0; padding: 14px 16px; margin: 0; }
 .capture { background: transparent; border: 1px dashed alpha(var(--text), .22); border-radius: var(--r); padding: 22px; margin: 16px; }
 .capture:hover { background: var(--hover); }

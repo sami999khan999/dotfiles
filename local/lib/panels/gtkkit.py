@@ -393,19 +393,23 @@ def label(text="", *classes, xalign=0.0, ellipsize=False, wrap=False, markup=Fal
 _icons = None
 
 
-def icon(glyph, *classes, size=16):
-    """An icon, named by its Nerd Font glyph (icons.json). Terminal draws the glyph; a
-    style with icons of its own (styles/<id>/icons.json: glyph → file in icons/) draws that, in the text's colour."""
+def icon_file(glyph):
+    """The style's own drawing of a glyph, for a Gtk.Image that changes (set_from_gicon); None: it has none."""
     global _icons
     if _icons is None:
         import json
         _icons = json.loads(themelib.style_text("icons.json") or "{}")
     name = _icons.get(f"{ord(glyph):x}") if len(glyph) == 1 else None
-    if not name:
+    return name and Gio.FileIcon.new(Gio.File.new_for_path(os.path.join(themelib.STYLES, themelib.style(), "icons", f"{name}-symbolic.svg")))
+
+
+def icon(glyph, *classes, size=16):
+    """An icon, named by its Nerd Font glyph (icons.json). Terminal draws the glyph; a
+    style with icons of its own (styles/<id>/icons.json: glyph → file in icons/) draws that, in the text's colour."""
+    drawn = icon_file(glyph)
+    if not drawn:
         return label(glyph, "icon", *classes, xalign=0.5)
-    path = os.path.join(themelib.STYLES, themelib.style(), "icons", f"{name}-symbolic.svg")
-    w = Gtk.Image(gicon=Gio.FileIcon.new(Gio.File.new_for_path(path)), pixel_size=size, css_classes=["icon", *classes])
-    return w
+    return Gtk.Image(gicon=drawn, pixel_size=size, css_classes=["icon", *classes])
 
 
 def show_icon(slot, glyph, *classes, size=16):
@@ -448,9 +452,71 @@ def styled(value):
     return value if themelib.style() != themelib.TERMINAL else None
 
 
+class Slides(Gtk.Box):
+    """A row of choices (.chips, .segments) in a style of its own: what marks the chosen one is drawn here, under the
+    buttons, in the row's CSS `color`, and slides to the next one chosen."""
+    __gtype_name__ = "DotSlides"
+    TIME, RADIUS = 220_000, 6   # µs; --r-small
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.add_css_class("slides")
+        self.at = self.start = self.goal = None   # (x, y, width, height)
+        self.chosen, self.tick, self.spent, self.last = None, 0, 0, None
+        self.connect("unmap", lambda *_: self.rest())
+
+    def rest(self):
+        if self.tick:
+            self.remove_tick_callback(self.tick)
+        self.tick, self.at = 0, None
+
+    def choice(self):
+        """(which one, where it is), or None."""
+        child, i = self.get_first_child(), 0
+        while child:
+            if child.has_css_class("on") or (isinstance(child, Gtk.ToggleButton) and child.get_active()):
+                ok, r = child.compute_bounds(self)
+                return (i, (r.get_x(), r.get_y(), r.get_width(), r.get_height())) if ok and r.get_width() else None
+            child, i = child.get_next_sibling(), i + 1
+
+    def step(self, _w, clock):
+        now = clock.get_frame_time()
+        # a slow frame (the list being filled again) holds it up, rather than making it jump
+        self.spent += min(now - self.last, 24_000) if self.last else 0
+        self.last = now
+        t = min(1, self.spent / self.TIME)
+        e = 1 - (1 - t) ** 3
+        self.at = tuple(a + (b - a) * e for a, b in zip(self.start, self.goal))
+        self.queue_draw()
+        if t == 1:
+            self.tick = 0
+        return t < 1
+
+    def do_snapshot(self, snap):
+        now = self.choice()
+        if not now:
+            self.rest()
+        else:
+            i, goal = now
+            root = self.get_root()
+            moves = self.at and i != self.chosen and root and root.has_css_class("motion") and animations_on()
+            if moves:
+                self.start, self.spent, self.last = self.at, 0, None
+                self.tick = self.tick or self.add_tick_callback(self.step)
+            elif not self.tick:
+                self.at = goal   # first shown, or its size changed
+            self.chosen, self.goal = i, goal
+            shape = Gsk.RoundedRect()
+            shape.init_from_rect(Graphene.Rect().init(*self.at), self.RADIUS)
+            snap.push_rounded_clip(shape)
+            snap.append_color(self.get_color(), shape.bounds)
+            snap.pop()
+        Gtk.Box.do_snapshot(self, snap)
+
+
 def box(vertical=False, spacing=0, *children, classes=()):
-    b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL,
-                spacing=spacing)
+    kind = Slides if themelib.style() != themelib.TERMINAL and {"chips", "segments"} & set(classes) else Gtk.Box
+    b = kind(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL, spacing=spacing)
     for c in classes:
         b.add_css_class(c)
     for child in children:

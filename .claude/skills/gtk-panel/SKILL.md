@@ -58,7 +58,8 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    - a form's fields → `uikit.field(title, control, help)`, its `error()` for what's wrong; `uikit.search`, `password`,
      `readonly`, `text_area`; one of 2 to 5 → `uikit.segments`, of more → `dropdown` (`search=True` over 7);
    - settings → `uikit.group(title, *setting_rows)`, one that can't be used now → `uikit.off(row, why)`;
-   - filters made of buttons (`.chip`, the chosen one `.on`) → in a `box(…, classes=("chips",))`: one segmented control in Modern;
+   - filters made of buttons (`.chip`, the chosen one `.on`) → in a `box(…, classes=("chips",))`: one segmented control in Modern whose mark slides
+     (`gtkkit.Slides`; its colour is the row's CSS `color`);
    - a list in a bordered box → the border on what holds the `scrolled()` (`.files-frame`), or it fades with the rows;
    - a page of `rule_heading`s and `setting_row`s → `uikit.carded(page)` after it's filled: Modern puts each heading's rows
      on a card (a widget with the class `bare` stays off them); a list whose headings are rows → `uikit.carded_rows(list)`

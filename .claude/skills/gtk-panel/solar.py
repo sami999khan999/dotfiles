@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+# solar.py — the Modern style's icons: makes config/themes/styles/modern/icons/ hold what icons.json names
+# icons.json says which Solar icon (https://icon-sets.iconify.design/solar, "Bold Duotone") a Nerd Font glyph stands
+# for: panels keep naming icons by their glyph. Two shades of the text's own colour: the lighter part is half see-through,
+# so an icon is grey, white or red with the text beside it. The bar's own choices are in icons/bar.json.
+# The carets, the magnifier and the empty square stay Phosphor's ("caret-down-bold"): a line reads better there; their
+# files are kept.
+# To add one: name it there, run this, then .claude/skills/waybar/barfont.py (the same icons as fonts, for the bar and
+# for a glyph inside a text).
+import glob, json, os, urllib.request
+
+URL = "https://cdn.jsdelivr.net/npm/@iconify-json/solar@1.2.18/icons.json"
+STYLE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "config/themes/styles/modern")
+PHOSPHOR = ("-bold", "-fill")   # how a kept Phosphor icon's name ends
+FAINT = ".64"   # the lighter shade: Solar's .5 is dim at 16 px on a dark window
+LINES = {"minus", "add", "close", "check", "arrow-up", "arrow-down", "arrow-left", "arrow-right"}   # one shade: half of a cross looks broken
+ARCS = {"wifi-none": 0, "wifi-low": 1, "wifi-medium": 2, "wifi-high": 3}   # Solar draws a weak signal as a lone dot
+
+
+def solar():
+    with urllib.request.urlopen(URL, timeout=60) as r:
+        return json.load(r)
+
+
+def body(data, name, kind="bold-duotone"):
+    """An icon's shapes, in a 24 x 24 box; None: Solar has no such icon."""
+    if name in ARCS:
+        return wifi(body(data, "wi-fi"), ARCS[name])
+    name = f"{name}-{kind}"
+    while name in data["aliases"]:
+        name = data["aliases"][name]["parent"]
+    icon = data["icons"].get(name)
+    return icon and icon["body"].replace("currentColor", "#000").replace(' opacity=".5"', "" if name.startswith(tuple(f"{x}-b" for x in LINES)) else f' opacity="{FAINT}"')
+
+
+def wifi(full, arcs):
+    """All three arcs, always: those past the signal's strength are faint."""
+    start, end = full.index("<g"), full.index("</g>") + 4
+    paths = full[start:end].split("<path")[1:]
+    shades = "".join(f'<path{" fill=" + chr(34) + "#000" + chr(34)}{"" if i < arcs else " opacity=" + chr(34) + ".3" + chr(34)}{p.replace("</g>", "")}'
+                     for i, p in enumerate(paths))
+    return full[:start] + shades + full[end:]
+
+
+def names():
+    return {*json.load(open(f"{STYLE}/icons.json")).values(), *json.load(open(f"{STYLE}/icons/bar.json")).values()}
+
+
+def main():
+    want, data = names(), solar()
+    for path in glob.glob(f"{STYLE}/icons/*-symbolic.svg"):
+        if os.path.basename(path).removesuffix("-symbolic.svg") not in want:
+            os.remove(path)
+    for name in sorted(want):
+        out = f"{STYLE}/icons/{name}-symbolic.svg"
+        shapes = None if name.endswith(PHOSPHOR) else body(data, name)
+        if shapes:
+            with open(out, "w") as f:
+                f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">{shapes}</svg>\n')
+        elif not os.path.exists(out):
+            print(f"solar.py: no icon '{name}'")
+
+
+if __name__ == "__main__":
+    main()

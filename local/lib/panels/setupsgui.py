@@ -20,7 +20,7 @@
 import os, sys, threading, time, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, label, rule_heading, run, scrolled
+from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, icon, label, rule_heading, run, scrolled
 import uiframe
 from gtkkit import themelib
 import closedlib
@@ -242,7 +242,7 @@ class Setups(View):
             self.paint_workspace(ws, items, saved)
         if self.selected == LAST and (self.session or {}).get("threads"):
             self.detail.append(rule_heading("Agent threads", str(len(self.session["threads"])), spaced=True))
-            self.detail.append(box(False, 10, label("\U000f167a", "end-glyph", "dim"), label("agentmux", "sub"),
+            self.detail.append(box(False, 10, (icon if MODERN else label)("\U000f167a", "end-glyph", "dim"), label("agentmux", "sub"),
                                    label(", ".join(self.session["threads"]), "dim", ellipsize=True),
                                    label("back with agentmux", "dim", xalign=1.0), classes=("end-row",)))
         if self.opening:

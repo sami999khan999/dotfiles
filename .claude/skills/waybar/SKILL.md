@@ -127,9 +127,11 @@ other as it was.
 - The current workspace's tile is drawn on the row (`tile_draw()`, 160 ms slide, no timer at rest), not the label's CSS
   background. The graph is moved beside `mpris` at start (`graph_beside_play()`); `config.jsonc` keeps Terminal's order.
 - An empty workspace's icon has no size (`.empty:not(.active)` in `waybar.css`).
-- **Icons**: `local/share/fonts/ModernBarIcons.ttf` holds Phosphor icons at the Nerd Font code points the modules
-  use, so nothing else changes. A new glyph: name its icon in `styles/modern/icons/bar.json` (`…-fill`, or `…-bold` for a
-  symbol made of lines: thin outlines were too faint at 1x), then `uv run --with fonttools .claude/skills/waybar/barfont.py`.
+- **Icons**: `local/share/fonts/ModernBarIconsSoft.ttf` holds Solar's two-tone icons at the Nerd Font code points the
+  modules use, so nothing else changes. It's a colour font (COLR v1) whose shades are the text's colour, whole and part
+  see-through: a chip's CSS `color` still decides. A new glyph: name its icon in `styles/modern/icons.json` (or
+  `icons/bar.json`, the bar's own choice), run `.claude/skills/gtk-panel/solar.py`, then
+  `uv run --with fonttools --with skia-pathops .claude/skills/waybar/barfont.py`.
 - Scripts: `bartip.chip(ICON, "58%", 4)` for a stat, `bartip.cut()` for a name that may be long.
 - **The graph isn't measured**: `visualizer.py drawn()` sends cava's levels to the plugin's socket (`BARTIPS_GRAPH`,
   so `cffi/bartips` stays the first module), its label is `max-length` wide at most and GTK shares the gap between it and
