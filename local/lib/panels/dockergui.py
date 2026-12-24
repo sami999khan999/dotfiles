@@ -292,7 +292,10 @@ class Docker(View):
             self.table_sig = None
             self.lower = Gtk.Stack(vexpand=True)
             self.lower.add_named(self.text_scroll, "text")
-            self.lower.add_named(scrolled(self.table), "table")
+            table_scroll = scrolled(self.table)
+            table_scroll.set_propagate_natural_height(True)   # as tall as its rows: a short stack's card ends under them
+            table_scroll.set_max_content_height(2000)
+            self.lower.add_named(table_scroll, "table")
             lower = self.lower
 
         # the details above, the pane below, the divider between them draggable: until it's dragged the
@@ -320,6 +323,11 @@ class Docker(View):
             lower_card.add_css_class("dock-lower")
             for edge, px in (("start", 20), ("end", 20), ("bottom", 20), ("top", 4)):
                 getattr(lower_card, f"set_margin_{edge}")(px)
+            # in a holder, so the card can end under a short table (fit_lower) and not fill the window with black
+            right.set_end_child(None)
+            self.lower_card = lower_card
+            right.set_end_child(box(True, 0, lower_card))
+            self.fit_lower(getattr(self, "lower_short", False))
             left.prepend(bar)
             left.add_css_class("split-side")
             for w in ("win-card", "split-stage"):
@@ -822,6 +830,7 @@ class Docker(View):
             return
         if MODERN:
             self.lower.set_visible_child_name("text")
+            self.fit_lower(False)
             self.set_tiles([])   # the pages with numbers set them again
             self.where.set_visible(False)
         if dp.is_project(e):
@@ -830,6 +839,16 @@ class Docker(View):
             {"containers": self.container_detail, "images": self.image_detail, "volumes": self.volume_detail,
              "networks": self.network_detail, "dokploy": self.container_detail}[m.tab](e)
         self.fit_split()
+
+    def fit_lower(self, short):
+        """Modern: the lower card as tall as a table's rows, or the whole height for logs and text."""
+        self.lower_short = short   # the first paint comes before the card is made: build_main applies it then
+        if not hasattr(self, "lower_card"):
+            return
+        self.lower_card.set_vexpand(not short)
+        self.lower_card.set_valign(Gtk.Align.START if short else Gtk.Align.FILL)
+        self.lower.set_vexpand(not short)
+        self.lower.set_vhomogeneous(False)
 
     def set_tiles(self, items):
         """Modern: [(name, value, note)] as number tiles; none hides them. Only their text changes each second."""
@@ -944,6 +963,7 @@ class Docker(View):
                          f"{dp.percent(s['CPUPerc']):.1f}%" if s else "", dp.short_size(s["MemUsage"]) if s else "",
                          "  ".join(h for h, _, _ in dp.ports(c["Ports"]))))
         self.lower.set_visible_child_name("table")
+        self.fit_lower(True)
         if rows == self.table_sig:
             return
         self.table_sig = rows
@@ -1207,10 +1227,11 @@ class Docker(View):
             self.act_button("Stop all" if up else "Start all", lambda: self.project_action("s", p), "primary",
                             tooltip="s", busy=busy),
             self.act_button("Restart all", lambda: self.project_action("r", p), tooltip="r", busy=busy),
-            self.act_button("Pull & up", lambda: self.project_action("U", p), busy=busy or not has_files,
-                            tooltip="Pull newer images, then recreate what changed (U)"),
-            self.act_button("Rebuild", lambda: self.project_action("B", p), busy=busy or not has_files,
-                            tooltip="Build its images again, then recreate (B)"),
+            *([] if MODERN and not has_files else [   # Modern: not shown where they never work (Dokploy's apps)
+                self.act_button("Pull & up", lambda: self.project_action("U", p), busy=busy or not has_files,
+                                tooltip="Pull newer images, then recreate what changed (U)"),
+                self.act_button("Rebuild", lambda: self.project_action("B", p), busy=busy or not has_files,
+                                tooltip="Build its images again, then recreate (B)")]),
             button("Logs", lambda: self.project_logs(p["project"]), tooltip="Every container's logs, following (l)"),
             self.act_button("Folder", lambda: self.launch("python3", FILES, workdir), "flat", busy=not here,
                             tooltip="Open its folder in Files (F)"),
