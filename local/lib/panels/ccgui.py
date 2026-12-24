@@ -13,9 +13,11 @@
 # panel's compact view (wsgui, sysgui, keysgui, audiogui, netgui with compact=True).
 # Click a card (or Tab into it) to focus it: blue border; keys go to it.
 import importlib, os, subprocess, sys, time
+from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import GLib, Gtk, View, box, button, icon, label, run, themelib
+import uiframe
 
 # (module, column, row, width) on a 6-column grid: two cards on top, three below
 TILES = [("wsgui", 0, 0, 3), ("sysgui", 3, 0, 3),
@@ -65,7 +67,27 @@ class ControlCenter(View):
             grid.attach(self.card(v), col, row, width, 1)
         self.focus(self.current)
         GLib.idle_add(self.settle, grid)
+        if MODERN:   # a dashboard, after Overview: a greeting over the cards, the bigger windows a click away
+            grid.set_margin_top(0)
+            self.hello, self.today = label("", "title"), label("", "setting-sub")
+            self.greet()
+            words = box(True, 2, self.hello, self.today)
+            words.set_hexpand(True)
+            head = box(False, 8, words, *(button(text, lambda f=f: self.launch(f), "flat", icon=glyph)
+                                          for text, glyph, f in (("Overview", "\U000f0570", "overviewgui.py"),
+                                                                 ("Themes", "\U000f03d8", "themegui.py"),
+                                                                 ("Settings", "\uf013", "settingsgui.py"))),
+                       classes=("stage-head", "cc-head"))
+            for w in list(head)[1:]:
+                w.set_valign(Gtk.Align.CENTER)
+            return box(True, 0, head, grid)
         return grid
+
+    def greet(self):
+        now = datetime.now()
+        part = "morning" if 5 <= now.hour < 12 else "afternoon" if now.hour < 18 else "evening"
+        self.hello.set_text(f"Good {part}")
+        self.today.set_text(f"{now:%A} {now.day} {now:%B}")
 
     def card(self, v):
         lead = box(False, 10, icon(v.icon, "card-icon"), label(v.title, "card-title"))
@@ -88,9 +110,19 @@ class ControlCenter(View):
         if MODERN:   # no line under the title: the card's edge is enough
             underline = Gtk.Box(height_request=8)
             lead.set_margin_start(2)
-        top = box(False, 12, lead, info)
-        if MODERN:   # the whole panel, for what the card leaves out
-            top.append(button("", lambda: self.open_panel(v), "flat", "small", icon="\uf08e", tooltip=f"Open {v.title}"))
+        if not MODERN:
+            top = box(False, 12, lead, info)
+        else:   # a card's head as Overview's: its icon in a square, the name, what it says under it, and
+            # the whole panel a click away, for what the card leaves out
+            info.set_xalign(0)
+            info.set_hexpand(True)
+            words = box(True, 1, label(v.title, "card-title"), info)
+            words.set_hexpand(True)
+            top = box(False, 12, uiframe.tile(v.icon, "card-pic"), words,
+                      button("", lambda: self.open_panel(v), "flat", "small", icon="\uf08e", tooltip=f"Open {v.title}"))
+            for w in list(top):
+                w.set_valign(Gtk.Align.CENTER)
+            underline = Gtk.Box(height_request=12)
         card = box(True, 0, top, underline, content, foot, classes=("cc-card",))
         card.set_hexpand(True)
         click = Gtk.GestureClick()   # a click anywhere in the card focuses it
@@ -102,12 +134,16 @@ class ControlCenter(View):
         return card
 
     def open_panel(self, v):
-        file = next(m for (m, *_), view in zip(TILES, self.views) if view is v) + ".py"
+        self.launch(next(m for (m, *_), view in zip(TILES, self.views) if view is v) + ".py")
+
+    def launch(self, file):
         subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), file)], start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def paint_chrome(self, v):
         self.infos[v].set_text(v.tile_info)
+        if MODERN:   # a card with nothing to say keeps its name level with its icon
+            self.infos[v].set_visible(bool(v.tile_info))
         self.foots[v].set_markup(v.tile_footer)
 
     def settle(self, grid):
@@ -165,6 +201,8 @@ class ControlCenter(View):
 
     def shown_changed(self, shown):
         now = time.time()
+        if shown and MODERN:
+            self.greet()
         for v in self.views:
             v.shown_changed(shown)
             if shown:

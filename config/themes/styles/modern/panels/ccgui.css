@@ -42,3 +42,9 @@ levelbar.red block.filled, levelbar.hot block.filled { background: var(--danger)
 .audio-tile > row:not(.default) scale highlight { background: var(--muted); }
 /* Shortcuts */
 .cc-card .keys-list > row { padding: 3px 2px; }
+/* a dashboard: a greeting over the cards; a card's head as Overview's (its icon in a square, the name over a line) */
+.cc-head { padding: 18px 16px 14px 18px; }
+.cc-card { border-radius: 16px; padding: 14px 16px 10px 16px; }
+.cc-card .card-pic { min-width: 32px; min-height: 32px; border-radius: 9px; }
+.cc-card.focused .card-pic { color: var(--accent-text); background: alpha(var(--accent), .14); }
+.cc-card .card-title { font-size: 14px; }
