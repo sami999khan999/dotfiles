@@ -333,6 +333,12 @@ class Daemon:
             if name in self.follows:
                 self.tell(self.follows[name].watchers, self.follows[name].snapshot())
         elif kind == "state":
+            tid, state = data
+            name = self.by_sid(tid)
+            if name and state in ("done", "error"):
+                if not self.shown(name):
+                    lib.mark_finished([name], True)   # "done" in the list until you look at it
+                self.tell_user(name, state)
             self.list_threads()
         elif kind == "ask":
             tid, rid, method, ask = data
@@ -341,6 +347,8 @@ class Daemon:
             ev = {"ev": "ask", "id": aid, "thread": self.by_sid(tid) or "", "terminal": False, **ask}
             self.asks[aid] = {"codex": (self.codex.get(account), rid, method, ask), "ev": ev}
             self.tell(self.apps(), ev)   # no window open: it waits (Codex waits for its answer too)
+            self.tell_user(ev["thread"], "needs", "Asks to run a command" if ask.get("tool") == "Bash"
+                           else "Has a question" if ask.get("kind") == "question" else "Needs your input")
             self.list_threads()
 
     def new_thread(self, c, m):
@@ -389,6 +397,37 @@ class Daemon:
             with open(SENDS, "a") as f:
                 f.write(f"{time.strftime('%F %T')} {what} {len(text)} chars\n")
         except OSError:
+            pass
+
+    def shown(self, name):
+        """Some window has this thread open (it gets its items)."""
+        fl = self.follows.get(name)
+        return bool(fl and any(c.role == "app" for c in fl.watchers))
+
+    def tell_user(self, name, kind, note=""):
+        """A desktop notification for an app thread (Codex's: no hook of its own to send one), as agentmux's
+        hooks send for the others — not while a window shows it, and as the notification options say."""
+        rec = self.app_threads().get(name)
+        if not name or not rec or self.shown(name) or not lib.option(f"notify-{kind}"):
+            return
+        try:
+            import cli
+        except Exception:
+            return
+        title = lib.read_state().get("names", {}).get(name) or rec.get("title", "")
+        summary = f"{lib.HARNESSES.get(rec['harness'], (rec['harness'],))[0]} · {name}"
+        body = {"needs": note or "Needs your input", "done": "Finished", "error": "Stopped with an error"}[kind]
+        cli.send_notification(name, summary, body + (f" · {title}" if title else ""), urgent=kind != "done")
+
+    def seen(self, name):
+        """Its "finished" mark and its notifications go: you're looking at it."""
+        if name in lib.load_state().get("finished", []):
+            lib.mark_finished([name], False)
+            GLib.idle_add(self.list_threads)
+        try:
+            import cli
+            cli.clear_notices(name)
+        except Exception:   # no notification daemon: nothing to close
             pass
 
     def list_threads(self):
@@ -460,6 +499,8 @@ class Daemon:
                 else:
                     self.follows[t] = Follow(self, t)
             fl = self.follows[t]
+            if c.role == "app":   # shown in a window: looked at (as when a sidebar shows it)
+                self.seen(t)
             fl.watchers.add(c)
             c.watched.add(t)
             c.send(fl.snapshot())
