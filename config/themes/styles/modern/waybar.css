@@ -1,7 +1,7 @@
 /* Modern: the top bar and its hover cards, after everything in config/waybar/style.css (`theme` puts this at the end
    of current/waybar.css, in the theme's colours). One quiet surface with a hairline under it, on one grid: the same step
    between all icons, the same gap around each line between groups. A chip is a rounded box that lights up under the
-   pointer. Icons are Phosphor's solid ones (ModernBarIcons.ttf, made by .claude/skills/waybar/barfont.py), the words
+   pointer. Icons are Phosphor's bold outlines (ModernBarIconsSoft.ttf, made by .claude/skills/waybar/barfont.py), the words
    Geist (GeistBar.ttf): both hold at 1x. Only workspaces with windows show. GTK 3: no CSS variables, so the names are
    @define-color. */
 @define-color modern   #1a1b26;   /* its being there tells bartips the style (dress.c) */
@@ -18,7 +18,7 @@
 @define-color pressed  alpha(#c0caf5, 0.14);
 
 * {
-  font-family: 'Modern Bar Icons', 'Geist', 'Adwaita Sans', 'JetBrainsMono Nerd Font Propo';
+  font-family: 'Modern Bar Icons Soft', 'Modern Bar Icons', 'Geist', 'Adwaita Sans', 'JetBrainsMono Nerd Font Propo';
   font-size: 12px;   /* the bar's sizes are the Terminal style's: 27 px high, 12 px words, an icon every 30 px */
   font-feature-settings: 'tnum';
 }
