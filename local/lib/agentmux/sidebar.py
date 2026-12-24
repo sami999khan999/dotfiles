@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "panels"))
 import usage   # a thread's CPU, from its pane's cgroup (each tmux pane is one): file reads only
-from term import CLOSE, PAD, App, Line, fit, header, is_close, is_fold, rule, width
+from term import CLOSE, LOG, PAD, App, Line, fit, header, is_close, is_fold, rule, width
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tokens"))
 try:
     import tokenlib   # a thread's tokens so far, from the usage db its hook keeps (tokens)
@@ -54,6 +54,22 @@ RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "idle": 4, "shell": 5} 
 FOLD, UNFOLD = "\ueab5", "\ueab6"   # chevrons: ‹ collapses the sidebar to its strip, › opens it
 STRIP = 9   # narrower than this (collapsed: agentmux COLLAPSED), only the rows' icons are drawn
 SHORT = {"claude": "claude", "opencode": "opencode", "codex": "codex", "agy": "agy", "shell": "shell"}
+
+
+def spawn(*argv):
+    """agentmux <argv>, on its own: its output to errors.log, never onto the pane (a failing child's
+    traceback was printed over the Projects list)."""
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        err = open(LOG, "a")
+    except OSError:
+        err = subprocess.DEVNULL
+    try:
+        subprocess.Popen([AGENTMUX, *argv], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=err)
+    finally:
+        if err is not subprocess.DEVNULL:
+            err.close()
 
 
 def ago(ts):
@@ -115,12 +131,12 @@ class Sidebar(App):
         self.tokens = {}, 0   # session id -> work so far; the usage db's mtime they were read at
         self.working = False  # a thread of the shown project is working (its CPU is followed)
         self.cold_at = None   # when the next shown thread's prompt cache runs out (a timer for its ❄)
-        self.seen = {}        # opencode thread -> its last state: its turns start on screen (no hooks)
+        self.oc_state = {}    # opencode thread -> its last state: its turns start on screen (no hooks)
         self.turn_at = {}     # thread -> when its current turn started (seen here; unknown after a reload)
         self.show_snoozed = False   # the snoozed threads' row opened (Enter on it)
         self.wake_at = None   # when the next snoozed thread wakes (a timer to unfold it then)
         self.ticks = usage.Sampler()   # its per-process ticks name what's busy
-        self.ctl, self.buf, self.seen = None, "", None   # seen: the subscription's last value
+        self.ctl, self.buf, self.sub_value = None, "", None   # the subscription's last value
         self.lost = 0   # reconnects in a row without hearing from the server (the pause grows)
         self.project = None
         self.ys = {}   # screen row -> index in self.rows (for clicks)
@@ -171,8 +187,8 @@ class Sidebar(App):
         for line in lines:
             if line.startswith("%subscription-changed threads ") and " : " in line:
                 value = line.split(" : ", 1)[1]
-                if value != self.seen:
-                    self.seen = value
+                if value != self.sub_value:
+                    self.sub_value = value
                     self.parse_threads(value.replace("\\037", FS).replace("\\036", RS))
                     changed = True
         return changed
@@ -202,7 +218,7 @@ class Sidebar(App):
             harness = {t["name"]: t["harness"] for t in rows}
             for n in finished:   # an agent without a finish hook (opencode): notified from here
                 if tell and harness.get(n) not in lib.HOOK_DONE:
-                    subprocess.Popen([AGENTMUX, "notify-screen", n, "done"], start_new_session=True)
+                    spawn("notify-screen", n, "done")
         working = [n for n, st in now.items() if st == "working"]
         self.turn_at = {n: self.turn_at.get(n) or (time.time() if self.last_state and was(n) != "working" else None)
                         for n in working}
@@ -212,13 +228,13 @@ class Sidebar(App):
         if self.last_state:   # not on the first update: it's what changed that counts
             for n, st in now.items():
                 if tell and st == "needs" and was(n) not in (None, "needs"):
-                    subprocess.Popen([AGENTMUX, "notify-screen", n, "needs"], start_new_session=True)
+                    spawn("notify-screen", n, "needs")
                 if tell and st == "shell" and was(n) not in (None, "shell"):
-                    subprocess.Popen([AGENTMUX, "notify-screen", n, "exited"], start_new_session=True)
+                    spawn("notify-screen", n, "exited")
         lib.mark_finished([n for n, st in now.items() if st != "needs"], False, key="asked")
         # no longer waiting on you (answered, or the thread ended): its notification goes away
         for n in [n for n, st in self.last_state.items() if tell and st in ("needs", "error") and now.get(n) not in ("needs", "error")]:
-            subprocess.Popen([AGENTMUX, "clear-notices", n], start_new_session=True)
+            spawn("clear-notices", n)
         lib.mark_finished([n for n, st in now.items() if st != "shell"], False, key="exited")
         self.last_state = now
 
@@ -253,17 +269,14 @@ class Sidebar(App):
             for t in self.threads:
                 if t["harness"] == "opencode":
                     st = look(t)
-                    if st == "working" and self.seen.get(t["name"], "working") != "working":
-                        subprocess.Popen([AGENTMUX, "checkpoint", t["name"]], start_new_session=True,
-                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    elif st in ("idle", "done") and self.seen.get(t["name"]) == "working":   # its turn ended
+                    if st == "working" and self.oc_state.get(t["name"], "working") != "working":
+                        spawn("checkpoint", t["name"])
+                    elif st in ("idle", "done") and self.oc_state.get(t["name"]) == "working":   # its turn ended
                         if lib.queued(t["name"], state):   # your next queued message
-                            subprocess.Popen([AGENTMUX, "queue", "send", t["name"]], start_new_session=True,
-                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            spawn("queue", "send", t["name"])
                         if (state.get("subthreads", {}).get(t["name"]) or {}).get("report"):   # its reply, to its parent
-                            subprocess.Popen([AGENTMUX, "report", t["name"]], start_new_session=True,
-                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    self.seen[t["name"]] = st
+                            spawn("report", t["name"])
+                    self.oc_state[t["name"]] = st
         if self.role == "projects":
             listed = lib.projects(self.threads)   # the subscription's list: no tmux call per redraw
             repos = []   # the ones that are git repos (their status asked again in git_refresh)
@@ -652,13 +665,13 @@ class Sidebar(App):
             return
         kind = action[0]
         if kind == "project":
-            subprocess.Popen([AGENTMUX, "project", action[1]])
+            spawn("project", action[1])
         elif kind == "open":
-            subprocess.Popen([AGENTMUX, "open"])
+            spawn("open")
         elif kind == "show":
-            subprocess.Popen([AGENTMUX, "show", action[1]])
+            spawn("show", action[1])
         elif kind == "new":
-            subprocess.Popen([AGENTMUX, "new-thread"])
+            spawn("new-thread")
         elif kind == "snoozed":
             self.show_snoozed = not self.show_snoozed
         elif kind == "adopt":
@@ -673,7 +686,7 @@ class Sidebar(App):
         name, self.msg = lib.adopt(sock, wid, title, harness, self.project)
         self.scan_unshared(force=True)
         if name:
-            subprocess.Popen([AGENTMUX, "show", name])
+            spawn("show", name)
 
     def key(self, k):
         if self.confirm and isinstance(k, tuple) and k[0] in ("hover", "wheel", "drag", "release"):
@@ -697,13 +710,13 @@ class Sidebar(App):
         elif k in ("enter", "l", "right"):
             self.act(sel)
         elif isinstance(k, tuple) and k[0] == "click" and k[2] == 0 and self.width < STRIP:
-            subprocess.Popen([AGENTMUX, "collapse", self.role, "expand"])
+            spawn("collapse", self.role, "expand")
         elif isinstance(k, tuple) and k[0] == "click" and is_fold(k, self.width):
-            subprocess.Popen([AGENTMUX, "collapse", self.role, "collapse"])
+            spawn("collapse", self.role, "collapse")
         elif k == "c":
-            subprocess.Popen([AGENTMUX, "collapse", self.role, "toggle"])
+            spawn("collapse", self.role, "toggle")
         elif isinstance(k, tuple) and k[0] == "click" and is_close(k, self.width):
-            subprocess.Popen([AGENTMUX, "toggle", self.role])
+            spawn("toggle", self.role)
         elif isinstance(k, tuple) and k[0] == "click" and k[2] in self.close_ys and k[1] >= self.width - PAD - 2:
             i = self.close_ys[k[2]]   # a row's × (the selected or the hovered one): ask, don't open it
             self.ask_close(self.rows[i].action, i)
@@ -735,15 +748,15 @@ class Sidebar(App):
         elif self.role == "agents" and k == "n":
             self.act(("new",))
         elif self.role == "agents" and k in MARK_KEYS and sel and sel[0] == "show":   # pin / snooze / settle
-            subprocess.Popen([AGENTMUX, "mark", MARK_KEYS[k], sel[1]])
+            spawn("mark", MARK_KEYS[k], sel[1])
         elif self.role == "agents" and k == "e" and sel and sel[0] == "show":   # your own name for it
-            subprocess.Popen([AGENTMUX, "rename", sel[1]])
+            spawn("rename", sel[1])
         elif self.role == "agents" and k == "R" and sel and sel[0] == "show":   # its agent quit: again
-            subprocess.Popen([AGENTMUX, "restart", sel[1]])
+            spawn("restart", sel[1])
         elif self.role == "agents" and k == "y" and sel and sel[0] == "show":   # its last answer, copied
-            subprocess.Popen([AGENTMUX, "copy-reply", sel[1]])
+            spawn("copy-reply", sel[1])
         elif self.role == "agents" and k == "X":   # the settled and finished ones, all at once (asks)
-            subprocess.Popen([AGENTMUX, "close-done"])
+            spawn("close-done")
         elif self.role == "agents" and k == "r":
             self.scan_unshared(force=True)
             self.msg = "rescanned"
@@ -810,7 +823,7 @@ class Sidebar(App):
                     if ts else "Ends its terminals")
             detail = what + ". Threads open in VS Code stay."
             self.ask(f"Close {lib.project_name(sel[1])}?", detail, "Close",
-                     lambda p=sel[1]: subprocess.Popen([AGENTMUX, "close-project", p]), row)
+                     lambda p=sel[1]: spawn("close-project", p), row)
         elif sel[0] == "show":
             t = next((t for t in self.threads if t["name"] == sel[1]), {})
             label = lib.HARNESSES.get(t.get("harness"), (t.get("harness") or "shell",))[0]
@@ -820,7 +833,7 @@ class Sidebar(App):
                 detail += " It's also open in the VS Code kitty: that view closes too."
             self.ask(f"Close #{sel[1].rsplit(lib.SEP, 1)[-1]} {title}?", detail, "Close",
                      lambda n=sel[1]: (lib.forget_thread(n), lib.agents("kill-session", "-t", f"={n}"),
-                                       subprocess.Popen([AGENTMUX, "clear-notices", n], start_new_session=True)), row)
+                                       spawn("clear-notices", n)), row)
 
     def ask(self, title, detail, yes, fn, row=None):
         """A question about a row (the selected one unless given), shown under it with its buttons
