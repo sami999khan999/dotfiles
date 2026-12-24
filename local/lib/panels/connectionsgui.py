@@ -34,7 +34,8 @@ ICON_OTHER, ICON_HIDDEN, ICON_PC = "\U000f0318", "\U000f0415", "\U000f0379"
 STRENGTH = ("\U000f091f", "\U000f0922", "\U000f0925", "\U000f0928")   # the bar's; each +2 is the same with a lock
 
 CSS = """
-.cx-row { padding: 6px 0; }
+.cx-row { padding: 2px 0; }
+list > row.cx-plain .rule-head { margin: 8px 0 2px 0; }
 .cx-icon { color: #6b8fe0; font-size: 13pt; min-width: 26px; }
 .cx-empty { color: #565f89; padding: 8px 0; }
 list > row.cx-plain, list > row.cx-plain:hover { background: transparent; padding-left: 0; padding-right: 0; }
@@ -753,9 +754,11 @@ class Connections(View):
         self.form["title"] = label("", "heading", ellipsize=True)
         self.form["status"] = label("", "dim", wrap=True)
         self.form["status"].set_margin_top(2)
-        for w in (eyebrow, self.form["title"], self.form["status"]):
-            self.detail.append(w)
-            w.add_css_class("bare")   # not on a card (uikit.carded)
+        words = box(True, 0, eyebrow, self.form["title"], self.form["status"])
+        words.set_hexpand(True)
+        head = box(False, 8, words, classes=("bare",))   # not on a card (uikit.carded)
+        head.set_margin_bottom(0 if MODERN else 8)
+        self.detail.append(head)
 
         if k in ("host", "hidden"):
             self.build_host() if k == "host" else self.build_hidden()
@@ -764,8 +767,6 @@ class Connections(View):
 
         main = button("Connect", lambda: self.act(), tooltip="Enter")
         self.form["main"] = main
-        acts = box(False, 8, main)
-        acts.set_margin_top(14)
         if k == "wifi" and not c:   # a new network: its password, if it has one, before Connect
             mgmt, why = key_mgmt(item["ap"]["security"])
             if mgmt in ("wpa-psk", "sae"):
@@ -774,18 +775,18 @@ class Connections(View):
                 self.form["password"] = pw
                 self.detail.append(setting_row("Password", "Saved with the network once it connects", pw))
             self.form["blocked"] = bool(why)
-        if c:
-            spacer = label("")
-            spacer.set_hexpand(True)
+        if c:   # a saved one's actions beside its name: its settings have the height
             forget = button("Forget", lambda: self.forget(), "flat", "danger", tooltip="Delete this connection (f)")
             self.form["forget"] = forget
-            acts.append(spacer)
-            acts.append(forget)
-        self.detail.append(acts)
-        self.form["addresses"] = box(True, 0)
+            for b in (forget, main):
+                b.set_valign(Gtk.Align.CENTER)
+                head.append(b)
+        else:
+            acts = box(False, 8, main, classes=("bare",))
+            acts.set_margin_top(14)
+            self.detail.append(acts)
+        self.form["addresses"] = box(True, 0, classes=("bare",))
         self.detail.append(self.form["addresses"])
-        for w in (acts, self.form["addresses"]):
-            w.add_css_class("bare")
         if c and ready:
             self.build_settings(c)
         carded(self.detail)
@@ -798,18 +799,29 @@ class Connections(View):
     def build_settings(self, c):
         """Name, connect automatically, IPv4, DNS, the Wi-Fi password; Save."""
         d, f = self.info, self.form
-        self.detail.append(rule_heading("Settings", spaced=True))
+        save = f["save"] = button("Save", self.save, "small", tooltip="Enter in a field")
+        f["changed"] = False
+
+        def changed(*_):   # something to save: until then the button waits
+            f["changed"] = True
+            save.set_sensitive(True)
+            save.add_css_class("primary")
+        head = rule_heading("Settings", spaced=True)
+        head.append(save)   # beside the heading: under the form it was below the window's edge
+        self.detail.append(head)
         f["name"] = Gtk.Entry(text=d.get("connection.id", c["name"]))
         f["name"].set_size_request(260, -1)
         self.detail.append(setting_row("Name", "", f["name"]))
-        f["auto"] = switch(d.get("connection.autoconnect") == "yes", lambda _on: None)
-        self.detail.append(setting_row("Connect automatically", "Whenever it's in reach (wired: plugged in)", f["auto"]))
+        f["auto"] = switch(d.get("connection.autoconnect") == "yes", changed)
+        self.detail.append(setting_row("Connect automatically", "Whenever it's in range or plugged in", f["auto"]))
         f["method"] = "manual" if d.get("ipv4.method") == "manual" else "auto"
 
         def method(m):
+            if m != f["method"]:
+                changed()
             f["method"] = m
             fixed.set_visible(m == "manual")
-        self.detail.append(setting_row("IPv4", "Automatic: the network's DHCP gives the address",
+        self.detail.append(setting_row("IP address", "Automatic: the router gives one",
                                        dropdown([("auto", "Automatic"), ("manual", "Fixed address")], f["method"], method)))
         f["address"] = Gtk.Entry(text=d.get("ipv4.addresses", ""), placeholder_text="192.168.1.50/24")
         f["gateway"] = Gtk.Entry(text=d.get("ipv4.gateway", "").replace("--", ""), placeholder_text="192.168.1.1")
@@ -819,24 +831,21 @@ class Connections(View):
                     setting_row("Gateway", "The router", f["gateway"]))
         fixed.set_visible(f["method"] == "manual")
         self.detail.append(fixed)
-        f["dns"] = Gtk.Entry(text=d.get("ipv4.dns", "").replace("--", ""), placeholder_text="the network's own")
+        f["dns"] = Gtk.Entry(text=d.get("ipv4.dns", "").replace("--", ""), placeholder_text="The router's")
         f["dns"].set_size_request(260, -1)
-        self.detail.append(setting_row("DNS", "Servers to use instead, separated by commas (1.1.1.1, 9.9.9.9)", f["dns"]))
+        self.detail.append(setting_row("DNS", "Servers, separated by commas", f["dns"]))
         if c["type"] == WIFI and d.get("802-11-wireless-security.key-mgmt") in ("wpa-psk", "sae"):
-            f["password"] = self.password_entry("unchanged")
+            f["password"] = self.password_entry("Unchanged")
             f["password"].connect("activate", lambda *_: self.save())
             self.detail.append(setting_row("Password", "Type a new one to change it", f["password"]))
         for e in (f["name"], f["address"], f["gateway"], f["dns"]):
             e.connect("activate", lambda *_: self.save())
-        save = button("Save", self.save, tooltip="Enter in a field")
-        f["save"] = save
-        row = box(False, 8, save, classes=("bare",))
-        row.set_margin_top(14)
-        self.detail.append(row)
+        for e in (f["name"], f["address"], f["gateway"], f["dns"], *([f["password"]] if "password" in f else [])):
+            e.connect("changed", changed)
 
     def build_hidden(self):
         f = self.form
-        f["ssid"] = Gtk.Entry(placeholder_text="its exact name")
+        f["ssid"] = Gtk.Entry(placeholder_text="Its exact name")
         f["ssid"].set_size_request(260, -1)
         f["security"] = "wpa-psk"
         f["password"] = self.password_entry("Password")
@@ -845,7 +854,7 @@ class Connections(View):
             f["security"] = v
             f["password_row"].set_visible(bool(v))
         f["password_row"] = setting_row("Password", "", f["password"])
-        for w in (setting_row("Name", "The network's SSID, as the router has it", f["ssid"]),
+        for w in (setting_row("Name", "As the router has it, capitals too", f["ssid"]),
                   setting_row("Security", "", dropdown([("wpa-psk", "WPA / WPA2 Personal"), ("sae", "WPA3 Personal"),
                                                         (None, "None (open)")], "wpa-psk", security)),
                   f["password_row"]):
@@ -862,9 +871,8 @@ class Connections(View):
         f["host"] = Gtk.Entry(text=self.state["host"])
         f["host"].set_size_request(260, -1)
         f["host"].connect("activate", lambda *_: self.act())
-        self.detail.append(rule_heading("Hostname", spaced=True))
         self.detail.append(setting_row("Name on the network",
-                                       "How the router, LocalSend and other PCs see this one. Asks for your password",
+                                       "What the router and other devices call it. Asks for your password",
                                        f["host"]))
         f["main"] = button("Rename", lambda: self.act(), "primary")
         acts = box(False, 8, f["main"], classes=("bare",))
@@ -878,26 +886,26 @@ class Connections(View):
         st = (c or {}).get("state")
         f["title"].set_text(self.item_name(item) if k != "host" else self.state["host"])
         if k == "host":
-            status = "This PC's name"
+            status = "The hostname"
         elif k == "hidden":
-            status = "A network that doesn't announce its name: type it to join"
+            status = "One that doesn't show its name: type it to join"
         else:
             bits = []
             if busy:
                 bits.append(busy)
             elif st == "activated":
-                bits.append(f"connected · {c.get('dev', '')}")
+                bits.append("Connected")
             elif st == "activating":
-                bits.append("connecting…")
+                bits.append("Connecting…")
             elif c:
-                bits.append("saved, not connected" if k == "wifi" or c["type"] != WIFI else "saved, out of range")
+                bits.append("Saved, not connected" if k == "wifi" or c["type"] != WIFI else "Saved, out of range")
             else:
-                bits.append("not saved")
+                bits.append("New network")
             if k == "wifi":
                 ap = item["ap"]
                 mgmt, why = key_mgmt(ap["security"])
                 band = "5 GHz" if ap["freq"].startswith("5") else "6 GHz" if ap["freq"].startswith("6") else "2.4 GHz"
-                bits += [f"{ap['signal']}% signal", band, ap["security"].replace("--", "").strip() or "open"]
+                bits += [f"{ap['signal']}% signal", band, ap["security"].replace("--", "").strip() or "no password"]
                 if why and not c:
                     bits.append(why)
             status = " · ".join(bits)
@@ -913,7 +921,7 @@ class Connections(View):
             (main.remove_css_class if st in ("activated", "activating") else main.add_css_class)("primary")
             main.set_sensitive(not busy and not f.get("blocked"))
         if f.get("save") is not None:
-            f["save"].set_sensitive(not busy)
+            f["save"].set_sensitive(not busy and f["changed"])
         if f.get("forget") is not None:
             f["forget"].set_sensitive(not busy)
         if "addresses" in f:
@@ -923,7 +931,7 @@ class Connections(View):
         """While it's up: the addresses it has now (its settings may say "automatic")."""
         out = self.form["addresses"]
         d = self.info if c and c.get("state") == "activated" and self.info_uuid == c["uuid"] else {}
-        kv = [(n, d.get(k, "")) for n, k in (("Address", "IP4.ADDRESS"), ("Gateway", "IP4.GATEWAY"), ("DNS", "IP4.DNS"),
+        kv = [(n, d.get(k, "")) for n, k in (("IP", "IP4.ADDRESS"), ("Router", "IP4.GATEWAY"), ("DNS", "IP4.DNS"),
                                              ("Device", "GENERAL.DEVICES"))]
         kv = [(n, v) for n, v in kv if v]
         if kv == getattr(out, "shown", None):
@@ -934,13 +942,13 @@ class Connections(View):
             return
         out.append(rule_heading("Addresses", spaced=True))
         grid = Gtk.Grid(column_spacing=16, row_spacing=6)
-        for i, (n, v) in enumerate(kv):
+        for i, (n, v) in enumerate(kv):   # two beside each other: half the height
             key = label(n, "dim")
-            key.set_size_request(90, -1)
-            grid.attach(key, 0, i, 1, 1)
+            key.set_size_request(64, -1)
+            grid.attach(key, i % 2 * 2, i // 2, 1, 1)
             value = label(v, ellipsize=True)
             value.set_selectable(True)
-            grid.attach(value, 1, i, 1, 1)
+            grid.attach(value, i % 2 * 2 + 1, i // 2, 1, 1)
         out.append(box(False, 0, grid, classes=("setting",)) if MODERN else grid)
         carded(out)
 
@@ -968,7 +976,7 @@ def make():
 
 
 def main():
-    run(make(), "panels.connections", (900, 620))
+    run(make(), "panels.connections", (900, 690))
 
 
 if __name__ == "__main__":
