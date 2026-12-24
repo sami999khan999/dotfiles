@@ -12,7 +12,8 @@
 #          or S3 files (delete) to change together.
 #   right  the selected table / key / collection / file, a page at a time (« ‹ page › », the page size), the query box
 #          (SQL, a Redis command, a Mongo filter or pipeline; Ctrl+Enter runs it or the selected part)
-#          and the selected row in full. Full access: what you run applies at once. An S3 image (the file
+#          and the selected row in full beside it. The query box
+#          is one line until it's used. Full access: what you run applies at once. An S3 image (the file
 #          picked in the tree, or a row of a bucket / folder's file list) shows beside the table.
 #          A schema, a Mongo database or an open connection shows what's in it instead: a grid to search
 #          (/) and open from (a click; Enter in the search opens the first). Redis's keys and an S3 bucket /
@@ -33,7 +34,7 @@
 #
 # Each connection has one worker thread (a slow server never freezes the window) and closes, with its
 # tunnel, after dblib.IDLE seconds unused; nothing polls a database.
-import json, os, subprocess, sys, threading, time
+import json, os, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -41,7 +42,7 @@ import dbagent
 import dbdiagram
 import dblib as db
 from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, icon, label, recolor, run, scrolled, styled, themelib
-from uiframe import mark, split, stats, tile
+from uiframe import mark, split, tile
 from gi.repository import GObject
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,6 +56,8 @@ SCAN_EVERY = 10   # seconds: the window coming on screen again looks in Docker a
 GLYPHS = {"schema": "", "database": "", "folder": "", "bucket": "", "table": "",
           "view": "", "collection": "", "object": "", "more": "…"}
 KEY_GLYPH = ""   # a Redis key (its type is the dim note)
+# a form's empty fields: what goes in them
+EXAMPLES = {"host": "localhost", "user": "postgres", "sslmode": "prefer", "region": "us-east-1", "path": "~/data/app.db"}
 CSS = """
 .db-tree > row { padding: 3px 10px; }
 .db-glyph { min-width: 18px; color: #565f89; }
@@ -89,6 +92,14 @@ columnview listview > row > cell { padding: 3px 8px; }
    was composited again over the blurred desktop (a third more per frame: ~45 ms instead of ~30) */
 window.panel.solid { background: #16161e; backdrop-filter: none; }
 .dg-toggle:checked { color: #6b8fe0; background: alpha(#292e42, .9); }
+.row-side { border-left: 1px solid alpha(#3b4261, .7); }
+columnview > header > button label { color: #a9b1d6; font-size: 9pt; opacity: 1; }
+.db-home { padding: 20px; }
+.db-cards > .db-card { border: 1px solid alpha(#3b4261, .7); padding: 8px 12px; }
+.db-cards > .db-card:hover, .db-cards > .db-card:focus { background: alpha(#292e42, .75); }
+.db-card .icon { color: #6b8fe0; }
+.db-card.off .bold, .db-card.off .icon { color: #565f89; }
+.query-ghost { padding: 0 12px; }
 .db-preview { border-left: 1px solid alpha(#3b4261, .7); padding-left: 14px; }
 
 .rec-field { min-height: 30px; }
@@ -198,7 +209,7 @@ class FormField:
 
 
 class Databases(View):
-    title, subtitle = "Databases", "Postgres · Redis · MongoDB · S3 · SQLite"
+    title, subtitle = "Databases", ""
     icon = ""
     framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     interval = 5   # refresh(): only closes idle connections
@@ -226,6 +237,8 @@ class Databases(View):
         self.folded = set()      # groups (projects) shown as just their row
         self.group = None        # the group picked in the list (its page on the right), or None
         self.docker_up = set()   # the Docker databases running ("docker" keys); the rest show dimmed
+        self.docker_seen = False  # Docker answered once: what isn't in docker_up is stopped
+        self.auto_folded = set()  # the groups folded because they're stopped (fold_stopped)
         self.scanned = 0         # when Docker was last looked in
         self.renaming = None     # ("conn", id) or ("group", name) while the name is being edited
         self.many = None         # several picked in the tree: ("conns" | "keys" | "files" | "none", [what])
@@ -348,14 +361,26 @@ class Databases(View):
         self.stop_btn = button("Stop", self.cancel, "danger", tooltip="cancel the running statement")
         self.stop_btn.set_visible(False)   # until something runs
         qs = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        qs.set_size_request(-1, 76)   # a fixed few lines (a long query scrolls): the results keep the height
         qs.set_child(self.query)
+        self.query_scroll = qs
+        self.query_ghost = label("", "dim", "query-ghost", ellipsize=True)   # what goes in it, while it's empty
+        self.query_ghost.set_can_target(False)
+        self.query_ghost.set_valign(Gtk.Align.CENTER)
+        over = Gtk.Overlay(child=qs)
+        over.add_overlay(self.query_ghost)
+        near = Gtk.EventControllerFocus()
+        near.connect("enter", lambda *_: self.fit_query(True))
+        near.connect("leave", lambda *_: self.fit_query(False))
+        self.query.add_controller(near)
+        self.query.get_buffer().connect("changed", lambda *_: self.fit_query())
         qfoot = box(False, 8, self.query_hint, Gtk.Box(hexpand=True), self.stop_btn, self.run_btn)
         if MODERN:   # one card: the query, and under it in the same card what runs it
             qfoot.add_css_class("query-foot")
-            self.query_box = box(True, 0, qs, qfoot, classes=("query-card",))
+            self.query_box = box(True, 0, over, qfoot, classes=("query-card",))
         else:
-            self.query_box = box(True, 6, qs, qfoot)
+            self.query_box = box(True, 6, over, qfoot)
+        self.query_foot = qfoot
+        self.fit_query(False)
         self.query_box.set_margin_top(14)
 
         self.store = Gio.ListStore(item_type=Row)
@@ -400,26 +425,27 @@ class Databases(View):
         foot.set_margin_bottom(6)
 
         self.rowview = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR,
-                                    top_margin=8, bottom_margin=8)
+                                    top_margin=6, bottom_margin=8, left_margin=14, right_margin=8)
         self.rowview.add_css_class("rowview")
         buf = self.rowview.get_buffer()
-        buf.create_tag("key", foreground=recolor("#e0af68"))
-        rs = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=110, visible=False)
+        buf.create_tag("key", foreground=recolor("#565f89"), pixels_above_lines=8)
+        rs = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, visible=False, css_classes=["row-side"])
         rs.set_child(self.rowview)
         self.rowpane = rs   # shown while a row is selected
 
         tbl = scrolled(self.table)
+        tbl.set_margin_end(10)   # off the details' line
         tbl.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)   # wide rows scroll sideways
-        split = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=False, vexpand=True)
-        split.set_start_child(box(True, 0, tbl, foot))
+        split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=False, vexpand=True)
+        split.set_start_child(tbl)
         split.set_end_child(rs)
         split.set_resize_end_child(False)
-        split.set_shrink_end_child(False)   # the selected row stays in view under the table
-        # ...at its minimum height: the table gets the rest. The position can only be set once the pane has
+        split.set_shrink_end_child(False)   # the selected row stays in view beside the table
+        # ...at its minimum width: the table gets the rest. The position can only be set once the pane has
         # a size (set before, GTK kept the halfway default), and again whenever its range changes
         split.connect("notify::max-position", lambda p, _: p.set_position(p.props.max_position))
-        self.results = split
-        split.set_hexpand(True)
+        self.results = box(True, 0, split, foot)
+        self.results.set_hexpand(True)
 
         # an S3 image, beside the table. A scrolled window that doesn't take its child's natural width:
         # a big image is scaled down into the pane instead of widening it
@@ -433,13 +459,24 @@ class Databases(View):
         self.previewpane.add_css_class("db-preview")
         self.previewpane.set_visible(False)
         self.img_gen = 0
-        body = box(False, 14, split, self.build_contents(), self.previewpane)
+        body = box(False, 14, self.results, self.build_contents(), self.previewpane)
         body.set_margin_top(12)
 
         page = box(True, 0, head, self.query_box, self.contents_bar, body)
         for edge in ("top", "start", "end", "bottom"):
             getattr(page, f"set_margin_{edge}")(20 if edge != "bottom" else 10)
         return page
+
+    def fit_query(self, focused=None):
+        """One line while it's empty and not typed in: the table gets the height. Then a fixed few lines (a long
+        query scrolls), with Run under it."""
+        focused = self.query.has_focus() if focused is None else focused
+        buf = self.query.get_buffer()
+        used = focused or buf.get_char_count() > 0
+        self.query_ghost.set_visible(not used)
+        self.query_foot.set_visible(used)
+        self.query_scroll.set_size_request(-1, 76 if used else 34)
+        self.query_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC if used else Gtk.PolicyType.EXTERNAL)
 
     def build_contents(self):
         """What a schema / database / connection holds, in the room the table has for a table."""
@@ -469,17 +506,38 @@ class Databases(View):
         self.contents = scrolled(box(True, 10, self.items, self.items_more))
         self.contents.set_hexpand(True)
         self.contents.set_visible(False)
-        return self.contents
+        self.group_cards = box(True, 0)   # a group's page: its connections
+        self.group_scroll = scrolled(self.group_cards)
+        self.group_scroll.set_hexpand(True)
+        self.group_scroll.set_visible(False)
+        return box(False, 0, self.contents, self.group_scroll)
 
     # ---- the tree --------------------------------------------------------------------------------
     def groups(self):
-        """[(project, [connection])] as the list shows them: the projects by name, then the connections
-        in none ("" — under "Other" when there are groups)."""
+        """[(project, [connection])] as the list shows them: what can be opened first (the projects with a
+        database running, then the connections in none: "", under "Other" when there are groups), then the
+        projects whose Docker databases are all stopped."""
         named = {}
         for c in self.conns:
             if not self.only or c["kind"] == self.only:
                 named.setdefault(c.get("project", ""), []).append(c)
-        return sorted(named.items(), key=lambda g: (not g[0], g[0].lower()))
+        return sorted(named.items(), key=lambda g: (self.stopped(g[1]), not g[0], g[0].lower()))
+
+    def stopped(self, conns):
+        """All of them Docker's, none running (known once Docker was looked in)."""
+        return self.docker_seen and all(c.get("docker") and c["docker"] not in self.docker_up for c in conns)
+
+    def fold_stopped(self):
+        """A project that's stopped starts folded, and unfolds when it starts; what you fold yourself stays."""
+        for project, conns in self.groups():
+            if self.stopped(conns):
+                if project not in self.auto_folded and self.group != project and not (
+                        self.sel and any(c["id"] == self.sel[0] for c in conns)):
+                    self.folded.add(project)
+                    self.auto_folded.add(project)
+            elif project in self.auto_folded:
+                self.auto_folded.discard(project)
+                self.folded.discard(project)
 
     def paint_tree(self):
         sel = self.tree.get_selected_rows()
@@ -508,15 +566,19 @@ class Databases(View):
         if keep and keep != (None, None):
             self.select_key(*keep)
         self.painting = False
-        if MODERN and self.stack.get_visible_child_name() == "home":
+        if self.stack.get_visible_child_name() == "home":
             self.paint_home()
+        off = sum(bool(c.get("docker")) and c["docker"] not in self.docker_up for c in self.conns)
+        if self.docker_seen:
+            self.set_subtitle(f"{len(self.conns) - off} ready" + (f" \u00b7 {off} stopped" if off else ""))
 
     def add_group_row(self, project, conns, first):
         row = Gtk.ListBoxRow(css_classes=["db-group-row"] + (["first"] if first else []))
         row.key, row.group = None, project or ""
         docker = all(c.get("docker") for c in conns)
         up = sum(c.get("docker") in self.docker_up for c in conns)
-        note = f"{up}/{len(conns)} running" if any(c.get("docker") for c in conns) else str(len(conns))
+        note = str(len(conns)) if not any(c.get("docker") for c in conns) else f"stopped \u00b7 {len(conns)}" if not up else \
+            f"{up} of {len(conns)} running" if up < len(conns) else f"{up} running"
         if MODERN and not docker:   # some aren't Docker's: whether those run isn't known
             note = str(len(conns))
         fold = button(FOLD_GLYPHS[project not in self.folded], lambda: self.fold(row.group), "db-fold",
@@ -567,6 +629,8 @@ class Databases(View):
                 note = label(conn.get("ssh") and f"via {conn['ssh']}" or conn.get("host") or
                              os.path.basename(conn.get("path", "")) or conn.get("endpoint") or kind[0],
                              "dim", xalign=1.0, ellipsize=True)
+            if note.get_text() == conn["name"]:   # a file named as its connection: once is enough
+                note.set_text(kind[0])
             note.set_hexpand(True)
             dot = label("●" if conn["id"] in self.live else "", "db-live")
             if conn["id"] in self.errors:
@@ -704,6 +768,8 @@ class Databases(View):
         self.errors.pop(cid, None)
         self.say(f"connected to {self.conn(cid)['name']}")
         self.paint_tree()
+        if self.sel and self.sel[0] == cid and self.stack.get_visible_child_name() == "browse":
+            self.paint_actions(self.conn(cid), self.sel[1])   # Open is Reload now, and Disconnect joins it
         return False
 
     def disconnect(self, cid):
@@ -760,10 +826,10 @@ class Databases(View):
         conns = dict(self.groups()).get(project, [])
         docker = [c for c in conns if c.get("docker")]
         self.heading.set_text(project or "Other")
-        what = f"{len(conns)} connection{'s' * (len(conns) != 1)}"
+        what = f"{len(conns)} database{'s' * (len(conns) != 1)}"
         if docker:
             up = sum(c["docker"] in self.docker_up for c in docker)
-            what += f" · {len(docker)} from Docker, {up} running"
+            what += f" · {up} running in Docker" if up else " · stopped: start the project in Docker to open them"
         self.state.set_text(what)
         self.query_box.set_visible(False)
         self.results.set_visible(False)
@@ -771,9 +837,14 @@ class Databases(View):
         self.hide_contents()
         clear(self.actions)
         if project:
-            self.actions.append(button("Rename", lambda: self.start_rename(("group", project)), "primary", tooltip="F2"))
-        self.actions.append(button("Expand" if project in self.folded else "Collapse", lambda: self.fold(project),
-                                   tooltip="Enter"))
+            self.actions.append(button("Rename", lambda: self.start_rename(("group", project)), "flat", tooltip="F2"))
+        if MODERN:
+            clear(self.pic_slot)
+            if docker and project:
+                self.pic_slot.append(mark(project, "db-pagemark"))
+        clear(self.group_cards)
+        self.group_cards.append(self.cards(conns))
+        self.group_scroll.set_visible(True)
 
     def scan_docker(self, force=False):
         """Look in Docker for databases (in a thread): new ones join the list in their project's group, a
@@ -788,13 +859,19 @@ class Databases(View):
             GLib.idle_add(done, found, changed)
 
         def done(found, changed):
-            if found is None:
+            if found is None:   # no Docker: none of its databases run
+                if not self.docker_seen:
+                    self.docker_seen = True
+                    self.fold_stopped()
+                    self.paint_tree()
                 return False
             new = {d["docker"] for d in found} - {c.get("docker") for c in self.conns}
             for cid in changed:
                 self.disconnect(cid)
             self.docker_up = {d["docker"] for d in found}
             self.conns = db.load()
+            self.docker_seen = True
+            self.fold_stopped()
             self.paint_tree()
             if self.group is not None:
                 self.picked_group(self.group)
@@ -1048,52 +1125,60 @@ class Databases(View):
         self.job(cid, lambda d: d.ttl(node.path[0]), lambda ttl: self.key_form(self.conn(cid), node, ttl))
 
     # ---- the right side --------------------------------------------------------------------------
+    def cards(self, conns):
+        """Connections as cards; a click is a click in the list."""
+        grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=3,
+                           max_children_per_line=3, column_spacing=10, row_spacing=10, css_classes=["db-cards"],
+                           valign=Gtk.Align.START)
+        grid.connect("child-activated", lambda _f, child: self.open_card(child.cid))
+        for c in conns:
+            kind = db.KINDS[c["kind"]]
+            off = bool(c.get("docker")) and c["docker"] not in self.docker_up
+            port = c.get("port") or c.get("endpoint", "").rsplit(":", 1)[-1]
+            where = f"localhost:{port}" if c.get("docker") else c.get("host") or os.path.basename(c.get("path", "")) or c.get("endpoint", "").split("://")[-1]
+            pic = box(False, 0, icon(kind[1], size=18), classes=("ws-pic", f"kind-{c['kind']}"))   # each kind its colour
+            pic.set_valign(Gtk.Align.CENTER)
+            child = Gtk.FlowBoxChild(child=box(False, 12, pic, box(
+                True, 1, label(c["name"], "bold", ellipsize=True),
+                label(" \u00b7 ".join(x for x in (c.get("project") or kind[0], "stopped" if off else where) if x),
+                      "setting-sub", ellipsize=True))), css_classes=["db-card"] + (["off"] if off else []))
+            child.set_size_request(200, -1)
+            child.cid = c["id"]
+            grid.append(child)
+        return grid
+
+    def open_card(self, cid):
+        """A card clicked: its row in the list, its group unfolded to show it, and connected if it runs."""
+        project = self.conn(cid).get("project", "")
+        if project in self.folded:
+            self.folded.discard(project)
+            self.paint_tree()
+        self.select_key(None, (cid, ()))
+        docker = self.conn(cid).get("docker")
+        if (cid, ()) not in self.open and (not docker or docker in self.docker_up):   # a stopped one can't answer
+            self.toggle((cid, ()))
+
     def paint_home(self):
-        """A style's first page: what can be opened now as cards, then what's stopped. A click is a click in the list."""
+        """The first page: what can be opened now, as cards; the stopped projects in a line."""
         clear(self.home)
         shown = [c for _p, conns in self.groups() for c in conns]
-        off = [c for c in shown if c.get("docker") and c["docker"] not in self.docker_up]
-        ready = [c for c in shown if c not in off]
-        self.home.append(label("Databases", "display"))
-        kinds = sorted({db.KINDS[c["kind"]][0] for c in shown})
-        tiles = stats([("Ready to open", str(len(ready)), "a click connects"),
-                       ("Stopped", str(len(off)), "their Docker stack is down" if off else "none", *(() if off else ("quiet",))),
-                       ("Kinds", str(len(kinds)), ", ".join(kinds))])
-        tiles.set_margin_top(14)
-        self.home.append(tiles)
-        for title, conns in (("Ready", ready), ("Stopped", off)):
-            if not conns:
-                continue
-            grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=3,
-                               max_children_per_line=3, column_spacing=10, row_spacing=10, css_classes=["db-cards"])
-            grid.connect("child-activated", lambda _f, child: self.select_key(None, (child.cid, ())))
-            for c in conns:
-                kind = db.KINDS[c["kind"]]
-                port = c.get("port") or c.get("endpoint", "").rsplit(":", 1)[-1]
-                where = f"localhost:{port}" if c.get("docker") else c.get("host") or os.path.basename(c.get("path", "")) or c.get("endpoint", "").split("://")[-1]
-                pic = box(False, 0, icon(kind[1], size=18), classes=("ws-pic", f"kind-{c['kind']}"))   # each kind its colour
-                pic.set_valign(Gtk.Align.CENTER)
-                child = Gtk.FlowBoxChild(child=box(False, 12, pic, box(
-                    True, 1, label(c["name"], "bold", ellipsize=True),
-                    label(" \u00b7 ".join(x for x in (c.get("project") or kind[0], where if c in ready else "stopped") if x),
-                          "setting-sub", ellipsize=True))), css_classes=["db-card"] + (["off"] if c in off else []))
-                child.set_size_request(200, -1)
-                child.cid = c["id"]
-                grid.append(child)
-            self.home.append(label(title, "caption", "db-home-head"))
+        ready = [c for c in shown if not c.get("docker") or c["docker"] in self.docker_up or not self.docker_seen]
+        self.home.append(label("Ready to open" if ready else "Nothing to open yet", "heading"))
+        if ready:
+            grid = self.cards(ready)
+            grid.set_margin_top(14)
             self.home.append(grid)
+        off = [p for p, conns in self.groups() if self.stopped(conns)]
+        text = (f"Stopped: {', '.join(off)}. Their databases show here once the project runs in Docker." if off else
+                "" if ready else "Add a connection with n, or start a project's databases in Docker.")
+        if text:
+            note = label(text, "dim", wrap=True)
+            note.set_margin_top(18)
+            self.home.append(note)
 
     def show_empty(self):
-        if MODERN:
-            self.paint_home()
-            self.stack.set_visible_child_name("home")
-            return
-        self.heading.set_text("Databases")
-        self.state.set_text("Pick a connection on the left, or add one with + Connection.")
-        clear(self.actions)
-        self.query_box.set_visible(False)
-        self.results.set_visible(False)
-        self.hide_contents()
+        self.paint_home()
+        self.stack.set_visible_child_name("home")
 
     def picked(self, key, node=None):
         if not key or self.painting:
@@ -1113,6 +1198,7 @@ class Databases(View):
         self.stack.set_visible_child_name("browse")
         kind = c["kind"]
         self.heading.set_text(node.name if node else c["name"])
+        self.state.set_tooltip_text(None)
         if MODERN:
             clear(self.pic_slot)
             self.pic_slot.append(tile(GLYPHS.get(node.kind, KEY_GLYPH) if node else db.KINDS[kind][1], "big"))
@@ -1122,6 +1208,7 @@ class Databases(View):
         hint = db.DRIVERS[kind].run_hint
         self.query_box.set_visible(bool(hint))
         self.query_hint.set_text(hint)
+        self.query_ghost.set_text(hint)
         if not same_conn:
             self.query.get_buffer().set_text(self.queries.get(cid, ""))
         self.paint_actions(c, node)
@@ -1227,6 +1314,7 @@ class Databases(View):
     def hide_contents(self):
         self.contents_key, self.found = None, None
         self.stop_search()
+        self.group_scroll.set_visible(False)
         self.contents.set_visible(False)
         self.contents_bar.set_visible(False)
 
@@ -1361,18 +1449,22 @@ class Databases(View):
 
     def show_info(self, kv):
         if kv:
-            self.state.set_text(self.state.get_text() + "  ·  " + "  ·  ".join(f"{k} {v}" for k, v in kv if v))
+            full = "\n".join(f"{k}: {v}" for k, v in kv if v)
+            # a table's columns are its titles already: how many, their types in the tooltip
+            short = [plural(len(re.split(r",\s(?![^(]*\))", v)), "column") if k == "columns" else f"{k} {v}" for k, v in kv if v]
+            self.state.set_text(" · ".join([self.state.get_text(), *short]))
+            self.state.set_tooltip_text(full)
 
     def paint_actions(self, c, node):
         clear(self.actions)
         cid = c["id"]
         add = self.actions.append
         if self.diagram_of(c, node):
-            add(button("Diagram", lambda: self.show_diagram(cid, *self.diagram_of(c, node)), tooltip="d"))
+            add(button("Diagram", lambda: self.show_diagram(cid, *self.diagram_of(c, node)), "flat", tooltip="d"))
         if node is None:
             add(button("Open" if cid not in self.live else "Reload", lambda: self.reload(cid),
-                       *(() if MODERN and cid in self.live else ("primary",)), tooltip="Enter / F5"))   # Modern: Run is the one then
-            add(button("Edit", lambda: self.form(c), tooltip="e"))
+                       "flat" if cid in self.live else "primary", tooltip="Enter / F5"))
+            add(button("Edit", lambda: self.form(c), "flat", tooltip="e"))
             add(button("Rename", lambda: self.start_rename(("conn", cid)), "flat", tooltip="F2"))
             if c["kind"] == "redis":
                 add(button("+ Key", lambda: self.key_form(c), "flat"))
@@ -1380,7 +1472,7 @@ class Databases(View):
                 add(button("Disconnect", lambda: self.disconnect(cid), "flat"))
             return
         if self.browsable(c, node):
-            add(button("Refresh", lambda: self.reload_page(cid, node.path), tooltip="F5"))
+            add(button("Refresh", lambda: self.reload_page(cid, node.path), "flat", tooltip="F5"))
         if c["kind"] in ("postgres", "sqlite") and node.kind in ("table", "view"):
             name = ".".join(f'"{p}"' for p in node.path)
             add(button("Query it", lambda: self.prefill(f"select * from {name} limit 100"), "flat"))
@@ -1689,12 +1781,14 @@ class Databases(View):
         self.rowpane.set_visible(item is not None)
         if not item:
             return
+        # a long value (a document, a key's text) gets half the width
+        long = any(len(v) > 240 for v in item.cells)
+        self.rowpane.set_size_request(400 if long else 250, -1)
         cols = [c.get_title() for c in self.data_columns()]
         end = buf.get_end_iter
         for title, value in zip(cols, item.cells):
             if title:
-                buf.insert_with_tags_by_name(end(), title, "key")
-                buf.insert(end(), "  ")
+                buf.insert_with_tags_by_name(end(), title + "\n", "key")
             buf.insert(end(), value + "\n")
 
     def show_image(self, cid, bucket=None, key=None):
@@ -1715,6 +1809,7 @@ class Databases(View):
             self.previewpane.set_visible(bool(got))
             if got:
                 tex, n = got
+                self.rowpane.set_visible(False)   # the picture has the room: the file's row says the rest
                 self.preview.set_paintable(tex)
                 self.preview_note.set_text(f"{tex.get_width()} × {tex.get_height()} · {db.size(n)}")
         self.job(cid, fetch, done, fail=lambda: gen == self.img_gen and self.previewpane.set_visible(False))
@@ -2000,6 +2095,8 @@ class Databases(View):
         page = box(True, 10)
         for edge in ("top", "start", "end", "bottom"):
             getattr(page, f"set_margin_{edge}")(24)
+        page.set_size_request(620, -1)
+        page.set_halign(Gtk.Align.START)   # fields to read across, not as wide as the window
         page.append(label("Edit connection" if c else "New connection", "heading"))
         fields = {}
         grid = Gtk.Grid(column_spacing=14, row_spacing=8)
@@ -2015,6 +2112,8 @@ class Databases(View):
             fields.clear()
             name = Gtk.Entry(text=c["name"] if c else "", placeholder_text="e.g. shop (prod)")
             fields["name"] = name
+            if kinds:
+                line("Type", kinds, -1)
             line("Name", name, 0)
             known = sorted({x.get("project") for x in self.conns if x.get("project")}, key=str.lower)
             project = Gtk.Entry(text=(c or {}).get("project", "") or (self.group or ""),
@@ -2033,6 +2132,8 @@ class Databases(View):
                     value = str(db.KINDS[kind][2])
                 e = Gtk.PasswordEntry(show_peek_icon=True) if is_secret else Gtk.Entry()
                 e.set_text(str(value))
+                if key in EXAMPLES and not is_secret:
+                    e.set_placeholder_text(EXAMPLES[key])
                 fields[key] = e
                 if key == "path":
                     pick = button("Choose…", lambda e=e: self.choose_file(e), "flat")
@@ -2047,8 +2148,7 @@ class Databases(View):
             state["kind"] = kind
 
         state = {"kind": kind}
-        if not c:
-            page.append(dropdown([(k, v[0]) for k, v in db.KINDS.items()], kind, paint))
+        kinds = None if c else dropdown([(k, v[0]) for k, v in db.KINDS.items()], kind, paint)
         paint(kind)
         page.append(grid)
         self.test_note = label("", "dim", wrap=True)
@@ -2292,6 +2392,10 @@ class Databases(View):
 
 
 CELL_CHARS = 40   # a table cell's most characters: a wide table stays scannable
+
+
+def plural(n, word):
+    return f"{n} {word}{'s' * (n != 1)}"
 
 
 def _short(text):
