@@ -159,7 +159,7 @@ while its workspace has windows (`Super + 1`–`0` still opens an empty one). Wh
 small screen with a download, the phone and a warning at once) the graph and the title shrink, then the frame rate,
 temperature, storage and graphics step aside, in that order: they're rows of the processor's hover card then, and one
 that warns stays. The tile of the current workspace slides to the one you go to. The audio graph sits beside its play
-button. A grey tile marks where you are, blue the sound and what's new; the rest is grey. The workspaces show their apps' own logos in colour; the other icons are Solar's, black and white in two shades. The text is Geist. A window title that doesn't fit fades out; hover it to read it
+button. A grey tile marks where you are, blue the sound and what's new; the rest is grey. Icons are Solar's, black and white in two shades, the text is Geist. A window title that doesn't fit fades out; hover it to read it
 whole. Settings → Top bar → height works from 27 px up.
 
 **Windows in Modern.** The workspace apps fill their workspace in the same frame: the list
