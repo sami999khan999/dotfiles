@@ -233,7 +233,9 @@ class Ports(View):
         for key, b in self.chips.items():
             (b.add_css_class if key == self.only else b.remove_css_class)("on")
         n = {k: sum(i["kind"] == k for i in self.rows) for k in ("dev", "docker")}
-        self.set_subtitle(f"{len(self.rows)} listening · {n['dev']} dev · {n['docker']} docker")
+        # Modern: the tiles have the counts; the title says what the panel is for
+        self.set_subtitle("what's listening, by what it is" if MODERN else
+                          f"{len(self.rows)} listening · {n['dev']} dev · {n['docker']} docker")
         if MODERN:
             self.paint_summary(n)
         if sig == self.shown_sig:
@@ -298,9 +300,9 @@ class Ports(View):
         self.summary_sig = sig
         clear(self.summary)
         self.summary.append(uiframe.stats([
-            ("Listening", str(len(self.rows)), "ports on this PC"),
-            ("Dev servers", str(n["dev"]), "in ~/code and agent terminals"),
-            ("Docker", str(n["docker"]), "published by containers"),
+            ("Listening", str(len(self.rows)), f"{sum(i['kind'] in ('app', 'system') for i in self.rows)} apps and services"),
+            ("Dev servers", str(n["dev"]), f"{len({i['where'] for i in self.rows if i['kind'] == 'dev'})} projects"),
+            ("Docker", str(n["docker"]), f"{len({i['where'] for i in self.rows if i['kind'] == 'docker'})} stacks"),
             ("Open to the network", str(wide), "other machines can reach" if wide else "all local only",
              *(("amber",) if wide else ()))]))
         self.summary.get_first_child().set_hexpand(True)
@@ -324,7 +326,11 @@ class Ports(View):
         up = label(i["up"], "setting-sub", xalign=1.0)
         up.set_width_chars(4)
         up.set_valign(Gtk.Align.CENTER)
+        acts = box(False, 6, classes=("port-acts",))   # the selected row's Open / Copy URL / Stop (paint_actions)
+        acts.set_valign(Gtk.Align.CENTER)
+        line.append(acts)
         line.append(up)
+        line.acts = acts
         return line
 
     def selected(self):
@@ -333,6 +339,15 @@ class Ports(View):
 
     def paint_actions(self):
         clear(self.actions)
+        target = self.actions
+        if MODERN:   # on the row they act on, not in a bar under the list
+            self.actions.set_visible(False)
+            if getattr(self, "acts_on", None) is not None:
+                clear(self.acts_on)
+            row = self.list.get_selected_row()
+            self.acts_on = target = getattr(row.get_child(), "acts", None) if row else None
+            if target is None:
+                return
         i = self.selected()
         if not i:
             return
@@ -340,6 +355,12 @@ class Ports(View):
         stop = button("Click again to stop" if sure else "Stop", lambda: self.stop(i), "danger",
                       "armed" if sure else "flat", tooltip="d, twice")
         stop.set_sensitive(i["kind"] != "system")
+        if MODERN:
+            for b in (button("Open", lambda: self.open_url(i), "primary", tooltip="Enter"),
+                      button("Copy URL", lambda: self.copy(i), "flat", tooltip="y"), stop):
+                b.set_focusable(False)
+                target.append(b)
+            return
         for b in (button("Open", lambda: self.open_url(i), "primary", tooltip="Enter"),
                   button("Copy URL", lambda: self.copy(i), tooltip="y"), label(""), stop):
             if isinstance(b, Gtk.Button):

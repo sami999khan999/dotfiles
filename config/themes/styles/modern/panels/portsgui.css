@@ -20,3 +20,4 @@
 .port-sum .card { padding: 10px 14px; }
 .port-sum .stat { font-size: 20px; }
 .port-list > row { padding-top: 4px; padding-bottom: 4px; }
+.port-acts button { min-height: 26px; padding: 0 10px; }
