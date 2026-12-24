@@ -75,9 +75,10 @@ and belongs to no package — it is committed here because nothing else restores
 
 ## Colour themes: Tokyo Night, Crimson, Onyx
 
-`Super + Shift + T` (or Settings → Theme & fonts → Colour theme) opens the **theme picker**: every
-theme's preview in a row, the chosen one large with the accent border, its name and colours below.
-`←` `→` choose, `Enter` (or a click on the chosen one) applies it to the whole desktop at once: the
+`Super + Shift + T` (or Settings → Theme & fonts → Colour theme) opens the **theme picker**: the
+themes side by side, each drawn as a small desktop in its own colours, with its name and what it's like. **Panel
+style** (Terminal / Modern, `s`) is a toggle under them. `←` `→` or a click chooses, `Enter`, a double click or
+**Use** applies it to the whole desktop at once: the
 bar, window borders, terminals (kitty, alacritty, the starship prompt, btop, the greeting), the
 launcher, notifications, the volume OSD, the lock screen, GTK and Qt apps, every panel and agentmux.
 `theme next` from a terminal goes to the next one. The choice is `config/themes/active` (synced like
@@ -87,7 +88,7 @@ any other file: `dotsync` on the other PC applies it there).
 |---|---|
 | Tokyo Night | the original: deep blue-black, a soft blue accent (`#6b8fe0`, a bit darker than stock) |
 | Crimson | oxblood almost black (base `#140b0d`) with a quiet silver accent (`#a0918f`); red (`#e4656b`) only where something needs you (errors, alerts, critical levels), so the bloodborne wallpaper carries the red. Meets WCAG AA: every text colour is at least 4.5:1 on the background, a panel and a selected row (body text 13:1), dim icons 3:1, dark text on a red or silver button 6:1 and up |
-| Onyx | true black, neutral greys and one soft blue (`#7c9ce0`) |
+| Onyx | near black, neutral greys and one soft blue (`#7c9ce0`); the window's frame, its page and the cards are three close shades, so they can be told apart |
 
 **How it works.** Every file in this repo is written in Tokyo Night's colours, by hand, as before.
 A theme is `config/themes/<id>/theme.json`: one colour for each of Tokyo Night's 33 roles (base,
@@ -121,7 +122,7 @@ newer than `current/.stamp`, a quick `find` on every other config reload.
 
 **A new theme:** copy `config/themes/crimson/` to `config/themes/<id>/`, change the name and the 33
 colours, `theme apply <id>`, then take its preview: `grim config/themes/<id>/preview.png` on the
-Control Center's workspace. (No preview: the picker draws a sketch from the colours.) **A new colour
+Control Center's workspace. (It's for the README; the picker draws its own from the colours.) **A new colour
 in a file:** use one of the roles (any Tokyo Night colour in `tokyo-night/theme.json`); a colour that
 isn't one stays the same in every theme.
 
@@ -868,8 +869,8 @@ shows up in it under its hostname; no LocalSend package on the PC.
   ways with progress, Cancel, Open, Show in Files.
 - **The bar:** while files go either way, a send icon with the % shows in the bar (amber while a device
   waits for Accept; a click opens the window). Closing the window never stops a transfer: the service runs it.
-- **A phone without the app** (`b`, Phone without the app): a code to scan opens LocalSend in the phone's
-  browser (`local/lib/lsend/web.html`, served by the service on the same port; the browser warns about this
+- **A phone without the app** (`b`, Phone without the app): a code to scan (it takes the page's place until
+  the phone is there, or Done) opens LocalSend in the phone's browser (`local/lib/lsend/web.html`, served by the service on the same port; the browser warns about this
   PC's own certificate once: Advanced → Proceed). While that page is open the phone is in Devices (a globe),
   and both ways work as with the app: what the PC sends shows on the page to Save (the browser's own
   download, with a one-time key; several files come as one zip, folders kept and stored as they are, as a
@@ -1282,10 +1283,10 @@ new one starts after each popup. Started at login; by hand: `panel --spare`. Wit
 | Apps (`launchergui.py`) | `Super + Space`, waybar logo | the app launcher, in place of walker's. Type to search: an app's name first (whole, its start, a word's start), then what it's for (generic name, keywords, command), then its letters in order (`ffx`: Firefox); an app's own actions too (`chrome incog`: New Incognito Window). The apps you open most come first, empty or searching (counts in `~/.local/state/launcher.json`, per PC). `=` calculates (`= 2^10`, `= sqrt(2)`; a plain `12*7` too): `Enter` copies the result. `@` searches the web; the last row offers it for anything typed. Apps open through uwsm, each in its own scope. Walker stays for emoji (`Super + Ctrl + E`) and the clipboard quick list (`Super + Ctrl + V`) |
 | Workspaces (`wsgui.py`) | `Super + Ctrl + G`, waybar groups icon | above |
 | System (`sysgui.py`) | `Super + Ctrl + T`, waybar CPU / memory, the busy warning | tabs (`1`–`5`): **Overview** (CPU, memory, GPU — a 90 s graph and the details: temperature, clocks, swap, video memory, power…), **Apps** (CPU by what caused it: each app, service, Docker container and agentmux thread, with what in it is busy — `vitest 150%` — and the new processes a minute. From the cgroups systemd gives each of them, so the short processes a list never catches count too: a test runner's helper commands, Docker's health checks. `Enter`: its processes, or the Docker panel for a container. 100% is one whole core), **Processes** (every process, by what it is — a script's name, not `python3`; `chrome · page` — and what it's part of: an app, a service, a container, an agentmux thread; sort by a column, `/` search, the selected one's whole command and End process / Kill, on a second click, in a bar under the list), **Storage** (each drive: SSD / HDD, read / write now, each partition's usage; one that isn't mounted is a line at the end; *Free up space* opens the Storage panel), **Ports** (the [Ports](#ports) panel's own list, with **Process** on a row to find it in Processes). In Processes a program's ports follow its name (`node · :3100`); `Enter` on it opens them in Ports |
-| Audio (`audiogui.py`) | `Super + Ctrl + A`, waybar volume | outputs, inputs, what's playing: volume, mute, make default; the Wiremix button opens wiremix |
-| Network (`netgui.py`) | `Super + Ctrl + W`, waybar network | connection, traffic graph, the 1.1.1.1 switch (`v`, see below), addresses; "Manage connections" (`Enter`) opens Connections |
-| Connections (`connectionsgui.py`) | the Network panel's "Manage connections" | in place of nmtui. **Wi-Fi** in range, strongest first (Connect asks a new secured one's password; enterprise / WEP ones aren't supported), **Hidden network** to join one by name, **Saved** (wired, VPN, Wi-Fi out of range), **This PC** (the hostname: asks for your password). A saved one's **Settings**: name, connect automatically, IPv4 automatic or a fixed address, DNS servers (replace the network's own), the Wi-Fi password; Save applies them at once if it's up. `Enter` connect / disconnect, `f` forget (twice), `r` scan, `w` Wi-Fi on / off. A wrong password on a new network removes it again; passwords go to NetworkManager over D-Bus, never on a command line |
-| Bluetooth (`btgui.py`) | `Super + Ctrl + B`, waybar Bluetooth | your paired devices (Connect / Disconnect, battery, Forget on a second click) and the ones nearby: it scans while open, and Pair pairs, trusts and connects in one go. A device that shows a code (phone, keyboard) has it on the status line. The switch (`p`) turns Bluetooth on / off, unblocking rfkill if needed; `s` stops / starts the scan |
+| Audio (`audiogui.py`) | `Super + Ctrl + A`, waybar volume | outputs, inputs, what's playing: volume, mute, **Use** to make one the default (the one in use says so); the Wiremix button opens wiremix |
+| Network (`netgui.py`) | `Super + Ctrl + W`, waybar network | connection, what's going down and up now and in total, the 1.1.1.1 switch (`v`, see below), addresses; "Manage connections" (`Enter`) opens Connections |
+| Connections (`connectionsgui.py`) | the Network panel's "Manage connections" | in place of nmtui. **Wi-Fi** in range, strongest first (Connect asks a new secured one's password; enterprise / WEP ones aren't supported), **Hidden network** to join one by name, **Saved** (wired, VPN, Wi-Fi out of range), **This PC** (the hostname: asks for your password). A saved one's **Settings**: name, connect automatically, IPv4 automatic or a fixed address, DNS servers (replace the network's own), the Wi-Fi password; Save (once something changed) applies them at once if it's up. `Enter` connect / disconnect, `f` forget (twice), `r` scan, `w` Wi-Fi on / off. A wrong password on a new network removes it again; passwords go to NetworkManager over D-Bus, never on a command line |
+| Bluetooth (`btgui.py`) | `Super + Ctrl + B`, waybar Bluetooth | your paired devices (Connect / Disconnect, battery, Forget on a second click) and the ones nearby: it scans while open (Stop looking / Look for devices), and Pair pairs, trusts and connects in one go. A device that shows a code (phone, keyboard) has it on the status line. The switch (`p`) turns Bluetooth on / off, unblocking rfkill if needed; `s` stops / starts the scan |
 | Shortcuts (`keysgui.py`) | `Super + K`, waybar keyboard icon | every shortcut, live from the config; type to fuzzy-search |
 | Projects (`projectsgui.py`) | workspace 5: `Super + Ctrl + P`, its workspace button | see Projects above |
 | Code Sync (`syncgui.py`) | waybar sync icon | see Code backup above |
