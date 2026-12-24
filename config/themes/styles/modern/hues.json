@@ -1,0 +1,10 @@
+{
+ "amber": "bell bolt cup-star file-braces file-zip folder-2 folder-open key keyboard lock lock-keyhole lock-unlocked sd-card",
+ "blue": "bluetooth bluetooth-wave box box-minimalistic clipboard-text code-square copy file file-text git-diff hamburger-menu home-2 info-circle laptop link-minimalistic-2 monitor plain-2 server-path text wifi-high wifi-low wifi-medium window-frame",
+ "cyan": "chat-line cloud cloud-download cloud-upload cursor-square devices file-code mouse screencast-2 smartphone ssd-round table tablet text-field upload-minimalistic wind",
+ "green": "battery-charge battery-full calculator calendar-check check-circle command cpu download-minimalistic gameboy history leaf planet play printer shield",
+ "orange": "case chart-2 clock-circle cup-hot fire git-branch git-commit repeat rocket rocket-2 speaker thermometer",
+ "purple": "database file-audio gamepad ghost headphones-round layers moon music-note paint-brush palette playlist stars structure subtitles tuning-2 volume volume-loud volume-small",
+ "red": "bell-bing clapperboard danger-circle document file-video-camera microphone power videocamera-record",
+ "teal": "camera eye file-image full-screen gallery inbox qr-code settings speedometer-middle user widget-5"
+}

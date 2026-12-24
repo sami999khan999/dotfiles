@@ -349,7 +349,7 @@ class Ports(View):
             up.set_width_chars(4)
             reach.set_width_chars(8)
             reach.set_xalign(1.0)
-            line = box(False, 12, label(glyph, "port-glyph"), port, name, where)
+            line = box(False, 12, (icon if MODERN else label)(glyph, "port-glyph"), port, name, where)
             line.acts = box(False, 4, classes=("port-acts",))   # the selected row's buttons (paint_actions)
             line.acts.set_valign(Gtk.Align.CENTER)
             for w in (line.acts, reach, up):

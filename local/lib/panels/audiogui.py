@@ -84,7 +84,8 @@ class Audio(View):
         """pactl subscribe: a sink, source, stream or the defaults changed, reload (once for a burst).
         It was 5 pactl runs every second; pactl's own runs only show as "client" events, ignored."""
         while True:
-            p = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE,
+            # it ends with this program: left running, a few dozen of them used up PipeWire's connections (no sound)
+            p = subprocess.Popen(["setpriv", "--pdeathsig", "TERM", "pactl", "subscribe"], stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, text=True)
             for line in p.stdout:
                 if " on client " not in line and not self.reload_queued:

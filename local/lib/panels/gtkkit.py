@@ -9,7 +9,7 @@
 # amber keys / classes, green-amber-red levels, key hints) on translucent #16161e. That is the Terminal style,
 # CSS below; another style (config/themes/styles/<id>/, `theme style`) has its own gtk.css in its place, a
 # panels/<module>.css for a panel that needs more, and a view's build_modern() for one laid out differently.
-import gc, math, os, subprocess
+import functools, gc, math, os, subprocess
 # GTK's default Vulkan renderer runs on Mesa's hasvk here (Haswell iGPU), which drew flickering white
 # dots over re-filled text (the shortcut search). The GL renderer draws it cleanly. Must be set
 # before GTK starts; an explicit GSK_RENDERER in the environment still wins.
@@ -390,26 +390,48 @@ def label(text="", *classes, xalign=0.0, ellipsize=False, wrap=False, markup=Fal
     return w
 
 
-_icons = None
+_icons = _hues = None
 
 
-def icon_file(glyph):
-    """The style's own drawing of a glyph, for a Gtk.Image that changes (set_from_gicon); None: it has none."""
-    global _icons
+def icon_name(glyph):
+    """The style's own drawing of a glyph; None: it has none."""
+    global _icons, _hues
     if _icons is None:
         import json
         _icons = json.loads(themelib.style_text("icons.json") or "{}")
-    name = _icons.get(f"{ord(glyph):x}") if len(glyph) == 1 else None
-    return name and Gio.FileIcon.new(Gio.File.new_for_path(os.path.join(themelib.STYLES, themelib.style(), "icons", f"{name}-symbolic.svg")))
+        _hues = {n: f"hue-{hue}" for hue, names in json.loads(themelib.style_text("hues.json") or "{}").items() for n in names.split()}
+    return _icons.get(f"{ord(glyph):x}") if len(glyph) == 1 else None
+
+
+def draw_icon(image, glyph):
+    """A Gtk.Image shows the style's drawing of a glyph, in its colour (hues.json, by what it is). False: it has none."""
+    name = icon_name(glyph)
+    if not name:
+        return False
+    if getattr(image, "drawn", None) != name:
+        old = _hues.get(getattr(image, "drawn", None))
+        if old:
+            image.remove_css_class(old)
+        image.drawn = name
+        if name in _hues:
+            image.add_css_class(_hues[name])
+        image.set_from_gicon(_icon_file(name))
+    return True
+
+
+@functools.lru_cache(None)
+def _icon_file(name):
+    return Gio.FileIcon.new(Gio.File.new_for_path(os.path.join(themelib.STYLES, themelib.style(), "icons", f"{name}-symbolic.svg")))
 
 
 def icon(glyph, *classes, size=16):
     """An icon, named by its Nerd Font glyph (icons.json). Terminal draws the glyph; a
     style with icons of its own (styles/<id>/icons.json: glyph → file in icons/) draws that, in the text's colour."""
-    drawn = icon_file(glyph)
-    if not drawn:
+    if not icon_name(glyph):
         return label(glyph, "icon", *classes, xalign=0.5)
-    return Gtk.Image(gicon=drawn, pixel_size=size, css_classes=["icon", *classes])
+    w = Gtk.Image(pixel_size=size, css_classes=["icon", *classes])
+    draw_icon(w, glyph)
+    return w
 
 
 def show_icon(slot, glyph, *classes, size=16):

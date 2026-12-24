@@ -23,6 +23,8 @@ window {
   --success: #9ece6a;
   --info: #7dcfff;
   --special: #bb9af7;
+  --orange: #ff9e64;
+  --teal: #73daca;
   --hairline: alpha(var(--text), .08);
   --field-line: alpha(var(--text), .13);
   --field: alpha(var(--text), .04);
@@ -72,7 +74,14 @@ window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); 
 .head { padding: 14px 20px 6px 20px; }
 .head .title { font-weight: 600; font-size: 16px; }
 .head-icon { color: var(--muted); }
-.icon.accent { color: var(--text); }   /* icons are black and white; red, amber and green still mean something */
+/* an icon's own colour, by what it is (hues.json; the bar's stay black and white). What does something (a cross, an arrow)
+   has none. Off, armed or on a filled button, the rules after these win */
+image.icon.hue-blue { color: var(--accent-text); }  image.icon.hue-green { color: var(--success); }
+image.icon.hue-amber { color: var(--warning); }     image.icon.hue-orange { color: var(--orange); }
+image.icon.hue-red { color: var(--danger); }        image.icon.hue-purple { color: var(--special); }
+image.icon.hue-cyan { color: var(--info); }         image.icon.hue-teal { color: var(--teal); }
+image.icon.red { color: var(--danger); }
+image.icon.amber { color: var(--warning); }  image.icon.green { color: var(--success); }
 .head-line-lead, .head-line { min-height: 0; background: none; }
 .foot { padding: 8px 20px 10px 20px; color: var(--quiet); font-size: 12px; min-height: 16px;
         border-top: 1px solid var(--hairline); }
@@ -299,7 +308,6 @@ list.cards .rule-head { margin: 0; }
 list.nav > row { min-height: 32px; padding: 0 10px 0 12px; margin: 0 12px 2px 0; border-radius: 10px; color: var(--text-2); }
 list.nav > row.activatable:hover { background: var(--hover); color: var(--text); }
 list.nav > row:selected, list.nav > row:selected:hover { background: transparent; color: var(--text); font-weight: 500; }
-list.nav > row:selected .icon { color: var(--text); }
 .nav-title { padding: 0 12px; min-height: 26px; margin-top: 8px; }
 .nav-count { background: var(--hover); border-radius: 99px; padding: 1px 7px; }
 .stage-page { padding: 18px 28px 28px 28px; }

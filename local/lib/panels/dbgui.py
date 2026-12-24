@@ -48,6 +48,7 @@ from gi.repository import GObject
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODERN = themelib.style() != themelib.TERMINAL
+drawn = icon if MODERN else label   # Terminal's icons are glyphs in the text
 
 INDENT = 16
 GROUP_GLYPH = "\uf07b"   # nf-fa-folder: a group of your own
@@ -592,7 +593,7 @@ class Databases(View):
                       tooltip="collapse / expand (Enter)")
         fold.set_focusable(False)
         lead = (mark(project, "db-mark", *(() if up else ("faded",))) if MODERN and docker and project else
-                label(DOCKER_GLYPH if docker and project else GROUP_GLYPH, "db-glyph"))   # Modern: a stack's letters, as Docker's
+                drawn(DOCKER_GLYPH if docker and project else GROUP_GLYPH, "db-glyph"))   # Modern: a stack's letters, as Docker's
         row.set_child(box(False, 6, fold, lead,
                           label(project or "Other", "db-group", ellipsize=True),
                           label(note, "dim", xalign=1.0, ellipsize=True)))
@@ -622,7 +623,7 @@ class Databases(View):
         line.set_margin_start(depth * INDENT)
         if conn:
             kind = db.KINDS[conn["kind"]]
-            glyph = label(kind[1], "db-glyph")
+            glyph = drawn(kind[1], "db-glyph", f"kind-{conn['kind']}")
             name = label(conn["name"], "db-conn")
             if conn.get("docker"):   # where Docker publishes it; dimmed while its container is stopped
                 port = conn.get("port") or conn.get("endpoint", "").rsplit(":", 1)[-1]
@@ -648,7 +649,7 @@ class Databases(View):
             if not node.leaf and node.kind != "more":
                 g = "" if key in self.open else g
             name = label(node.name, *(["dim"] if node.kind == "more" else []), ellipsize=True)
-            line.append(label(g, "db-glyph")), line.append(name)
+            line.append(drawn(g, "db-glyph")), line.append(name)
             note = node.note or (node.kind if self.conn(key[0])["kind"] == "redis" and node.kind != "more" else "")
             if note:
                 line.append(label(note, "dim"))
@@ -1452,7 +1453,7 @@ class Databases(View):
             name.set_max_width_chars(30)   # the widest natural width sets every column's: one long name made one column
             note = n.note or (n.kind if kind == "redis" else "")
             if MODERN:   # a tile: its icon in a square, the name, what it is under it
-                pic = box(False, 0, label(GLYPHS.get(n.kind, KEY_GLYPH), "db-glyph"), classes=("db-tile-pic",))
+                pic = box(False, 0, icon(GLYPHS.get(n.kind, KEY_GLYPH), "db-glyph"), classes=("db-tile-pic",))
                 pic.set_valign(Gtk.Align.CENTER)
                 line = box(False, 10, pic, box(True, 1, name, label(note or n.kind, "dim", "db-tile-note", ellipsize=True)),
                            classes=("db-tile",))

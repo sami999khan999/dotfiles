@@ -11,7 +11,7 @@
 import gc, grp, json, os, pwd, shutil, stat, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, icon, icon_file, label, scrolled, styled, themelib
+from gtkkit import Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, draw_icon, icon, label, scrolled, styled, themelib
 from uiframe import split
 from uikit import empty
 from gi.repository import GdkPixbuf, GObject, Graphene
@@ -323,7 +323,7 @@ class Files(View):
 
     def cell_setup(self, _f, item, kind):
         if kind == "name":
-            w = box(False, 8, Gtk.Image(pixel_size=16, css_classes=["file-icon"]) if MODERN else label("", "file-glyph"), label("", ellipsize=True))
+            w = box(False, 8, Gtk.Image(pixel_size=16, css_classes=["icon", "file-icon"]) if MODERN else label("", "file-glyph"), label("", ellipsize=True))
             if isinstance(w.get_last_child(), Gtk.Label):   # a fading one keeps the name's start in view: fades can't be in the middle
                 w.get_last_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         else:
@@ -340,8 +340,8 @@ class Files(View):
         if kind == "name":
             glyph, name = w.get_first_child(), w.get_last_child()
             drawn = e.glyph if not e.link or e.is_dir else G_LINK
-            if MODERN:   # black and white, in two shades: the shape says what it is
-                glyph.set_from_gicon(icon_file(drawn) or icon_file(G_FILE))
+            if MODERN:
+                draw_icon(glyph, drawn) or draw_icon(glyph, G_FILE)
             else:
                 glyph.set_text(drawn)
                 for c in ("accent", "magenta", "amber", "red", "cyan", "sub", "dim"):

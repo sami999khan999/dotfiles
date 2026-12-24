@@ -58,6 +58,6 @@ window.panel columnview > header > button { color: var(--text-2); }
 .ws-pic.kind-sqlite { color: var(--info); background: alpha(var(--info), .12); }
 .db-card.off { opacity: .6; }
 .db-card.off:hover { opacity: 1; }
-.ws-pic.kind-postgres > .icon { color: var(--text); } .ws-pic.kind-redis > .icon { color: var(--text); }
-.ws-pic.kind-mongo > .icon { color: var(--text); } .ws-pic.kind-s3 > .icon { color: var(--text); }
-.ws-pic.kind-sqlite > .icon { color: var(--text); }
+.ws-pic.kind-postgres > .icon.icon, .icon.db-glyph.kind-postgres { color: var(--accent-text); } .ws-pic.kind-redis > .icon.icon, .icon.db-glyph.kind-redis { color: var(--danger); }
+.ws-pic.kind-mongo > .icon.icon, .icon.db-glyph.kind-mongo { color: var(--success); } .ws-pic.kind-s3 > .icon.icon, .icon.db-glyph.kind-s3 { color: var(--warning); }
+.ws-pic.kind-sqlite > .icon.icon, .icon.db-glyph.kind-sqlite { color: var(--info); }

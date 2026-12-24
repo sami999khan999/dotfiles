@@ -5,6 +5,7 @@
 # so an icon is grey, white or red with the text beside it. The bar's own choices are in icons/bar.json.
 # The carets, the magnifier and the empty square stay Phosphor's ("caret-down-bold"): a line reads better there; their
 # files are kept.
+# In a panel an icon has a colour of its own by what it is: hues.json (none for what does something, an arrow, a cross).
 # To add one: name it there, run this, then .claude/skills/waybar/barfont.py (the same icons as fonts, for the bar and
 # for a glyph inside a text).
 import glob, json, os, urllib.request

@@ -1004,7 +1004,7 @@ class Projects(View):
                 else:
                     n = extra
                     title = label(os.path.basename(key), "bold")
-                line = box(False, 8, label(G_SHUT if shut else G_OPEN, "accent", "pj-glyph"), title, label(str(n), "dim"))
+                line = box(False, 8, (icon if MODERN else label)(G_SHUT if shut else G_OPEN, "accent", "pj-glyph"), title, label(str(n), "dim"))
                 row = Gtk.ListBoxRow(child=line)
                 row.add_css_class("group-row")
             else:
@@ -1061,7 +1061,7 @@ class Projects(View):
             if match == "pinned":
                 lead.set_tooltip_text("pinned")
         else:
-            lead = label(glyph, gclass, "pj-glyph")
+            lead = (icon if MODERN else label)(glyph, gclass, "pj-glyph")
         line = box(False, 10 if MODERN else 8, lead, text)
         if right:
             branch = label(right, rclass, ellipsize=True)

@@ -2,7 +2,6 @@
 .cc-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 10px 14px 8px 14px; }
 .cc-card.focused { border-color: alpha(var(--text), .22); }
 .card-icon { color: var(--muted); }
-.focused .card-icon { color: var(--text); }
 .card-title { font-weight: 600; }
 .cc-card .dim { font-size: 13px; }
 .card-foot { font-size: 12px; margin-top: 2px; color: var(--quiet); }

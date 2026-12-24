@@ -28,6 +28,12 @@ import sessionlib
 from sessionendgui import STATES
 
 MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
+
+
+def drawn(glyph, *classes):
+    """An item's icon: Modern's in its colour, Terminal's a dim glyph."""
+    return icon(glyph, *classes) if MODERN else label(glyph, *classes, "dim")
+
 ICON = "\U000f0814"   # nf-md-briefcase_outline, as in waybar
 LAST = "last"         # the Last session's id in the list
 CLOSED = "closed"     # Recently closed's
@@ -242,7 +248,7 @@ class Setups(View):
             self.paint_workspace(ws, items, saved)
         if self.selected == LAST and (self.session or {}).get("threads"):
             self.detail.append(rule_heading("Agent threads", str(len(self.session["threads"])), spaced=True))
-            self.detail.append(box(False, 10, (icon if MODERN else label)("\U000f167a", "end-glyph", "dim"), label("agentmux", "sub"),
+            self.detail.append(box(False, 10, drawn("\U000f167a", "end-glyph"), label("agentmux", "sub"),
                                    label(", ".join(self.session["threads"]), "dim", ellipsize=True),
                                    label("back with agentmux", "dim", xalign=1.0), classes=("end-row",)))
         if self.opening:
@@ -269,7 +275,7 @@ class Setups(View):
                 item = entry["item"]
                 detail = label(item.get("detail", ""), "dim", ellipsize=True)
                 detail.set_hexpand(True)
-                self.detail.append(box(False, 10, label(item_glyph(item), "end-glyph", "dim"), label(item["name"], "sub"),
+                self.detail.append(box(False, 10, drawn(item_glyph(item), "end-glyph"), label(item["name"], "sub"),
                                        detail, label(f"{ws_label(item['workspace'], self.groups)} · {when}", "dim"),
                                        button("Reopen", lambda e=entry: self.reopen([e]), "flat"), classes=("end-row",)))
 
@@ -303,6 +309,7 @@ class Setups(View):
         count = f"{len(mine)} window{'s' * (len(mine) != 1)}" if mine else "empty"
         line = box(False, 10, label(CHEVRON[shown], "end-glyph", "dim"),
                    label(ws_label(ws, self.groups), "accent" if mine else "dim"),
+                   box(False, 8, *(icon(item_glyph(items[i])) for i in mine)) if MODERN else
                    label("  ".join(item_glyph(items[i]) for i in mine), "dim", ellipsize=True), label(count, "dim"))
         line.get_last_child().set_hexpand(True)
         line.get_last_child().set_xalign(1.0)
@@ -328,7 +335,7 @@ class Setups(View):
         self.paint_detail()
 
     def item_row(self, i, item, saved):
-        glyph = label(item_glyph(item), "end-glyph", "dim")
+        glyph = drawn(item_glyph(item), "end-glyph")
         status = label("", "dim", xalign=1.0)
         detail = label(item.get("detail", ""), "dim", ellipsize=True)
         detail.set_hexpand(True)
@@ -369,7 +376,7 @@ class Setups(View):
                 line.get_last_child().set_hexpand(True)
                 line.append(button(f"Add the workspace ({len(same)})", lambda w=same: self.add(w), "flat"))
                 self.detail.append(line)
-            line = box(False, 10, label(item_glyph(item), "end-glyph", "dim"), label(item["name"], "sub"),
+            line = box(False, 10, drawn(item_glyph(item), "end-glyph"), label(item["name"], "sub"),
                        label(item.get("detail", ""), "dim", ellipsize=True), classes=("end-row",))
             line.get_last_child().set_hexpand(True)
             line.append(button("Add", lambda it=item: self.add([it]), "flat"))
