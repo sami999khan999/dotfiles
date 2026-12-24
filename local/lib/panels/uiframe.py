@@ -332,19 +332,10 @@ class Chart(Gtk.Widget):
     """What the drawn ones share: small text, and a tooltip for the part under the mouse."""
 
     def __init__(self, **kw):
-        super().__init__(has_tooltip=True, css_classes=["setting-sub"], **kw)
-        self.connect("query-tooltip", self.ask)
+        super().__init__(css_classes=["setting-sub"], **kw)
 
-    def ask(self, _w, x, y, _keyboard, tip):
-        found = self.under(x, y)
-        if not found:
-            return False
-        text, area = found
-        tip.set_text(text)
-        spot = Gdk.Rectangle()
-        spot.x, spot.y, spot.width, spot.height = map(int, area)
-        tip.set_tip_area(spot)
-        return True
+    def tip_at(self, x, y):   # tips.py
+        return self.under(x, y)
 
     def write(self, snap, text, x, y, align=0.0, colour="#737aa2", size=None, bold=False):
         """text with its middle line at y; align 0 starts at x, 1 ends there, .5 is centred on it."""

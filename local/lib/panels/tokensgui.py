@@ -281,8 +281,6 @@ class Heatmap(Gtk.DrawingArea):
         super().__init__(hexpand=True, content_height=7 * 18 + self.TOPM)
         self.grid = [[0] * 24 for _ in range(7)]
         self.set_draw_func(self.draw)
-        self.set_has_tooltip(True)
-        self.connect("query-tooltip", self.tip)
 
     def set_data(self, grid):
         self.grid = grid
@@ -309,17 +307,13 @@ class Heatmap(Gtk.DrawingArea):
                 mark(cr, x, y, cw - 2, ch - 2, 3)
                 cr.fill()
 
-    def tip(self, _w, x, y, _kb, tooltip):
+    def tip_at(self, x, y):   # tips.py: the cell under the mouse
         cw, ch = self.cell(self.get_width())
         if x < self.LEFT or y < self.TOPM:
-            return False
+            return None
         hr, d = min(int((x - self.LEFT) / cw), 23), min(int((y - self.TOPM) / ch), 6)
-        area = Gdk.Rectangle()   # the cell's own tooltip, as BarChart.tip's bars
-        area.x, area.y = int(self.LEFT + hr * cw), int(self.TOPM + d * ch)
-        area.width, area.height = max(int(cw), 1), max(int(ch), 1)
-        tooltip.set_tip_area(area)
-        tooltip.set_text(f"{WEEKDAYS[d]} {hr:02d}:00–{hr + 1:02d}:00  {tl.human(self.grid[d][hr])}")
-        return True
+        return (f"{WEEKDAYS[d]} {hr:02d}:00–{hr + 1:02d}:00  {tl.human(self.grid[d][hr])}",
+                (self.LEFT + hr * cw, self.TOPM + d * ch, cw, ch))
 
 
 def key_of(kind):
