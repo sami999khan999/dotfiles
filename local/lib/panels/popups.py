@@ -1,13 +1,13 @@
 # popups.py — what opens over a panel, kept inside its window. gtkkit puts both in place for every panel (at its
 # end, and ViewHost.build_window), so a panel's code stays GTK's own:
 #
-#   pop.popup()             a menu that has no room above or below its button is moved up beside the pointer, and one
-#                           taller than the window scrolls. GTK lets it run off the screen: the last items were cut
+#   pop.popup()             a menu that has no room on its side of the button opens on the one with the most, and scrolls
+#                           if it's still too tall. GTK lets it run off the screen: the last items were cut
 #   Gtk.AlertDialog(…)      a question (message, detail, buttons) as a card in the window, the rest dimmed. GTK's is a
 #                           window of its own, which Hyprland gave another size than its contents: a frame off its card
 #
 # A menu a Gtk.MenuButton opens doesn't come through popup(): pick.set_create_popup_func(lambda b: fit(b.get_popover())).
-from gi.repository import Gdk, GLib, Graphene, Gtk
+from gi.repository import Gdk, Graphene, Gtk
 
 EDGE = 8   # px between a menu and the window's edge
 
@@ -22,7 +22,7 @@ _scrolled = None   # gtkkit.scrolled, given by install()
 
 
 def fit(pop):
-    """Before pop opens: moved, and made to scroll, as far as its window needs it."""
+    """Before pop opens: above or below its button, where it fits or there's the most room, scrolling if it's taller."""
     parent = pop.get_parent()
     win = parent.get_root() if parent else None
     if win is None or not win.get_height():
@@ -32,28 +32,34 @@ def fit(pop):
         at = Gdk.Rectangle()
         at.width, at.height = parent.get_width(), parent.get_height()
     ok, top = parent.compute_point(win, Graphene.Point().init(at.x, at.y))
-    if not ok:
-        return
-    room = win.get_height() - 2 * EDGE
-    if not hasattr(pop, "fit_offset"):
-        pop.fit_offset = pop.get_offset()   # its own, whichever way it was moved the last time
-    x, y = pop.fit_offset
-    tall = pop.get_first_child().measure(Gtk.Orientation.VERTICAL, -1)[1]   # its frame: closed, pop itself says 0
     child = pop.get_child()
-    if tall > room and child and not isinstance(child, Gtk.ScrolledWindow):
-        around = tall - child.measure(Gtk.Orientation.VERTICAL, -1)[1]
+    if not ok or not child:
+        return
+    if not hasattr(pop, "fit_side"):
+        pop.fit_side = pop.get_position()   # its own, whichever it got the last time
+    if getattr(pop, "fit_scroll", None) is child:
+        child.set_max_content_height(-1)   # its whole height again, for the measuring
+    tall = pop.get_first_child().measure(Gtk.Orientation.VERTICAL, -1)[1]   # its frame: closed, pop itself says 0
+    TOP, BOTTOM = Gtk.PositionType.TOP, Gtk.PositionType.BOTTOM
+    side, room = pop.fit_side, win.get_height() - 2 * EDGE
+    if side in (TOP, BOTTOM):
+        space = {TOP: top.y - EDGE, BOTTOM: win.get_height() - EDGE - (top.y + at.height)}
+        if tall > space[side]:
+            side = max(space, key=space.get)
+        room = space[side]
+        pop.set_position(side)
+    if tall <= room:
+        return
+    around = tall - child.measure(Gtk.Orientation.VERTICAL, -1)[1]
+    if not isinstance(child, Gtk.ScrolledWindow):
         pop.set_child(None)
-        s = _scrolled(child)
-        s.set_propagate_natural_height(True)
-        s.set_propagate_natural_width(True)
-        s.set_max_content_height(max(int(room - around), 120))
-        pop.set_child(s)
-        tall = room
-    below, above = win.get_height() - EDGE - (top.y + at.height), top.y - EDGE
-    side = pop.get_position()
-    if side in (Gtk.PositionType.TOP, Gtk.PositionType.BOTTOM) and tall > max(below, above):
-        y = below - tall if side == Gtk.PositionType.BOTTOM else tall - above   # only as far as it has to
-    pop.set_offset(x, int(y))
+        child = pop.fit_scroll = _scrolled(child)
+        child.set_propagate_natural_height(True)
+        child.set_propagate_natural_width(True)
+        pop.set_child(child)
+    elif getattr(pop, "fit_scroll", None) is not child:
+        return   # a list that scrolls by itself, with a height of its own
+    child.set_max_content_height(max(int(room - around), 80))
 
 
 def popup(pop):
