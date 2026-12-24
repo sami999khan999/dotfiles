@@ -62,9 +62,9 @@ def _rgb(hexcolour):
 
 
 def sgr(fg=None, bg=None, bold=False):
-    """bold: True, or a colour name: bold and underlined in that colour (a chosen tab's line)."""
+    """bold: True, or a colour name: underlined in that colour instead (a chosen tab's, a search's rule)."""
     codes = ["0"]
-    if bold:
+    if bold is True:
         codes.append("1")
     if isinstance(bold, str):
         codes.append("4;58;2;%d;%d;%d" % _rgb(bold))

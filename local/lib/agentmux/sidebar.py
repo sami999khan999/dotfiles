@@ -767,46 +767,57 @@ class Sidebar(App):
         out, rows, room = [], {}, w - 2 * PAD
         flts = views.filters(kind, self.metas)
         count = {f[0]: sum(1 for m in self.metas if f[2](m)) for f in flts}
-        # the search: a field as the Projects panel's ("/ search"), lighter while typing; Sort at its end
-        band = "overlay" if typing else "hover"
+        # the search: an input drawn as text on a 1px rule (the line colour, accent while typing): no band,
+        # so it sits light on the sidebar; Sort at its end
+        rule = "accent" if typing else "line"
         sort_on = v["sort"] != "manual"
         f = Line().pad(PAD)
         x0 = f.w
-        f.add(" ", bg=band)
+        bg = None
+        f.add(" \uf002  ", "accent" if typing or v["q"] else "muted", bg, bold=rule)
         if v["q"] or typing:
-            fits = room - 6
+            fits = room - 8
             q = v["q"]
-            f.add(q if width(q) <= fits else "\u2026" + q[-(fits - 1):], "text", band)
+            f.add(q if width(q) <= fits else "\u2026" + q[-(fits - 1):], "text", bg, bold=rule)
             if typing:
-                f.add("\u258f", "accent", band)
+                f.add("\u258f", "accent", bg, bold=rule)
         else:
-            f.add(f"/ search {kind}", "muted", band)
-        f.add(" " * max(PAD + room - 3 - f.w, 0), bg=band)
+            f.add(f"Search {kind}", "muted", bg, bold=rule)
+        f.add(" " * max(PAD + room - 3 - f.w, 0), bg=bg, bold=rule)
         parts = [(x0, f.w, "q")]
         xs = f.w
         opened = self.menu == "sort"
-        f.add(" \uf0dc ", "green" if sort_on else "text" if opened else "muted", "overlay" if opened else band)
+        f.add(" \uf0dc ", "green" if sort_on else "text" if opened else "muted", bg, bold=rule)
         parts.append((xs, f.w, ("menu", "sort")))
         rows[len(out)] = parts
         out.append(f)
-        # the filter tabs: plain words, the chosen one bold and underlined in accent, empty ones dim; at the right
-        # end ▾ the other filters (the one picked there shown in amber)
+        # the filter tabs: a word and its count (the count dimmer), the chosen one bright and underlined in
+        # accent, empty ones dim; at the right end ▾ the other filters (the one picked there in amber)
         tabs = [(t, name) for t, name in TABS[kind] if t in count]
+        gap = 3
         while True:
             extra_on = v["filter"] not in dict(tabs)
             last = (views.label(kind, "filter", v["filter"], self.metas) + f" {count.get(v['filter'], 0)} \u25be") \
                 if extra_on else "\u25be"
-            words = [f"{name} {count[t]}" for t, name in tabs]
-            if not tabs or sum(width(x) + 2 for x in words) + width(last) + 1 <= room:
+            words = [(name, str(count[t])) for t, name in tabs]
+            used = sum(width(a) + 1 + len(b) for a, b in words) + gap * (len(words) - 1) + width(last) + 2
+            if not tabs or used <= room - 1:
                 break
+            if gap > 2:
+                gap -= 1
+                continue
             tabs.pop()
         l, parts = Line().pad(PAD + 1), []
-        for (t, _), word in zip(tabs, words):
+        for n, ((t, _), (name, num)) in enumerate(zip(tabs, words)):
             on = v["filter"] == t
             x = l.w
-            l.add(word, "text" if on else "muted" if not count[t] else "sub", bold="accent" if on else False)
+            under = "accent" if on else False
+            l.add(name, "text" if on else "sub" if count[t] else "muted", bold=under)
+            l.add(" ", bold=under)
+            l.add(num, "accent" if on else "muted", bold=under)
             parts.append((x - 1, l.w + 1, ("tab", t)))
-            l.add("  ")
+            if n < len(tabs) - 1:
+                l.add(" " * gap)
         opened = self.menu == "filter"
         l.pad(PAD + room - width(last) - 1 - l.w)
         x = l.w
