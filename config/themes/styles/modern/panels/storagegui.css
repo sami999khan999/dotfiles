@@ -12,14 +12,14 @@
 .item { padding: 10px 0; border-bottom: none; border-top: 1px solid var(--hairline); }
 .item-title { font-weight: 500; }
 .item-where { color: var(--quiet); font-size: 12px; }
-.item-disk { color: var(--text-2); font-size: 12px; font-weight: 500; }
-.item-where button, .sub-row .open { color: var(--accent-text); font-size: 12px; font-weight: 400; padding: 0 5px; min-height: 20px; border: none; box-shadow: none; }
+.item .open, .sub-row .open { color: var(--accent-text); font-size: 12px; font-weight: 400; padding: 0 5px; min-height: 20px; border: none; box-shadow: none; }
 .item-size { color: var(--text); font-weight: 500; font-feature-settings: "tnum"; }
 .item-size.small { color: var(--quiet); }
 .share trough { background: var(--selected); border-radius: 99px; min-height: 4px; }
 .share block { border-radius: 99px; min-height: 4px; }
 .share block.filled { background: var(--accent); }
-.sub-row { padding: 4px 0 4px 30px; }
+.sub-row { padding: 4px 0 4px 38px; }
 .sub-row button { min-height: 26px; padding: 0 9px; }
-.fold { box-shadow: none; color: var(--quiet); }
+.fold { box-shadow: none; color: var(--quiet); min-width: 24px; min-height: 24px; padding: 0; border-radius: 6px; }
+.fold:hover { background: var(--hover); color: var(--text); }
 .done-row { padding: 5px 0 5px 4px; }

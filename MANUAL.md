@@ -1047,20 +1047,20 @@ kernel updates; snapper's daily cleanup deletes older ones. Listing them here an
 ## Storage
 
 `Super + Ctrl + F` (`panels/storagegui.py`): the SSD and the HDD (which drive each is: its model, partition,
-filesystem and kind; used / free; the bar green, amber from 60 %, red from 85 %), then what can be freed, each with its size (measured when it opens; `F5` again), where it is
-on disk and on which drive (**Open** shows the folder in Files; Docker's `/var/lib/docker` is root's, so only its path) and a
+filesystem and kind; used / free; the bar green, amber from 60 %, red from 85 %), then what can be freed, each with what cleaning it means, its size (measured when it opens; `F5` again; the biggest first), **Open** (the folder in Files;
+Docker's is root's, so it has none; the path is in the row's tooltip) and a
 **Clean** button (twice within 3 s; its tooltip says how it's cleaned). The drives sit side by side at the top, then the total that can be freed and
 **Clean all** (twice within 3 s: every row in turn, the package cache's terminal first so it asks for the password
 while the rest is cleaned). The rows with something in them come first, each with a bar for its share; the empty
 ones are listed under *Already clean*:
-- **Docker build cache** (`docker builder prune -af`), **images no container uses** (`docker image prune -af`;
+- **Docker build cache** (`docker builder prune -af`), **unused images** (`docker image prune -af`;
   a stopped container's image stays), **stopped containers** (`docker container prune -f`). Volumes never:
   they hold databases (the Docker panel deletes one by one).
-- **node_modules** of `~/code` projects untouched for 30+ days (last commit, else newest file): codesync never
+- **Old projects' node_modules**: of `~/code` projects untouched for 30+ days (last commit, else newest file): codesync never
   backs them up, `pnpm install` brings them back. The arrow lists them, to delete one project's.
-- **Package cache**: older versions of installed packages (the newest kept) and uninstalled ones
+- **Old package downloads**: older versions of installed packages (the newest kept) and uninstalled ones
   (`paccache -rk1`, `paccache -ruk0`), in the terminal popup where sudo asks for the password.
-- **~/.cache** (the arrow lists its folders, to delete one) and the **Trash** (what Files and the image viewer deleted: its files and their records).
+- **App caches**, `~/.cache` (the arrow lists its folders, to delete one) and the **Trash** (what Files and the image viewer deleted: its files and their records).
 It deletes only inside `~/.cache` and `node_modules` folders in `~/code`; never `/mnt/data` (codesync's
 `.code-trash` is codesync's).
 

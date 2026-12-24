@@ -45,17 +45,16 @@ CSS = """
 .share block.empty { background: transparent; }
 .share block.filled { background: #e0af68; }
 .item-where { color: #565f89; font-size: 9pt; }
-.item-disk { color: #a9b1d6; font-size: 9pt; font-weight: 700; }
-.item-where button, .sub-row .open { padding: 0 6px; min-height: 0; color: #6b8fe0; background: transparent; }
-.item-where button:hover, .sub-row .open:hover { color: #c0caf5; }
+.sub-row .open, .item .open { padding: 0 6px; min-height: 0; color: #6b8fe0; background: transparent; }
+.sub-row .open:hover, .item .open:hover { color: #c0caf5; }
 .item { padding: 9px 0; border-bottom: 1px solid alpha(#3b4261, .7); }
 .item-title { font-weight: 700; }
 .item-size { font-weight: 700; color: #e0af68; min-width: 90px; }
 .item-size.small { color: #565f89; }
-.sub-row { padding: 3px 0 3px 30px; }
+.sub-row { padding: 3px 0 3px 38px; }
 .sub-row button { padding: 0 8px; min-height: 0; }
 .done-row { padding: 3px 0 3px 4px; }
-.fold { min-width: 16px; min-height: 0; padding: 0 2px; border: none; background: transparent; color: #565f89; }
+.fold { min-width: 20px; min-height: 20px; padding: 2px; border: none; background: transparent; color: #565f89; }
 .fold:hover { color: #c0caf5; background: transparent; }
 """
 
@@ -179,33 +178,28 @@ class Storage(View):
     def items(self):
         """(key, title, what it is, how it's cleaned, where it is on disk) in the order shown."""
         docker = "/var/lib/docker"
-        return [("docker-cache", "Docker build cache", "layers kept from earlier builds; a build makes them again",
+        return [("docker-cache", "Docker build cache", "Saved steps of old builds. The next build is slower, once.",
                  "docker builder prune -af", [f"{docker}/buildkit"]),
-                ("docker-images", "Docker images no container uses", "pulled or built images nothing runs from "
-                 "(a stopped container's image stays)", "docker image prune -af", [f"{docker}/image", f"{docker}/overlay2"]),
-                ("docker-stopped", "Stopped Docker containers", "their volumes and images stay", "docker container prune -f",
+                ("docker-images", "Unused Docker images", "No container needs them. Docker downloads or builds them again.", "docker image prune -af", [f"{docker}/image", f"{docker}/overlay2"]),
+                ("docker-stopped", "Stopped Docker containers", "The containers go; their images and volumes stay.", "docker container prune -f",
                  [f"{docker}/containers"]),
-                ("node-modules", f"node_modules of projects untouched for {STALE_DAYS}+ days",
-                 "never in the code backup; pnpm / npm install brings them back", "deleted", [CODE]),
-                ("pacman", "Package cache (pacman, paru)", "older versions of installed packages (the newest kept) and "
-                 "uninstalled ones; needs your password", "paccache -rk1, paccache -ruk0",
+                ("node-modules", "Old projects' node_modules",
+                 f"Projects untouched for {STALE_DAYS}+ days. pnpm install brings them back.", "deleted", [CODE]),
+                ("pacman", "Old package downloads", "Keeps the newest of what's installed. Asks for your password.", "paccache -rk1, paccache -ruk0",
                  ["/var/cache/pacman/pkg"] + ([f"{CACHE}/paru/clone"] if os.path.isdir(f"{CACHE}/paru/clone") else [])),
-                ("cache", "~/.cache", "apps' caches, made again as needed (browser caches, downloaded test browsers…)",
+                ("cache", "App caches", "Apps make them again when they need them.",
                  "deleted", [CACHE]),
-                ("trash", "Trash", "what Files deleted", "emptied", [f"{TRASH}/files"])]
+                ("trash", "Trash", "Files you deleted. They can't come back after this.", "emptied", [f"{TRASH}/files"])]
 
-    def where(self, paths):
-        """The item's folders, each with Open (in Files) when you may read it: Docker's is root's."""
-        disks = sorted({self.disk_of(p) for p in paths} - {""})
-        row = box(False, 6, *([label(" and ".join(disks), "item-disk")] if disks else []), classes=("item-where",))
-        row.set_valign(Gtk.Align.BASELINE_CENTER)
-        for p in paths:
-            row.append(label(p.replace(HOME, "~"), "item-where"))
-            if os.access(p, os.R_OK | os.X_OK):
-                b = button("Open", lambda p=p: self.open_folder(p), tooltip="in Files")
-                b.set_focusable(False)
-                row.append(b)
-        return row
+    def opens(self, paths):
+        """[Open] (in Files) for the item's folder when you may read it: Docker's is root's."""
+        p = next((p for p in paths if os.access(p, os.R_OK | os.X_OK)), None)
+        if not p:
+            return []
+        b = button("Open", lambda: self.open_folder(p), "open", tooltip=f"{p.replace(HOME, '~')} in Files")
+        b.set_focusable(False)
+        b.set_valign(Gtk.Align.CENTER)
+        return [b]
 
     def open_folder(self, path):
         subprocess.Popen(["uwsm", "app", "--", sys.executable, FILES, path], start_new_session=True,
@@ -327,11 +321,14 @@ class Storage(View):
             self.total_l.add_css_class("none")
         places = sum(1 for k, *_ in self.items() if self.sizes.get(k))
         self.total_note.set_text("cleaning…" if self.cleaning else "measuring the rest…" if busy else
-                                 f"in {places} place{'s' * (places != 1)}: Clean each below, or Clean all"
+                                 "Click Clean twice. The Trash holds your own files: look before you empty it."
+                                 if self.sizes.get("trash") else "Click Clean twice. Programs make what they need again."
                                  if places else "every place below is already empty")
         self.all_b.set_visible(bool(total) or busy)
         self.all_b.set_sensitive(bool(total) and not busy and not self.cleaning)
         biggest = max([s for s in self.sizes.values() if s] or [1])
+        if not busy:   # the biggest first, once they're all known: rows don't move while they're measured
+            todo.sort(key=lambda it: -(self.sizes.get(it[0]) or 0))
         for key, title, what, how, paths in todo:
             self.body.append(self.item_row(key, title, what, how, paths, biggest))
             if key in self.open and key in ("node-modules", "cache"):
@@ -351,10 +348,10 @@ class Storage(View):
             fold.set_opacity(0)
             fold.set_sensitive(False)
         fold.set_focusable(False)
-        # two lines, not three: where it is beside its name, how it's cleaned in Clean's tooltip
-        name = label(title, "item-title")
-        name.set_hexpand(False)
-        text = box(True, 2, box(False, 12, name, self.where(paths)), label(what, "dim", wrap=True))
+        fold.set_valign(Gtk.Align.CENTER)   # not as tall as the row
+        # what it is and what cleaning it means; where it is on disk in the tooltip, how it's cleaned in Clean's
+        text = box(True, 2, label(title, "item-title"), label(what, "dim", wrap=True))
+        text.set_tooltip_text("\n".join(" · ".join(x for x in (p.replace(HOME, "~"), self.disk_of(p)) if x) for p in paths))
         text.set_hexpand(True)
         text.set_valign(Gtk.Align.CENTER)
         size_l = label("measuring…" if size is None else human(size), "item-size", xalign=1.0)
@@ -370,7 +367,7 @@ class Storage(View):
         clean.set_sensitive(bool(size) and not self.cleaning)
         clean.set_focusable(False)
         clean.set_valign(Gtk.Align.CENTER)
-        return box(False, 14, fold, text, sized, clean, classes=("item",))
+        return box(False, 14, fold, text, *self.opens(paths), sized, clean, classes=("item",))
 
     def sub_row(self, key, name, paths, bytes_, note):
         k = (key, name)
