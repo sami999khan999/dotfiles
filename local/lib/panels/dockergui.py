@@ -217,6 +217,9 @@ class Docker(View):
         self.list.set_activate_on_single_click(False)
         self.list.connect("row-selected", self.on_select)
         self.list.connect("row-activated", lambda _l, row: self.fold(row.eid))
+        if MODERN:   # the numbers say what they are (3.5%, 18M): no Terminal-style column titles over them
+            self.col_head.set_visible(False)
+            tools.set_margin_bottom(6)
         left = box(True, 0, tools, self.col_head, scrolled(self.list))
         left.set_size_request(400, -1)
 
@@ -496,6 +499,8 @@ class Docker(View):
             "Delete every stopped container, twice to confirm (D); their volumes and images stay"
             if m.tab == "containers" else "Delete every untagged image no container uses, twice to confirm (D)")
         self.prune_btn.set_visible(bool(what))
+        if MODERN and self.prune_btn.has_css_class("flat"):   # red only once pressed: a standing red button in the title shouted
+            (self.prune_btn.add_css_class if sure else self.prune_btn.remove_css_class)("danger")
 
     def paint_power(self):
         """The header's Docker switch: Turn off (twice: every container stops) or Start Docker."""
@@ -754,7 +759,7 @@ class Docker(View):
         state = "unhealthy" if bad else words if words != "running" else ""
         if MODERN and state == "healthy":   # the green dot says it, on every running row
             state = ""
-        return self.cols(c["short"], (cpu, -6, ()), (mem, -6, ()), (port, -7, ("dim",)),
+        return self.cols(c["short"], (cpu, -6, ()), (mem, -6, ()), (port, -12 if MODERN else -7, ("dim",)),
                          (state, -9, ("red",) if bad else ("dim",)), dot=dot)
 
     def on_select(self, _list, row):

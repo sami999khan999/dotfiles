@@ -4,10 +4,13 @@
 .crumbs button { min-height: 26px; padding: 0 7px; }
 .acct-side > row { border-left: none; padding: 9px 12px; }
 .acct-side > row:selected { background: var(--selected); }
-/* an account is a row of the popup, as the other pickers' rows: no box of its own; the selected one lights up */
-.acct-card { background: transparent; border: none; border-radius: var(--r-card); }
-.pick-list.accounts > row:hover .acct-card { background: var(--hover); }
-.pick-list.accounts > row:selected .acct-card { background: var(--selected); }
+/* an account on a card, as a floating window's content (Projects, Overview): the selected one an accent edge, no fill */
+.acct-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card);
+             box-shadow: inset 0 1px alpha(var(--text), .04); }
+.pick-list.accounts > row:hover .acct-card { border-color: alpha(var(--text), .16); }
+.pick-list.accounts > row { margin-bottom: 10px; }
+.pick-list.accounts { margin-top: 4px; }
+.pick-list.accounts > row:selected .acct-card { border-color: alpha(var(--accent), .7); }
 .pick-list.accounts > row:hover, .pick-list.accounts > row:selected { background: transparent; }
 .acct-name { font-size: 14px; font-weight: 600; }
 .acct-rename { font-weight: 600; min-height: 26px; }

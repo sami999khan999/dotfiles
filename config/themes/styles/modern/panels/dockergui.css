@@ -40,3 +40,6 @@ list.ctable > row.activatable:hover { background: var(--hover); }
 /* a stack's letters in its colour in the list, as Projects' */
 .mark.dock-mark { min-width: 22px; min-height: 22px; border-radius: 6px; font-size: 9px; }
 .mark.dock-mark.faded { opacity: .5; }
+/* the tiles compact: a few numbers, not the page's main thing */
+.win-card .card.big { padding: 10px 14px; }
+.win-card .card.big .stat { font-size: 20px; }
