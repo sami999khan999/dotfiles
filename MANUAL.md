@@ -603,7 +603,7 @@ backup keeps a deleted copy in codesync's trash for 30 days. *Delete on GitHub* 
 GitHub account may delete the repo (admin on it): type the repo's name to confirm; the folder stays,
 without that remote (local-only). GitHub can restore a deleted repo for 90 days. The first time, gh
 needs the `delete_repo` permission: the popup offers to grant it (`gh auth refresh`). A listed project
-that isn't here has *Forget* instead. From a shell: `projects move`, `projects delete`,
+that isn't here has *Remove from list* instead. From a shell: `projects move`, `projects delete`,
 `projects delete-github`, `projects delete-git` (remove `.git` only), `projects forget`.
 
 The list syncs by itself: every change is committed and pushed, after pulling what the other PC pushed
