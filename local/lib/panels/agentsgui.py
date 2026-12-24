@@ -82,6 +82,10 @@ row:selected .am-thread-title { color: #c0caf5; }
 .composer-hint { color: #565f89; font-size: 12px; }
 .am-home-title { font-size: 20px; font-weight: bold; color: #c0caf5; }
 .am-badge { color: #f7768e; font-weight: bold; }
+.am-queue { margin: 0 24px 6px; }
+.am-queue-row { padding: 3px 8px; border-left: 2px solid #565f89; }
+.am-queue-glyph { color: #565f89; }
+.am-queue-text { color: #a9b1d6; }
 .am-closed { margin-top: 28px; min-width: 460px; }
 .am-closed-head { color: #565f89; font-size: 12px; margin-bottom: 4px; }
 .am-closed-row { padding: 6px 10px; border-top: 1px solid alpha(#3b4261, 0.7); }
@@ -205,6 +209,8 @@ class Agents(View):
                 self.say(f"Not started: {m['error']}", "bad", 8)
             elif m.get("thread"):
                 self.open_thread(m["thread"])
+        elif ev == "sent" and m.get("queued"):
+            self.say("Queued: it's sent when this turn ends", "ok", 4)
         elif ev == "sent" and m.get("thread") == self.current and not m.get("ok"):
             self.say("Not sent: the agent shows a dialog. Answer it (Ctrl+T), then send again", "bad", 6)
 
@@ -260,8 +266,9 @@ class Agents(View):
         self.stack.add_named(self.term, "term")
         self.stack.add_named(self.build_home(), "home")
         self.ask_box = box(True, 0)
+        self.queue_box = box(True, 2, classes=("am-queue",))   # your messages waiting for the turn to end
         self.composer = self.build_composer()
-        self.main = box(True, 0, self.head, self.stack, self.ask_box, self.composer, classes=("am-main",))
+        self.main = box(True, 0, self.head, self.stack, self.ask_box, self.queue_box, self.composer, classes=("am-main",))
         self.main.set_hexpand(True)
 
         keys = Gtk.EventControllerKey()
@@ -403,7 +410,8 @@ class Agents(View):
         more = button("", lambda: self.thread_menu(t, more), "flat", "am-more", tooltip="More", icon="\uf141")
         line.append(more)
         lines = [line, label(f"{harness_name(t['harness'])} · {STATE_WORD.get(t['state'], t['state'])} · {ago(t['created'])}"
-                             + (" · subthread" if t.get("parent") else ""), "am-thread-sub", ellipsize=True)]
+                             + (" · subthread" if t.get("parent") else "")
+                             + (f" · {len(t['queue'])} queued" if t.get("queue") else ""), "am-thread-sub", ellipsize=True)]
         if t.get("note"):
             lines.append(label("\u270e " + t["note"], "am-note", ellipsize=True))
         r = Gtk.ListBoxRow(child=box(True, 2, *lines, classes=("am-thread",)))
@@ -511,8 +519,34 @@ class Agents(View):
         self.paint_side()
         self.text.grab_focus()
 
+    def paint_queue(self):
+        while self.queue_box.get_first_child():
+            self.queue_box.remove(self.queue_box.get_first_child())
+        t = self.thread()
+        items = (t or {}).get("queue") or []
+        self.queue_box.set_visible(bool(items))
+        for n, text in enumerate(items):
+            row = box(False, 8, label("\uf017", "am-queue-glyph"), label(" ".join(text.split()), "am-queue-text", ellipsize=True),
+                      classes=("am-queue-row",))
+            row.get_last_child().set_hexpand(True)
+            row.append(button("", lambda n=n: self.unqueue(n), "flat", "am-more", tooltip="Don't send it", icon="\uf00d"))
+            self.queue_box.append(row)
+
+    def unqueue(self, n):
+        """A queued message taken back (agentmux's queue: sent when the thread's turn ends)."""
+        name = self.current
+        items = lib.queued(name)
+        if 0 <= n < len(items):
+            del items[n]
+            lib.set_queue(name, items)
+            t = self.thread()
+            if t:
+                t["queue"] = items
+            self.paint_queue()
+
     def paint_head(self):
         t = self.thread()
+        self.paint_queue()
         self.head.set_visible(bool(t))
         if not t:
             return

@@ -335,6 +335,14 @@ class Daemon:
         elif kind == "state":
             tid, state = data
             name = self.by_sid(tid)
+            if name and state == "done" and lib.queued(name):   # your next queued message, now it's free
+                text = lib.queue_pop(name)
+                rec = self.app_threads().get(name)
+                if text and rec:
+                    self.codex.get(account).send(tid, text)
+                    self.log_send(f"{name} (queued)", text)
+                    self.list_threads()
+                    return
             if name and state in ("done", "error"):
                 if not self.shown(name):
                     lib.mark_finished([name], True)   # "done" in the list until you look at it
@@ -445,7 +453,7 @@ class Daemon:
                         "title": lib.thread_title(t, st), "state": state, "account": t["account"] or "main",
                         "created": t["created"], "sid": rec.get("id", ""), "group": grp,
                         "note": st.get("notes", {}).get(t["name"], ""), "parent": lib.parent_of(t["name"], st),
-                        "worktree": bool(rec.get("worktree"))})
+                        "worktree": bool(rec.get("worktree")), "queue": lib.queued(t["name"], st)})
         asked = {a["ev"]["thread"] for a in self.asks.values() if "codex" in a}
         for name, rec in self.app_threads(st).items():   # the app's own (Codex): their state from the server
             server = self.codex.get(rec.get("account") or "main")
@@ -455,7 +463,7 @@ class Daemon:
                         "title": st.get("names", {}).get(name) or rec.get("title", ""), "state": state,
                         "account": rec.get("account") or "main", "created": rec.get("created", 0), "sid": rec.get("sid", ""),
                         "group": lib.group({"name": name}, st), "note": st.get("notes", {}).get(name, ""), "parent": "",
-                        "worktree": False, "app": True})
+                        "worktree": False, "app": True, "queue": lib.queued(name, st)})
         projects = lib.projects(self.threads.rows)
         projects += [r["project"] for r in self.app_threads(st).values() if r["project"] not in projects]
         listed = {"ev": "threads", "threads": out, "projects": projects}
@@ -516,9 +524,16 @@ class Daemon:
         elif op == "send" and m.get("thread") and (m.get("text") or "").strip():
             rec = self.app_threads().get(m["thread"])
             if rec:
-                self.codex_server(rec.get("account") or "main").send(rec["sid"], m["text"])
-                self.log_send(f"{m['thread']}", m["text"])
-                c.send({"ev": "sent", "thread": m["thread"], "ok": True})
+                server = self.codex_server(rec.get("account") or "main")
+                th = server.threads.get(rec["sid"])
+                if th and th.state == "working":   # one turn at a time: it goes when this one ends
+                    lib.set_queue(m["thread"], lib.queued(m["thread"]) + [m["text"]])
+                    c.send({"ev": "sent", "thread": m["thread"], "ok": True, "queued": True})
+                    self.list_threads()
+                else:
+                    server.send(rec["sid"], m["text"])
+                    self.log_send(f"{m['thread']}", m["text"])
+                    c.send({"ev": "sent", "thread": m["thread"], "ok": True})
             else:
                 self.send_text(c, m["thread"], m["text"])
         elif op == "stop" and m.get("thread"):

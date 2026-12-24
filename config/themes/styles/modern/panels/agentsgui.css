@@ -66,3 +66,7 @@ button.am-menu-item { border-radius: var(--r-small); padding: 6px 10px; }
 .am-closed-head { color: var(--quiet); font-size: 12.5px; margin: 0 0 6px 12px; }
 .am-closed-row { padding: 8px 8px 8px 12px; border: none; border-radius: var(--r); }
 .am-closed-row:hover { background: var(--hover); }
+.am-queue { margin: 0 48px 8px; }
+.am-queue-row { padding: 6px 12px; border: none; border-radius: var(--r); background: var(--raised); }
+.am-queue-glyph { color: var(--quiet); }
+.am-queue-text { color: var(--text-2); }
