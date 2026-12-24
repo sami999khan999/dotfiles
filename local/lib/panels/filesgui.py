@@ -38,8 +38,12 @@ CSS = """
 .place-head-text { color: #565f89; font-weight: 700; font-size: 9pt; }
 .place-glyph { min-width: 18px; color: #6b8fe0; }
 .crumbs button.flat { padding: 3px 6px; }
-.crumb-sep { color: #3b4261; font-size: 7pt; }
-.crumb-last { color: #c0caf5; font-weight: 700; }
+.crumbs button.flat, .crumbs button.flat label { color: #a9b1d6; font-weight: 400; }
+.crumbs button.flat:hover label { color: #c0caf5; }
+.crumbs button.crumb-here label { color: #c0caf5; font-weight: 700; }
+.crumbs button.crumb-start .icon { color: #6b8fe0; margin-right: 0; }
+.crumbs button.crumb-start.crumb-here .icon { margin-right: 6px; }
+.crumb-sep { color: #565f89; font-size: 7pt; }
 .files columnview, .files columnview listview { background: transparent; color: #c0caf5; }
 .files columnview > header > button { background: transparent; border: none; box-shadow: none; color: #a9b1d6; padding: 4px 8px; }
 .files columnview > header > button:hover { color: #c0caf5; }
@@ -204,7 +208,7 @@ class Files(View):
                                                hscrollbar_policy=Gtk.PolicyType.EXTERNAL)
         self.crumb_scroll.get_hadjustment().connect(   # laid out: the end (after it, or the size it has then wins)
             "changed", lambda a: GLib.idle_add(self.crumbs_laid_out, a))
-        self.parts, self.fitted = [], None
+        self.parts, self.crumb_from, self.fitted = [], (HOME, G_HOME, "Home"), None
         self.crumb_scroll.get_hadjustment().connect("notify::page-size", lambda *_: GLib.idle_add(
             lambda: self.fit_crumbs() and False))   # more or less room: as many folders as fit now
         self.path_entry = Gtk.Entry(hexpand=True)
@@ -530,23 +534,25 @@ class Files(View):
         clear(self.crumbs)
         self.path_entry.set_visible(False)
         self.crumb_scroll.set_visible(True)
-        if self.cwd == HOME or self.cwd.startswith(HOME + "/"):
-            parts, base = [("\uf015 home", HOME)], HOME
-            rest = self.cwd[len(HOME):].strip("/")
-        else:
-            parts, base, rest = [("/", "/")], "/", self.cwd.strip("/")
-        for name in rest.split("/") if rest else []:
-            base = os.path.join(base, name)
-            parts.append((name, base))
+        at_home = self.cwd == HOME or self.cwd.startswith(HOME + "/")
+        # (where it starts, its icon, its name), then the folders below it
+        self.crumb_from = (HOME, G_HOME, "Home") if at_home else ("/", G_ROOT, "Root")
+        parts, base = [], self.crumb_from[0]
+        for name in self.cwd[len(base):].strip("/").split("/"):
+            if name:
+                base = os.path.join(base, name)
+                parts.append((name, base))
         self.parts = parts
         self.fit_crumbs()
 
     def fit_crumbs(self):
-        """As many of the last folders as the box has room for; the ones before are behind an … (it goes to the
-        nearest). Scrolled instead, the first one was cut at the box's edge."""
+        """As many of the last folders as the box has room for, after the icon of where it starts; the ones between
+        are in the menu of a …. Scrolled instead, the first one was cut at the box's edge."""
         room = self.crumb_scroll.get_hadjustment().get_page_size()   # 0 before the window is laid out
-        for keep in range(min(len(self.parts), 6), 0, -1):
-            self.fill_crumbs(self.parts[-keep:], self.parts[-keep - 1] if keep < len(self.parts) else None)
+        for keep in range(min(len(self.parts), 6), -1, -1):
+            if self.parts and not keep:
+                break   # the folder itself is always named
+            self.fill_crumbs(self.parts[len(self.parts) - keep:], self.parts[:len(self.parts) - keep])
             if not room or self.crumbs.measure(Gtk.Orientation.HORIZONTAL, -1)[1] <= room:
                 break
 
@@ -558,19 +564,28 @@ class Files(View):
         a.set_value(a.get_upper())
         return False
 
-    def fill_crumbs(self, parts, before):
+    def fill_crumbs(self, parts, hidden):
         clear(self.crumbs)
-        if before:
-            self.crumbs.append(button("", lambda: self.go(before[1]), "flat", "crumb-more", icon="\uf141",
-                                      tooltip=before[1].replace(HOME, "~", 1)))
-            self.crumbs.append(icon("\uf054", "crumb-sep", size=10))
+        path, glyph, name = self.crumb_from
+        first = button("" if self.parts else name, lambda: self.go(path), "flat", "crumb-start", icon=glyph, tooltip=name)
+        if not self.parts:
+            first.add_css_class("crumb-here")
+        self.crumbs.append(first)
+        if hidden:
+            self.crumbs.append(icon("\uf054", "crumb-sep", size=9))
+            more = button("", lambda: self.crumb_menu(more, hidden), "flat", "crumb-more", icon="\uf141",
+                          tooltip=hidden[-1][1].replace(HOME, "~", 1))
+            self.crumbs.append(more)
         for i, (name, p) in enumerate(parts):
+            self.crumbs.append(icon("\uf054", "crumb-sep", size=9))
             b = button(name, lambda p=p: self.go(p), "flat")
             if i == len(parts) - 1:
-                b.get_child().add_css_class("crumb-last")
+                b.add_css_class("crumb-here")   # where you are
             self.crumbs.append(b)
-            if i < len(parts) - 1:
-                self.crumbs.append(icon("\uf054", "crumb-sep", size=10))
+
+    def crumb_menu(self, anchor, folders):
+        """The folders there's no room for, in the path's order."""
+        self.pop_menu([(name, lambda p=p: self.go(p), "") for name, p in folders], anchor)
 
     def edit_path(self):
         self.crumb_scroll.set_visible(False)
