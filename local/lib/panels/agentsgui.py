@@ -70,6 +70,7 @@ row:selected .am-thread-title { color: #c0caf5; }
 .chat-steps-what { color: #565f89; }
 .chat-rule { min-height: 1px; background: alpha(#3b4261, .7); }
 .chat-divider { color: #565f89; font-size: 12px; }
+.chat-divider-error { color: #f7768e; }
 .ask-card { background: #1a1b26; border: 1px solid #e0af68; padding: 12px 14px; margin: 0 24px 10px 24px; }
 .ask-icon { color: #e0af68; }
 .ask-title { font-weight: bold; color: #c0caf5; }
@@ -238,7 +239,10 @@ class Agents(View):
         # kept at the newest message while you're there (it grows as the agent works); scrolled up, it stays put
         self.stick = True
         adj = self.chat_scroll.get_vadjustment()
-        adj.connect("changed", lambda a: self.stick and a.set_value(a.get_upper() - a.get_page_size()))
+        # grown while you're at the end: follow it — on the next frame, a value set while the chat is being
+        # sized doesn't move it (the chat opened at its top)
+        self.end_tick = 0
+        adj.connect("changed", lambda a: self.stick and self.end_soon())
         adj.connect("value-changed", lambda a: setattr(self, "stick", a.get_value() + a.get_page_size() >= a.get_upper() - 60))
         self.term = Vte.Terminal(hexpand=True, vexpand=True)
         self.term.set_font(Pango.FontDescription("JetBrainsMono Nerd Font 10"))
@@ -516,8 +520,8 @@ class Agents(View):
         if not self.all_items:
             self.chat.append(label("Nothing said yet in this thread.", "am-sub"))
         self.paint_head()
-        for ms in (0, 80, 300, 800):   # the widgets get their height over the next frames
-            GLib.timeout_add(ms, lambda: self.stick and self.scroll_end())
+        if self.stick:
+            self.end_soon()
 
     def earlier(self):
         self.send({"op": "earlier", "thread": self.current, "before": self.first})
@@ -541,6 +545,15 @@ class Agents(View):
     def at_end(self):
         adj = self.chat_scroll.get_vadjustment()
         return adj.get_value() + adj.get_page_size() >= adj.get_upper() - 60
+
+    def end_soon(self):
+        if not self.end_tick:
+            def tick(*_):
+                self.end_tick = 0
+                if self.stick:
+                    self.scroll_end()
+                return False
+            self.end_tick = self.chat_scroll.add_tick_callback(tick)
 
     def scroll_end(self):
         self.stick = True

@@ -99,19 +99,25 @@ class Follow:
 
     def __init__(self, d, thread):
         self.d, self.thread, self.path, self.pos, self.reader, self.mon = d, thread, None, 0, None, None
-        self.watchers = set()
+        self.watchers, self.due = set(), 0
         self.open()
 
     def open(self):
         """(Re)start on the file its session record names now (a /clear starts a new one)."""
         rec = lib.load_state().get("sessions", {}).get(self.thread) or {}
-        path = lib.conversation_file(rec.get("harness") or "claude", rec.get("project", ""), rec.get("id", "")) \
-            if rec.get("id") else None
-        if path == self.path and self.reader:
-            return False
+        harness = rec.get("harness") or "claude"
+        if harness == "opencode":   # one database for every session: its rows, read again as it changes
+            if rec.get("id") and isinstance(self.reader, chat.OpencodeReader) and self.reader.sid == rec["id"]:
+                return False
+            path, reader = chat.OPENCODE_DB + "-wal", chat.OpencodeReader(rec["id"]) if rec.get("id") else None
+        else:
+            path = lib.conversation_file(harness, rec.get("project", ""), rec.get("id", "")) if rec.get("id") else None
+            if path == self.path and self.reader:
+                return False
+            reader = chat.Reader()
         if self.mon:
             self.mon.cancel()
-        self.path, self.pos, self.reader, self.mon = path, 0, chat.Reader(), None
+        self.path, self.pos, self.reader, self.mon = path, 0, reader, None
         if path:
             self.read()
             folder = Gio.File.new_for_path(os.path.dirname(path))   # the folder: the file may not be there yet
@@ -121,13 +127,27 @@ class Follow:
 
     def changed(self, _m, f, _o, event):
         if f.get_path() == self.path and event in (Gio.FileMonitorEvent.CHANGED, Gio.FileMonitorEvent.CREATED):
+            if isinstance(self.reader, chat.OpencodeReader):   # written many times a second: read once it settles
+                if not self.due:
+                    self.due = GLib.timeout_add(200, self.settled)
+                return
             ops = self.read()
             if ops:
                 self.d.tell(self.watchers, {"ev": "items", "thread": self.thread, "ops": ops,
                                             "context": self.reader.context, "model": self.reader.model})
 
+    def settled(self):
+        self.due = 0
+        ops = self.read()
+        if ops:
+            self.d.tell(self.watchers, {"ev": "items", "thread": self.thread, "ops": ops,
+                                        "context": self.reader.context, "model": self.reader.model})
+        return False
+
     def read(self):
         """The lines written since the last read (a line still being written waits for its end)."""
+        if isinstance(self.reader, chat.OpencodeReader):
+            return [[op, chat.slim(item)] for op, item in self.reader.poll()]
         ops = []
         try:
             with open(self.path, "rb") as f:
@@ -150,6 +170,9 @@ class Follow:
     def stop(self):
         if self.mon:
             self.mon.cancel()
+        if self.due:
+            GLib.source_remove(self.due)
+            self.due = 0
 
 
 class Threads:

@@ -133,7 +133,8 @@ def item_widget(item):
         b.set_hexpand(True)
         a.set_valign(Gtk.Align.CENTER)
         b.set_valign(Gtk.Align.CENTER)
-        return box(False, 10, a, label(item["text"], "chat-divider"), b, classes=("chat-row", "chat-row-divider"))
+        words = label(item["text"], "chat-divider", *(("chat-divider-error",) if item.get("error") else ()), wrap=True)
+        return box(False, 10, a, words, b, classes=("chat-row", "chat-row-divider"))
     if kind == "tool":
         return tool_widget(item)
     return box(False, 0)

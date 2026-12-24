@@ -39,6 +39,7 @@ row:selected .am-thread-title { color: var(--text); }
 .chat-tool-status.failed { color: var(--danger); }
 .chat-rule { background: var(--hairline); }
 .chat-divider { color: var(--quiet); }
+.chat-divider-error { color: var(--danger); }
 
 .ask-card { background: var(--card); border: 1px solid alpha(var(--warning), .5); border-radius: var(--r-card);
   padding: 14px 16px; margin: 0 48px 12px 48px; }

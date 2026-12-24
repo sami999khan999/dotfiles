@@ -144,3 +144,105 @@ def read(path):
     except OSError:
         pass
     return r
+
+
+# ---- opencode: its rows in opencode.db (session_message), read-only ------------------------------------
+OPENCODE_DB = f"{lib.HOME}/.local/share/opencode/opencode.db"
+OPENCODE_TOOLS = {   # opencode's tool -> the name and input keys the chat draws (Claude Code's)
+    "shell": ("Bash", {"command": "command", "workdir": "cwd"}),
+    "read": ("Read", {"path": "file_path", "offset": "offset", "limit": "limit"}),
+    "edit": ("Edit", {"path": "file_path", "oldString": "old_string", "newString": "new_string"}),
+    "write": ("Write", {"path": "file_path", "content": "content"}),
+    "glob": ("Glob", {"pattern": "pattern", "path": "path"}),
+    "grep": ("Grep", {"pattern": "pattern", "path": "path", "include": "glob"}),
+    "webfetch": ("WebFetch", {"url": "url"}),
+    "todowrite": ("TodoWrite", {"todos": "todos"}),
+    "task": ("Agent", {"description": "description", "prompt": "prompt"}),
+}
+
+
+class OpencodeReader:
+    """One opencode session's messages as chat items. opencode rewrites an assistant message while it
+    streams, so rows are read again when their time_updated moves; each keeps the ids of its items."""
+
+    def __init__(self, sid):
+        self.sid, self.items, self.context, self.model = sid, [], 0, ""
+        self.rows = {}   # message id -> (time_updated, [our item ids])
+        self.seq = -1
+
+    def poll(self):
+        """What changed since the last poll: [(op, item)]."""
+        import sqlite3
+        try:
+            db = sqlite3.connect(f"file:{OPENCODE_DB}?mode=ro", uri=True, timeout=0.5)
+            rows = db.execute("SELECT id, type, seq, time_updated, data FROM session_message WHERE session_id = ? "
+                              "AND (seq > ? OR time_updated > ?) ORDER BY seq",
+                              (self.sid, self.seq, self.newest())).fetchall()
+            db.close()
+        except Exception:   # locked mid-write, or gone: the next change reads again
+            return []
+        ops = []
+        for mid, kind, seq, updated, data in rows:
+            self.seq = max(self.seq, seq)
+            seen = self.rows.get(mid)
+            if seen and seen[0] == updated:
+                continue
+            try:
+                d = json.loads(data)
+            except ValueError:
+                continue
+            ops += self.message(mid, kind, updated, d)
+        return ops
+
+    def newest(self):
+        return max((u for u, _ in self.rows.values()), default=0)
+
+    def message(self, mid, kind, updated, d):
+        new = []
+        if kind == "user" and (d.get("text") or "").strip():
+            new.append({"kind": "user", "text": d["text"], "images": len(d.get("files") or []),
+                        "ts": (d.get("time") or {}).get("created", 0) / 1000})
+        elif kind == "assistant":
+            m = d.get("model") or {}
+            self.model = m.get("id") or self.model
+            t = d.get("tokens") or {}
+            if t.get("input") or (t.get("cache") or {}).get("read"):
+                self.context = (t.get("input") or 0) + ((t.get("cache") or {}).get("read") or 0) \
+                    + ((t.get("cache") or {}).get("write") or 0)
+            for c in d.get("content") or []:
+                if c.get("type") == "text" and (c.get("text") or "").strip():
+                    new.append({"kind": "text", "text": c["text"], "model": self.model})
+                elif c.get("type") == "reasoning":
+                    new.append({"kind": "thinking", "text": c.get("text") or ""})
+                elif c.get("type") == "tool":
+                    new.append(self.tool(c))
+            if d.get("error"):
+                new.append({"kind": "divider", "text": (d["error"].get("message") or "Error")[:200], "error": True})
+        elif kind == "model-switched":
+            new.append({"kind": "divider", "text": f"Model: {(d.get('model') or {}).get('id', '')}"})
+        old = self.rows.get(mid, (0, []))[1]
+        ops, ids = [], []
+        for n, item in enumerate(new):
+            if n < len(old):   # the same place in the message: brought up to date
+                item["id"] = old[n]
+                self.items[old[n]] = item
+                ops.append(("update", item))
+            else:
+                item["id"] = len(self.items)
+                self.items.append(item)
+                ops.append(("add", item))
+            ids.append(item["id"])
+        self.rows[mid] = (updated, ids)
+        return ops
+
+    @staticmethod
+    def tool(c):
+        st = c.get("state") or {}
+        name, keys = OPENCODE_TOOLS.get(c.get("name"), (c.get("name", "tool").capitalize(), None))
+        raw = st.get("input") or {}
+        given = {keys.get(k, k): v for k, v in raw.items()} if keys else raw
+        status = st.get("status")
+        out = "\n".join(p.get("text", "") for p in st.get("content") or [] if isinstance(p, dict))
+        return {"kind": "tool", "name": name, "input": given,
+                "result": None if status in ("pending", "running", None) else out or (st.get("error") or ""),
+                "error": status == "error"}
