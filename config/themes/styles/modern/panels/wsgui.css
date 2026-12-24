@@ -3,8 +3,6 @@
 .side .green, list .green { color: var(--muted); }
 .side .accent.ws-num { color: var(--text-2); font-feature-settings: "tnum"; }
 .win-order > row { border-radius: var(--r); }
-.win-order.moving > row:not(.lifted) { background: none; }
-.win-order > row.lifted { background: var(--raised); box-shadow: inset 0 0 0 1px var(--field-line), 0 8px 20px alpha(black, .45); }
 .win-order > row.lifted .drag-handle { color: var(--text); }
 .drag-handle { color: var(--muted); }
 .split-side > list { padding: 0 8px; }

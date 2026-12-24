@@ -26,8 +26,6 @@ MODERN = themelib.style() != themelib.TERMINAL
 G_DRAG = "\U000f01dd"   # a window row's grip (nf-md-drag)
 CSS = """
 .win-order > row { padding: 6px 8px; }
-.win-order.moving > row:not(.lifted) { background: none; }
-.win-order > row.lifted { background: #292e42; box-shadow: inset 0 0 0 1px #6b8fe0; }
 .drag-handle { min-width: 14px; }
 """
 

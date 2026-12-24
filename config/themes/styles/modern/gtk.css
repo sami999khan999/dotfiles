@@ -148,6 +148,9 @@ list > row:selected { background: var(--selected); color: var(--text); }
 .side list > row:selected, .side list > row.activatable:hover { color: var(--text); }
 list > row:focus { outline: none; }
 list > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* a row being dragged (uikit.Reorder): it lies on a card of its own, and the others aren't pointed at */
+list.moving > row:hover:not(:selected), list > row.lifted { background: none; }
+.lift-card { background: var(--raised); border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--field-line), 0 8px 20px alpha(black, .45); }
 
 /* fields: one box for text, number and dropdown; focus is a solid edge drawn inward */
 entry, spinbutton { background: var(--field); color: var(--text); border: 1px solid var(--field-line);

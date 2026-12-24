@@ -19,10 +19,10 @@
 #   group(title, *rows, note=)    gtkkit's setting rows on one topic; off(row, why) turns one off and says why
 #   pages()                       a Gtk.Stack whose pages fade into each other
 #   segments(options, …)          one of 2 to 5, all in view (more: gtkkit's dropdown)
-#   Reorder(moved, order)         a list whose rows are dragged to another place: the row is lifted, the others make room
+#   Reorder(moved, order, units)  a list whose rows are dragged to another place: the row is lifted, the others make room
 import math, os, subprocess
 
-from gtkkit import GLib, Graphene, Gsk, Gtk, animations_on, box, button, dropdown, icon, label, rule_heading, themelib
+from gtkkit import Gdk, GLib, Graphene, Gsk, Gtk, animations_on, box, button, dropdown, icon, label, rule_heading, themelib
 
 BUSY_AFTER = 500   # ms: anything quicker shows no spinner (it would only flash)
 
@@ -369,19 +369,29 @@ def off(row, why):
 
 
 class Reorder(Gtk.ListBox):
-    """A list whose rows are dragged to another place, by anywhere on them. The row itself is lifted (.lifted) and
-    follows the mouse, never leaving the list; the others move aside, so the gap is where it will land; let go, it
-    settles there, then moved(row, to) is called. Esc puts it back. order(rows) is told each new order meanwhile
-    (a row's number can follow). `held` is True from the lift until it has settled: don't rebuild the list then."""
-    __gtype_name__ = "DotReorder"
-    FAR, EASE = 6, 45_000   # px before a press is a drag; µs in which a row does two thirds of its way
+    """A list whose rows are dragged to another place, by anywhere on them. The row itself is lifted onto a card
+    (.lift-card) and follows the mouse, never leaving the list; the others move aside, so the gap is where it will land;
+    let go, it settles there, then moved(row, to) is called. Near an edge the list scrolls. Esc puts it back.
 
-    def __init__(self, moved, order=None, **kw):
-        super().__init__(selection_mode=Gtk.SelectionMode.NONE, **kw)
-        self.moved, self.order = moved, order
+    order(rows)   told each new order meanwhile (a row's number can follow)
+    units(row)    what row moves among: a list of units, each the rows that go together (a heading and its rows), row
+                  in one of them; `to` is a place among them. The rest of the list stays, faded. None: it can't be
+                  dragged. Without units: every row by itself, among all of them.
+    done()        it's over, moved or not
+
+    `held` is True from the lift until it has settled: don't rebuild the list then."""
+    __gtype_name__ = "DotReorder"
+    FAR, EASE = 6, 45_000    # px before a press is a drag; µs in which a row does two thirds of its way
+    EDGE, SPEED = 40, 900    # px from the edge of what's seen where the list starts to scroll; px a second at the edge
+    ASIDE = .4               # how much of the rows that can't make way is still seen
+
+    def __init__(self, moved, order=None, units=None, done=None, **kw):
+        super().__init__(**{"selection_mode": Gtk.SelectionMode.NONE, **kw})
+        self.moved, self.order, self.units, self.done = moved, order, units, done
         self.held, self.row, self.tick, self.last = False, None, 0, 0
-        self.over = False   # put back with Esc, the button still down
-        self.off = {}    # row -> px it's drawn away from its place
+        self.over = False   # this press has had its drag (put back with Esc, or not one to drag)
+        self.off = []       # unit -> px it's drawn away from its place
+        self.card = self.scroller = self.keys = None
         drag = self.drag = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         drag.connect("drag-begin", lambda *_: setattr(self, "over", False))
         drag.connect("drag-update", self.pulled)
@@ -393,7 +403,8 @@ class Reorder(Gtk.ListBox):
     def rows(self):
         out, child = [], self.get_first_child()
         while child:
-            out.append(child)
+            if isinstance(child, Gtk.ListBoxRow):
+                out.append(child)
             child = child.get_next_sibling()
         return out
 
@@ -404,32 +415,74 @@ class Reorder(Gtk.ListBox):
         if self.row is None:
             ok, _x, y = drag.get_start_point()
             row = self.get_row_at_y(int(y)) if ok and not self.held else None
-            if row is None or abs(dy) < self.FAR or len(self.rows()) < 2:
+            if row is None or abs(dy) < self.FAR:
+                return
+            if not self.lift(row, y):
+                self.over = True
                 return
             drag.set_state(Gtk.EventSequenceState.CLAIMED)   # no longer a click on the row
-            self.lift(row)
         self.pull(dy)
 
-    def lift(self, row):
-        self.held, self.row, self.list = True, row, self.rows()
-        self.at = self.to = self.list.index(row)
-        self.tops = [(r.compute_bounds(self)[1].get_y(), r.get_height()) for r in self.list]
-        self.off = dict.fromkeys(self.list, 0.0)
-        row.add_css_class("lifted")
+    def lift(self, row, y=0):
+        """False: it has nowhere to go."""
+        self.all = self.rows()
+        units = self.units(row) if self.units else [[r] for r in self.all]
+        units = [[r for r in u if r.get_visible()] for u in units or []]
+        if len(units) < 2:
+            return False
+        self.rest()
+        self.held, self.row, self.list, self.press = True, row, units, y
+        self.at = self.to = next(i for i, u in enumerate(units) if row in u)
+        ends = [(u[0].compute_bounds(self)[1], u[-1].compute_bounds(self)[1]) for u in units]
+        self.tops = [(a.get_y(), b.get_y() + b.get_height() - a.get_y()) for a, b in ends]
+        # what's between two places stays between them, whichever units they hold
+        self.gaps = [b[0] - a[0] - a[1] for a, b in zip(self.tops, self.tops[1:])] + [0]
+        moving = {r for u in units for r in u}
+        self.still, self.aside = [r for r in self.all if r not in moving], 0.0
+        self.off = [0.0] * len(units)
+        for r in units[self.at]:
+            r.add_css_class("lifted")
         self.add_css_class("moving")   # (the row under the mouse isn't pointed at)
-        self.get_root().lifted = self   # Esc puts it back rather than closing the panel (ViewHost._on_key)
+        # what it lies on: solid, or the rows it passes over show through it
+        self.card = Gtk.Box(css_classes=["lift-card"], can_target=False)
+        self.card.set_parent(self)
+        self.place_card()
+        root = self.get_root()
+        root.lifted = self   # (no tooltip meanwhile: tips.py)
+        self.keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)   # Esc is this one's first
+        self.keys.connect("key-pressed", lambda _c, key, *_: key == Gdk.KEY_Escape and self.let_go(back=True))
+        root.add_controller(self.keys)
+        self.scroller = self.get_ancestor(Gtk.ScrolledWindow)
+        if self.scroller:
+            bar = self.scroller.get_vadjustment()
+            self.seen, self.follow = bar.get_value(), bar.connect("value-changed", self.scrolled)
         self.set_cursor_from_name("grabbing")
+        return True
+
+    def place_card(self):
+        r = self.list[self.at][0].compute_bounds(self)[1]
+        w, h = max(1, round(r.get_width())), max(1, round(self.tops[self.at][1]))
+        self.card.measure(Gtk.Orientation.HORIZONTAL, -1)
+        self.card.measure(Gtk.Orientation.VERTICAL, w)
+        self.card.allocate(w, h, -1, Gsk.Transform().translate(Graphene.Point().init(r.get_x(), r.get_y())))
+
+    def do_size_allocate(self, w, h, base):
+        Gtk.ListBox.do_size_allocate(self, w, h, base)
+        if self.card:
+            self.place_card()
 
     def pull(self, dy):
+        self.dy = dy
         top, high = self.tops[self.at]
         first, (end, tall) = self.tops[0][0], self.tops[-1]
-        self.off[self.row] = max(first - top, min(dy, end + tall - high - top))
-        # a row makes way once the lifted one is half over it
+        self.reach = first - top, end + tall - high - top
+        here = self.off[self.at] = max(self.reach[0], min(dy, self.reach[1]))
+        # a unit makes way once the lifted one is half over it
         to = self.at
         for i, (y, h) in enumerate(self.tops):
-            if i > self.at and top + self.off[self.row] + high > y + h / 2:
+            if i > self.at and top + here + high > y + h / 2:
                 to = max(to, i)
-            elif i < self.at and top + self.off[self.row] < y + h / 2:
+            elif i < self.at and top + here < y + h / 2:
                 to = min(to, i)
         if to != self.to:
             self.to = to
@@ -438,58 +491,111 @@ class Reorder(Gtk.ListBox):
 
     def told(self):
         if self.order:
-            now = [r for r in self.list if r is not self.row]
-            now.insert(self.to, self.row)
-            self.order(now)
+            self.order([r for i in self.now() for r in self.list[i]])
+
+    def now(self):
+        """The units (by their number) in the order they'd have now."""
+        out = [i for i in range(len(self.list)) if i != self.at]
+        out.insert(self.to, self.at)
+        return out
 
     def let_go(self, back=False):
         """Settles in the gap, or back where it was. True: there was a drag to end (Esc is used up)."""
-        if self.row is None or not self.held or self.row not in self.off:
+        if self.row is None or not self.held:
             return False
         if back and self.to != self.at:
             self.to = self.at
             self.told()
         self.row, self.set_down, self.over = None, self.row, back
-        self.get_root().lifted = None
-        self.set_cursor(None)
+        self.loosen()
         self.go()
         return True
 
+    def loosen(self):
+        """The window as it was before the lift."""
+        root = self.get_root()
+        if self.keys:
+            if root:
+                root.remove_controller(self.keys)
+                root.lifted = None
+            self.keys = None
+        if self.scroller:
+            self.scroller.get_vadjustment().disconnect(self.follow)
+            self.scroller = None
+        self.set_cursor(None)
+
+    # ---- the list scrolling under it ----
+    def scrolled(self, bar):
+        """The wheel, or an edge: the row stays under the mouse."""
+        by, self.seen = bar.get_value() - self.seen, bar.get_value()
+        if self.row is not None and by:
+            self.pull(self.dy + by)
+
+    def edge(self):
+        """How fast to scroll (px a second), the mouse being where it is."""
+        if self.row is None or not self.scroller:
+            return 0
+        ok, at = self.compute_point(self.scroller, Graphene.Point().init(0, self.press + self.dy))
+        if not ok:
+            return 0
+        bar, here, seen = self.scroller.get_vadjustment(), self.off[self.at], self.scroller.get_height()
+        up, down = self.EDGE - at.y, at.y - seen + self.EDGE
+        # as far as it can go, and until its own end is in sight
+        top = at.y - self.press - self.dy + self.tops[self.at][0] + here
+        if up > 0 and (here > self.reach[0] or top < 0) and bar.get_value() > bar.get_lower():
+            return -self.SPEED * min(1, up / self.EDGE)
+        if down > 0 and (here < self.reach[1] or top + self.tops[self.at][1] > seen) and bar.get_value() < bar.get_upper() - bar.get_page_size():
+            return self.SPEED * min(1, down / self.EDGE)
+        return 0
+
     # ---- the movement ----
     def goals(self):
-        """Where each row is on its way to, from its own place."""
-        at, to = self.at, self.to
-        top, high = self.tops[at]
-        step = (self.tops[at + 1][0] - top) if at + 1 < len(self.tops) else top - self.tops[at - 1][0]
-        out = {r: (-step if at < i <= to else step if to <= i < at else 0) for i, r in enumerate(self.list)}
-        y, h = self.tops[to]
-        out[self.list[at]] = y + h - high - top if to > at else y - top
+        """Where each unit is on its way to, from its own place."""
+        out, y = [0.0] * len(self.list), self.tops[0][0]
+        for place, i in enumerate(self.now()):
+            out[i] = y - self.tops[i][0]
+            y += self.tops[i][1] + self.gaps[place]
         return out
 
-    def go(self):
+    def smooth(self):
         root = self.get_root()
-        if not (root and root.has_css_class("motion") and animations_on()):
-            for r, goal in self.goals().items():
-                if r is not self.row:
-                    self.off[r] = goal
-            self.queue_draw()
-            if self.row is None:
-                self.settled()
-        elif not self.tick:
+        return bool(root and root.has_css_class("motion") and animations_on())
+
+    def go(self):
+        if self.tick:
+            return
+        if self.smooth() or self.edge():
             self.last = 0
             self.tick = self.add_tick_callback(self.step)
+        if not self.smooth():
+            self.near(1)
+            if self.row is None:
+                self.settled()
+
+    def near(self, part):
+        """Everything that much of its way further; True: all of it is there."""
+        there = True
+        for i, goal in enumerate(self.goals()):
+            if i == self.at and self.row is not None:   # in your hand
+                continue
+            left = goal - self.off[i]
+            self.off[i] = goal if abs(left) < .5 else self.off[i] + left * part
+            there = there and self.off[i] == goal
+        goal = 1.0 if self.row is not None else 0.0
+        left = goal - self.aside
+        self.aside = goal if abs(left) < .02 else self.aside + left * part
+        self.queue_draw()
+        return there and self.aside == goal
 
     def step(self, _w, clock):
         now = clock.get_frame_time()
-        part = 1 - math.exp(-min(now - self.last, 32_000) / self.EASE) if self.last else 0
-        self.last, there = now, True
-        for r, goal in self.goals().items():
-            if r is self.row:
-                continue
-            left = goal - self.off[r]
-            self.off[r] = goal if abs(left) < .5 else self.off[r] + left * part
-            there = there and self.off[r] == goal
-        self.queue_draw()
+        past = min(now - self.last, 32_000) if self.last else 0
+        self.last = now
+        speed = self.edge()
+        if speed:
+            bar = self.scroller.get_vadjustment()
+            bar.set_value(bar.get_value() + speed * past / 1e6)   # -> scrolled -> pull
+        there = self.near(1 - math.exp(-past / self.EASE) if self.smooth() else 1) and not speed
         if there:
             self.tick = 0
             if self.row is None:
@@ -497,36 +603,62 @@ class Reorder(Gtk.ListBox):
         return not there
 
     def settled(self):
+        if not self.held:
+            return
         row, at, to = self.set_down, self.at, self.to
-        row.remove_css_class("lifted")
-        self.remove_css_class("moving")
-        self.held = False
+        self.put_down()
         if to == at:
-            self.off = {}
+            self.off = []
             self.queue_draw()
-        else:   # drawn in their new places until the list is made again
-            GLib.idle_add(lambda: self.moved(row, to) and False)
+        def tell():   # drawn in their new places until the list is made again
+            if to != at:
+                self.moved(row, to)
+            if self.done:
+                self.done()
+        GLib.idle_add(lambda: tell() and False)
+
+    def put_down(self):
+        self.held = False
+        for r in self.list[self.at]:
+            r.remove_css_class("lifted")
+        self.remove_css_class("moving")
+        if self.card:
+            self.card.unparent()
+            self.card = None
 
     def rest(self):
+        """Every row in its own place, at once."""
         if self.tick:
             self.remove_tick_callback(self.tick)
-        self.tick, self.off, self.held, self.row = 0, {}, False, None
+        if self.held:
+            self.loosen()
+            self.put_down()
+        self.tick, self.off, self.row = 0, [], None
 
     def do_snapshot(self, snap):
+        if self.off and not self.held and self.rows() != self.all:   # made again since
+            self.off = []
         if not self.off:
             return Gtk.ListBox.do_snapshot(self, snap)
-        up = self.list[self.at]
         if self.held:   # the gap it will land in
-            ok, r = up.compute_bounds(self)
-            goal = self.goals()[up]
+            r = self.list[self.at][0].compute_bounds(self)[1]
             shape, tint = Gsk.RoundedRect(), self.get_color()
-            shape.init_from_rect(Graphene.Rect().init(r.get_x(), r.get_y() + goal, r.get_width(), r.get_height()), 8 if moves() else 0)
+            shape.init_from_rect(Graphene.Rect().init(r.get_x(), r.get_y() + self.goals()[self.at], r.get_width(), self.tops[self.at][1]),
+                                 8 if moves() else 0)
             tint.alpha *= .05
             snap.push_rounded_clip(shape)
             snap.append_color(tint, shape.bounds)
             snap.pop()
-        for r in [r for r in self.list if r is not up] + [up]:   # the lifted one over the others
+        if self.still:
+            snap.push_opacity(1 - (1 - self.ASIDE) * self.aside)
+            for r in self.still:
+                self.snapshot_child(r, snap)
+            snap.pop()
+        for i in [i for i in range(len(self.list)) if i != self.at] + [self.at]:   # the lifted one over the others
             snap.save()
-            snap.translate(Graphene.Point().init(0, self.off.get(r, 0)))
-            self.snapshot_child(r, snap)
+            snap.translate(Graphene.Point().init(0, self.off[i]))
+            if i == self.at and self.card:
+                self.snapshot_child(self.card, snap)
+            for r in self.list[i]:
+                self.snapshot_child(r, snap)
             snap.restore()
