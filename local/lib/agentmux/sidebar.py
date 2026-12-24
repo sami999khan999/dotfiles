@@ -42,6 +42,7 @@ SUB = ("#{S:" + FS.join(["#{session_name}", "#{@project}", "#{@harness}", "#{@ki
 # "0": lib.FIELDS' activity, not shown here; #{session_activity} changed on every redraw of an agent's
 # screen (an idle one's too), and each change rebuilt the sidebars. #{pane_pid} never changes (no
 # extra updates): its cgroup is where the thread's CPU is read
+CAP_L, CAP_R = "\ue0b6", "\ue0b4"   # half circles: the search field's and the chips' rounded ends
 EDGE_EVERY = 0.12   # s: a row dragged onto the list's edge moves a place this often
 LIMIT_BAR = 6   # columns of a thread's usage bar
 BUSY_CPU = 10   # % of one core: a thread using this much shows it, e.g. "· vitest 180%"
@@ -759,28 +760,30 @@ class Sidebar(App):
         v, kind = self.view, self.kind
         typing = self.typing and self.focused
         out, rows = [], {}
-        # the field: its own darker band, an accent edge and cursor while typing
-        f = Line().pad(PAD - 1).add("\u258e" if typing else " ", "accent")
-        parts, inner = [], w - 2 * PAD
-        start = f.w
-        f.add(" \uf002 ", "accent" if typing or v["q"] else "muted", "hover")
+        # the field: a rounded band (the font's half-circle caps), lighter while typing; its buttons at the end
+        band = "overlay" if typing else "hover"
+        f = Line().pad(PAD).add(CAP_L, band)
+        parts, start = [], f.w
+        f.add(" \uf002  ", "accent" if typing or v["q"] else "muted", band)
         text = v["q"] or ("" if typing else f"Search {kind}")
         right = [("\uf0b0", "amber" if v["filter"] != "all" else "muted", "filter"),
                  ("\uf0dc", "green" if v["sort"] != "manual" else "muted", "sort")]
         if kind == "threads":
             right.append(("\uf0ac", "accent" if v.get("scope") == "all" else "muted", "scope"))
-        room = inner - (f.w - start) - 2 * len(right) - 2
-        shown = text if width(text) < room else "\u2026" + text[-(room - 2):]
-        f.add(shown, "text" if v["q"] else "muted", "hover")
+        tail = 3 * len(right) + 2   # "│ " then each button with air
+        room = w - PAD - 1 - f.w - tail - 1
+        shown = text if width(text) <= room else "\u2026" + text[-(room - 1):]
+        f.add(shown, "text" if v["q"] else "muted", band)
         if typing:
-            f.add("\u258f", "accent", "hover")
+            f.add("\u258f", "accent", band)
         parts.append((start, f.w, "q"))
-        f.add(" " * max(start + inner - f.w - 2 * len(right) - 1, 0), bg="hover")
+        f.add(" " * max(w - PAD - 1 - f.w - tail, 0), bg=band)
+        f.add("\u2502 ", "line", band)
         for glyph, fg, what in right:
             x = f.w
-            f.add(glyph + " ", fg, "hover")
+            f.add(" " + glyph + " ", fg, band)
             parts.append((x, f.w, what))
-        f.add(" ", bg="hover")
+        f.add(CAP_R, band)
         rows[0] = parts
         out.append(f)
         # the chips: what's on, each its own pill
@@ -794,15 +797,15 @@ class Sidebar(App):
         c, parts = Line().pad(PAD), []
         for name, fg, what in chips:   # as many to a line as fit, then the next line
             name = fit(name, w - 2 * PAD - 5)
-            if parts and c.w + width(name) + 5 > w - PAD:
+            if parts and c.w + width(name) + 4 > w - PAD:
                 rows[len(out)] = parts
                 out.append(c)
                 c, parts = Line().pad(PAD), []
             x = c.w
-            c.add(" " + name + " ", fg, "overlay")
+            c.add(CAP_L, "hover").add(name + " ", fg, "hover")
             parts.append((x, c.w, what))
             parts.append((c.w, c.w + 2, "off-" + what))
-            c.add(CLOSE + " ", "muted", "overlay").add(" ")
+            c.add(CLOSE, "muted", "hover").add(CAP_R, "hover").add(" ")
         if parts:
             rows[len(out)] = parts
             out.append(c)
