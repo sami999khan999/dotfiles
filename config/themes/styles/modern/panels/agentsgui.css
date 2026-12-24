@@ -94,3 +94,4 @@ button.am-foot:hover { background: var(--hover); }
 .am-said-needs, .am-said-error { color: var(--danger); }
 .am-said-working { color: var(--success); }
 .am-said-done { color: var(--accent); }
+.am-working { padding: 4px 48px 10px; } .am-working-text { color: var(--muted); }

@@ -100,6 +100,8 @@ button.am-terms-tab.active { color: #c0caf5; border-bottom-color: #6b8fe0; }
 .am-closed-head { color: #565f89; font-size: 12px; margin-bottom: 4px; }
 .am-closed-row { padding: 6px 10px; border-top: 1px solid alpha(#3b4261, 0.7); }
 .am-pin { color: #565f89; }
+.am-working { padding: 4px 24px 8px; }
+.am-working-text { color: #565f89; }
 .am-thread-age { color: #565f89; font-size: 12px; }
 .am-said-needs { color: #f7768e; } .am-said-error { color: #f7768e; }
 .am-said-working { color: #9ece6a; } .am-said-done { color: #6b8fe0; }
@@ -411,6 +413,12 @@ class Agents(View):
         self.stack.add_named(self.term, "term")
         self.stack.add_named(self.build_home(), "home")
         self.ask_box = box(True, 0)
+        # while the agent works: a line saying so, with how long (since this window saw it start)
+        self.spin = Gtk.Spinner()
+        self.working_label = label("Working…", "am-working-text")
+        self.working = box(False, 8, self.spin, self.working_label, classes=("am-working",))
+        self.working.set_visible(False)
+        self.work_since, self.work_tick = {}, 0
         self.queue_box = box(True, 2, classes=("am-queue",))   # your messages waiting for the turn to end
         self.composer = self.build_composer()
         # the project's terminals, under the chat (Ctrl+`): its height dragged on the line between
@@ -419,7 +427,8 @@ class Agents(View):
                               resize_start_child=True, shrink_end_child=False, vexpand=True)
         self.terms.set_visible(False)
         # the questions, the queue and the box to write in share the chat's column
-        self.main = box(True, 0, self.head, self.body, agentchat.Clamp(self.ask_box, COLUMN),
+        self.main = box(True, 0, self.head, self.body, agentchat.Clamp(self.working, COLUMN),
+                        agentchat.Clamp(self.ask_box, COLUMN),
                         agentchat.Clamp(self.queue_box, COLUMN), agentchat.Clamp(self.composer, COLUMN),
                         classes=("am-main",))
         self.main.set_hexpand(True)
@@ -861,6 +870,7 @@ class Agents(View):
         self.paint_queue()
         self.head.set_visible(bool(t))
         if not t:
+            self.working.set_visible(False)
             return
         self.head_title.set_text(t["title"] or t["name"])
         self.term_btn.set_visible(not t.get("app"))   # an app thread (Codex) has no screen of its own here
@@ -880,6 +890,7 @@ class Agents(View):
             self.ctx_label.set_text(f"{round(100 * used)}% context")
             self.ctx.set_tooltip_text(f"Context: {self.context:,} of {window:,} tokens")
         self.paint_usage(t)
+        self.paint_working(t)
         self.stop_btn.set_visible(t["state"] == "working")
 
     CLAUDE_MODELS = [("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
@@ -921,6 +932,28 @@ class Agents(View):
         pick.add_css_class("am-model")
         pick.set_hexpand(False)   # (its list would stretch it)
         self.model_slot.append(pick)
+
+    def paint_working(self, t):
+        on = t["state"] == "working" and self.stack.get_visible_child_name() == "chat"
+        if t["state"] == "working":
+            self.work_since.setdefault(t["name"], time.time())
+        else:
+            self.work_since.pop(t["name"], None)
+        self.working.set_visible(on)
+        self.spin.set_spinning(on)
+        if on and not self.work_tick:
+            self.work_tick = GLib.timeout_add_seconds(1, self.tick_working)
+        self.tick_working(again=False)
+
+    def tick_working(self, again=True):
+        t = self.thread()
+        if not t or not self.working.get_visible():
+            self.work_tick = 0
+            return False
+        secs = int(time.time() - self.work_since.get(t["name"], time.time()))
+        self.working_label.set_text(f"Working… {secs // 60}m {secs % 60:02d}s" if secs >= 60 else
+                                    f"Working… {secs}s" if secs else "Working…")
+        return again
 
     def paint_usage(self, t):
         """The account's fullest limit window (what the agents wrote last: no asking their servers),
@@ -1152,6 +1185,7 @@ class Agents(View):
                               GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None, self.spawned)
         self.stack.set_visible_child_name("term")
         self.composer.set_visible(False)   # you type into the screen itself
+        self.working.set_visible(False)
         self.term.grab_focus()
 
     def spawned(self, _t, pid, _err, *_):
