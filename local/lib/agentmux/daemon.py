@@ -12,13 +12,15 @@ write and types what you send, so to the agents' makers it is you using their ow
 Protocol: one JSON object per line, both ways.
   window -> {"op": "hello", "role": "app"}     then it is sent "ask" events
             {"op": "watch" | "unwatch", "thread"}
+            {"op": "earlier", "thread", "before": id, "count"}   older items, for "Show earlier"
             {"op": "send", "thread", "text"}    {"op": "stop", "thread"}
             {"op": "answer", "id", "answer"}    answer: {"allow": bool, "message"?, "answers"?} or null (in the terminal)
   hook   -> {"op": "ask", "thread", "kind": "permission" | "question", "tool", "input", "suggestions"?}
             <- {"answer": ...} once a window answers (null: show the agent's own dialog)
   daemon -> {"ev": "threads", "threads": [{name, project, harness, kind, title, state, account, created}],
              "projects": [paths]}   on hello and whenever a thread opens, closes, changes state or name
-            {"ev": "reset", "thread", "items", "context", "model"}   {"ev": "items", "thread", "ops"}
+            {"ev": "reset", "thread", "items" (the newest SHOWN), "first" (the first one's id), "context", "model"}
+            {"ev": "earlier", "thread", "items", "first"}   {"ev": "items", "thread", "ops"}
             {"ev": "ask", "id", "thread", "kind", "tool", "input"}   {"ev": "asked", "id"} (answered or gone)
             {"ev": "sent", "thread", "ok"}"""
 import json, os, subprocess, sys, threading, time
@@ -36,7 +38,8 @@ FS, RS = "\x1f", "\x1e"
 # every thread, one subscription: tmux re-checks it once a second and says so only when it changed (as the
 # sidebars do; nothing polls). The fields are lib.FIELDS'.
 SUB = "#{S:" + FS.join(lib.FORMAT.split("\t")) + RS + "}"
-SENDS = f"{lib.CACHE}/sends.log"   # every message sent: when, to which thread, how long (never its text)
+SENDS = f"{lib.CACHE}/sends.log"
+SHOWN = 160   # items a window gets on opening a thread (a long thread has thousands); more on "earlier"   # every message sent: when, to which thread, how long (never its text)
 
 
 class Conn:
@@ -131,11 +134,13 @@ class Follow:
         end = data.rfind(b"\n") + 1
         self.pos += end
         for raw in data[:end].splitlines():
-            ops += [[op, item] for op, item in self.reader.feed(raw)]
+            ops += [[op, chat.slim(item)] for op, item in self.reader.feed(raw)]
         return ops
 
     def snapshot(self):
-        return {"ev": "reset", "thread": self.thread, "items": self.reader.items if self.reader else [],
+        items = self.reader.items if self.reader else []
+        first = max(0, len(items) - SHOWN)
+        return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first,
                 "context": self.reader.context if self.reader else 0, "model": self.reader.model if self.reader else ""}
 
     def stop(self):
@@ -260,6 +265,12 @@ class Daemon:
             fl.watchers.add(c)
             c.watched.add(t)
             c.send(fl.snapshot())
+        elif op == "earlier" and m.get("thread") in self.follows:
+            items = self.follows[m["thread"]].reader.items
+            before = max(0, min(int(m.get("before") or 0), len(items)))
+            first = max(0, before - int(m.get("count") or SHOWN))
+            c.send({"ev": "earlier", "thread": m["thread"], "items": [chat.slim(i) for i in items[first:before]],
+                    "first": first})
         elif op == "unwatch":
             self.unwatch(c, m.get("thread"))
         elif op == "send" and m.get("thread") and (m.get("text") or "").strip():

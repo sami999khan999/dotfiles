@@ -1,0 +1,57 @@
+/* agentsgui.py (the agentmux app) in the Modern style: after T3 Code. The list of threads on the window's
+   frame, the conversation on the stage: your messages in rounded bubbles at the right, the agent's answers as
+   plain text, its tool calls as quiet rows that open, the composer a rounded card at the foot. */
+.am-side { border: none; padding: 0 4px 0 2px; }
+.am-side-top { padding: 4px 4px 2px 8px; }
+.am-brand { font-size: 15px; font-weight: 600; color: var(--text); }
+.am-side searchentry, .am-side entry { border-radius: var(--r); background: var(--field); border: 1px solid var(--field-line);
+  min-height: 32px; }
+.am-list, .am-list > row { background: transparent; }
+.am-list > row { border-radius: var(--r); margin: 1px 4px; }
+.am-list > row:hover { background: var(--hover); }
+.am-list > row:selected { background: var(--selected); }
+.am-project { color: var(--quiet); font-size: 12px; font-weight: 600; padding: 12px 8px 4px 8px; }
+.am-project-count { color: var(--muted); font-size: 12px; padding-top: 8px; padding-right: 8px; }
+.am-thread { padding: 6px 8px 6px 10px; }
+.am-thread-title { color: var(--text-2); font-size: 13.5px; }
+row:selected .am-thread-title { color: var(--text); }
+.am-thread-sub { color: var(--quiet); font-size: 12px; }
+
+.am-head { padding: 10px 24px 12px 24px; border-bottom: 1px solid var(--hairline); }
+.am-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.am-sub { color: var(--quiet); font-size: 12.5px; }
+
+.chat { padding: 20px 48px 12px 48px; }
+.chat-row { margin-bottom: 14px; }
+.chat-row-user { margin-left: 120px; }
+.chat-user { background: var(--raised); border: none; border-radius: 16px 16px 4px 16px; padding: 10px 14px; }
+.chat-answer .md { color: var(--text); font-size: 14.5px; }
+.md { line-height: 1.45; }
+.md-code, .md-table { background: var(--bg); border: 1px solid var(--hairline); border-radius: var(--r); padding: 8px 12px; }
+.mono { color: var(--text-2); }
+.chat-thought { color: var(--quiet); font-style: normal; font-size: 13px; }
+.chat-tool { border: 1px solid var(--hairline); border-radius: var(--r); padding: 6px 10px; background: alpha(var(--text), .02); }
+.chat-tool:hover { background: var(--hover); }
+.chat-caret, .chat-tool-icon { color: var(--muted); }
+.chat-tool-name { color: var(--text-2); font-weight: 600; font-size: 13px; }
+.chat-tool-what { color: var(--quiet); }
+.chat-tool-status.running { color: var(--warning); }
+.chat-tool-status.failed { color: var(--danger); }
+.chat-rule { background: var(--hairline); }
+.chat-divider { color: var(--quiet); }
+
+.ask-card { background: var(--card); border: 1px solid alpha(var(--warning), .5); border-radius: var(--r-card);
+  padding: 14px 16px; margin: 0 48px 12px 48px; }
+.ask-icon { color: var(--warning); }
+.ask-option { border-radius: var(--r); padding: 8px 12px; }
+
+.composer { margin: 0 48px 20px 48px; background: var(--card); border: 1px solid var(--field-line);
+  border-radius: 16px; padding: 12px 14px 10px 14px; }
+.composer.focused { border-color: alpha(var(--accent), .6); }
+.composer textview, .composer textview text { color: var(--text); font-size: 14.5px; }
+.composer-hint { color: var(--muted); }
+.composer button.primary { border-radius: 999px; }
+.am-home-title { font-size: 26px; font-weight: 600; }
+.chat-steps { padding: 2px 0; }
+.chat-steps-what { color: var(--quiet); font-size: 13px; }
+.chat-steps .chat-tool { margin-bottom: 0; }

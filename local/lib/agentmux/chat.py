@@ -113,6 +113,27 @@ class Reader:
         return []
 
 
+SENT_LINES, SENT_CHARS = 400, 40_000   # what a window gets of a long tool output or file (it shows less)
+
+
+def _cut(v):
+    if isinstance(v, str):
+        if len(v) > SENT_CHARS or v.count("\n") > SENT_LINES:
+            lines = v[:SENT_CHARS].split("\n")[:SENT_LINES]
+            return "\n".join(lines) + f"\n… cut ({len(v):,} characters in all)"
+        return v
+    if isinstance(v, dict):
+        return {k: _cut(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_cut(x) for x in v[:200]]
+    return v
+
+
+def slim(item):
+    """An item as sent to a window: long outputs and files cut (the transcript has them whole)."""
+    return _cut(item) if item.get("kind") == "tool" else item
+
+
 def read(path):
     """Every item of a transcript (a Reader that has read it all)."""
     r = Reader()
