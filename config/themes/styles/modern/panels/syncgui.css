@@ -6,3 +6,8 @@ separator { background: var(--hairline); }
 .red { color: var(--danger); }
 .sync-opts.card { padding: 4px; }
 .split-side .sync-col { margin: 12px 18px; }
+/* the state's icon in its colour */
+.fact.sync-green { color: var(--success); background: alpha(var(--success), .12); }
+.fact.sync-amber { color: var(--warning); background: alpha(var(--warning), .12); }
+.fact.sync-accent { color: var(--accent-text); background: alpha(var(--accent), .14); }
+.fact.sync-red { color: var(--danger); background: alpha(var(--danger), .12); }

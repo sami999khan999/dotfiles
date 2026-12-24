@@ -223,6 +223,8 @@ class CodeSync(View):
         }.get(st, "")
 
     def paint_left(self):
+        if MODERN:
+            return self.paint_left_modern()
         clear(self.left)
         s, st = self.state, self.status_key()
         words, bad = STATUS.get(st, STATUS["ok"])
@@ -303,6 +305,80 @@ class CodeSync(View):
             self.left.append(grid)
         else:
             self.left.append(label("measuring…" if not self.measured else "the code folder is empty", "dim"))
+
+    def backup_facts(self):
+        """(holds, left out, old versions, code drive free, backup drive free or None if not mounted)."""
+        tot = self.state.get("totals") or {}
+        skipped = sum(v[3] for v in self.folders.values())
+
+        def free(path):
+            try:
+                v = os.statvfs(path)
+                return cs.human(v.f_bavail * v.f_frsize)
+            except OSError:
+                return "?"
+        return tot, skipped, free(cs.SRC), free(cs.MOUNT) if os.path.ismount(cs.MOUNT) else None
+
+    def paint_left_modern(self):
+        """Modern: the state on a card with its icon, the numbers as tiles, the last sync and today on cards,
+        the folders as a table (Terminal: key / value lines under headings)."""
+        clear(self.left)
+        s, st = self.state, self.status_key()
+        words, bad = STATUS.get(st, STATUS["ok"])
+        glyph, tone = {"ok": ("\uf00c", "green"), "pending": ("\uf017", "amber"), "syncing": ("\uf021", "accent"),
+                       "paused": ("\uf04c", "amber"), "restoring": ("\uf021", "accent")}.get(st, ("\uf071", "red"))
+        head = box(False, 14, uiframe.tile(glyph, "big", "sync-" + tone),
+                   box(True, 3, label(words, "heading", *(["red"] if bad else [])),
+                       *([label(self.explain(st), "setting-sub", wrap=True)] if self.explain(st) else [])))
+        head.get_last_child().set_hexpand(True)
+        state = uiframe.card(head)
+        if st in ("error", "restore") and s.get("detail"):
+            state.append(label(s["detail"], "red", wrap=True))
+        if st == "restore":
+            state.append(label("The code folder is empty but the backup isn't. Restore copies the backup "
+                               "into it; nothing is deleted, and syncing resumes when it's done.", "setting-sub", wrap=True))
+            restore = button("Restore", self.restore, "primary", tooltip="r")
+            restore.set_halign(Gtk.Align.START)
+            state.append(restore)
+        self.left.append(state)
+
+        tot, skipped, ssd, hdd = self.backup_facts()
+        t = s.get("today", {})
+        if t.get("date") != datetime.date.today().isoformat():
+            t = {}
+        for pair in ((("Backup holds", cs.human(tot.get("size", 0)), plural(tot.get("files", 0), "file")),
+                      ("Synced today", f"{t.get('syncs', 0):,}", f"{t.get('added', 0):,} new · {t.get('updated', 0):,} changed")),
+                     (("Code drive", ssd, "free"),
+                      ("Backup drive", hdd or "—", "free" if hdd else "not mounted", *(() if hdd else ("red",))))):
+            row = uiframe.stats(pair)
+            row.set_margin_top(12)
+            self.left.append(row)
+
+        last = s.get("last")
+        facts = [("Left out", f"{cs.human(skipped)} by the ignore list" if self.measured else "measuring…"),
+                 ("Old versions", f"{cs.human(self.trash[0])} from {plural(self.trash[1], 'day')}, kept "
+                                  f"{self.cfg['trash_days']} days" if self.measured else "measuring…"),
+                 ("Watching", plural(s.get("watched", 0), "folder")),
+                 ("Removed today", f"{t.get('deleted', 0):,}, kept as old versions")]
+        if last and st not in ("restore", "restoring"):
+            what = [f"{last[k]:,} {w}" for k, w in (("added", "new"), ("updated", "changed"), ("deleted", "removed"))
+                    if last.get(k)]
+            facts = [("Last sync", f"{cs.ago(last['at'])} · {REASON.get(last['reason'], last['reason'])}"),
+                     ("Copied", f"{plural(last['changes'], 'file')} · {cs.human(last.get('bytes', 0))} · "
+                                f"{last['took']:.1f} s" + (f" ({', '.join(what)})" if what else ""))] + facts
+        details = uiframe.card(uiframe.titled("Details", ""), table(facts), spacing=10)
+        details.set_margin_top(12)
+        self.left.append(details)
+
+        if self.folders:
+            body = uiframe.table([("Folder", None, 0.0), ("Files", 70, 1.0), ("Size", 80, 1.0), ("Left out", 80, 1.0)],
+                                 [(name, [name, f"{f:,}", cs.human(size), cs.human(skip)])
+                                  for name, (f, d, size, skip) in self.folders.items()])
+        else:
+            body = label("measuring…" if not self.measured else "the code folder is empty", "setting-sub")
+        folders = uiframe.card(uiframe.titled("Folders in the code folder", tilde(cs.SRC)), body, spacing=10)
+        folders.set_margin_top(12)
+        self.left.append(folders)
 
     def paint_right(self):
         clear(self.confirm)
