@@ -368,6 +368,11 @@ class Daemon:
         account = m.get("account") or lib.default_account(harness) or "main"
         self.log_send(f"new {harness} thread in {lib.project_name(project)}", text)
         if harness == "codex":
+            cwd, branch = project, ""
+            if m.get("worktree"):   # a worktree of its own (agentmux's, as for its other threads)
+                cwd, branch, err = lib.new_worktree(project)
+                if err:
+                    return c.send({"ev": "created", "error": f"No worktree: {err}"})
             server = self.codex_server(account or "main")
             def started(tid, err):
                 if not tid:
@@ -376,17 +381,19 @@ class Daemon:
                 title = " ".join(text.split())[:60]
                 lib.edit_state(lambda s: s.setdefault("app_threads", {}).__setitem__(
                     name, {"harness": "codex", "project": project, "account": account or "main", "sid": tid,
-                           "created": int(time.time()), "title": title}))
+                           "created": int(time.time()), "title": title,
+                           **({"worktree": cwd, "branch": branch} if branch else {})}))
                 self.list_threads()
                 c.send({"ev": "created", "thread": name})
-            server.start(project, text, started)
+            server.start(cwd, text, started)
             return
         import tempfile
         fd, path = tempfile.mkstemp(prefix="prompt-", suffix=".txt", dir=lib.RUN)
         with os.fdopen(fd, "w") as f:
             f.write(text)
-        subprocess.Popen(["sh", "-c", f'"$0" project "$1" && "$0" new-thread "$2" --prompt-file "$3"',
-                          lib.BIN, project, harness, path], start_new_session=True, stdin=subprocess.DEVNULL,
+        opts = (["--account", account] if account and account != "main" else []) + (["--worktree"] if m.get("worktree") else [])
+        subprocess.Popen(["sh", "-c", '"$0" project "$1" && shift && exec "$0" new-thread "$@"',
+                          lib.BIN, project, harness, "--prompt-file", path, *opts], start_new_session=True, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         c.send({"ev": "created", "thread": None})
 
@@ -463,7 +470,7 @@ class Daemon:
                         "title": st.get("names", {}).get(name) or rec.get("title", ""), "state": state,
                         "account": rec.get("account") or "main", "created": rec.get("created", 0), "sid": rec.get("sid", ""),
                         "group": lib.group({"name": name}, st), "note": st.get("notes", {}).get(name, ""), "parent": "",
-                        "worktree": False, "app": True, "queue": lib.queued(name, st)})
+                        "worktree": bool(rec.get("worktree")), "app": True, "queue": lib.queued(name, st)})
         projects = lib.projects(self.threads.rows)
         projects += [r["project"] for r in self.app_threads(st).values() if r["project"] not in projects]
         listed = {"ev": "threads", "threads": out, "projects": projects}

@@ -95,6 +95,8 @@ button.am-terms-tab.active { color: #c0caf5; border-bottom-color: #6b8fe0; }
 .am-closed-head { color: #565f89; font-size: 12px; margin-bottom: 4px; }
 .am-closed-row { padding: 6px 10px; border-top: 1px solid alpha(#3b4261, 0.7); }
 .am-pin { color: #565f89; }
+togglebutton.am-tree { color: #565f89; padding: 2px 8px; }
+togglebutton.am-tree:checked { color: #6b8fe0; }
 .am-sub-mark { color: #565f89; }
 .am-note { color: #e0af68; font-size: 12px; }
 .am-fold { color: #565f89; padding: 4px 18px; font-size: 12px; }
@@ -393,14 +395,31 @@ class Agents(View):
         focus.connect("enter", lambda *_: wrap.add_css_class("focused"))
         focus.connect("leave", lambda *_: wrap.remove_css_class("focused"))
         self.text.add_controller(focus)
-        self.agent_pick = dropdown(lib.installed_harnesses(), self.home_agent,
-                                   lambda v: setattr(self, "home_agent", v))
+        # a new thread's agent, its account (for the agents that have several) and whether it gets a worktree
+        self.agent_pick = dropdown(lib.installed_harnesses(), self.home_agent, self.agent_picked)
+        self.account_slot = box(False, 0)
+        self.home_account = None
+        self.tree_pick = Gtk.ToggleButton(label="Worktree", css_classes=["flat", "am-tree"],
+                                          tooltip_text="In a git worktree of its own (its own branch)")
+        self.tree_pick.connect("toggled", lambda b: b.set_label("\u2713 Worktree" if b.get_active() else "Worktree"))
+        self.home_opts = box(False, 6, self.agent_pick, self.account_slot, self.tree_pick)
         self.send_btn = button("Send", self.send_text, "primary", icon="\uf1d8")
         self.composer_hint = label("Enter sends · Shift+Enter a new line", "composer-hint")
         self.composer_hint.set_hexpand(True)
         wrap.append(self.text)
-        wrap.append(box(False, 8, self.agent_pick, self.composer_hint, self.send_btn))
+        wrap.append(box(False, 8, self.home_opts, self.composer_hint, self.send_btn))
+        self.agent_picked(self.home_agent)
         return wrap
+
+    def agent_picked(self, harness):
+        self.home_agent = harness
+        while self.account_slot.get_first_child():
+            self.account_slot.remove(self.account_slot.get_first_child())
+        names = lib.accounts(harness)
+        self.home_account = lib.default_account(harness)
+        if len(names) > 1:
+            self.account_slot.append(dropdown([(a, lib.account_label(harness, a)) for a in names], self.home_account,
+                                              lambda v: setattr(self, "home_account", v)))
 
     def build_home(self):
         self.home_title = label("", "am-home-title")
@@ -629,7 +648,7 @@ class Agents(View):
         self.watch(name)
         self.paint_head()
         self.paint_asks()
-        self.agent_pick.set_visible(False)
+        self.home_opts.set_visible(False)
         self.composer_hint.set_text("Enter sends · Shift+Enter a new line · Esc stops the agent")
         self.text.grab_focus()
 
@@ -645,8 +664,8 @@ class Agents(View):
         self.home_title.set_text(f"New thread in {lib.project_name(self.project)}" if self.project else "No project yet")
         self.paint_closed()
         self.head.set_visible(False)
-        self.agent_pick.set_visible(True)
-        self.composer_hint.set_text("Enter starts the thread · Shift+Enter a new line")
+        self.home_opts.set_visible(True)
+        self.composer_hint.set_text("Enter starts it · Shift+Enter a new line")
         self.paint_asks()
 
     def new_thread(self):
@@ -804,7 +823,9 @@ class Agents(View):
     def start_thread(self, text):
         """A new thread in the project, its first message what you wrote (agentmuxd starts it: Codex through
         its app-server, the others as their own program in tmux)."""
-        self.send({"op": "new", "harness": self.home_agent, "project": self.project, "text": text})
+        self.send({"op": "new", "harness": self.home_agent, "project": self.project, "text": text,
+                   "account": self.home_account, "worktree": self.tree_pick.get_active()})
+        self.tree_pick.set_active(False)
         self.say(f"Starting {harness_name(self.home_agent)}…", "ok", 4)
 
     def stop(self):
