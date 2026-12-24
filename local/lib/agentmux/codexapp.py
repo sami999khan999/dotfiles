@@ -23,6 +23,7 @@ class Thread:
     def __init__(self, tid):
         self.tid, self.items, self.by_codex = tid, [], {}   # Codex item id -> our item
         self.state, self.turn, self.context, self.model = "idle", None, 0, ""
+        self.window, self.next_model = 0, None   # its context window (Codex says); a model you chose for the next turn
 
     def add(self, item):
         item["id"] = len(self.items)
@@ -177,6 +178,8 @@ class Server:
         """A new conversation in cwd, its first message what you wrote."""
         def started(r):
             tid = ((r or {}).get("thread") or {}).get("id")
+            if tid:
+                self.thread(tid).model = (r or {}).get("model") or ((r or {}).get("thread") or {}).get("model") or ""
             if not tid:
                 return on_started(None, (r or {}).get("error"))
             self.thread(tid).joined = True
@@ -189,6 +192,7 @@ class Server:
         file changed: the Codex in a terminal wrote to it), what changed goes out as ops."""
         def got(r):
             th = self.thread(tid)
+            th.model = ((r or {}).get("thread") or {}).get("model") or th.model
             ops = []
             for turn in ((r or {}).get("thread") or {}).get("turns") or []:
                 for it in turn.get("items") or []:
@@ -207,11 +211,22 @@ class Server:
         """Your message as a turn. A conversation this server hasn't run yet is resumed first (thread/resume:
         loaded from Codex's own files; no turn of its own)."""
         th = self.thread(tid)
-        turn = lambda *_: self.request("turn/start", {"threadId": tid, "input": [{"type": "text", "text": text}]})
+        params = {"threadId": tid, "input": [{"type": "text", "text": text}]}
+        if th.next_model:   # the model you chose: from this turn on (Codex keeps it for the next ones)
+            params["model"], th.model, th.next_model = th.next_model, th.next_model, None
+        turn = lambda *_: self.request("turn/start", params)
         if getattr(th, "joined", False):
             return turn()
         th.joined = True
         self.request("thread/resume", {"threadId": tid}, turn)
+
+    def models(self, done):
+        """[(id, name)] of the models this account can use (Codex's model/list)."""
+        def got(r):
+            data = (r or {}).get("data") or (r or {}).get("models") or []
+            done([(m.get("id") or m.get("model"), m.get("displayName") or m.get("id") or m.get("model")) for m in data
+                  if isinstance(m, dict) and (m.get("id") or m.get("model"))])
+        self.request("model/list", {}, got)
 
     def interrupt(self, tid):
         th = self.threads.get(tid)
@@ -241,6 +256,7 @@ class Server:
         elif method == "thread/tokenUsage/updated" and th:
             usage = (p.get("tokenUsage") or {}).get("last") or (p.get("tokenUsage") or {}).get("total") or {}
             th.context = usage.get("inputTokens") or usage.get("totalTokens") or th.context
+            th.window = (p.get("tokenUsage") or {}).get("modelContextWindow") or th.window
         elif method == "account/rateLimits/updated":
             self.on_event("limits", p.get("rateLimits") or p)
 

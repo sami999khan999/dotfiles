@@ -98,6 +98,12 @@ button.am-terms-tab.active { color: #c0caf5; border-bottom-color: #6b8fe0; }
 .am-closed-head { color: #565f89; font-size: 12px; margin-bottom: 4px; }
 .am-closed-row { padding: 6px 10px; border-top: 1px solid alpha(#3b4261, 0.7); }
 .am-pin { color: #565f89; }
+dropdown.am-model > button { min-width: 0; min-height: 0; padding: 0 4px; background: none; border: none; box-shadow: none;
+    color: #a9b1d6; font-size: 12px; }
+dropdown.am-model > button:hover { background: #292e42; }
+levelbar.am-ctx block.filled { background: #6b8fe0; }
+levelbar.am-ctx block.empty { background: #292e42; }
+levelbar.am-ctx trough { min-height: 4px; padding: 0; border: none; }
 popover.am-complete > contents { padding: 2px; background: #1a1b26; border: 1px solid alpha(#3b4261, 0.7); border-radius: 0; }
 .am-complete row { padding: 3px 8px; }
 .am-complete-name { color: #c0caf5; font-family: "JetBrainsMono Nerd Font"; }
@@ -229,7 +235,7 @@ class Agents(View):
         super().__init__()
         self.conn, self.threads, self.projects, self.asks = None, [], [], {}
         self.current, self.items, self.rows, self.query = None, {}, {}, ""
-        self.all_items, self.first, self.context, self.model = [], 0, 0, ""   # the items had, from id first on
+        self.all_items, self.first, self.context, self.model, self.ctx_window = [], 0, 0, "", 0   # the items had, from id first on
         self.project = lib.read_state().get("project") or ""
         self.home_agent = "claude"
         view = lib.read_state().get("app_view") or {}
@@ -287,7 +293,7 @@ class Agents(View):
             self.paint_head()
         elif ev == "reset" and m.get("thread") == self.current:
             self.all_items, self.first = m["items"], m.get("first", 0)
-            self.context, self.model = m.get("context", 0), m.get("model", "")
+            self.context, self.model, self.ctx_window = m.get("context", 0), m.get("model", ""), m.get("window", 0)
             self.paint_chat()
         elif ev == "earlier" and m.get("thread") == self.current:
             self.all_items, self.first = m["items"] + self.all_items, m.get("first", 0)
@@ -296,6 +302,7 @@ class Agents(View):
         elif ev == "items" and m.get("thread") == self.current:
             near_end = self.at_end()
             self.context, self.model = m.get("context", self.context), m.get("model", self.model)
+            self.ctx_window = m.get("window", self.ctx_window)
             for op, item in m["ops"]:
                 if op == "add":
                     self.all_items.append(item)
@@ -317,6 +324,8 @@ class Agents(View):
             self.paint_asks()
             self.paint_side()
             self.paint_head()
+        elif ev == "models":
+            self.got_models(m)
         elif ev == "created":
             if m.get("error"):
                 self.say(f"Not started: {m['error']}", "bad", 8)
@@ -354,7 +363,18 @@ class Agents(View):
         self.stop_btn = button("Stop", self.stop, "flat", "danger", tooltip="Stop the agent (Esc)", icon="\uf04d")
         details = button("", self.details, "flat", tooltip="Details (Ctrl+I)", icon="\uf05a")
         self.diff_btn = button("Changes", self.changes, "flat", tooltip="What it changed, per turn (Ctrl+G)", icon="\uf440")
-        self.head = box(False, 10, box(True, 2, self.head_title, self.head_sub), self.stop_btn, self.diff_btn,
+        # the model (a picker where the agent takes one from here), how full its context is, the account's limits
+        self.model_slot = box(False, 0)
+        self.ctx_bar = Gtk.LevelBar(min_value=0, max_value=1, css_classes=["am-ctx"], valign=Gtk.Align.CENTER)
+        self.ctx_bar.set_size_request(54, -1)
+        self.ctx_label = label("", "am-sub")
+        self.ctx = box(False, 6, self.ctx_bar, self.ctx_label)
+        self.usage_label = label("", "am-sub")
+        self.usage_seen = {}
+        self.head_sub.set_hexpand(False)
+        meta = box(False, 10, self.head_sub, self.model_slot, self.ctx, self.usage_label)
+        meta.set_halign(Gtk.Align.START)
+        self.head = box(False, 10, box(True, 2, self.head_title, meta), self.stop_btn, self.diff_btn,
                         self.term_btn, details,
                         classes=("am-head",))
         self.head.get_first_child().set_hexpand(True)
@@ -735,15 +755,79 @@ class Agents(View):
         bits = [harness_name(t["harness"])]
         if t["harness"] in lib.ACCOUNT_AGENTS:
             bits.append(lib.account_label(t["harness"], t["account"]))
-        if self.model:
-            bits.append(lib.pretty_model(self.model))
-        if self.context and t["harness"] == "claude":
-            window = lib.claude_window(self.model)
-            bits.append(f"context {round(100 * self.context / window)}%")
         state = "needs" if any(a["thread"] == t["name"] for a in self.asks.values()) else t["state"]
         bits.append(STATE_WORD.get(state, state))
         self.head_sub.set_text(" · ".join(bits))
+        self.paint_model(t)
+        window = self.ctx_window or (lib.claude_window(self.model) if t["harness"] == "claude" else 0)
+        self.ctx.set_visible(bool(self.context and window))
+        if self.context and window:
+            used = min(1.0, self.context / window)
+            self.ctx_bar.set_value(used)
+            self.ctx_label.set_text(f"{round(100 * used)}% context")
+            self.ctx.set_tooltip_text(f"Context: {self.context:,} of {window:,} tokens")
+        self.paint_usage(t)
         self.stop_btn.set_visible(t["state"] == "working")
+
+    CLAUDE_MODELS = [("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
+
+    def paint_model(self, t):
+        """Claude: a picker that types /model <name> into it (as you would); a Codex app thread: its
+        app-server's models, used from your next message; the others: the model's name."""
+        key = (t["name"], self.model, t["harness"])
+        if getattr(self, "model_key", None) == key:
+            return
+        self.model_key = key
+        while self.model_slot.get_first_child():
+            self.model_slot.remove(self.model_slot.get_first_child())
+        shown = lib.pretty_model(self.model) if self.model else ""
+        if t["harness"] == "claude" and not t.get("app"):
+            now = next((a for a, _ in self.CLAUDE_MODELS if a in (self.model or "")), "")
+            opts = ([] if now else [("", shown or "Model")]) + self.CLAUDE_MODELS
+            pick = dropdown(opts, now, lambda v: v and self.send(
+                {"op": "send", "thread": self.current, "text": f"/model {v}"}))
+            pick.add_css_class("am-model")
+            pick.set_hexpand(False)   # (its list would stretch it)
+            self.model_slot.append(pick)
+        elif t.get("app") and t["harness"] == "codex":
+            self.send({"op": "models", "thread": t["name"]})
+            self.model_slot.append(label(shown, "am-sub"))
+        elif shown:
+            self.model_slot.append(label(shown, "am-sub"))
+
+    def got_models(self, m):
+        if m.get("thread") != self.current or not m.get("models"):
+            return
+        while self.model_slot.get_first_child():
+            self.model_slot.remove(self.model_slot.get_first_child())
+        opts = [(i, n) for i, n in m["models"]]
+        if self.model and self.model not in dict(opts):
+            opts.insert(0, (self.model, self.model))
+        pick = dropdown(opts, self.model or opts[0][0], lambda v: self.send(
+            {"op": "model", "thread": self.current, "model": v}))
+        pick.add_css_class("am-model")
+        pick.set_hexpand(False)   # (its list would stretch it)
+        self.model_slot.append(pick)
+
+    def paint_usage(self, t):
+        """The account's fullest limit window (what the agents wrote last: no asking their servers),
+        read again at most once a minute."""
+        if t["harness"] not in lib.ACCOUNT_AGENTS:
+            return self.usage_label.set_visible(False)
+        key = (t["harness"], t["account"] or "main")
+        at, text, tip = self.usage_seen.get(key, (0, "", ""))
+        if time.time() - at > 60:
+            try:
+                wins = lib.account_usage(*key).get("windows") or []
+            except Exception:
+                wins = []
+            top = max(wins, key=lambda w: w[1] or 0, default=None)
+            text = f"{top[0]} {round(top[1])}% used" if top and top[1] is not None else ""
+            tip = "\n".join(f"{w[0]}: {round(w[1] or 0)}%" for w in wins)
+            self.usage_seen[key] = (time.time(), text, tip)
+        self.usage_label.set_visible(bool(text))
+        self.usage_label.set_text(text)
+        self.usage_label.set_tooltip_text(tip or None)
 
     def clear_chat(self):
         while self.chat.get_first_child():

@@ -244,7 +244,7 @@ class AppFollow:
         first = max(0, len(items) - SHOWN)
         th = self.server.threads.get(self.rec["sid"])
         return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first,
-                "context": th.context if th else 0, "model": th.model if th else ""}
+                "context": th.context if th else 0, "model": th.model if th else "", "window": th.window if th else 0}
 
     def open(self):
         return False
@@ -327,7 +327,8 @@ class Daemon:
             if fl and ops:
                 th = fl.server.threads.get(tid)
                 self.tell(fl.watchers, {"ev": "items", "thread": name, "ops": [[o, chat.slim(i)] for o, i in ops],
-                                        "context": th.context if th else 0, "model": th.model if th else ""})
+                                        "context": th.context if th else 0, "model": th.model if th else "",
+                                        "window": th.window if th else 0})
         elif kind == "reset":
             name = self.by_sid(data)
             if name in self.follows:
@@ -551,6 +552,13 @@ class Daemon:
                 lib.agents("send-keys", "-t", f"={m['thread']}:", "Escape")
         elif op == "new":
             self.new_thread(c, m)
+        elif op == "models" and m.get("thread") in self.app_threads():   # a Codex app thread's choices
+            rec = self.app_threads()[m["thread"]]
+            server = self.codex_server(rec.get("account") or "main")
+            server.models(lambda ms, t=m["thread"]: c.send({"ev": "models", "thread": t, "models": ms}))
+        elif op == "model" and m.get("thread") in self.app_threads() and m.get("model"):
+            rec = self.app_threads()[m["thread"]]
+            self.codex_server(rec.get("account") or "main").thread(rec["sid"]).next_model = m["model"]
         elif op == "close" and m.get("thread") in self.app_threads():
             name = m["thread"]
             lib.edit_state(lambda s: s.get("app_threads", {}).pop(name, None))

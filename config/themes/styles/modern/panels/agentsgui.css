@@ -81,3 +81,9 @@ popover.am-complete > contents { padding: 6px; background: var(--card); border: 
 .am-complete row { padding: 6px 10px; border-radius: var(--r); }
 .am-complete-name { color: var(--text); }
 .am-complete-what { color: var(--quiet); font-size: 12.5px; }
+levelbar.am-ctx block.filled { background: var(--accent); border-radius: 999px; }
+levelbar.am-ctx block.empty { background: var(--raised); border-radius: 999px; }
+levelbar.am-ctx trough { min-height: 5px; padding: 0; border: none; background: none; }
+dropdown.am-model > button { min-width: 0; min-height: 0; padding: 1px 6px; background: none; border: none; box-shadow: none;
+    color: var(--text-2); font-size: 12.5px; border-radius: var(--r); }
+dropdown.am-model > button:hover { background: var(--hover); }
