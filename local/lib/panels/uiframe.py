@@ -13,6 +13,7 @@
 #   card(*children), titled(title, sub, *right), section(title, sub, child, *right)   a card; a card's head; both
 #   spread(*cards)             cards side by side, the same width;  stats([(name, value, note)]) number tiles in a row
 #   pill(text, colour)         a short state in its colour;  tile(glyph) an icon in a square of its own
+#   mark(rel)                  a project's letters in a square of its colour
 #   table(columns, rows, on_open)   rows of fixed columns that line up, a click opening one
 #   tiles(items, on_open)      a grid of tiles: an icon in a square, a name, a line under it
 #
@@ -100,6 +101,19 @@ def pill(text, colour=""):
     w = label(text, "pill", *([colour] if colour else []))
     w.set_valign(Gtk.Align.CENTER)
     w.set_halign(Gtk.Align.START)
+    return w
+
+
+MARKS = ["blue", "green", "violet", "amber", "red", "cyan"]
+
+
+def mark(rel, *classes):
+    """A project's square: its letters, in a colour that is always its own (rel: its path under ~/code)."""
+    name = rel.rsplit("/", 1)[-1]
+    words = [w for w in name.replace("_", "-").replace(".", "-").split("-") if w]
+    letters = ("".join(w[0] for w in words[:2]) if len(words) > 1 else name[:2]).upper()
+    w = label(letters, "mark", MARKS[sum(map(ord, rel)) % len(MARKS)], *classes, xalign=0.5)
+    w.set_valign(Gtk.Align.CENTER)
     return w
 
 

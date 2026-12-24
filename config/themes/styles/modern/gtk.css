@@ -386,3 +386,7 @@ flowbox.mtiles > flowboxchild { padding: 0; border-radius: var(--r); }
 .mtile { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r); padding: 9px 11px; }
 flowbox.mtiles > flowboxchild:hover .mtile, flowbox.mtiles > flowboxchild:focus .mtile { background: var(--hover); border-color: var(--field-line); }
 .mtile .fact { min-width: 30px; min-height: 30px; border-radius: var(--r-small); }
+.mark { border-radius: 7px; min-width: 26px; min-height: 26px; font-size: 10px; font-weight: 700; color: var(--mark); background: alpha(var(--mark), .18); }
+.mark.blue { --mark: var(--accent-text); } .mark.green { --mark: var(--success); } .mark.violet { --mark: var(--special); }
+.mark.amber { --mark: var(--warning); } .mark.red { --mark: var(--danger); } .mark.cyan { --mark: var(--info); }
+.mark.big { min-width: 40px; min-height: 40px; border-radius: 11px; font-size: 14px; }

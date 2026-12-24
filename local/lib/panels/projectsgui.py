@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, backdrop_setting, window_blur, box, button, clear, dropdown, label, recolor, rgbf, rule_heading, wrap_box,
                     run, scrolled, styled, switch, themelib)
-from uiframe import split
+from uiframe import card, mark, split, spread
 from uikit import empty
 from keys import fuzzy
 import envgui
@@ -601,10 +601,28 @@ class Projects(View):
             self.urls.set_spacing(12)
             self.manage.set_valign(Gtk.Align.CENTER)
             facts = box(False, 12, self.where, self.urls, self.fetched_lbl, classes=("pj-facts",))
+            # after Overview: the project's mark by its name, its numbers as tiles, the tabs on a card of their own
+            self.mark_slot = box(False, 0)
+            self.mark_slot.set_valign(Gtk.Align.CENTER)
+            names = box(True, 2, box(False, 12, self.heading, self.chips), facts)
+            names.set_hexpand(True)
+            self.stat_cells = {}
+
+            def stat(key, name):
+                value, note = label("–", "stat"), label("", "setting-sub", ellipsize=True)
+                self.stat_cells[key] = (value, note)
+                return card(label(name, "setting-sub"), value, note, spacing=2)
+            self.stats = spread(stat("branch", "Branch"), stat("push", "To push"), stat("pull", "To pull"),
+                                stat("changes", "Changed files"))
+            self.stats.set_margin_top(18)
             self.actions.set_margin_top(16)
-            self.tabs_bar.set_margin_top(16)
-            return box(True, 0, box(False, 12, self.heading, self.chips, self.manage), facts, self.note, self.actions,
-                       self.tabs_bar, self.tab_pages)
+            self.tabs_bar.remove_css_class("inner")
+            tabs = card(self.tabs_bar, self.tab_pages, spacing=4)
+            tabs.add_css_class("pj-tabcard")
+            tabs.set_vexpand(True)
+            tabs.set_margin_top(16)
+            return box(True, 0, box(False, 14, self.mark_slot, names, self.manage), self.note, self.stats, self.actions,
+                       tabs)
         return box(True, 0, box(False, 12, self.title_col, self.manage), self.cards, self.actions, self.tabs_bar,
                    self.tab_pages)
 
@@ -1148,6 +1166,13 @@ class Projects(View):
         self.shown_rel = p.rel
         self.heading.set_text(p.name)
         self.where.set_text(tilde(p.path))
+        if MODERN and not same:
+            clear(self.mark_slot)
+            self.mark_slot.append(mark(p.rel, "big"))
+            for value, note in self.stat_cells.values():
+                value.set_text("–")
+                note.set_text("")
+            self.stats.set_visible(p.kind != "missing")
         if not same:
             clear(self.chips)
             self.fetched_lbl.set_text("")
@@ -1548,9 +1573,34 @@ class Projects(View):
         if MODERN:
             n = sum(b["local"] for b in branches)
             self.tab_btns["branches"].set_label(f"Branches {n}" if n > 1 else "Branches")
+            self.paint_stats(cur, n, dirty, ahead, behind, p)
         self.branch_names = [b["name"] for b in branches]
         self.paint_filter()
         return False
+
+    def paint_stats(self, cur, n, dirty, ahead, behind, p):
+        """Modern's number tiles: the branch, what's to push and pull, what's changed."""
+        def put(key, value, note, cls=None):
+            v, sub = self.stat_cells[key]
+            v.set_text(value)
+            sub.set_text(note)
+            for c in ("amber", "green", "red", "cyan"):
+                sub.remove_css_class(c)
+            if cls:
+                sub.add_css_class(cls)
+        put("branch", cur["name"] if cur else "detached", f"{n} local branches" if n > 1 else "the only branch")
+        if cur and cur["gone"]:
+            put("push", "–", "its remote was deleted", "red")
+            put("pull", "–", "", None)
+        elif ahead is None:
+            put("push", "–", "no upstream", "amber")
+            put("pull", "–", "", None)
+        else:
+            put("push", str(ahead), "commits not on GitHub" if ahead else "all on GitHub", "amber" if ahead else None)
+            put("pull", str(behind), "diverged: pull first" if ahead and behind else "commits on GitHub" if behind
+                else f"{p.main} ↓{p.behind} behind" if p.behind else "up to date", "red" if ahead and behind else
+                "cyan" if behind or p.behind else None)
+        put("changes", str(dirty), "not committed" if dirty else "the working tree is clean", "amber" if dirty else None)
 
     def paint_branches(self, branches):
         clear(self.branch_list)

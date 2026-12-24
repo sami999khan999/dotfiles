@@ -35,3 +35,6 @@ button.pinned .icon { color: var(--accent-text); }
 button.pj-tool .icon { color: var(--muted); }
 button.pj-tool:hover .icon { color: var(--text); }
 button.pj-tool.danger:hover .icon { color: var(--danger); }
+/* the page after Overview: the tabs on a card, their page inside it */
+.pj-tabcard { padding: 6px 16px 12px 16px; }
+.pj-tabcard .stat { font-size: 22px; }

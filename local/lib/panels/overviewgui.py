@@ -15,7 +15,7 @@ os.environ.setdefault("DOTFILES_STYLE", "modern")   # it has no Terminal version
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, icon, label, run, scrolled
 from uikit import pages, search, segments
-from uiframe import Bars, Frame, Ring, Year, card, nav_list, nav_row, nav_title, spread, stat, tile, titled
+from uiframe import Bars, Frame, Ring, Year, card, mark, nav_list, nav_row, nav_title, spread, stat, tile, titled
 
 _path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "bin", "projects")
 _loader = importlib.machinery.SourceFileLoader("projects", _path)
@@ -29,12 +29,8 @@ STATUS = {"active": ("Active", "#9ece6a", "green"), "in-progress": ("In progress
           "blocked": ("Blocked", "#f7768e", "red"), "testing": ("Testing", "#7dcfff", "cyan"),
           "paused": ("Paused", "#e0af68", "amber"), "planned": ("Planned", "#bb9af7", "magenta"),
           "idea": ("Idea", "#a9b1d6", "sub"), "done": ("Done", "#565f89", "dim")}
-MARKS = ["blue", "green", "violet", "amber", "red", "cyan"]
 RANGES = [("2w", "2 weeks"), ("3m", "3 months"), ("1y", "1 year")]
 CSS = """
-.mark { border-radius: 7px; min-width: 26px; min-height: 26px; font-size: 10px; font-weight: 700; color: var(--mark); background: alpha(var(--mark), .18); }
-.mark.blue { --mark: var(--accent-text); } .mark.green { --mark: var(--success); } .mark.violet { --mark: var(--special); }
-.mark.amber { --mark: var(--warning); } .mark.red { --mark: var(--danger); } .mark.cyan { --mark: var(--info); }
 .dot { min-width: 8px; min-height: 8px; border-radius: 99px; }
 list.rows > row { padding: 9px 12px; border-radius: 10px; }
 """ + "".join(f".dot.{k} {{ background: {c}; }}\n" for k, (_n, c, _t) in STATUS.items())
@@ -163,15 +159,6 @@ def streaks(days):
 
 
 
-
-def mark(rel):
-    """A project's square: its letters, in a colour that is always its own."""
-    name = rel.rsplit("/", 1)[-1]
-    words = [w for w in name.replace("_", "-").replace(".", "-").split("-") if w]
-    letters = ("".join(w[0] for w in words[:2]) if len(words) > 1 else name[:2]).upper()
-    w = label(letters, "mark", MARKS[sum(map(ord, rel)) % len(MARKS)], xalign=0.5)
-    w.set_valign(Gtk.Align.CENTER)
-    return w
 
 
 def pill(status):
