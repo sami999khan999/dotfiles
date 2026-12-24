@@ -5,18 +5,22 @@
 #   a row    the port, who can reach it (this PC only / the network), what it is — a dev server with its
 #            project in ~/code (from its folder), an app or service (usage.py: its cgroup), a Docker
 #            container with its compose project — and how long it's been up
-#   filter   All / Dev (your processes in ~/code, agentmux terminals) / Docker / System, and a search
-#   keys     Enter / o open http://localhost:<port>   y copy the URL   d (twice) stop it   / search
+#   filter   All / Dev (your processes in ~/code, agentmux terminals) / Docker / System, a search, the order,
+#            and Show all: also the random high ports apps (VS Code, Chrome, the agents) open for themselves
+#   keys     Enter / o open http://localhost:<port>   y copy the URL   d (twice) stop it   a show all   / search
 #
-# Stop: a dev server is sent SIGTERM (its whole job when it's one a shell started, so `pnpm dev` and its
-# node go together); a container is `docker stop`ped. A system service (root's: no process to see) can't be
-# stopped from here. `ss` is asked every 2 s while the panel shows; docker at most every 10 s.
+# Its buttons are on the selected row. Stop: a dev server is sent SIGTERM (its whole job when it's one a shell
+# started, so `pnpm dev` and its node go together); a container is `docker stop`ped. One still listening after that
+# gets Kill in Stop's place (Shift+d: at once). A system service (root's: no process to see) can't be stopped from
+# here. `ss` is asked every 2 s while the panel shows; docker at most every 10 s.
+#
+# System's Ports page is this view too (embedded: it reads in System's thread, without the tiles).
 import os, re, signal, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import usage
 import uiframe
-from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, icon, label, run, scrolled, themelib
+from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, dropdown, icon, label, run, scrolled, themelib
 MODERN = themelib.style() != themelib.TERMINAL
 
 CODE = os.path.expanduser("~/code")
@@ -24,6 +28,11 @@ HOME = os.path.expanduser("~")
 DOCKER_EVERY = 10
 FILTERS = (("all", "All"), ("dev", "Dev"), ("docker", "Docker"), ("system", "System"))
 KIND_NAMES = {"dev": "Dev servers", "docker": "Docker", "app": "Apps", "system": "System services"}
+SORTS = [("kind", "By kind"), ("port", "By port"), ("name", "By name"), ("new", "Newest first")]
+try:   # from here up the kernel hands out random ports
+    EPHEMERAL = int(open("/proc/sys/net/ipv4/ip_local_port_range").read().split()[0])
+except (OSError, ValueError, IndexError):
+    EPHEMERAL = 32768
 # root's services, by port (no process to name them by: ss shows only your own processes)
 KNOWN = {22: "SSH", 53: "DNS (systemd-resolved)", 631: "Printing (CUPS)", 5353: "mDNS (Avahi / resolved)",
          5355: "LLMNR (systemd-resolved)", 53317: "LocalSend (lsend)", 323: "Time (chrony)"}
@@ -41,6 +50,8 @@ CSS = """
 .chip:hover { color: #a9b1d6; background: alpha(#c0caf5, .06); }
 .chip.on { color: #c0caf5; background: #292e42; }
 .port-tools { padding: 0 0 8px 0; }
+.port-acts button { min-height: 0; padding: 1px 9px; }
+.port-foot { padding: 8px 12px 0 12px; }
 """
 
 
@@ -52,6 +63,10 @@ def ago(seconds):
     if seconds < 172800:
         return f"{int(seconds // 3600)}h"
     return f"{int(seconds // 86400)}d"
+
+
+def counted(things, word):
+    return f"{len(things)} {word}{'s' * (len(things) != 1)}"
 
 
 def docker_up(status):
@@ -119,8 +134,10 @@ class Ports(View):
     icon = "\U000f0318"   # nf-md-lan
     interval = 2.0
     css = CSS
-    hints = [("Enter", "open"), ("y", "copy URL"), ("d", "stop (twice)"), ("f", "filter"), ("/", "search"),
-             ("Esc", "close")]
+    hints = [("Enter", "open"), ("y", "copy URL"), ("d", "stop (twice)"), ("f", "filter"), ("a", "show all"),
+             ("/", "search"), ("Esc", "close")]
+    embedded = False      # a page of System: it calls gather() in its thread, then take()
+    on_process = None     # System: Process on a row, called with its PID
 
     def __init__(self):
         super().__init__()
@@ -128,6 +145,8 @@ class Ports(View):
         self.rows, self.shown_sig = [], None
         self.docker, self.docker_at = {}, 0   # (proto, host port) -> container info
         self.armed = None                     # (key, time): Stop pressed once
+        self.asked = set()                    # keys asked to stop: one still here can be killed
+        self.sort, self.every = "kind", False
 
     def build(self):
         self.search = Gtk.SearchEntry(placeholder_text="search  (/)", hexpand=True)
@@ -141,21 +160,29 @@ class Ports(View):
             b.set_focusable(False)
             self.chips[key] = b
             chips.append(b)
-        tools = box(False, 10, self.search, chips, classes=("port-tools",))
+        self.all_check = Gtk.CheckButton(label="Show all", tooltip_text=f"also the random ports ({EPHEMERAL} and up) "
+                                         "apps open for themselves (a)")
+        self.all_check.set_focusable(False)
+        self.all_check.connect("toggled", lambda b: self.set_every(b.get_active()))
+        order = dropdown(SORTS, self.sort, self.set_sort)
+        order.set_tooltip_text("the order")
+        tools = self.tools = box(False, 10, self.search, chips, order, self.all_check, classes=("port-tools",))
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.list.add_css_class("port-list")
         self.list.set_activate_on_single_click(False)
         self.list.connect("row-activated", lambda _l, row: self.open_url(row.item))
-        self.actions = box(False, 8)
-        self.actions.set_margin_top(10)
+        self.hidden_note = label("", "dim", "setting-sub", "port-foot")
         self.summary, self.summary_sig = box(False, 0, classes=("port-sum",)), None   # Modern: the counts as tiles over the list
         if MODERN:
             self.search.set_placeholder_text("Search ports, programs, projects")
             self.summary.set_margin_bottom(14)
-        page = box(True, 0, self.summary, tools, scrolled(self.list), self.actions)
+        self.summary.set_visible(MODERN and not self.embedded)
+        page = box(True, 0, self.summary, tools, scrolled(self.list), self.hidden_note)
         for edge in ("top", "start", "end", "bottom"):
             getattr(page, f"set_margin_{edge}")(16)
         self.list.connect("row-selected", lambda *_: self.paint_actions())
+        if self.embedded:
+            return page
         self.refresh()
         GLib.idle_add(lambda: self.list.grab_focus() and False)
         return page
@@ -186,12 +213,14 @@ class Ports(View):
         items = []
         for proto, addr, port, pid in listening():
             wide = addr in ("0.0.0.0", "::", "*")
-            item = {"key": (proto, port, pid), "proto": proto, "port": port, "wide": wide, "pid": pid}
+            item = {"key": (proto, port, pid), "proto": proto, "port": port, "wide": wide, "pid": pid, "age": None,
+                    "tip": ""}
             c = docker.get((proto, port))
             if c:
                 rel = project_of(c["folder"])
                 item.update(kind="docker", name=c["name"], where=(rel or c["project"] or "container"),
-                            up=docker_up(c["status"]), container=c["name"])
+                            up=docker_up(c["status"]), container=c["name"],
+                            tip=f"container {c['name']} · up {c['status']}")
             elif pid:
                 cwd = os.path.realpath(f"/proc/{pid}/cwd") if os.path.exists(f"/proc/{pid}/cwd") else ""
                 rel = project_of(cwd)
@@ -205,7 +234,8 @@ class Ports(View):
                 item.update(kind="dev" if dev else "app", name=prog,
                             where=rel or (group if group and group != prog else
                                           {"service": "user service", "system": "system"}.get(what, cwd.replace(HOME, "~"))),
-                            up=ago(t) if t is not None else "")
+                            up=ago(t) if t is not None else "", age=t,
+                            tip=f"PID {pid}\n{usage.read(f'/proc/{pid}/cmdline').replace(chr(0), ' ').strip()[:400]}")
             else:
                 item.update(kind="system", name=KNOWN.get(port, "system service"), where="root", up="")
             items.append(item)
@@ -214,8 +244,32 @@ class Ports(View):
         return items
 
     def refresh(self):
-        self.rows = self.gather()
+        self.take(self.gather())
+
+    def take(self, rows):
+        self.rows = rows
+        self.asked &= {i["key"] for i in rows}
         self.paint()
+
+    def show_of(self, pid):
+        """Only this process's ports (System: Enter on a process)."""
+        self.set_only("all")
+        self.search.set_text("")
+        i = next((i for i in self.rows if i["pid"] == pid), None)
+        if i and self.random(i):
+            self.all_check.set_active(True)
+        n = 0
+        while (row := self.list.get_row_at_index(n)) is not None:
+            if row.item and row.item["pid"] == pid:
+                self.list.select_row(row)
+                row.grab_focus()
+                return True
+            n += 1
+        return False
+
+    def random(self, i):
+        """A port an app was handed for itself: not what this list is for, unless a container publishes it."""
+        return i["port"] >= EPHEMERAL and i["port"] not in KNOWN and i["kind"] != "docker"
 
     def passes(self, i):
         if self.only == "dev" and i["kind"] != "dev":
@@ -224,19 +278,30 @@ class Ports(View):
             return False
         if self.only == "system" and i["kind"] not in ("system", "app"):
             return False
-        hay = f"{i['port']} {i['name']} {i['where']} {i['proto']}".casefold()
+        hay = f"{i['port']} {i['name']} {i['where']} {i['proto']} {i['pid'] or ''}".casefold()
         return all(w in hay for w in self.query.casefold().split())
 
+    def ordered(self, rows):
+        key = {"port": lambda i: i["port"], "name": lambda i: (i["name"].casefold(), i["port"]),
+               "new": lambda i: (i["age"] is None, i["age"] or 0)}.get(self.sort)
+        return sorted(rows, key=key) if key else rows   # by kind: as gather() has them
+
     def paint(self):
-        shown = [i for i in self.rows if self.passes(i)]
-        sig = (self.only, self.query, tuple((i["key"], i["name"], i["where"], i["up"]) for i in shown))
+        shown = self.ordered([i for i in self.rows if self.passes(i)])
+        hidden = 0
+        if not self.every and not self.query:   # a search looks through them all
+            kept = [i for i in shown if not self.random(i)]
+            hidden, shown = len(shown) - len(kept), kept
+        self.hidden_note.set_visible(bool(hidden))
+        self.hidden_note.set_text(f"{hidden} random port{'s' * (hidden != 1)} apps opened for themselves not shown")
+        sig = (self.only, self.query, self.sort, self.every, frozenset(self.asked), tuple((i["key"], i["name"], i["where"], i["up"]) for i in shown))
         for key, b in self.chips.items():
             (b.add_css_class if key == self.only else b.remove_css_class)("on")
         n = {k: sum(i["kind"] == k for i in self.rows) for k in ("dev", "docker")}
         # Modern: the tiles have the counts; the title says what the panel is for
         self.set_subtitle("what's listening, by what it is" if MODERN else
                           f"{len(self.rows)} listening · {n['dev']} dev · {n['docker']} docker")
-        if MODERN:
+        if MODERN and not self.embedded:
             self.paint_summary(n)
         if sig == self.shown_sig:
             return
@@ -245,7 +310,7 @@ class Ports(View):
         clear(self.list)
         last_kind = None
         for i in shown:
-            if MODERN and self.only == "all" and not self.query and i["kind"] != last_kind:
+            if MODERN and self.sort == "kind" and self.only == "all" and not self.query and i["kind"] != last_kind:
                 head = Gtk.ListBoxRow(selectable=False, activatable=False, css_classes=["port-head"])
                 head.item = None
                 head.set_child(label(KIND_NAMES[i["kind"]], "caption"))
@@ -253,6 +318,7 @@ class Ports(View):
             last_kind = i["kind"]
             row = Gtk.ListBoxRow()
             row.item = i
+            row.set_tooltip_text(i["tip"] or None)
             if MODERN:
                 row.set_child(self.modern_line(i))
                 self.list.append(row)
@@ -274,7 +340,12 @@ class Ports(View):
             up.set_width_chars(4)
             reach.set_width_chars(8)
             reach.set_xalign(1.0)
-            row.set_child(box(False, 12, label(glyph, "port-glyph"), port, name, where, reach, up))
+            line = box(False, 12, label(glyph, "port-glyph"), port, name, where)
+            line.acts = box(False, 4, classes=("port-acts",))   # the selected row's buttons (paint_actions)
+            line.acts.set_valign(Gtk.Align.CENTER)
+            for w in (line.acts, reach, up):
+                line.append(w)
+            row.set_child(line)
             self.list.append(row)
             if i["key"] == keep:
                 self.list.select_row(row)
@@ -301,8 +372,8 @@ class Ports(View):
         clear(self.summary)
         self.summary.append(uiframe.stats([
             ("Listening", str(len(self.rows)), f"{sum(i['kind'] in ('app', 'system') for i in self.rows)} apps and services"),
-            ("Dev servers", str(n["dev"]), f"{len({i['where'] for i in self.rows if i['kind'] == 'dev'})} projects"),
-            ("Docker", str(n["docker"]), f"{len({i['where'] for i in self.rows if i['kind'] == 'docker'})} stacks"),
+            ("Dev servers", str(n["dev"]), counted({i['where'] for i in self.rows if i['kind'] == 'dev'}, "project")),
+            ("Docker", str(n["docker"]), counted({i['where'] for i in self.rows if i['kind'] == 'docker'}, "stack")),
             ("Open to the network", str(wide), "other machines can reach" if wide else "all local only",
              *(("amber",) if wide else ()))]))
         self.summary.get_first_child().set_hexpand(True)
@@ -338,42 +409,37 @@ class Ports(View):
         return row.item if row else None
 
     def paint_actions(self):
-        clear(self.actions)
-        target = self.actions
-        if MODERN:   # on the row they act on, not in a bar under the list
-            self.actions.set_visible(False)
-            if getattr(self, "acts_on", None) is not None:
-                clear(self.acts_on)
-            row = self.list.get_selected_row()
-            self.acts_on = target = getattr(row.get_child(), "acts", None) if row else None
-            if target is None:
-                return
+        """The selected row's buttons, on the row they act on."""
+        if getattr(self, "acts_on", None) is not None:
+            clear(self.acts_on)
+        row = self.list.get_selected_row()
+        self.acts_on = getattr(row.get_child(), "acts", None) if row else None
         i = self.selected()
-        if not i:
+        if not i or self.acts_on is None:
             return
         sure = self.armed and self.armed[0] == i["key"] and time.time() - self.armed[1] < 3
-        stop = button("Click again to stop" if sure else "Stop", lambda: self.stop(i), "danger",
-                      "armed" if sure else "flat", tooltip="d, twice")
+        kill = i["key"] in self.asked
+        what = "Kill" if kill else "Stop"
+        stop = button(f"Click again to {what.lower()}" if sure else what, lambda: self.stop(i), "flat",
+                      "armed" if sure else "danger", tooltip="it was asked to stop and still listens: force it (d, twice)"
+                      if kill else "d, twice")
         stop.set_sensitive(i["kind"] != "system")
-        if MODERN:
-            for b in (button("Open", lambda: self.open_url(i), "primary", tooltip="Enter"),
-                      button("Copy URL", lambda: self.copy(i), "flat", tooltip="y"), stop):
-                b.set_focusable(False)
-                target.append(b)
-            return
-        for b in (button("Open", lambda: self.open_url(i), "primary", tooltip="Enter"),
-                  button("Copy URL", lambda: self.copy(i), tooltip="y"), label(""), stop):
-            if isinstance(b, Gtk.Button):
-                b.set_focusable(False)
-            self.actions.append(b)
-        self.actions.get_last_child().get_prev_sibling().set_hexpand(True)
+        web = i["proto"] == "tcp"
+        for b, on in ((button("Open", lambda: self.open_url(i), "primary", tooltip="Enter"), web),
+                      (button("Copy URL", lambda: self.copy(i), "flat", tooltip="y"), web),
+                      (button("Process", lambda: self.on_process(i["pid"]), "flat", tooltip="this process in Processes"),
+                       bool(self.on_process and i["pid"])),
+                      (stop, True)):
+            b.set_focusable(False)
+            b.set_visible(on)
+            self.acts_on.append(b)
 
     # ---- actions ---------------------------------------------------------------------------------
     def url(self, i):
         return f"http://localhost:{i['port']}"
 
     def open_url(self, i):
-        if i:
+        if i and i["proto"] == "tcp":
             subprocess.Popen(["xdg-open", self.url(i)], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.say(f"opened {self.url(i)}")
@@ -382,14 +448,15 @@ class Ports(View):
         self.window.get_clipboard().set(self.url(i))
         self.say(f"copied {self.url(i)}")
 
-    def stop(self, i):
+    def stop(self, i, force=False):
         """Twice within 3 s: a container is docker stopped, a process gets SIGTERM — its whole job when a
-        shell started it as one (its own process group, not the shell's session)."""
+        shell started it as one (its own process group, not the shell's session). SIGKILL when it was asked
+        before and still listens, or with force."""
         if i["kind"] == "system":
             return
         if not (self.armed and self.armed[0] == i["key"] and time.time() - self.armed[1] < 3):
             self.armed = (i["key"], time.time())
-            self.say(f"press again (d) to stop {i['name']} on {i['port']}")
+            self.say(f"press again to {'kill' if force or i['key'] in self.asked else 'stop'} {i['name']} on {i['port']}")
             GLib.timeout_add(3100, lambda: self.paint_actions() or False)
             return self.paint_actions()
         self.armed = None
@@ -399,19 +466,32 @@ class Ports(View):
             self.docker_at = 0
             self.say(f"stopping {i['container']}…")
             return
+        sig = signal.SIGKILL if force or i["key"] in self.asked else signal.SIGTERM
         try:
             pgid, sid = os.getpgid(i["pid"]), os.getsid(i["pid"])
             if pgid != sid and pgid != os.getpgid(0):
-                os.killpg(pgid, signal.SIGTERM)
+                os.killpg(pgid, sig)
             else:
-                os.kill(i["pid"], signal.SIGTERM)
-            self.say(f"stopped {i['name']} (port {i['port']})")
+                os.kill(i["pid"], sig)
+            self.asked.add(i["key"])
+            self.say(f"{'killed' if sig == signal.SIGKILL else 'asked'} {i['name']}"
+                     f"{'' if sig == signal.SIGKILL else ' to stop'} (port {i['port']})")
         except OSError as e:
             self.say(f"couldn't stop it: {e.strerror}", "bad")
-        GLib.timeout_add(600, lambda: self.refresh() or False)
+        if not self.embedded:   # System reads again by itself
+            GLib.timeout_add(600, lambda: self.refresh() or False)
 
     def set_only(self, key):
         self.only = key
+        self.paint()
+
+    def set_sort(self, key):
+        self.sort = key
+        self.paint()
+        self.list.grab_focus()
+
+    def set_every(self, on):
+        self.every = on
         self.paint()
 
     def set_query(self, text):
@@ -434,8 +514,10 @@ class Ports(View):
             self.open_url(i)
         elif keyval == Gdk.KEY_y and i:
             self.copy(i)
-        elif keyval in (Gdk.KEY_d, Gdk.KEY_Delete) and i:
-            self.stop(i)
+        elif keyval == Gdk.KEY_a:
+            self.all_check.set_active(not self.every)
+        elif keyval in (Gdk.KEY_d, Gdk.KEY_D, Gdk.KEY_Delete) and i:
+            self.stop(i, force=bool(state & Gdk.ModifierType.SHIFT_MASK))
         else:
             return False
         return True
@@ -446,7 +528,7 @@ def make():
 
 
 def main():
-    run(make(), "panels.ports", (900, 560))
+    run(make(), "panels.ports", (900, 640))
 
 
 if __name__ == "__main__":

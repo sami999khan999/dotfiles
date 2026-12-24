@@ -173,7 +173,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.commit)$
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.(ask|dbask))$" }, size = { "monitor_w*0.75", "monitor_h*0.82" } })
 -- the System agent (sysagentgui.py): larger still, for long logs and config files (1536×929 on 1920×1080)
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.sysagent)$" }, size = { "monitor_w*0.80", "monitor_h*0.86" } })
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.ports)$" }, size = { 900, 560 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.ports)$" }, size = { 900, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.storage)$" }, size = { 900, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.updates)$" }, size = { 900, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.tokens)$" }, size = { 1120, 700 } })

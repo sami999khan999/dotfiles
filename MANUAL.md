@@ -996,10 +996,14 @@ it (**this PC** only, or the **network**, amber), what it is and how long it's b
 its program (`next-server`, `vite`, `http.server`) and its project in `~/code` (the folder it runs in); an
 app or service its name (its cgroup, as the System panel's Apps tab names it); a Docker container its name
 and compose project; root's services (DNS, mDNS…) are named by their port. The chips (`f` cycles) show
-**All**, **Dev** (your processes in `~/code` and agentmux terminals), **Docker** or **System**; `/` searches.
+**All**, **Dev** (your processes in `~/code` and agentmux terminals), **Docker** or **System**; `/` searches; the
+list can be ordered by kind, port, name or newest first. The random high ports apps (VS Code, Chrome, the agents)
+open for themselves are left out and counted under the list: **Show all** (`a`), or a search, has them too. The
+selected row has the buttons (its tooltip the PID and the whole command):
 **Open** (Enter) opens `http://localhost:<port>`, **Copy URL** (`y`), **Stop** (`d`, twice within 3 s):
 SIGTERM to the process (its whole job when a shell started it, so `pnpm dev` and its node stop together),
-`docker stop` for a container; root's services can't be stopped here. It asks `ss` every 2 s while open
+`docker stop` for a container; root's services can't be stopped here. One that still listens after Stop gets **Kill**
+in its place (`Shift + D`: at once). It asks `ss` every 2 s while open
 (docker at most every 10 s), nothing when closed.
 
 ## .env files
