@@ -70,3 +70,7 @@ button.am-menu-item { border-radius: var(--r-small); padding: 6px 10px; }
 .am-queue-row { padding: 6px 12px; border: none; border-radius: var(--r); background: var(--raised); }
 .am-queue-glyph { color: var(--quiet); }
 .am-queue-text { color: var(--text-2); }
+.am-terms { border-top: 1px solid var(--hairline); background: var(--bg); }
+.am-terms-strip { padding: 4px 12px; border-bottom: 1px solid var(--hairline); }
+button.am-terms-tab { padding: 3px 12px; border-radius: var(--r); color: var(--muted); border: none; }
+button.am-terms-tab.active { background: var(--raised); color: var(--text); }

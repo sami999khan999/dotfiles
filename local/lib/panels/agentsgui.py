@@ -82,6 +82,11 @@ row:selected .am-thread-title { color: #c0caf5; }
 .composer-hint { color: #565f89; font-size: 12px; }
 .am-home-title { font-size: 20px; font-weight: bold; color: #c0caf5; }
 .am-badge { color: #f7768e; font-weight: bold; }
+.am-terms { border-top: 1px solid alpha(#3b4261, 0.7); background: #16161e; }
+vte-terminal { padding: 4px 10px; }
+.am-terms-strip { padding: 2px 8px; border-bottom: 1px solid alpha(#3b4261, 0.7); }
+button.am-terms-tab { padding: 2px 10px; color: #565f89; border-bottom: 1px solid transparent; }
+button.am-terms-tab.active { color: #c0caf5; border-bottom-color: #6b8fe0; }
 .am-queue { margin: 0 24px 6px; }
 .am-queue-row { padding: 3px 8px; border-left: 2px solid #565f89; }
 .am-queue-glyph { color: #565f89; }
@@ -105,6 +110,101 @@ def ago(ts):
 
 def harness_name(h):
     return lib.HARNESSES.get(h, (h or "shell",))[0]
+
+
+def terminal():
+    """A terminal view in the panels' font and Tokyo Night's terminal colours (through recolor: the active
+    theme's)."""
+    t = Vte.Terminal(hexpand=True, vexpand=True)
+    t.set_font(Pango.FontDescription("JetBrainsMono Nerd Font 10"))
+    rgba = lambda c: (lambda r: (r.parse(recolor(c)), r)[1])(Gdk.RGBA())
+    palette = ["#32344a", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6",
+               "#444b6a", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5"]
+    t.set_colors(rgba("#c0caf5"), rgba("#16161e"), [rgba(c) for c in palette])
+    return t
+
+
+SHELLS = {"fish", "zsh", "bash", "sh", "tmux"}   # (tmux: a window just made, its shell not started yet)
+
+
+class Terms(Gtk.Box):
+    """The project's terminals: its terminals session on the agents server (lib.terms_session, the same
+    shells agentmux's terminal list shows), a tab per window and one view attached to it. The shells keep
+    running when the panel or the window closes."""
+
+    def __init__(self, project):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["am-terms"])
+        self.project, self.session, self.child = project, None, None
+        self.tabs = box(False, 2, classes=("am-terms-tabs",))
+        self.tabs.set_hexpand(True)
+        strip = box(False, 4, self.tabs, button("", self.add, "flat", "am-more", tooltip="A new terminal", icon="\uf067"),
+                    classes=("am-terms-strip",))
+        self.view = terminal()
+        self.view.connect("child-exited", lambda *_: GLib.timeout_add(300, lambda: self.reattach() and False))
+        self.append(strip)
+        self.append(self.view)
+
+    def open(self):
+        path = self.project()
+        if not path:
+            return
+        self.close()
+        self.session = lib.terms_session(path)   # made with its first shell if it isn't there
+        self.attach()
+        self.paint_tabs()
+
+    def attach(self):
+        env = [f"{k}={v}" for k, v in lib.no_tmux_env().items()] + ["TERM=xterm-256color"]
+        self.view.spawn_async(Vte.PtyFlags.DEFAULT, lib.HOME, lib.AGENTS + ["attach", "-t", f"={self.session}"], env,
+                              GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None,
+                              lambda _t, pid, *_: setattr(self, "child", pid if pid and pid > 0 else None))
+        self.view.grab_focus()
+
+    def reattach(self):
+        """Its last shell ended (the session went), or the client was detached: shown again if any remain."""
+        self.child = None
+        if self.session and self.get_visible() and lib.agents("has-session", "-t", f"={self.session}")[0] == 0:
+            self.attach()
+        self.paint_tabs()
+
+    def windows(self):
+        if not self.session:
+            return []
+        out = lib.agents("list-windows", "-t", f"={self.session}", "-F",
+                         "#{window_index}\t#{window_active}\t#{pane_current_command}\t#{b:pane_current_path}")[1]
+        return [line.split("\t") for line in out.splitlines() if line.count("\t") == 3]
+
+    def paint_tabs(self):
+        while self.tabs.get_first_child():
+            self.tabs.remove(self.tabs.get_first_child())
+        for index, active, cmd, folder in self.windows():
+            # its folder, or what runs in it when that isn't the shell (a server, a test run)
+            what = folder if cmd in SHELLS else f"{cmd} · {folder}"
+            tab = button(what, lambda i=index: self.select(i), "flat", "am-terms-tab")
+            if active == "1":
+                tab.add_css_class("active")
+            self.tabs.append(tab)
+
+    def select(self, index):
+        lib.agents("select-window", "-t", f"={self.session}:{index}")
+        self.paint_tabs()
+        self.view.grab_focus()
+
+    def add(self):
+        if not self.session:
+            return self.open()
+        lib.agents("new-window", "-t", f"={self.session}:", "-c", self.project())
+        self.paint_tabs()
+        self.view.grab_focus()
+
+    def close(self):
+        """Only the view goes: the shells keep running."""
+        if self.child:
+            try:
+                os.kill(self.child, 15)
+            except OSError:
+                pass
+            self.child = None
 
 
 class Agents(View):
@@ -223,6 +323,7 @@ class Agents(View):
         self.side_list.connect("row-activated", lambda _l, row: self.picked(row))
         top = box(False, 8, label("agentmux", "am-brand"), classes=("am-side-top",))
         top.get_first_child().set_hexpand(True)
+        top.append(button("", self.toggle_terms, "flat", tooltip="The project's terminals (Ctrl+`)", icon="\uf489"))
         top.append(button("", self.new_thread, "flat", tooltip="New thread (Ctrl+N)", icon="\uf067"))
         picks = box(False, 6, dropdown(FILTERS, self.filter, lambda v: self.set_view(filter=v)),
                     dropdown(SORTS, self.sort, lambda v: self.set_view(sort=v)), classes=("am-picks",))
@@ -253,13 +354,8 @@ class Agents(View):
         self.end_tick = 0
         adj.connect("changed", lambda a: self.stick and self.end_soon())
         adj.connect("value-changed", lambda a: setattr(self, "stick", a.get_value() + a.get_page_size() >= a.get_upper() - 60))
-        self.term = Vte.Terminal(hexpand=True, vexpand=True)
-        self.term.set_font(Pango.FontDescription("JetBrainsMono Nerd Font 10"))
-        # Tokyo Night's terminal colours, through recolor (the active theme's)
-        rgba = lambda c: (lambda r: (r.parse(recolor(c)), r)[1])(Gdk.RGBA())
-        palette = ["#32344a", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6",
-                   "#444b6a", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5"]
-        self.term.set_colors(rgba("#c0caf5"), rgba("#16161e"), [rgba(c) for c in palette])
+        self.term = terminal()
+        self.term.add_css_class("am-term")
         self.term_child = None
         self.stack = Gtk.Stack(hexpand=True, vexpand=True)
         self.stack.add_named(self.chat_scroll, "chat")
@@ -268,7 +364,12 @@ class Agents(View):
         self.ask_box = box(True, 0)
         self.queue_box = box(True, 2, classes=("am-queue",))   # your messages waiting for the turn to end
         self.composer = self.build_composer()
-        self.main = box(True, 0, self.head, self.stack, self.ask_box, self.queue_box, self.composer, classes=("am-main",))
+        # the project's terminals, under the chat (Ctrl+`): its height dragged on the line between
+        self.terms = Terms(lambda: self.project)
+        self.body = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, start_child=self.stack, end_child=self.terms,
+                              resize_start_child=True, shrink_end_child=False, vexpand=True)
+        self.terms.set_visible(False)
+        self.main = box(True, 0, self.head, self.body, self.ask_box, self.queue_box, self.composer, classes=("am-main",))
         self.main.set_hexpand(True)
 
         keys = Gtk.EventControllerKey()
@@ -468,6 +569,8 @@ class Agents(View):
         d.choose(self.main.get_root(), None, done)
 
     def picked(self, row):
+        if row.project != self.project and self.terms.get_visible():
+            GLib.idle_add(lambda: self.terms.open() and False)
         self.project = row.project
         if row.fold:
             self.unfolded ^= {row.project}
@@ -485,6 +588,11 @@ class Agents(View):
         if self.current and self.current != name:
             self.send({"op": "unwatch", "thread": self.current})
         self.current = name
+        t = next((t for t in self.threads if t["name"] == name), None)
+        if t and t["project"] != self.project:   # its project is the window's (the terminals, New thread)
+            self.project = t["project"]
+            if self.terms.get_visible():
+                self.terms.open()
         if name in self.rows and self.side_list.get_selected_row() is not self.rows[name]:
             self.side_list.select_row(self.rows[name])
         self.all_items, self.items = [], {}
@@ -715,6 +823,18 @@ class Agents(View):
                 pass
             self.term_child = None
 
+    def toggle_terms(self):
+        if self.terms.get_visible():
+            self.terms.close()
+            self.terms.set_visible(False)
+            return
+        if not self.project:
+            return self.say("Open a project first", "bad", 3)
+        self.terms.set_visible(True)
+        if self.body.get_position() <= 0 or self.body.get_position() > self.body.get_height() - 120:
+            self.body.set_position(max(200, int(self.body.get_height() * 0.55)))
+        self.terms.open()
+
     # ---- keys ------------------------------------------------------------------------------------
     def key_pressed(self, _c, keyval, _code, state):
         ctrl = state & Gdk.ModifierType.CONTROL_MASK
@@ -726,6 +846,8 @@ class Agents(View):
             self.toggle_term()
         elif ctrl and keyval == Gdk.KEY_i:
             self.details()
+        elif ctrl and keyval == Gdk.KEY_grave:
+            self.toggle_terms()
         else:
             return False
         return True
