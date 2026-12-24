@@ -10,6 +10,7 @@
 import os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import popups
 from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, hypr_events, icon, label, rule_heading, run, scrolled, themelib
 import uiframe
 
@@ -265,6 +266,7 @@ class Workspaces(View):
 
         pick = Gtk.MenuButton(label="Use an open app", tooltip_text="Put a running app on this workspace")
         pick.set_popover(self.app_menu())
+        pick.set_create_popup_func(lambda b: popups.fit(b.get_popover()))
         launch = button("Launch", self.launch, tooltip="Start its launch commands (l)")
         launch.set_sensitive(bool(g and g["launch"]))
         self.remove_btn = button("Remove", self.remove, tooltip="Unassign this workspace (Delete)")

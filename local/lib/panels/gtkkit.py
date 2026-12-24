@@ -29,6 +29,7 @@ import sys
 LIB = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(LIB, "theme"))
 import themelib
+import popups
 import tips
 from themelib import recolor, rgbf
 
@@ -782,6 +783,9 @@ def scrolled(child, vexpand=True):
     return s
 
 
+popups.install(scrolled)   # menus and questions stay inside the window
+
+
 def qr(text, px=190):
     """A QR code as a picture (qrencode): dark on light, which every phone camera reads."""
     png = subprocess.run(["qrencode", "-t", "PNG", "-s", "8", "-m", "2", "-o", "-",
@@ -804,7 +808,7 @@ def panel_module(view):
 def stylesheet(extra="", panel=""):
     """The CSS of a panel in the active style and theme: the style's base, the panel's own (extra), then what
     the style changes in that panel (panels/<panel>.css). One text, parsed once."""
-    base = themelib.style_text("gtk.css") or CSS + tips.CSS
+    base = themelib.style_text("gtk.css") or CSS + tips.CSS + popups.CSS
     # the panel's background at its setting's opacity, after the base so it wins over the .85 there
     opacity = f"window.panel {{ background: alpha(#16161e, {panel_opacity():.2f}); }}\n"
     return recolor(base + opacity + extra + (themelib.style_text(f"panels/{panel}.css") if panel else ""))
@@ -1178,8 +1182,9 @@ class ViewHost:
             body = box(True, 0, body, classes=("win-card",))
         self.show_hints()
         self.outer = box(True, 0, *([head] if self.view.header or framed else []), body, self.status)
-        over = Gtk.Overlay(child=self.outer)
+        self.over = over = Gtk.Overlay(child=self.outer)
         self.win.set_child(over)
+        self.win.panel_host = self   # popups.Ask draws in it
         self.tips = tips.Tips(self.win, over)
 
         keys = Gtk.EventControllerKey()
