@@ -36,6 +36,7 @@ FILTERS = [("all", "All threads"), ("needs", "Needs you"), ("working", "Working"
            ("idle", "Waiting"), ("pinned", "Pinned"), ("subthreads", "Subthreads"), ("worktree", "In a worktree")]
 SORTS = [("manual", "Your order"), ("recent", "Newest first"), ("state", "By state"), ("name", "By name")]
 STATE_RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "idle": 4, "shell": 5}
+COLUMN = 860   # the chat's widest (T3 Code's reading column): long lines stay readable on a wide screen
 SHORT = {"claude": "Claude", "codex": "Codex", "opencode": "opencode", "agy": "agy"}
 STATE_WORD = {"needs": "needs you", "error": "error", "working": "working", "done": "done", "idle": "waiting",
               "shell": "exited"}
@@ -393,7 +394,7 @@ class Agents(View):
         self.head.get_first_child().set_hexpand(True)
 
         self.chat = box(True, 0, classes=("chat",))
-        self.chat_scroll = scrolled(self.chat)
+        self.chat_scroll = scrolled(agentchat.Clamp(self.chat, COLUMN))
         # kept at the newest message while you're there (it grows as the agent works); scrolled up, it stays put
         self.stick = True
         adj = self.chat_scroll.get_vadjustment()
@@ -417,7 +418,10 @@ class Agents(View):
         self.body = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, start_child=self.stack, end_child=self.terms,
                               resize_start_child=True, shrink_end_child=False, vexpand=True)
         self.terms.set_visible(False)
-        self.main = box(True, 0, self.head, self.body, self.ask_box, self.queue_box, self.composer, classes=("am-main",))
+        # the questions, the queue and the box to write in share the chat's column
+        self.main = box(True, 0, self.head, self.body, agentchat.Clamp(self.ask_box, COLUMN),
+                        agentchat.Clamp(self.queue_box, COLUMN), agentchat.Clamp(self.composer, COLUMN),
+                        classes=("am-main",))
         self.main.set_hexpand(True)
 
         keys = Gtk.EventControllerKey()
@@ -459,6 +463,12 @@ class Agents(View):
         self.agent_picked(self.home_agent)
         self.complete = agentcomplete.Completer(self.text, wrap, self.complete_context)
         return wrap
+
+    def hint(self, text):
+        """The composer's keys: written under it in the Terminal look; Modern keeps the box bare (as T3
+        Code's) and says them in its tooltip."""
+        self.composer_hint.set_text("" if MODERN else text)
+        self.text.set_tooltip_text(text if MODERN else None)
 
     def complete_context(self):
         """(agent, project, its account's folder) for the composer's / and @ suggestions."""
@@ -797,7 +807,7 @@ class Agents(View):
         self.paint_head()
         self.paint_asks()
         self.home_opts.set_visible(False)
-        self.composer_hint.set_text("Enter sends · Shift+Enter a new line · Esc stops the agent")
+        self.hint("Enter sends · Shift+Enter a new line · Esc stops the agent")
         self.text.grab_focus()
 
     def watch(self, name):
@@ -813,7 +823,7 @@ class Agents(View):
         self.paint_closed()
         self.head.set_visible(False)
         self.home_opts.set_visible(True)
-        self.composer_hint.set_text("Enter starts it · Shift+Enter a new line")
+        self.hint("Enter starts it · Shift+Enter a new line")
         self.paint_asks()
 
     def new_thread(self):

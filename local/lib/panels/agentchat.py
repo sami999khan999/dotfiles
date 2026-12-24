@@ -9,6 +9,11 @@
 #   markdown(text)      Markdown as widgets: Pango-marked paragraphs, code blocks in monospace
 import difflib, json, re
 
+import gi
+gi.require_version("Graphene", "1.0")
+gi.require_version("Gsk", "4.0")
+from gi.repository import Graphene, Gsk
+
 from gtkkit import GLib, Gtk, Pango, box, button, label, recolor
 
 TOOL_LINES = 40     # a tool's input / result shown at most this many lines (the rest: "… n more lines")
@@ -257,6 +262,40 @@ def fold(head, children, cls, opened=False):
     row.set_cursor_from_name("pointer")
     open_(opened)
     return outer
+
+
+class Clamp(Gtk.Widget):
+    """Its child at most `most` px wide, centred in whatever room it has (T3 Code's reading column): long
+    lines stay readable on a wide screen. One child; Adwaita's AdwClamp without loading Adwaita."""
+
+    def __init__(self, child, most):
+        super().__init__(hexpand=True, vexpand=child.get_vexpand())
+        self.child, self.most = child, most
+        child.set_parent(self)
+        self.set_visible(child.get_visible())   # hidden with its child (the composer on the real screen)
+        child.connect("notify::visible", lambda c, _p: self.set_visible(c.get_visible()))
+
+    def do_measure(self, orientation, for_size):
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            low, nat, _, _ = self.child.measure(orientation, -1)
+            return low, max(low, min(nat, self.most)), -1, -1
+        width = min(for_size, self.most) if for_size >= 0 else -1
+        low, nat, _, _ = self.child.measure(orientation, width)
+        return low, nat, -1, -1
+
+    def do_size_allocate(self, width, height, baseline):
+        w = max(min(width, self.most), self.child.measure(Gtk.Orientation.HORIZONTAL, -1)[0])
+        at = Graphene.Point()
+        at.x, at.y = (width - w) // 2, 0
+        self.child.allocate(w, height, baseline, Gsk.Transform.new().translate(at))
+
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+    def do_dispose(self):
+        if self.child:
+            self.child.unparent()
+            self.child = None
 
 
 class Steps(Gtk.Box):
