@@ -74,3 +74,4 @@ button.am-menu-item { border-radius: var(--r-small); padding: 6px 10px; }
 .am-terms-strip { padding: 4px 12px; border-bottom: 1px solid var(--hairline); }
 button.am-terms-tab { padding: 3px 12px; border-radius: var(--r); color: var(--muted); border: none; }
 button.am-terms-tab.active { background: var(--raised); color: var(--text); }
+.am-sub-mark { color: var(--quiet); }

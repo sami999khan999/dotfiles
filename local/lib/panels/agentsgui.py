@@ -95,6 +95,7 @@ button.am-terms-tab.active { color: #c0caf5; border-bottom-color: #6b8fe0; }
 .am-closed-head { color: #565f89; font-size: 12px; margin-bottom: 4px; }
 .am-closed-row { padding: 6px 10px; border-top: 1px solid alpha(#3b4261, 0.7); }
 .am-pin { color: #565f89; }
+.am-sub-mark { color: #565f89; }
 .am-note { color: #e0af68; font-size: 12px; }
 .am-fold { color: #565f89; padding: 4px 18px; font-size: 12px; }
 button.am-more { min-height: 18px; min-width: 18px; padding: 0 4px; opacity: 0; }
@@ -340,7 +341,9 @@ class Agents(View):
                                icon="\uf120")
         self.stop_btn = button("Stop", self.stop, "flat", "danger", tooltip="Stop the agent (Esc)", icon="\uf04d")
         details = button("", self.details, "flat", tooltip="Details (Ctrl+I)", icon="\uf05a")
-        self.head = box(False, 10, box(True, 2, self.head_title, self.head_sub), self.stop_btn, self.term_btn, details,
+        self.diff_btn = button("Changes", self.changes, "flat", tooltip="What it changed, per turn (Ctrl+G)", icon="\uf440")
+        self.head = box(False, 10, box(True, 2, self.head_title, self.head_sub), self.stop_btn, self.diff_btn,
+                        self.term_btn, details,
                         classes=("am-head",))
         self.head.get_first_child().set_hexpand(True)
 
@@ -457,12 +460,31 @@ class Agents(View):
 
     def sorted_threads(self, ts):
         if self.sort == "recent":
-            return sorted(ts, key=lambda t: -t["created"])
-        if self.sort == "state":
-            return sorted(ts, key=lambda t: STATE_RANK.get(t["state"], 9))
+            ts = sorted(ts, key=lambda t: -t["created"])
+        elif self.sort == "state":
+            ts = sorted(ts, key=lambda t: STATE_RANK.get(t["state"], 9))
         if self.sort == "name":
-            return sorted(ts, key=lambda t: (t["title"] or t["name"]).lower())
-        return ts   # agentmuxd's order: pinned first, then as you placed them (lib.ordered)
+            ts = sorted(ts, key=lambda t: (t["title"] or t["name"]).lower())
+        return self.nested(ts)   # else agentmuxd's order: pinned first, then as you placed them (lib.ordered)
+
+    @staticmethod
+    def nested(ts):
+        """Each subthread right under the thread that handed it its task (in the same order otherwise)."""
+        names = {t["name"] for t in ts}
+        kids = {}
+        for t in ts:
+            if t.get("parent") in names:
+                kids.setdefault(t["parent"], []).append(t)
+        out = []
+        def put(t, depth):
+            t["depth"] = depth
+            out.append(t)
+            for k in kids.get(t["name"], []):
+                put(k, depth + 1)
+        for t in ts:
+            if t.get("parent") not in names:
+                put(t, 0)
+        return out
 
     def paint_side(self):
         lst = self.side_list
@@ -511,11 +533,15 @@ class Agents(View):
         more = button("", lambda: self.thread_menu(t, more), "flat", "am-more", tooltip="More", icon="\uf141")
         line.append(more)
         lines = [line, label(f"{harness_name(t['harness'])} · {STATE_WORD.get(t['state'], t['state'])} · {ago(t['created'])}"
-                             + (" · subthread" if t.get("parent") else "")
+                             + (" · subthread" if t.get("parent") and not t.get("depth") else "")
                              + (f" · {len(t['queue'])} queued" if t.get("queue") else ""), "am-thread-sub", ellipsize=True)]
         if t.get("note"):
             lines.append(label("\u270e " + t["note"], "am-note", ellipsize=True))
-        r = Gtk.ListBoxRow(child=box(True, 2, *lines, classes=("am-thread",)))
+        inner = box(True, 2, *lines, classes=("am-thread",))
+        if t.get("depth"):   # a subthread: under its thread, indented
+            inner.set_margin_start(16 * min(t["depth"], 3))
+            lines[0].prepend(label("\u21b3", "am-sub-mark"))
+        r = Gtk.ListBoxRow(child=inner)
         click = Gtk.GestureClick(button=3)   # right-click: the same menu
         click.connect("pressed", lambda *_: self.thread_menu(t, more))
         r.add_controller(click)
@@ -540,7 +566,8 @@ class Agents(View):
                  ("\uf186", "Snooze (30 min, 2 h, tomorrow)", lambda: agentmux("mark", "snooze", name)),
                  ("\uf187", "Back in the list" if t.get("group") == 4 else "Shelve", lambda: agentmux("mark", "shelve", name)),
                  ("\uf05a", "Details", lambda: self.details_of(name)),
-                 *([] if t.get("app") else [("\uf120", "Show its screen", lambda: (self.open_thread(name), self.show_term()))]),
+                 *([] if t.get("app") else [("\uf120", "Show its screen", lambda: (self.open_thread(name), self.show_term())),
+                                            ("\uf2d0", "Open in kitty", lambda: self.in_kitty(name))]),
                  ("\uf00d", "Close thread…", lambda: self.close_thread(t))]
         pop.set_child(box(True, 0, *[button(text, act(fn), "flat", "am-menu-item", icon=g) for g, text, fn in items]))
         pop.set_parent(anchor)
@@ -660,6 +687,7 @@ class Agents(View):
             return
         self.head_title.set_text(t["title"] or t["name"])
         self.term_btn.set_visible(not t.get("app"))   # an app thread (Codex) has no screen of its own here
+        self.diff_btn.set_visible(not t.get("app"))   # (nor agentmux's checkpoints)
         bits = [harness_name(t["harness"])]
         if t["harness"] in lib.ACCOUNT_AGENTS:
             bits.append(lib.account_label(t["harness"], t["account"]))
@@ -787,6 +815,18 @@ class Agents(View):
         if self.current:
             self.details_of(self.current)
 
+    def changes(self):
+        """agentmux's diff panel on the thread: its changes per turn, from its checkpoints."""
+        if self.current:
+            subprocess.Popen([AGENTMUX, "diff", self.current], start_new_session=True, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+
+    def in_kitty(self, name):
+        """The thread's own screen in a kitty window of its own (the thread keeps running when it closes)."""
+        subprocess.Popen(["uwsm", "app", "--", "kitty", "--config", os.path.expanduser("~/.config/kitty/agentmux.conf"),
+                          "--title", name, *lib.AGENTS, "attach", "-t", f"={name}"], env=lib.no_tmux_env(),
+                         start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def details_of(self, name):
         subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "threadgui.py"), name],
                          start_new_session=True)
@@ -846,6 +886,8 @@ class Agents(View):
             self.toggle_term()
         elif ctrl and keyval == Gdk.KEY_i:
             self.details()
+        elif ctrl and keyval == Gdk.KEY_g:
+            self.changes()
         elif ctrl and keyval == Gdk.KEY_grave:
             self.toggle_terms()
         else:
