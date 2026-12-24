@@ -31,7 +31,7 @@ sys.path.insert(0, HERE)
 from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, backdrop_setting, window_blur, box, button, clear, dropdown, icon, label, recolor, rgbf, rule_heading, wrap_box,
                     run, scrolled, setting_row, styled, switch, themelib)
 from uiframe import card, mark, split
-from uikit import carded, empty
+from uikit import carded, empty, failed, loading
 from keys import fuzzy
 import envgui
 
@@ -418,6 +418,7 @@ class Projects(View):
         self.filter = "all"           # the list's tab (FILTERS)
         self.busy = False             # a clone / create is running
         self.stop = None              # the clone run's stop event
+        self.clones = {}              # rel -> "" while it's cloned from its page, or why that failed
         self.start = None             # the New form's "Start from" (None until it's built)
         self.gh_admin = {}            # owner/name -> may this account delete it on GitHub
         self.pinned = pj.load()["pinned"]
@@ -542,7 +543,8 @@ class Projects(View):
         self.chips = wrap_box(8, 6)
         self.fetched_lbl = label("", "dim")
         self.urls = box(True, 2)
-        self.note = label("", "amber", wrap=True)
+        self.note = label("", "sub" if MODERN else "amber", wrap=True)
+        self.away = box(True, 0)   # in the tabs' place, when there's no git here: what to do about it
         self.status = box(True, 8, self.card_head("Status", self.fetched_lbl), self.chips, self.urls, self.note,
                           classes=("pj-card",))
         self.others = box(True, 8, classes=("pj-card",))
@@ -605,6 +607,8 @@ class Projects(View):
             self.mark_slot.set_valign(Gtk.Align.CENTER)
             names = box(True, 2, box(False, 12, self.heading, self.chips), facts)
             names.set_hexpand(True)
+            self.note.set_margin_top(12)
+            self.away.set_margin_top(16)
             self.actions.set_margin_top(16)
             self.tabs_bar.remove_css_class("inner")
             tabs = card(self.tabs_bar, self.tab_pages, spacing=4)
@@ -612,9 +616,9 @@ class Projects(View):
             tabs.set_vexpand(True)
             tabs.set_margin_top(16)
             self.tabs_card = tabs
-            return box(True, 0, box(False, 14, self.mark_slot, names, self.manage), self.note, self.actions, tabs)
+            return box(True, 0, box(False, 14, self.mark_slot, names, self.manage), self.note, self.actions, tabs, self.away)
         return box(True, 0, box(False, 12, self.title_col, self.manage), self.cards, self.actions, self.tabs_bar,
-                   self.tab_pages)
+                   self.tab_pages, self.away)
 
     def card_head(self, title, right):
         """A card's title line: its name, dim text at the right end."""
@@ -1190,13 +1194,14 @@ class Projects(View):
                 w.set_hexpand(not MODERN)
                 w.set_tooltip_text(e["url"] if w is self.urls.get_first_child() else None)
         self.paint_actions(p)
-        notes = {"missing": "Listed, but not cloned on this PC. Clone gets it with every branch.",
-                 "local": "No git remote: only this SSD and the HDD backup have it. "
-                          + ("Add a remote and push it to keep it safe." if e.get("git")
-                             else "Put it in git and push it to keep it safe.")}
-        self.note.set_text(notes.get(p.kind, ""))
-        self.note.set_visible(p.kind in notes)
         has_git = p.kind == "repo" or (p.kind == "local" and e.get("git"))
+        self.note.set_text("No git remote: only this SSD and the HDD backup have it. Add a remote and push it to keep it safe.")
+        self.note.set_visible(p.kind == "local" and has_git)
+        self.cards.set_visible(has_git)
+        self.actions.set_visible(p.kind != "missing")
+        if not MODERN and p.kind == "missing":   # (its Status card, with the address, isn't there)
+            self.where.set_text(f"{tilde(p.path)} \u00b7 {bare(e['url'])}")
+        self.paint_away(p, has_git)
         self.tabs_bar.set_visible(has_git)
         if MODERN:   # no git: not an empty card
             self.tabs_card.set_visible(has_git)
@@ -1214,6 +1219,26 @@ class Projects(View):
             threading.Thread(target=self.auto_fetch, args=(p,), daemon=True).start()
         threading.Thread(target=self.load_git, args=(p, gen), daemon=True).start()
         self.load_env(p.rel)
+
+    def paint_away(self, p, has_git):
+        """The page of a project with nothing to show from git: one that's only listed (its Clone), or a plain folder."""
+        clear(self.away)
+        self.away.set_visible(not has_git)
+        if has_git:
+            return
+        if p.kind == "local":
+            says = empty(G_LOCAL, "Not in git yet", "Only this SSD and the HDD backup have it. Put it in git and push it to keep it safe.")
+        else:
+            clear(self.chips)
+            self.chips.append(label("Not cloned", "state", "dim"))
+            clone = button("Clone", self.clone, "primary", tooltip="Every branch, into its folder")
+            web = [button("Open on GitHub", self.open_web, tooltip="g", icon=styled("\uf08e"))] if web_url(p.entry["url"]) else []
+            went = self.clones.get(p.rel)   # None: not started, "": under way, else what went wrong
+            says = (empty(G_MISSING, "This project isn't on this PC", f"Clone brings it with every branch into {tilde(p.path)}", clone, *web) if went is None else
+                    failed(went, self.clone, title=f"{p.name} couldn't be cloned") if went else loading(f"Cloning {p.name}\u2026"))
+        page = card(says) if MODERN else says
+        page.set_vexpand(True)
+        self.away.append(page)
 
     def load_env(self, rel):
         """The .env tab: the project's files and their sync state (a thread: a keyed hash of each file)."""
@@ -1252,9 +1277,7 @@ class Projects(View):
         clear(self.actions)
         clear(self.manage)
         self.push_btn = self.commit_btn = None
-        if p.kind == "missing":
-            self.actions.append(button("Clone", self.clone, "primary", tooltip="every branch, into its folder"))
-        else:
+        if p.kind != "missing":   # (its page has Clone: paint_away)
             self.actions.append(button("VS Code", self.open_code, "primary", tooltip="Enter", icon=styled("\U000f0a1e")))
             self.actions.append(button("Terminal", self.open_term, tooltip="t", icon=styled("\U000f018d")))
             self.actions.append(button("Agent", self.open_agent, tooltip="a: an agentmux thread here", icon=styled("\U000f06a9")))
@@ -1273,14 +1296,14 @@ class Projects(View):
                 self.push_btn = button("Push", self.push, tooltip="push the checked-out branch", icon=styled("\uf062"))
                 self.push_btn.set_visible(False)   # only while there's something to push
                 self.actions.append(self.push_btn)
-        if p.kind != "local" and web_url(p.entry["url"]):
+        if p.kind == "repo" and web_url(p.entry["url"]):
             self.actions.append(button("GitHub", self.open_web, "flat", tooltip="g", icon=styled("\uf08e")))
-            if MODERN:   # one main button; the rest quiet, as Overview's (a row of outlined ones was noise)
-                for b in children(self.actions):
-                    if not b.has_css_class("primary"):
-                        b.add_css_class("flat")
+        if MODERN:   # one main button; the rest quiet, as Overview's (a row of outlined ones was noise)
+            for b in children(self.actions):
+                if not b.has_css_class("primary"):
+                    b.add_css_class("flat")
         if p.kind == "missing":   # nothing here: only the list entry (a repo that's gone, say)
-            self.manage.append(button("Forget", self.ask_forget, "flat", "danger", tooltip="drop it from the list"))
+            self.manage.append(button("Remove from list", self.ask_forget, "flat", "danger", "pj-tool", tooltip="Only the list forgets it: GitHub keeps it", icon=styled("\uf00d")))
         else:
             mark = dropdown([("", "No status")] + [(k, name) for k, (name, _c) in STATUS.items()],
                             self.marks.get(p.rel, ""), lambda key, rel=p.rel: self.set_mark(rel, key))
@@ -1294,7 +1317,7 @@ class Projects(View):
             self.manage.append(button("" if MODERN else "Move…", self.ask_move, "flat", "pj-tool", tooltip="Move to another folder in ~/code (m)" if MODERN else "m: to another folder in ~/code", icon=styled("\uf07c")))
             self.manage.append(button("" if MODERN else "Delete", self.ask_delete, "flat", "danger", "pj-tool", tooltip="Delete the folder (Delete)" if MODERN else "Delete: the folder", icon=styled("\uf1f8")))
         # Delete on GitHub: only once GitHub says this account may (admin on the repo); asked in a thread
-        self.gh_btn = button("Delete on GitHub", self.ask_delete_github, "flat", "danger")
+        self.gh_btn = button("Delete on GitHub", self.ask_delete_github, "flat", "danger", "pj-tool", icon=styled("\uf1f8") if p.kind == "missing" else None)
         self.gh_btn.set_visible(False)
         self.manage.append(self.gh_btn)
         repo = pj.github_repo(p.entry.get("url", "")) if p.kind != "local" else None
@@ -1957,10 +1980,10 @@ class Projects(View):
             pj.save(data)
             problem = pj.commit(f"forget {p.rel}")
             return True, f"{p.name}: dropped from the list" + (f" ({problem})" if problem else "")
-        self.open_dialog(f"Forget {p.name}?",
+        self.open_dialog(f"Remove {p.name} from the list?",
                          para("It's dropped from the list. Nothing else changes: on GitHub, or on another PC.",
                                "sub"),
-                         self.dialog_buttons(button("Forget", lambda: self.run_job("forgetting…", work), "danger-fill")))
+                         self.dialog_buttons(button("Remove", lambda: self.run_job("removing it from the list…", work), "danger-fill")))
 
     def git_job(self, start, work):
         """say(start), run work(p) -> (ok, message) in a thread, report it and redraw the project."""
@@ -2064,15 +2087,23 @@ class Projects(View):
 
     def clone(self):
         p = self.current()
-        if not p or p.kind != "missing" or self.busy:
+        if not p or p.kind != "missing" or self.busy or self.clones.get(p.rel) == "":
             return
+        self.clones[p.rel] = ""
+        self.paint_away(p, False)
         self.say(f"cloning {p.name}…", seconds=600)
 
         def work():
             ok, detail = pj.clone_one(p.entry, lambda text: GLib.idle_add(
                 lambda: self.say(f"cloning {p.name}… {text}", seconds=600) and False))
             msg = f"cloned {p.name}, {detail}" if ok else f"{p.name}: {detail}"
-            GLib.idle_add(lambda: (self.say(msg, "ok" if ok else "bad"), self.reload(select=p.rel)) and False)
+            def done():
+                self.clones[p.rel] = None if ok else detail
+                self.say(msg, "ok" if ok else "bad")
+                here = self.pages.get_visible_child_name() == "detail"   # (you may have moved on, or be filling the New form)
+                self.reload(select=self.selected if here else None)
+                return False
+            GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
 
     # ---- + New -----------------------------------------------------------------------------------
