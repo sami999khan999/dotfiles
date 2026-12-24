@@ -667,15 +667,27 @@ static gboolean row_cross(GtkWidget *row, GdkEventCrossing *e, gpointer d) {
     return FALSE;
 }
 
+/* The steps a scroll event stands for: -1 up, 1 down, 0 none yet (a touchpad's add up to a full notch). GTK tells a
+   mouse wheel's notch twice, as a direction and as a smooth one of the same moment: only the first counts. */
+static int scroll_step(const GdkEventScroll *e) {
+    static guint32 at;
+    static gboolean was_smooth;
+    gboolean smooth = e->direction == GDK_SCROLL_SMOOTH;
+    if (at && e->time == at && smooth != was_smooth) return 0;
+    at = e->time;
+    was_smooth = smooth;
+    if (!smooth) return e->direction == GDK_SCROLL_UP ? -1 : e->direction == GDK_SCROLL_DOWN ? 1 : 0;
+    scroll_sum += e->delta_y;
+    if (scroll_sum > -1 && scroll_sum < 1) return 0;
+    int step = scroll_sum > 0 ? 1 : -1;
+    scroll_sum = 0;
+    return step;
+}
+
 static gboolean row_scroll(GtkWidget *row, GdkEventScroll *e, gpointer d) {
     GtkWidget *eb = g_object_get_data(G_OBJECT(row), "module");
-    int dir = -1;
-    if (e->direction == GDK_SCROLL_UP || e->direction == GDK_SCROLL_DOWN) dir = e->direction;
-    else if (e->direction == GDK_SCROLL_SMOOTH) {
-        scroll_sum += e->delta_y;
-        if (scroll_sum <= -1 || scroll_sum >= 1) { dir = scroll_sum > 0 ? GDK_SCROLL_DOWN : GDK_SCROLL_UP; scroll_sum = 0; }
-    }
-    if (eb && dir >= 0) forward(eb, GDK_SCROLL, 0, dir);
+    int step = scroll_step(e);
+    if (eb && step) forward(eb, GDK_SCROLL, 0, step > 0 ? GDK_SCROLL_DOWN : GDK_SCROLL_UP);
     return TRUE;
 }
 
@@ -1072,24 +1084,12 @@ static gboolean on_scroll(GSignalInvocationHint *h, guint n, const GValue *v, gp
     GtkWidget *w = g_value_get_object(&v[0]);
     GdkEventScroll *e = g_value_get_boxed(&v[1]);
     if (w == popup && kind == MEDIA) {   /* the player's card: the icon's own scroll is waybar's */
-        int step = 0;
-        if (e->direction == GDK_SCROLL_UP) step = -1;
-        else if (e->direction == GDK_SCROLL_DOWN) step = 1;
-        else if (e->direction == GDK_SCROLL_SMOOTH) {
-            scroll_sum += e->delta_y;
-            if (scroll_sum <= -1 || scroll_sum >= 1) { step = scroll_sum > 0 ? 1 : -1; scroll_sum = 0; }
-        }
+        int step = scroll_step(e);
         if (step) media_scroll(step);
         return TRUE;
     }
     if ((w != anchor && w != popup) || kind != CLOCK) return TRUE;   /* over the clock or its card */
-    int step = 0;
-    if (e->direction == GDK_SCROLL_UP) step = -1;
-    else if (e->direction == GDK_SCROLL_DOWN) step = 1;
-    else if (e->direction == GDK_SCROLL_SMOOTH) {   /* a touchpad: a month per full notch */
-        scroll_sum += e->delta_y;
-        if (scroll_sum <= -1 || scroll_sum >= 1) { step = scroll_sum > 0 ? 1 : -1; scroll_sum = 0; }
-    }
+    int step = scroll_step(e);
     if (step) {
         month_offset += step;
         clicked = FALSE;
