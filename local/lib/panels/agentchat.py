@@ -19,23 +19,20 @@ GLYPH = {"Patch": "\uf044", "Bash": "\uf120", "Read": "\uf15c", "Edit": "\uf044"
 
 # ---- Markdown ---------------------------------------------------------------------------------------
 def inline(text):
-    """One line of Markdown as Pango markup: `code`, **bold**, *italic*, [links](url)."""
-    out, pos = [], 0
-    for m in re.finditer(r"`([^`]+)`", text):   # code first: nothing inside it is Markdown
-        out.append(_emph(text[pos:m.start()]))
-        out.append(f'<span font_family="JetBrainsMono Nerd Font" foreground="{recolor("#bb9af7")}">'
-                   f'{GLib.markup_escape_text(m.group(1))}</span>')
-        pos = m.end()
-    out.append(_emph(text[pos:]))
-    return "".join(out)
-
-
-def _emph(text):
-    t = GLib.markup_escape_text(text)
-    t = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", lambda m: f'<a href="{m.group(2)}">{m.group(1)}</a>', t)
+    """One line of Markdown as Pango markup: `code`, **bold**, *italic*, [links](url). Code spans are put
+    aside first (nothing inside them is Markdown), so bold or a link can hold one; their place is kept by
+    U+E000 marks (GLib's escaping stops at a NUL)."""
+    codes = []
+    def aside(m):
+        codes.append(f'<span font_family="JetBrainsMono Nerd Font" foreground="{recolor("#bb9af7")}">'
+                     f'{GLib.markup_escape_text(m.group(1))}</span>')
+        return f"\ue000{len(codes) - 1}\ue000"
+    t = GLib.markup_escape_text(re.sub(r"`([^`]+)`", aside, text.replace("\ue000", "")))
+    t = re.sub(r"\[([^\]]+)\]\(([a-z][\w+.-]*:[^)\s]+)\)",
+               lambda m: f'<a href="{m.group(2)}">{m.group(1)}</a>', t)
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
     t = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", t)
-    return t
+    return re.sub("\ue000(\\d+)\ue000", lambda m: codes[int(m.group(1))], t)
 
 
 def markdown(text):

@@ -246,3 +246,86 @@ class OpencodeReader:
         return {"kind": "tool", "name": name, "input": given,
                 "result": None if status in ("pending", "running", None) else out or (st.get("error") or ""),
                 "error": status == "error"}
+
+
+# ---- agy (Antigravity): its transcript.jsonl, one step a line --------------------------------------------
+AGY_TOOLS = {   # agy's tool -> the name and input keys the chat draws (Claude Code's)
+    "run_command": ("Bash", {"CommandLine": "command", "Cwd": "cwd", "toolSummary": "description"}),
+    "view_file": ("Read", {"AbsolutePath": "file_path"}),
+    "read_file": ("Read", {"Path": "file_path"}),
+    "write_file": ("Write", {"Path": "file_path", "Content": "content"}),
+    "edit_file": ("Edit", {"Path": "file_path", "Target": "old_string", "Replacement": "new_string"}),
+    "replace_file_content": ("Edit", {"TargetFile": "file_path", "TargetContent": "old_string",
+                                      "ReplacementContent": "new_string"}),
+    "search_web": ("WebSearch", {"query": "query"}),
+}
+
+
+class AgyReader:
+    """agy's steps as chat items: PLANNER_RESPONSE (its thinking, words and tool calls), GENERIC (a tool's
+    result, in the order they were called), USER_INPUT (yours), ERROR_MESSAGE."""
+
+    def __init__(self):
+        self.items, self.context, self.model, self.waiting = [], 0, "", []
+
+    def add(self, item):
+        item["id"] = len(self.items)
+        self.items.append(item)
+        return ("add", item)
+
+    def feed(self, raw):
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            return []
+        kind, ops = d.get("type"), []
+        if kind == "USER_INPUT" and d.get("source") == "USER_EXPLICIT":
+            text = d.get("content") or ""
+            if "<USER_REQUEST>" in text:
+                text = text.split("<USER_REQUEST>", 1)[1].split("</USER_REQUEST>", 1)[0]
+            if text.strip():
+                ops.append(self.add({"kind": "user", "text": text.strip(), "images": 0, "ts": 0}))
+        elif kind == "PLANNER_RESPONSE":
+            self.model = d.get("model") or self.model
+            self.context = (d.get("input_tokens") or 0) + (d.get("cache_read_tokens") or 0) or self.context
+            if (d.get("thinking") or "").strip():
+                ops.append(self.add({"kind": "thinking", "text": d["thinking"]}))
+            if (d.get("content") or "").strip():
+                ops.append(self.add({"kind": "text", "text": d["content"], "model": self.model}))
+            for call in d.get("tool_calls") or []:
+                if call.get("name") == "update_steps":   # its own checklist: no result line follows
+                    continue
+                item = self.tool(call)
+                ops.append(self.add(item))
+                self.waiting.append(item)
+        elif kind == "GENERIC" and self.waiting:
+            item = self.waiting.pop(0)
+            item["result"] = d.get("content") or ""
+            item["error"] = (d.get("exit_code") or 0) != 0
+            ops.append(("update", item))
+        elif kind == "ERROR_MESSAGE":
+            ops.append(self.add({"kind": "divider", "text": (d.get("error") or "Error")[:200], "error": True}))
+        return ops
+
+    @staticmethod
+    def tool(call):
+        args = {}
+        for k, v in (call.get("args") or {}).items():   # each value is itself JSON
+            try:
+                args[k] = json.loads(v, strict=False) if isinstance(v, str) else v
+            except ValueError:
+                args[k] = v
+        name, keys = AGY_TOOLS.get(call.get("name"), (call.get("name", "tool"), None))
+        given = {keys[k]: v for k, v in args.items() if k in keys} if keys else \
+            {k: v for k, v in args.items() if k not in ("toolAction", "toolSummary")}
+        edits = args.get("Edits")
+        if call.get("name") == "edit_file" and isinstance(edits, str):   # several edits at once (JSON again)
+            try:
+                edits = json.loads(edits, strict=False)
+            except ValueError:   # cut short in the transcript (its truncated_fields): shown as it is
+                edits = None
+        if call.get("name") == "edit_file" and isinstance(edits, list):
+            name, given = "MultiEdit", {"file_path": args.get("Path", ""),
+                                        "edits": [{"old_string": e.get("Target", ""), "new_string": e.get("Replacement", "")}
+                                                  for e in edits]}
+        return {"kind": "tool", "name": name, "input": given, "result": None, "error": False}

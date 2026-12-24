@@ -184,14 +184,23 @@ class Server:
             self.send(tid, text)
         self.request("thread/start", {"cwd": cwd}, started)
 
-    def read(self, tid):
-        """An existing conversation's history, only read (thread/read): shown without joining it."""
+    def read(self, tid, again=False):
+        """An existing conversation, only read (thread/read): shown without joining it. Read again (its
+        file changed: the Codex in a terminal wrote to it), what changed goes out as ops."""
         def got(r):
             th = self.thread(tid)
+            ops = []
             for turn in ((r or {}).get("thread") or {}).get("turns") or []:
                 for it in turn.get("items") or []:
-                    th.item(it, True)
-            self.on_event("reset", tid)
+                    before = th.by_codex.get(it.get("id"))
+                    old = dict(before) if before else None
+                    for op in th.item(it, True):
+                        if op[0] == "add" or op[1] != old:
+                            ops.append(op)
+            if again:
+                self.on_event("ops", (tid, ops))
+            else:
+                self.on_event("reset", tid)
         self.request("thread/read", {"threadId": tid, "includeTurns": True}, got)
 
     def send(self, tid, text):

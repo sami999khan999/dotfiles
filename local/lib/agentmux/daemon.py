@@ -111,10 +111,11 @@ class Follow:
                 return False
             path, reader = chat.OPENCODE_DB + "-wal", chat.OpencodeReader(rec["id"]) if rec.get("id") else None
         else:
-            path = lib.conversation_file(harness, rec.get("project", ""), rec.get("id", "")) if rec.get("id") else None
+            path = None if not rec.get("id") else lib.agy_transcript(rec["id"]) if harness == "agy" \
+                else lib.conversation_file(harness, rec.get("project", ""), rec["id"])
             if path == self.path and self.reader:
                 return False
-            reader = chat.Reader()
+            reader = chat.AgyReader() if harness == "agy" else chat.Reader()
         if self.mon:
             self.mon.cancel()
         self.path, self.pos, self.reader, self.mon = path, 0, reader, None
@@ -252,6 +253,34 @@ class AppFollow:
         pass
 
 
+class CodexFollow(AppFollow):
+    """A Codex thread in a terminal (tmux): read through the app-server (thread/read only: the terminal
+    runs it), again each time its session file changes."""
+
+    def __init__(self, d, thread, rec):
+        self.path, self.mon, self.due = lib.conversation_file("codex", rec.get("project", ""), rec["sid"]), None, 0
+        super().__init__(d, thread, rec)
+        if self.path:
+            self.mon = Gio.File.new_for_path(self.path).monitor_file(Gio.FileMonitorFlags.NONE, None)
+            self.mon.connect("changed", self.changed)
+
+    def changed(self, *_):
+        if not self.due:   # written in bursts: read once it settles
+            self.due = GLib.timeout_add(400, self.settled)
+
+    def settled(self):
+        self.due = 0
+        self.server.read(self.rec["sid"], again=True)
+        return False
+
+    def stop(self):
+        if self.mon:
+            self.mon.cancel()
+        if self.due:
+            GLib.source_remove(self.due)
+            self.due = 0
+
+
 class Daemon:
     def __init__(self):
         self.conns, self.follows, self.asks, self.next_id = set(), {}, {}, 1
@@ -279,7 +308,9 @@ class Daemon:
         return (st or lib.read_state()).get("app_threads", {})
 
     def by_sid(self, sid):
-        return next((n for n, r in self.app_threads().items() if r.get("sid") == sid), None)
+        """The thread showing Codex's conversation sid: the app's own, or one in a terminal being shown."""
+        return next((n for n, r in self.app_threads().items() if r.get("sid") == sid), None) \
+            or next((n for n, fl in self.follows.items() if isinstance(fl, AppFollow) and fl.rec.get("sid") == sid), None)
 
     def codex_server(self, account):
         if account not in self.codex or self.codex[account].proc.poll() is not None:
@@ -419,7 +450,16 @@ class Daemon:
         elif op == "watch" and m.get("thread"):
             t = m["thread"]
             rec = self.app_threads().get(t)
-            fl = self.follows.get(t) or self.follows.setdefault(t, AppFollow(self, t, rec) if rec else Follow(self, t))
+            ses = lib.load_state().get("sessions", {}).get(t) or {}
+            if t not in self.follows:
+                if rec:
+                    self.follows[t] = AppFollow(self, t, rec)
+                elif ses.get("harness") == "codex" and ses.get("id"):
+                    self.follows[t] = CodexFollow(self, t, {"sid": ses["id"], "account": ses.get("account") or "main",
+                                                            "project": ses.get("project", "")})
+                else:
+                    self.follows[t] = Follow(self, t)
+            fl = self.follows[t]
             fl.watchers.add(c)
             c.watched.add(t)
             c.send(fl.snapshot())
