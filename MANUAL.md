@@ -449,7 +449,7 @@ Planned, Idea, Paused, Done (folded), then No status), or *Only …* one status'
 dropdown left of Pin on its page (or `projects mark`); its row shows it at the right end, in its colour. Statuses
 are in the list, so every PC has them, and follow a project that moves. On the right, the selected project:
 
-- **State**: its branch, then `in sync` / `↑N to push` / `↓N to pull` / `diverged` / `no upstream`, changed
+- **State**: its branch, then `up to date` / `↑N to push` / `↓N to pull` / `diverged` / `no upstream`, changed
   files, and when it last fetched. Selecting a project whose last fetch is over 10 minutes old fetches it in
   the background, so "to pull" is current (offline: the last known state, and the status line says so).
 - **Buttons**: **VS Code** (Enter), **Terminal** (`t`), **Agent** (`a`, an agentmux thread there), **Fetch** (`f`),
@@ -2003,10 +2003,11 @@ The header sums it up: how many run and are stopped, what the images and volumes
   subnets and a network's containers; the chips beside it (`f` cycles) show all, running or stopped
   containers (in use / unused for the other tabs). A collapsed project shows its matches. A dot per row
   says its state: green up, amber starting / restarting / paused, red unhealthy or failed, dim stopped.
-- Containers are grouped by compose project. A project is a row too: Stop all / Start all,
+- Containers are grouped by compose project, the running ones first; a stopped one starts folded (`Enter` or its
+  arrow folds and unfolds). A project is a row too: Stop all / Start all,
   Restart all, **Pull & up** (`U`: newer images, then recreate what changed) and **Rebuild** (`B`: build
   again, then recreate) from its compose files, Logs (all its containers in one stream), Folder (`F`, in
-  Files) / VS Code (`C`), Collapse (`Enter`) to hide its containers, and **Delete all** (`d` twice:
+  Files) / VS Code (`C`), and **Delete all** (`d` twice:
   `docker compose -p NAME down`, its containers and network; volumes stay).
   In the Modern style its page lists its containers as a table (state, CPU, memory, ports): a click on one opens it.
 - Container: `s` start/stop · `r` restart · `p` pause / resume · `l` logs · `e` shell · `x` run a command ·
