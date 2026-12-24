@@ -29,3 +29,5 @@ require("modules.workspacerules")
 -- settings.local.json for this PC only (gitignored, so it may not exist yet)
 require("modules.settings")
 pcall(require, "modules.settings_local")
+-- a style's shadow (Modern: windows that float) over Settings' size; Settings' on / off still holds
+if STYLE_SHADOW then hl.config({ decoration = { shadow = STYLE_SHADOW } }) end
