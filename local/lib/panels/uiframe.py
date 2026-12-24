@@ -34,9 +34,7 @@ def frame_rgba():
 
 def stage_rgba():
     """The page beside the sidebar: a step deeper than the frame (gtk.css's --stage)."""
-    c = rgba("#16161e")
-    c.red, c.green, c.blue = (v * (1 - .38) for v in (c.red, c.green, c.blue))
-    return c
+    return rgba("#0e0e13")
 
 
 def rgba(colour, alpha=1.0):

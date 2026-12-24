@@ -100,7 +100,7 @@ Screenshots: `grim -g "0,0 1366x34" out.png` (the bar; the screen is 1366×768),
   `config/themes/styles/modern/gtk.css`). A change to one style must leave the other as it was.
   Other colour themes (Crimson…, `Super + Shift + T`) are made from those: `config/themes/<id>/theme.json`
   maps each Tokyo Night colour (role) to its own, and `theme apply` / `themelib.recolor` swap them (MANUAL.md
-  "Colour themes"). So a new colour must be one of the 33 in `config/themes/tokyo-night/theme.json` (or be
+  "Colour themes"). So a new colour must be one of the 34 in `config/themes/tokyo-night/theme.json` (or be
   added there and to every theme), Python that draws must pass its colours through `recolor` / `rgbf` (gtkkit
   does it for `css`; markup, cairo and ANSI need it explicitly), and an app's own colours stay ahead of the
   line that reads `config/themes/current/` (keep those `@import` / `include` / `source` lines last).

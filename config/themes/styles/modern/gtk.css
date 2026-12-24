@@ -6,6 +6,7 @@
    a scrolling area, no loops; transitions only under window.motion, on small controls, 150 ms at most. */
 window {
   --bg: #16161e;
+  --page: #0e0e13;       /* what the cards lie on: a step deeper than the frame, each theme its own */
   --card: #1a1b26;
   --raised: #24283b;
   --selected: #292e42;
@@ -37,7 +38,7 @@ window {
 /* a popup in the framed windows' two tones: its cards the Terminal style's background, on a deeper glass
    (the lighter cards of before were a third grey) */
 window.panel:not(.windowed) { --card: var(--bg); --selected: mix(var(--bg), var(--text), .09); --raised: mix(var(--bg), var(--text), .06); }
-window.panel { background: alpha(mix(var(--bg), black, .38), .88); color: var(--text); font-size: 14px;
+window.panel { background: alpha(var(--page), .88); color: var(--text); font-size: 14px;
                font-family: "Geist", "Adwaita Sans", "Modern Bar Icons", "JetBrainsMono Nerd Font Propo"; }
 window.panel, window.panel * { transition: none; }
 /* the blur behind a window is Hyprland's, as in the Terminal style (see gtkkit's CSS for each of these) */
@@ -52,7 +53,7 @@ window.panel.over-backdrop { backdrop-filter: none; }
 /* two tones, as dark as the Terminal style: the frame and the cards are the Terminal's background, the page one step
    deeper (three greys, a lighter frame and lighter cards on a dark page, looked cheap). uiframe.Frame draws the same.
    What's selected is a quiet grey lifted from the background, not a blue-grey block */
-window.panel.windowed { --card: var(--bg); --stage: mix(var(--bg), black, .38); --selected: mix(var(--bg), var(--text), .09); --raised: mix(var(--bg), var(--text), .06); background: var(--bg); backdrop-filter: none; }
+window.panel.windowed { --card: var(--bg); --stage: var(--page); --selected: mix(var(--bg), var(--text), .09); --raised: mix(var(--bg), var(--text), .06); background: var(--bg); backdrop-filter: none; }
 .win-bar { min-height: 44px; padding: 0 8px 0 16px; }
 .win-title { font-weight: 600; }
 window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); }

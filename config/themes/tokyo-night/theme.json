@@ -3,6 +3,7 @@
   "description": "The original: deep blue-black with a soft blue accent.",
   "colors": {
     "bg":            "16161e",
+    "page":           "0e0e13",
     "base":          "1a1b26",
     "surface":       "24283b",
     "hover":         "1f2233",
