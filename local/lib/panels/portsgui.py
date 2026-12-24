@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import usage
 import uiframe
 from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, dropdown, icon, label, run, scrolled, themelib
+from uikit import empty_row
 MODERN = themelib.style() != themelib.TERMINAL
 
 CODE = os.path.expanduser("~/code")
@@ -359,10 +360,10 @@ class Ports(View):
             if i["key"] == keep:
                 self.list.select_row(row)
         if not shown:
-            empty = Gtk.ListBoxRow(selectable=False, activatable=False)
-            empty.item = None
-            empty.set_child(label("Nothing listening" + (" matches" if self.query or self.only != "all" else ""), "dim"))
-            self.list.append(empty)
+            none = empty_row("\uf002", "No port matches") if self.query or self.only != "all" else \
+                empty_row(self.icon, "Nothing is listening", "A server you start shows up here")
+            none.item = None
+            self.list.append(none)
         if self.list.get_selected_row() is None and shown:
             n_row = 0
             while (r := self.list.get_row_at_index(n_row)) is not None and r.item is None:

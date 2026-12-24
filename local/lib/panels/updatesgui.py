@@ -223,10 +223,9 @@ class Updates(View):
     def check(self):
         self.updates = None
         clear(self.upd_page)
-        # Modern: the shared waiting state (a spinner and its words in the middle), not a line of text
-        self.upd_page.append(loading("Checking pacman and the AUR") if MODERN else label("checking pacman and the AUR…", "dim"))
+        self.upd_page.append(loading("Checking pacman and the AUR"))
         clear(self.snap_page)
-        self.snap_page.append(loading("Reading the snapshots") if MODERN else label("reading the snapshots…", "dim"))
+        self.snap_page.append(loading("Reading the snapshots"))
         self.set_subtitle("checking…")
         self.paint_actions()
 

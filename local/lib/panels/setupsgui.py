@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, icon, label, rule_heading, run, scrolled
 import uiframe
 from gtkkit import themelib
+from uikit import empty
 import closedlib
 import sessionlib
 from sessionendgui import STATES
@@ -214,8 +215,9 @@ class Setups(View):
         if self.selected == CLOSED and not self.opening:
             return self.paint_closed()
         if self.selected is None:
-            self.detail.append(label("No setups yet. Record current (r) saves the desktop as it is now; New (n) "
-                                     "starts an empty one to add windows to.", "dim", wrap=True))
+            self.detail.append(empty(self.icon, "No setups yet", "A setup opens the same windows again, where they were",
+                                     button("Record current", lambda: self.record(), "primary", tooltip="The desktop now, as a new setup (r)"),
+                                     button("Start an empty one", lambda: self.new(), tooltip="To add windows to (n)")))
             return
         name, items, saved = self.current()
         head = box(False, 8, classes=("setup-head",))

@@ -405,7 +405,7 @@ class CodeSync(View):
             self.recent.append(box(False, 10, label(stamp, "dim"), label(op, "red" if op == "-" else "accent"),
                                    label(path, ellipsize=True)))
         if not recent:
-            self.recent.append(label("nothing yet", "dim"))
+            self.recent.append(label("Nothing copied yet", "dim"))
 
     def paint_confirm(self):
         p, pv = self.proposal, self.proposal["preview"]

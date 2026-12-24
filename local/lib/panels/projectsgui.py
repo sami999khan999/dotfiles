@@ -31,7 +31,7 @@ sys.path.insert(0, HERE)
 from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, backdrop_setting, window_blur, box, button, clear, dropdown, icon, label, recolor, rgbf, rule_heading, wrap_box,
                     run, scrolled, setting_row, styled, switch, themelib)
 from uiframe import card, mark, split
-from uikit import carded, empty, failed, loading
+from uikit import carded, empty, empty_row, failed, loading
 from keys import fuzzy
 import envgui
 
@@ -490,8 +490,7 @@ class Projects(View):
         self.pages.add_named(self.build_new(), "new")
         self.pages.add_named(self.build_setup(), "setup")
         self.pages.add_named(self.build_progress(), "progress")
-        self.pages.add_named(empty(self.icon, "No project chosen", "Pick one on the left") if MODERN else
-                             box(True, 0, label("Pick a project on the left.", "dim")), "empty")
+        self.pages.add_named(empty(self.icon, "No project chosen", "Pick one on the left"), "empty")
         for name in ("detail", "new", "setup", "progress", "empty"):
             page = self.pages.get_child_by_name(name)
             for edge in ("start", "end", "top") + (("bottom",) if MODERN else ()):   # Modern: its card clear of the page's edge
@@ -1423,7 +1422,7 @@ class Projects(View):
         n = len(c["unmerged"]) + len(c["diverged"])
         self.tab_btns["conflicts"].set_label(f"Conflicts {n}" if n else "Conflicts")
         if not n:
-            self.conflict_list.append(label("No conflicts: every branch is in step with GitHub, or only ahead.", "dim"))
+            self.conflict_list.append(empty("\uf058", "No conflicts", "Every branch is in step with GitHub, or only ahead"))
             return False
         if c["unmerged"]:
             self.conflict_list.append(label("Unresolved in your folder: resolve them in VS Code, then commit", "bold"))
@@ -1441,7 +1440,7 @@ class Projects(View):
                     self.conflict_list.append(box(False, 10, label("!", "st", "red"), label(f, ellipsize=True)))
             else:
                 self.conflict_list.append(label("no clashing files: it would merge cleanly; pull it in VS Code "
-                                                "(or a terminal: git pull) when you're ready", "amber"))
+                                                "(or a terminal: git pull) when you're ready", "sub"))
         return False
 
     def paint_changes(self, p, gen, lines):
@@ -1467,9 +1466,7 @@ class Projects(View):
             item.path = path.split(" -> ")[-1]
             self.change_list.append(item)
         if not any(len(l) >= 4 for l in lines):
-            self.change_list.append(Gtk.ListBoxRow(child=empty("\uf058", "Nothing changed", "The working tree is clean") if MODERN else
-                                                   label("Nothing changed: the working tree is clean.", "dim"),
-                                                   activatable=False))
+            self.change_list.append(empty_row("\uf058", "Nothing changed", "The working tree is clean"))
         n = sum(len(l) >= 4 for l in lines)
         self.tab_btns["changes"].set_label(f"Changes {n}" if n else "Changes")
         if getattr(self, "commit_btn", None) is not None:
@@ -1661,7 +1658,7 @@ class Projects(View):
                 w.set_valign(Gtk.Align.CENTER)
             self.graph.append(Gtk.ListBoxRow(child=line, activatable=False))
         if not commits:
-            self.graph.append(Gtk.ListBoxRow(child=label("no commits", "dim")))
+            self.graph.append(empty_row("\uf417", "No commits yet"))
         return False
 
     def show_graph_of(self, ref, tab=False):

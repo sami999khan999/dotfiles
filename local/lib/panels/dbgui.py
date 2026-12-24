@@ -43,7 +43,7 @@ import dbdiagram
 import dblib as db
 from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, icon, label, recolor, run, scrolled, styled, themelib
 from uiframe import mark, split, tile
-from uikit import empty, failed, loading
+from uikit import empty, empty_row, failed, loading
 from gi.repository import GObject
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -566,9 +566,8 @@ class Databases(View):
                 if (cid, ()) in self.open:
                     self.add_kids(cid, (), 1 + headed, text)
         if not groups:
-            hint = Gtk.ListBoxRow(selectable=False, activatable=False)
-            hint.set_child(label(f"No {db.KINDS[self.only][0]} connections" if self.conns else
-                                 "No connections yet: + Connection (n)", "dim"))
+            hint = empty_row("\uf1c0", f"No {db.KINDS[self.only][0]} connections") if self.conns else \
+                empty_row("\uf1c0", "No connections yet", "+ Connection (n) adds one")
             hint.key, hint.group = None, None
             self.tree.append(hint)
         if keep and keep != (None, None):
@@ -1174,6 +1173,10 @@ class Databases(View):
         clear(self.home)
         shown = [c for _p, conns in self.groups() for c in conns]
         ready = [c for c in shown if not c.get("docker") or c["docker"] in self.docker_up or not self.docker_seen]
+        if not shown:
+            self.home.append(empty("\uf1c0", "Nothing to open yet", "Add a connection, or start a project's databases in Docker",
+                                   button("New connection", lambda: self.form(None), "primary", tooltip="n")))
+            return
         self.home.append(label("Ready to open" if ready else "Nothing to open yet", "heading"))
         if ready:
             grid = self.cards(ready)

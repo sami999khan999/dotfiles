@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, clear, label, run, scrolled
+from uikit import empty_row
 
 ICON = "\U000f0a38"   # nf-md-clipboard_text_outline
 PIN = "\U000f0403"    # nf-md-pin
@@ -229,7 +230,7 @@ class Clipboard(View):
         if shown and not any(it["id"] == self.selected for it in shown):
             self.selected = shown[0]["id"]
         for it in shown[:SHOWN]:
-            glyph = label(PIN if it["pinned"] else GLYPH[it["kind"]], "amber" if it["pinned"] else "dim",
+            glyph = label(PIN if it["pinned"] else GLYPH[it["kind"]], "accent" if it["pinned"] else "dim",
                           "clip-glyph")
             text = "Image" if it["kind"] == "image" else first_line(it["text"]) or "(blank)"
             row = Gtk.ListBoxRow(child=box(False, 8, glyph, label(text, "sub", ellipsize=True),
@@ -242,15 +243,11 @@ class Clipboard(View):
             more = label(f"{len(shown) - SHOWN} older — search to find them", "dim", xalign=0.5)
             self.list.append(Gtk.ListBoxRow(child=more, activatable=False, selectable=False))
         if not shown:
-            empty = {"pinned": "Nothing pinned yet. Ctrl+P on an item keeps it here, and through Clear history.",
-                     "image": "No images copied.", "link": "No links copied."}.get(self.tab, "Nothing copied yet.")
-            if self.search.get_text().strip():
-                empty = f"Nothing matches “{self.search.get_text().strip()}”."
-            empty = label(empty, "dim", wrap=True)
-            empty.set_max_width_chars(40)
-            empty.set_margin_start(10)
-            empty.set_margin_top(6)
-            self.list.append(Gtk.ListBoxRow(child=empty, activatable=False, selectable=False))
+            q = self.search.get_text().strip()
+            says = ("\uf002", f"Nothing matches “{q}”") if q else \
+                {"pinned": (PIN, "Nothing pinned yet", "Ctrl+P on an item keeps it here, and through Clear history"),
+                 "image": (GLYPH["image"], "No images copied"), "link": (GLYPH["link"], "No links copied")}.get(self.tab, (ICON, "Nothing copied yet", "What you copy is kept here"))
+            self.list.append(empty_row(*says))
             self.selected = None
         self.painting = False
         self.paint_detail()
@@ -275,8 +272,8 @@ class Clipboard(View):
         clear(self.detail)
         it = self.current()
         if not it:
-            self.detail.append(label("Copy something (Ctrl+C) and it shows here." if not self.items else
-                                     "Nothing selected.", "dim", wrap=True))
+            if self.items:   # (nothing copied: the list says so)
+                self.detail.append(label("Nothing selected", "dim"))
             return
         what = {"image": "Image", "link": "Link", "text": "Text"}[it["kind"]]
         if it["kind"] != "image":
@@ -285,7 +282,7 @@ class Clipboard(View):
             what += f" · {n} character{'s' * (n != 1)}" + (f" · {lines} lines" if lines > 1 else "")
         head = box(False, 8, label(what, "bold", ellipsize=True), label(ago(it["when"]), "dim"))
         if it["pinned"]:
-            head.prepend(label(PIN, "amber"))
+            head.prepend(label(PIN, "accent"))
         self.detail.append(head)
 
         acts = box(False, 6, classes=("clip-actions",))

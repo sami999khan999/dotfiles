@@ -13,7 +13,7 @@ import json, os, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (Gdk, Gtk, View, box, button, dropdown, label, rgbf, rule_heading, run, scrolled,
                     setting_row, switch, themelib)
-from uikit import carded
+from uikit import carded, empty
 
 CONF = os.path.expanduser("~/.config/hypr/codepair.conf")
 PRESETS = (20, 30, 40, 45, 50, 60, 70, 80)
@@ -101,7 +101,7 @@ class Pair(View):
     def build(self):
         page = box(True, 0, classes=("pair-page",))
         if not (self.code and self.term):
-            page.append(label("This VS Code window has no kitty beside it.", "dim"))
+            page.append(empty(self.icon, "No kitty beside this window", "This is for a VS Code window with its kitty"))
             return page
 
         self.preview = Gtk.DrawingArea(content_height=46, hexpand=True)

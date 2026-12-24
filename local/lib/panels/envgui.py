@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, label, run, scrolled
 from gtkkit import themelib
 import uiframe, uikit
+from uikit import empty, empty_row
 
 _loader = importlib.machinery.SourceFileLoader("projects", os.path.expanduser("~/.local/bin/projects"))
 pj = importlib.util.module_from_spec(importlib.util.spec_from_loader("projects", _loader))
@@ -36,7 +37,7 @@ STATE_WORDS = {"synced": "synced with the other PC", "changed here": "changed he
 CSS = """
 .env-list > row { padding: 6px 12px; }
 .env-file { padding: 12px 0 6px 0; border-top: 1px solid alpha(#3b4261, .7); }
-.env-file.first { border-top: none; padding-top: 0; }
+.env-file.first { border-top: none; padding-top: 16px; }
 .env-path { font-weight: 700; }
 .env-key { color: #a9b1d6; min-width: 220px; }
 .env-key.missing { color: #f7768e; }
@@ -105,13 +106,13 @@ class EnvEditor:
         for ex in examples:
             target = os.path.join(os.path.dirname(ex), ".env")
             n = len(pj.env_keys(open(os.path.join(path, ex), errors="replace").read()))
-            head = box(False, 10, label(target, "env-path"), label(f"no such file · {ex} has {n} keys", "amber"),
+            head = box(False, 10, label(target, "env-path"), label(f"no such file · {ex} has {n} keys", "sub"),
                        label(""), button("Create from the example", lambda ex=ex, t=target: self.create(rel, ex, t), "primary"))
             head.get_last_child().get_prev_sibling().set_hexpand(True)
             page.append(box(True, 6, head, classes=("env-file",) + (("first",) if first else ())))
             first = False
         if first:
-            page.append(label("No .env files in this project (nor an .env.example).", "dim"))
+            page.append(empty("\uf084", "No .env files here", "There's no .env.example to make one from either"))
         return page
 
     def file_block(self, path, st, first):
@@ -294,10 +295,9 @@ class EnvFiles(View):
             if rel == keep:
                 pick = row
         if not self.projects():
-            empty = Gtk.ListBoxRow(selectable=False)
-            empty.rel = None
-            empty.set_child(label("No .env files" if not self.search.get_text() else "No project matches", "dim"))
-            self.list.append(empty)
+            none = empty_row("\uf002", "No project matches") if self.search.get_text() else empty_row("\uf084", "No .env files")
+            none.rel = None
+            self.list.append(none)
         self.list.select_row(pick or self.list.get_row_at_index(0))
 
     def pick(self, rel):

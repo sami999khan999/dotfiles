@@ -35,7 +35,6 @@ CSS = """
 .note-summary { font-weight: 700; }
 .note-body { color: #a9b1d6; }
 .note-meta { color: #565f89; font-size: 9pt; }
-.empty { color: #565f89; margin-top: 60px; }
 .dnd-label { color: #a9b1d6; }
 """
 
@@ -136,13 +135,11 @@ class Notifications(View):
         n_new = sum(1 for i in self.items if i["time"] > self.new_since)
         self.set_subtitle(("silenced · " if notes.silenced() else "")
                           + (f"{n_new} new · " if n_new else "") + f"{len(self.items)} in all")
-        if MODERN:
-            self.clear_all.set_visible(bool(self.items))
+        self.clear_all.set_visible(bool(self.items))
         if not self.items:
             row = Gtk.ListBoxRow(activatable=False, selectable=False)
             row.item = None
-            row.set_child(empty("\uf0f3", "All caught up", "What apps and agents tell you is kept here.") if MODERN
-                          else label("No notifications", "empty", xalign=0.5))
+            row.set_child(empty("\uf0f3", "All caught up", "What apps and agents tell you is kept here."))
             self.list.append(row)
             return
         last_day = None

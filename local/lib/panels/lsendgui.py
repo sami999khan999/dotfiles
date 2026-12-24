@@ -162,7 +162,7 @@ class LSend(View):
 
         self.activity = box(True, 0)
         self.activity.set_margin_top(4)
-        self.activity_empty = label("Nothing sent or received yet", "dim")
+        self.activity_empty = empty(self.icon, "Nothing sent or received yet", "What goes to the phone, or comes from it, shows here")
         self.clear_activity = button("Clear", lambda: self.request({"op": "clear"}), "flat")
         self.clear_activity.set_focusable(False)
         head = rule_heading("Activity")

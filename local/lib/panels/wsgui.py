@@ -181,7 +181,7 @@ class Workspaces(View):
             num = label(str(n % 10), "accent" if g else "dim", "ws-num")
             name = label(g["name"] if g else "—", "bold" if g else "dim")
             names.add_widget(name)
-            cls = label(app_names(g["cls"]) if g else "unassigned", "amber" if g else "dim", ellipsize=True)
+            cls = label(app_names(g["cls"]) if g else "unassigned", "sub" if g else "dim", ellipsize=True)
             dots = (label("\u25cf" * min(count, 4), "green") if count else label("\u25cb", "dim"))
             line = box(False, 10, here, num, name, cls, dots)
             if count:
@@ -207,7 +207,7 @@ class Workspaces(View):
 
     def paint_rows(self):
         """The list, as the Control Center card draws it: dot on the current workspace, number,
-        name, the window class in amber, a dot per open window."""
+        name, the window class, a dot per open window."""
         names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
         for n, row in self.rows.items():
             g, count = self.groups.get(n), len(self.windows(n))
@@ -218,7 +218,7 @@ class Workspaces(View):
                 dot.set_size_request(12, -1)
                 number.set_size_request(10, -1)
             line = box(False, 10, dot, number, name,
-                       label(app_names(g["cls"]) if g else "unassigned", "amber" if g else "dim",
+                       label(app_names(g["cls"]) if g else "unassigned", "sub" if g else "dim",
                              ellipsize=True),
                        label("\u25cf" * min(count, 4), "green") if count else label("\u25cb", "dim"))
             if count:
@@ -296,7 +296,7 @@ class Workspaces(View):
         wins = self.windows(self.sel)
         self.win_box.append(rule_heading("Open windows", str(len(wins)), spaced=True))
         if not wins:
-            self.win_box.append(label("none", "dim"))
+            self.win_box.append(label("No windows open here", "dim"))
             return
         self.win_list = Reorder(lambda row, to: self.place(row.address, to), self.number, css_classes=["win-order"])
         self.win_list.set_activate_on_single_click(True)

@@ -65,7 +65,7 @@ class RunSetup(View):
 
         self.page.append(self.heading("Docker Compose", "+ compose file", lambda: self.add_compose("", focus=True),
                                       first=True))
-        self.no_compose = label("none", "dim", "setup-none")
+        self.no_compose = label("No compose file", "dim", "setup-none")
         self.compose_rows = box(True, 6)
         self.env = self.entry(st.get("env_file", ""), "the .env beside each compose file")
         self.env.set_tooltip_text("the .env passed to docker compose (--env-file)")
@@ -81,7 +81,7 @@ class RunSetup(View):
         self.compose_changed()
 
         self.page.append(self.heading("Dev commands", "+ command", lambda: self.add_command("", "", "", focus=True)))
-        self.no_cmds = label("none", "dim", "setup-none")
+        self.no_cmds = label("No commands", "dim", "setup-none")
         self.cmd_rows = box(True, 6)
         self.page.append(self.no_cmds)
         self.page.append(self.cmd_rows)

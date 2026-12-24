@@ -19,7 +19,7 @@ window {
   --accent-text: #7aa2f7;
   --on-accent: #15151d;
   --danger: #f7768e;
-  --warning: #e0af68;
+  --warning: #e0af68;   /* softened: gtkkit.calm */
   --success: #9ece6a;
   --info: #7dcfff;
   --special: #bb9af7;
@@ -211,6 +211,10 @@ button.danger:active, button.danger.keyboard-activating { background: alpha(var(
 button.flat.danger { background: transparent; border-color: transparent; }
 button.flat.danger:hover { background: alpha(var(--danger), .12); border-color: transparent; }
 button.flat.danger:active { background: alpha(var(--danger), .18); border-color: transparent; }
+/* a quiet one is red only when pointed at: it's there, it doesn't call (a menu's last line keeps its red) */
+button.flat.danger:not(:hover):not(.armed) { color: var(--text-2); }
+button.flat.danger:not(:hover):not(.armed) .icon { color: var(--muted); }
+popover button.flat.danger:not(:hover):not(.armed), popover button.flat.danger:not(:hover):not(.armed) .icon { color: var(--danger); }
 button.armed, button.flat.armed { background: var(--danger); border-color: var(--danger); color: var(--bg); }
 button.armed:hover, button.flat.armed:hover { background: mix(var(--danger), white, .18); border-color: mix(var(--danger), white, .18); color: var(--bg); }
 button.armed .icon, button.armed:hover .icon { color: var(--bg); }
@@ -444,7 +448,7 @@ flowbox.mtiles > flowboxchild:hover .mtile, flowbox.mtiles > flowboxchild:focus 
 .mtile .fact { min-width: 30px; min-height: 30px; border-radius: var(--r-small); }
 .mark { border-radius: 7px; min-width: 26px; min-height: 26px; font-size: 10px; font-weight: 700; color: var(--mark); background: alpha(var(--mark), .18); }
 .mark.blue { --mark: var(--accent-text); } .mark.green { --mark: var(--success); } .mark.violet { --mark: var(--special); }
-.mark.amber { --mark: var(--warning); } .mark.red { --mark: var(--danger); } .mark.cyan { --mark: var(--info); }
+.mark.amber { --mark: mix(var(--special), var(--danger), .5); } .mark.red { --mark: var(--danger); } .mark.cyan { --mark: var(--info); }
 .mark.big { min-width: 40px; min-height: 40px; border-radius: 11px; font-size: 14px; }
 .fact.big { min-width: 40px; min-height: 40px; border-radius: 11px; }
 /* a chat's composer (Ask, System agent, database Ask): the question, the model and the button in one rounded card */

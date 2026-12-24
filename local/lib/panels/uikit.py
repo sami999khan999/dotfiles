@@ -229,6 +229,11 @@ def empty(glyph, title, text=None, *buttons):
     return _notice(icon(glyph, "notice-icon", size=28), title, text, buttons)
 
 
+def empty_row(glyph, title, text=None, *buttons):
+    """empty() as the only row of a list."""
+    return Gtk.ListBoxRow(child=empty(glyph, title, text, *buttons), selectable=False, activatable=False)
+
+
 def failed(text, retry=None, title="That didn't work"):
     return _notice(icon("\uf071", "notice-icon", "red", size=28), title, text, [button("Try again", retry)] if retry else [])
 

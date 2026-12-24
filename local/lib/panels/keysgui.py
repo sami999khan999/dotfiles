@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, clear, icon, label, recolor, rule_heading, run, scrolled
 import keys
 import themelib   # on the path through gtkkit
+from uikit import empty_row
 
 MODERN = themelib.style() != themelib.TERMINAL
 
@@ -105,15 +106,14 @@ class Shortcuts(View):
                 self.list.append(Gtk.ListBoxRow(child=line, activatable=False))
             shown += len(hits)
         if not shown:
-            self.list.append(Gtk.ListBoxRow(child=label(f"No shortcut matches “{self.search.get_text()}”", "dim"),
-                                            activatable=False))
+            self.list.append(empty_row("\uf002", f"No shortcut matches “{self.search.get_text()}”", "Try a key, or a word of what it does"))
         self.count.set_text(f"{shown} shortcuts")
         self.scroll.get_vadjustment().set_value(0)
 
     def key_label(self, k, hits):
         """The shortcut; a style of its own shows each key as a cap."""
         if not MODERN:
-            return label(marked(k, hits, recolor("#7aa2f7")), "amber", markup=True)
+            return label(marked(k, hits, recolor("#7aa2f7")), "bold", markup=True)
         caps, at = box(False, 4), 0
         for part in k.split(" + "):
             inside = [h - at for h in hits if at <= h < at + len(part)]

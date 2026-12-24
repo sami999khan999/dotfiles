@@ -33,6 +33,22 @@ import popups
 import tips
 from themelib import recolor, rgbf
 
+if themelib.style() != themelib.TERMINAL:
+    _AMBER = "#e0af68"   # needs a look, softly: most themes' own is a loud yellow. Here, so charts and dots have it too
+
+    def calm():
+        """The theme's amber leaning to its red, mostly its grey."""
+        amber, red, grey = (themelib.rgbf(c) for c in (_AMBER, "#f7768e", "#a9b1d6"))
+        return "#" + "".join(f"{round(255 * ((a * .6 + r * .4) * .4 + g * .6)):02x}" for a, r, g in zip(amber, red, grey))
+
+    _CALM = calm()
+
+    def recolor(text, tid=None):
+        return themelib.recolor(text.replace(_AMBER, _CALM), tid)
+
+    def rgbf(colour):
+        return themelib.rgbf(_CALM if colour == _AMBER else colour)
+
 CSS = """
 /* Tokens. bg: VS Code's Tokyo Night #16161e, 85 % opaque like kitty, so Hyprland blurs the wallpaper
    behind. text #c0caf5 · secondary #a9b1d6 · muted #565f89 · hairline alpha(#c0caf5, .07) ·
@@ -99,6 +115,8 @@ list > row:hover { background: alpha(#292e42, .45); }
 list > row:selected { background: #292e42; color: #c0caf5; }
 list > row:focus { outline: none; }
 list.moving > row:hover:not(:selected), list > row.lifted { background: none; }   /* a row being dragged (uikit.Reorder): it lies on */
+.notice { padding: 28px 24px; }   /* uikit.empty, loading, failed */
+.notice-icon { color: #565f89; margin-bottom: 8px; }
 .lift-card { background: #292e42; box-shadow: inset 0 0 0 1px #6b8fe0; }               /* this, and the others aren't pointed at */
 
 /* text fields (and the number box): a sunken square box with a thin frame that turns blue while it

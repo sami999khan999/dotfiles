@@ -21,6 +21,7 @@ from gtkkit import (Gdk, GLib, Gtk, Pango, View, backdrop_setting, box, button, 
 import projectsgui as pg
 import diffview
 from diffview import kind
+from uikit import empty_row
 
 pj = pg.pj
 SUBJECT_MAX = 72        # past it the subject's count turns amber (git log's one-line view cuts it)
@@ -107,8 +108,7 @@ class Commit(View):
             self.files.append(row)
             self.rows.append(row)
         if not changed:
-            self.files.append(Gtk.ListBoxRow(child=label("Nothing to commit: the working tree is clean.", "dim"),
-                                             selectable=False))
+            self.files.append(empty_row("\uf058", "Nothing to commit", "The working tree is clean"))
         space = Gtk.EventControllerKey()   # Space in the list: tick / untick the selected file
         space.connect("key-pressed", self.list_key)
         self.files.add_controller(space)
@@ -344,8 +344,7 @@ class Commit(View):
             if self.rows:
                 self.files.select_row(self.rows[min(at, len(self.rows) - 1)])
             else:
-                self.files.append(Gtk.ListBoxRow(child=label("Nothing to commit: the working tree is clean.", "dim"),
-                                                 selectable=False))
+                self.files.append(empty_row("\uf058", "Nothing to commit", "The working tree is clean"))
                 self.diff.get_buffer().set_text("")
                 self.diff_title.set_text("")
         self.discard.set_sensitive(bool(self.rows))
