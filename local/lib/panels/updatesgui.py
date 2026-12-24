@@ -18,7 +18,10 @@ import xml.etree.ElementTree as ET
 from urllib.request import urlopen
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, label, rule_heading, run, scrolled
+from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, label, rule_heading, run, scrolled, themelib
+from uikit import loading
+
+MODERN = themelib.style() != themelib.TERMINAL
 
 TERM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "termgui.py")
 NEWS = "https://archlinux.org/feeds/news/"
@@ -172,9 +175,10 @@ class Updates(View):
     def check(self):
         self.updates = None
         clear(self.upd_page)
-        self.upd_page.append(label("checking pacman and the AUR…", "dim"))
+        # Modern: the shared waiting state (a spinner and its words in the middle), not a line of text
+        self.upd_page.append(loading("Checking pacman and the AUR") if MODERN else label("checking pacman and the AUR…", "dim"))
         clear(self.snap_page)
-        self.snap_page.append(label("reading the snapshots…", "dim"))
+        self.snap_page.append(loading("Reading the snapshots") if MODERN else label("reading the snapshots…", "dim"))
         self.set_subtitle("checking…")
         self.paint_actions()
 

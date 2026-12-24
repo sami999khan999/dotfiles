@@ -227,8 +227,16 @@ class Workspaces(View):
 
         eyebrow = label(f"Workspace {n % 10}" + ("  ·  current" if n == self.active else ""), "section", "flush")
         eyebrow.set_margin_bottom(2)
-        self.detail.append(eyebrow)
-        self.detail.append(label(g["name"] if g else "Empty", "heading", *([] if g else ["dim"])))
+        heading = label(g["name"] if g else "Empty", "heading", *([] if g else ["dim"]))
+        if MODERN and not self.compact:   # a page's head, as Overview's: the name large, what it is under it
+            heading.add_css_class("display")
+            eyebrow.remove_css_class("section")
+            eyebrow.add_css_class("setting-sub")
+            self.detail.append(heading)
+            self.detail.append(eyebrow)
+        else:
+            self.detail.append(eyebrow)
+            self.detail.append(heading)
 
         grid = Gtk.Grid(column_spacing=14, row_spacing=8)
         grid.set_margin_top(16)
@@ -255,6 +263,10 @@ class Workspaces(View):
         spacer.set_hexpand(True)
         save = button("Save", self.save, "primary", tooltip="Enter in a field, or Ctrl + S")
         go = button("Go", self.go, tooltip="Switch to this workspace (g)")
+        if MODERN and not self.compact:   # one main button, the rest quiet, as Overview's
+            for b in (launch, go):
+                b.add_css_class("flat")
+            pick.set_has_frame(False)
         if self.compact:   # a Control Center tile: two shorter rows
             acts = box(True, 8, box(False, 8, save, launch, go), box(False, 8, pick, spacer, self.remove_btn))
         else:
