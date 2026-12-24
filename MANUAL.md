@@ -153,14 +153,14 @@ config has different). The choice is
 `styles/active`. Terminal has no folder, so with it nothing here changes a byte; a missing or broken style is
 Terminal too.
 
-**The bar in Modern.** One solid strip, 34 px high, with a short line between its groups (a
+**The bar in Modern.** One solid strip, 27 px high as in Terminal, with a short line between its groups (a
 group with nothing to show takes its line with it) and only the workspaces in use: an icon shows
 while its workspace has windows (`Super + 1`–`0` still opens an empty one). When there isn't room for everything (a
 small screen with a download, the phone and a warning at once) the graph and the title shrink, then the frame rate,
 temperature, storage and graphics step aside, in that order: they're rows of the processor's hover card then, and one
 that warns stays. The tile of the current workspace slides to the one you go to. The audio graph sits beside its play
 button. Blue marks where you are, the sound and what's new; the rest is grey. Icons are Phosphor's solid ones, the text is Geist. A window title that doesn't fit fades out; hover it to read it
-whole. Settings → Top bar → height works from 34 px up.
+whole. Settings → Top bar → height works from 27 px up.
 
 **Windows in Modern.** The workspace apps fill their workspace in the same frame: the list
 on the frame, the page on a card beside it. Databases opens on a page of the connections you can open now; a
