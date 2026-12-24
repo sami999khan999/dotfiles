@@ -1293,7 +1293,7 @@ new one starts after each popup. Started at login; by hand: `panel --spare`. Wit
 | Settings (`settingsgui.py`) | `Super + I`, waybar cog icon, "Settings" in Walker | see Settings panel below |
 | Notifications (`notifgui.py`) | `Super + .`, the bell beside the clock | see Notifications below |
 | Power (`powergui.py`) | `Super + Esc`, the power key, waybar power button | Lock, Suspend, Log out, Restart, Shutdown as tiles: a tile's letter (`L S O R P`), `←→` + `Enter` or a click. Before Suspend, Log out, Restart or Shutdown, everything shared with the other PC is pushed without asking (`endsync.py`): the dotfiles (`dotsync`: what changed is committed, the other PC's pulled, pushed), the project list (`projects scan`: a project cloned or made today is listed, so `projects clone` finds it there) and token usage (`tokens sync`) — Suspend waits for it in the popup (`Esc` cancels), the others in the session-end panel; a part that fails (offline) doesn't stop it. A project's own code is never committed for you: work only this PC has — uncommitted changes or commits not pushed, in any project in `~/code` or a worktree of one (`~/code/.wt/…`), or commits on a `~/dotfiles` branch other than the one `dotsync` pushes — turns the popup into a warning first: each project and what it has, **Commit…** (its Commit popup), **Back**, or the same letter / **… anyway** to go regardless; with nothing pending it goes on as before. Log out, Restart and Shutdown ask once (the tile turns red: the same again within 3 s does it), then a panel shows it happen (`sessionendgui.py`): every app is a row going closing… → closed (each window closed as `Super + W` would, an app with several windows such as Chrome or VS Code told to quit so it reopens all of them), then agentmux's threads end (they come back next time), the dotfiles, the project list and token usage sync with the other PC (each a row, started as the apps close, waited for), and the panel lists what systemd stops after that (your services, Docker's containers) as the system goes down. If an app is still open after 15 s (asking to save?) nothing goes down: it's focused with the panel beside it, Show / Force quit per app, `F` force quits them all, and once the last one closes it carries on. `Esc` cancels |
-| Clipboard (`clipgui.py`) | `Super + V` | the clipboard history with a Pinned tab, search and a preview: see Clipboard below |
+| Clipboard (`clipgui.py`) | `Super + V` | the clipboard history by day, with pinning, search and a preview: see Clipboard below |
 | Setups (`setupsgui.py`) | `Super + Ctrl + R`, waybar briefcase icon; after a login, when the last Log out / Restart / Shutdown left windows open | save and open work environments, the last session among them: see Setups below |
 | System agent (`sysagentgui.py`) | `Super + Ctrl + S`, waybar sparkles icon | ask an AI about this PC, strictly read-only: see System agent below |
 
@@ -1399,17 +1399,18 @@ items on top. Elephant runs under `elephant-guard`: its clipboard provider can f
 it saves), after which the history looks empty and records nothing; the guard asks it for one item shortly
 after each copy and restarts it if it doesn't answer (`journalctl -t elephant-guard` lists the restarts).
 
-- Tabs on the left: All, Pinned, Text, Images, Links, with counts (`Ctrl+1…5`, `Ctrl+Tab`). Typing searches
-  the text of the whole history; the list draws the newest 300 of what matches.
-- The right side shows the selected item in full (text you can select, an image) and its actions:
+- Beside the search: All, Pinned, Text, Images, Links, with counts (`Ctrl+1…5`, `Ctrl+Tab`). Typing searches
+  the text of the whole history. The list is by day, a picture with its thumbnail; more rows come as you scroll.
+- A click shows an item in full on the right (text you can select, an image), its actions under it:
   - `Enter` (or a double-click) copies it and closes; `Shift+Enter` pastes it into the window under the panel
     (`Ctrl+Shift+V` in a terminal).
   - `Ctrl+P` pins / unpins. Pinned items keep their place in the list (marked with a pin; the Pinned tab has them all) and survive Clear history.
   - `Delete` deletes; a pinned one asks once.
   - `Ctrl+E` opens it in the editor, `Ctrl+O` opens a link, `Ctrl+S` sends it to the phone with LocalSend
     (text as a `.txt` file).
-- Clear history (`Ctrl+Shift+Delete`, asks once) deletes everything that isn't pinned; Pause in the header stops
+- Clear history (`Ctrl+Shift+Delete`, asks once) deletes everything that isn't pinned; Pause beside it stops
   recording copies until Resume.
+- *Couldn't read the history* means elephant didn't answer in 15 s (a very busy PC): nothing is lost, Try again.
 
 ### Setups (work environments)
 
