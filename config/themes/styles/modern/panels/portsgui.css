@@ -6,3 +6,17 @@
 .port-where { color: var(--quiet); }
 .port-wide { color: var(--warning); }
 .port-tools { padding: 0 0 10px 0; }
+/* Ports in Modern: a section per kind, its icon in its colour, the port in a column */
+.port-head { padding: 14px 12px 4px 12px; }
+.port-head .caption { color: var(--quiet); }
+.port-list > row { padding: 7px 12px; border-radius: var(--r); }
+.port-num { font-weight: 600; min-width: 62px; font-feature-settings: "tnum"; }
+.fact.port-kind { min-width: 30px; min-height: 30px; border-radius: 8px; }
+.fact.port-kind.dev { color: var(--accent-text); background: alpha(var(--accent), .14); }
+.fact.port-kind.docker { color: var(--info); background: alpha(var(--info), .12); }
+.fact.port-kind.app { color: var(--special); background: alpha(var(--special), .12); }
+.fact.port-kind.system { color: var(--quiet); }
+/* the tiles compact: the list is what's read */
+.port-sum .card { padding: 10px 14px; }
+.port-sum .stat { font-size: 20px; }
+.port-list > row { padding-top: 4px; padding-bottom: 4px; }

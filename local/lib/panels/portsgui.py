@@ -15,12 +15,15 @@ import os, re, signal, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import usage
-from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, label, run, scrolled
+import uiframe
+from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, icon, label, run, scrolled, themelib
+MODERN = themelib.style() != themelib.TERMINAL
 
 CODE = os.path.expanduser("~/code")
 HOME = os.path.expanduser("~")
 DOCKER_EVERY = 10
 FILTERS = (("all", "All"), ("dev", "Dev"), ("docker", "Docker"), ("system", "System"))
+KIND_NAMES = {"dev": "Dev servers", "docker": "Docker", "app": "Apps", "system": "System services"}
 # root's services, by port (no process to name them by: ss shows only your own processes)
 KNOWN = {22: "SSH", 53: "DNS (systemd-resolved)", 631: "Printing (CUPS)", 5353: "mDNS (Avahi / resolved)",
          5355: "LLMNR (systemd-resolved)", 53317: "LocalSend (lsend)", 323: "Time (chrony)"}
@@ -145,7 +148,11 @@ class Ports(View):
         self.list.connect("row-activated", lambda _l, row: self.open_url(row.item))
         self.actions = box(False, 8)
         self.actions.set_margin_top(10)
-        page = box(True, 0, tools, scrolled(self.list), self.actions)
+        self.summary, self.summary_sig = box(False, 0, classes=("port-sum",)), None   # Modern: the counts as tiles over the list
+        if MODERN:
+            self.search.set_placeholder_text("Search ports, programs, projects")
+            self.summary.set_margin_bottom(14)
+        page = box(True, 0, self.summary, tools, scrolled(self.list), self.actions)
         for edge in ("top", "start", "end", "bottom"):
             getattr(page, f"set_margin_{edge}")(16)
         self.list.connect("row-selected", lambda *_: self.paint_actions())
@@ -227,14 +234,29 @@ class Ports(View):
             (b.add_css_class if key == self.only else b.remove_css_class)("on")
         n = {k: sum(i["kind"] == k for i in self.rows) for k in ("dev", "docker")}
         self.set_subtitle(f"{len(self.rows)} listening · {n['dev']} dev · {n['docker']} docker")
+        if MODERN:
+            self.paint_summary(n)
         if sig == self.shown_sig:
             return
         self.shown_sig = sig
         keep = self.list.get_selected_row().item["key"] if self.list.get_selected_row() else None
         clear(self.list)
+        last_kind = None
         for i in shown:
+            if MODERN and self.only == "all" and not self.query and i["kind"] != last_kind:
+                head = Gtk.ListBoxRow(selectable=False, activatable=False, css_classes=["port-head"])
+                head.item = None
+                head.set_child(label(KIND_NAMES[i["kind"]], "caption"))
+                self.list.append(head)
+            last_kind = i["kind"]
             row = Gtk.ListBoxRow()
             row.item = i
+            if MODERN:
+                row.set_child(self.modern_line(i))
+                self.list.append(row)
+                if i["key"] == keep:
+                    self.list.select_row(row)
+                continue
             glyph = {"dev": G_DEV, "docker": G_DOCKER, "app": G_APP, "system": G_SYSTEM}[i["kind"]]
             port = label(f"{i['port']}" + ("" if i["proto"] == "tcp" else "/udp"), "port-num")
             reach = label("network" if i["wide"] else "this PC", "port-wide" if i["wide"] else "port-where")
@@ -260,8 +282,50 @@ class Ports(View):
             empty.set_child(label("Nothing listening" + (" matches" if self.query or self.only != "all" else ""), "dim"))
             self.list.append(empty)
         if self.list.get_selected_row() is None and shown:
-            self.list.select_row(self.list.get_row_at_index(0))
+            n_row = 0
+            while (r := self.list.get_row_at_index(n_row)) is not None and r.item is None:
+                n_row += 1
+            if r is not None:
+                self.list.select_row(r)
         self.paint_actions()
+
+    def paint_summary(self, n):
+        """Modern: how many listen, the dev servers, the containers, and how many the network can reach."""
+        wide = sum(i["wide"] for i in self.rows)
+        sig = (len(self.rows), n["dev"], n["docker"], wide)
+        if sig == self.summary_sig:
+            return
+        self.summary_sig = sig
+        clear(self.summary)
+        self.summary.append(uiframe.stats([
+            ("Listening", str(len(self.rows)), "ports on this PC"),
+            ("Dev servers", str(n["dev"]), "in ~/code and agent terminals"),
+            ("Docker", str(n["docker"]), "published by containers"),
+            ("Open to the network", str(wide), "other machines can reach" if wide else "all local only",
+             *(("amber",) if wide else ()))]))
+        self.summary.get_first_child().set_hexpand(True)
+
+    def modern_line(self, i):
+        """Modern: the kind's icon in its colour, the port, the program over its project, and only a port the
+        network can reach says so (local is the usual: "this PC" on every row was noise)."""
+        glyph = {"dev": G_DEV, "docker": G_DOCKER, "app": G_APP, "system": G_SYSTEM}[i["kind"]]
+        pic = Gtk.CenterBox(center_widget=icon(glyph), css_classes=["fact", "port-kind", i["kind"]],
+                            valign=Gtk.Align.CENTER)
+        port = label(f"{i['port']}" + ("" if i["proto"] == "tcp" else "/udp"), "port-num")
+        names = box(True, 1, label(i["name"], "port-name", ellipsize=True),
+                    label(i["where"], "setting-sub", ellipsize=True))
+        names.set_hexpand(True)
+        names.set_valign(Gtk.Align.CENTER)
+        line = box(False, 14, pic, port, names)
+        if i["wide"]:
+            reach = uiframe.pill("network", "amber")
+            reach.set_tooltip_text("reachable from other machines on the network")
+            line.append(reach)
+        up = label(i["up"], "setting-sub", xalign=1.0)
+        up.set_width_chars(4)
+        up.set_valign(Gtk.Align.CENTER)
+        line.append(up)
+        return line
 
     def selected(self):
         row = self.list.get_selected_row()
