@@ -24,7 +24,8 @@ from collections import deque
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gi.repository import GObject
 from datetime import datetime
-from gtkkit import (Gdk, Gio, GLib, Gtk, View, box, button, clear, hint_markup, icon, label, level, recolor, rgbf, rule_heading,
+from uiframe import Frame, nav_list, nav_row
+from gtkkit import (Gdk, Gio, GLib, Gtk, View, box, button, clear, hint_markup, icon, show_icon, label, level, recolor, rgbf, rule_heading,
                     run, scrolled)
 import sysmon, themelib, usage
 
@@ -32,6 +33,7 @@ HISTORY = 60          # samples kept for the graphs (× INTERVAL = 90 s)
 HOT = 85              # percent: from here a number turns red
 MODERN = themelib.style() != themelib.TERMINAL
 TABS = ["Overview", "Apps", "Processes", "Storage", "Ports"]
+TAB_ICONS = {"Overview": "\U000f029a", "Apps": "\uf009", "Processes": "\uf03a", "Storage": "\uf0a0", "Ports": "\U000f0200"}
 CODE = os.path.expanduser("~/code")
 ACCENT, TRACK = rgbf("#6b8fe0"), rgbf("#292e42")
 RED = rgbf("#f7768e")
@@ -467,6 +469,7 @@ class System(View):
     interval = sysmon.INTERVAL
     css = CSS
     start_tab = "Overview"   # main(): --tab Apps (the bar's busy warning)
+    framed = not MODERN      # Modern: the sidebar's frame (uiframe.py) is the window's own
 
     def __init__(self):
         super().__init__()
@@ -543,6 +546,21 @@ class System(View):
             b = button(t, lambda t=t: self.switch(t), "tab", tooltip=str(i))
             self.tab_buttons[t] = b
             bar.append(b)
+        if MODERN:   # after Overview and Settings: the pages a sidebar on the window's frame, not tabs over them
+            self.side = nav_list()
+            self.side_rows = {}
+            for i, t in enumerate(TABS, 1):
+                row = nav_row(TAB_ICONS[t], t)
+                row.set_tooltip_text(str(i))
+                row.tab = t
+                self.side_rows[t] = row
+                self.side.append(row)
+            self.side.connect("row-selected", lambda _l, row: row and row.tab != self.tab and self.switch(row.tab))
+            self.switch(self.start_tab if self.start_tab in TABS else "Overview")
+            self.page_icon, self.page_title = box(False, 0), label("", "title")
+            head = box(False, 10, self.page_icon, self.page_title, classes=("stage-head",))
+            self.switch(self.tab)   # the head's words
+            return Frame(box(True, 0, scrolled(self.side)), box(True, 0, head, self.pages), self.side)
         self.switch(self.start_tab if self.start_tab in TABS else "Overview")
         return box(True, 0, bar, self.pages)
 
@@ -554,6 +572,11 @@ class System(View):
         self.pages.set_visible_child_name(tab)
         for t, b in self.tab_buttons.items():
             (b.add_css_class if t == tab else b.remove_css_class)("on")
+        if MODERN and getattr(self, "side_rows", None) and self.side.get_selected_row() is not self.side_rows[tab]:
+            self.side.select_row(self.side_rows[tab])   # 1-5 and the bar's --tab move the sidebar too
+        if MODERN and getattr(self, "page_title", None):
+            self.page_title.set_text(tab)
+            show_icon(self.page_icon, TAB_ICONS[tab], "stage-icon")
         if tab == "Processes":   # the list has the keyboard, so 1-4 and Esc keep working; / searches
             GLib.idle_add(lambda: self.table.grab_focus() and False)
         elif tab == "Ports":
@@ -1108,7 +1131,12 @@ class System(View):
                 r.set_size_request(110, -1)
                 rates.append(r)
             block = box(True, 0, box(False, 16, title, rates))
-            if i:
+            if MODERN:   # a drive a card, as Overview's
+                block.add_css_class("card")
+                block.add_css_class("big")
+                if i:
+                    block.set_margin_top(14)
+            elif i:
                 block.add_css_class("hairline")
                 block.set_margin_top(18)
                 title.set_margin_top(18)
