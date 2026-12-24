@@ -35,6 +35,9 @@ CSS = """
 .bt-row { padding: 6px 0; }
 .bt-icon { color: #6b8fe0; font-size: 14pt; min-width: 28px; }
 .bt-empty { color: #565f89; padding: 10px 0; }
+.notice { padding-top: 40px; }
+.setting-sub.green { color: #9ece6a; }
+.setting-sub.amber { color: #e0af68; }
 list > row.bt-plain, list > row.bt-plain:hover { background: transparent; padding-left: 0; padding-right: 0; }
 """
 
@@ -70,7 +73,7 @@ class Bluetooth(View):
     title = "Bluetooth"
     icon = ICON_OTHER
     interval = 10.0   # BlueZ's signals do the work; this only re-reads in case one was missed
-    hints = [("↑↓", "select"), ("Enter", "connect / pair"), ("f", "forget"), ("p", "power"), ("s", "scan"),
+    hints = [("↑↓", "select"), ("Enter", "connect / pair"), ("f", "forget"), ("p", "on / off"), ("s", "look for devices"),
              ("Esc", "close")]
     css = CSS
 
@@ -268,7 +271,7 @@ class Bluetooth(View):
     def toggle_scan(self):
         self.scan_wanted = not self.scan_wanted
         self.scan(self.scan_wanted)
-        self.say("Scanning for devices" if self.scan_wanted else "Scan stopped")
+        self.say("Looking for devices" if self.scan_wanted else "Stopped looking")
 
     # ---- drawing --------------------------------------------------------------------------------
     def header_extra(self):
@@ -284,7 +287,7 @@ class Bluetooth(View):
         self.list.connect("row-activated", lambda _l, row: getattr(row, "path", None) and self.act(row.path))
         wrap = box(True, 0, self.list)
         for edge in ("start", "end"):
-            getattr(wrap, f"set_margin_{edge}")(22 if MODERN else 12)
+            getattr(wrap, f"set_margin_{edge}")(22 if MODERN else 20)
         wrap.set_margin_top(8)
         wrap.set_margin_bottom(12)
         self.load()
@@ -302,13 +305,12 @@ class Bluetooth(View):
         self.update()
 
     def groups(self):
-        """(my devices, nearby with a name, how many nameless) — nearby nearest first."""
+        """(my devices, nearby ones that say their name) — nearby nearest first."""
         mine = sorted((p for p, d in self.devices.items() if d.get("Paired")),
                       key=lambda p: (not self.devices[p].get("Connected"), self.name(p).lower()))
         near = [p for p, d in self.devices.items() if not d.get("Paired") and (d.get("Name") or p in self.busy)]
         near.sort(key=lambda p: -self.devices[p].get("RSSI", -999))
-        nameless = sum(1 for d in self.devices.values() if not d.get("Paired") and not d.get("Name"))
-        return mine, near, nameless
+        return mine, near
 
     def update(self):
         a = self.adapter_props
@@ -319,30 +321,33 @@ class Bluetooth(View):
             self.power.set_sensitive(bool(self.adapter))
             self.power.quiet = False
         if self.adapter:
-            scanning = "scanning" if a.get("Discovering") else "not scanning"
-            self.set_subtitle(f"{a.get('Alias', '')} · {scanning}" if powered else "off")
+            self.set_subtitle(f"others see this PC as “{a.get('Alias', '')}”" if powered else "off")
         else:
             self.set_subtitle("no adapter")
 
-        mine, near, nameless = self.groups()
+        mine, near = self.groups()
         # which devices, not their order: nearby ones are sorted by signal strength, which changes all
         # the time while scanning, and each change rebuilt the list (the order is renewed with it)
-        shape = (bool(self.adapter), powered, tuple(mine), frozenset(near), nameless, bool(a.get("Discovering")))
+        shape = (bool(self.adapter), powered, tuple(mine), frozenset(near), bool(a.get("Discovering")))
         if shape != self.shape:
             self.shape = shape
-            self.rebuild(mine, near, nameless, powered)
+            self.rebuild(mine, near, powered)
         for path, w in self.rows.items():
             self.fill(path, w)
 
-    def rebuild(self, mine, near, nameless, powered):
+    def rebuild(self, mine, near, powered):
         sel = self.list.get_selected_row()
         sel = getattr(sel, "path", None)
         clear(self.list)
         self.rows = {}
 
-        def heading(text, right=""):
+        def heading(text, right="", act=None):
             row = Gtk.ListBoxRow(selectable=False, activatable=False, css_classes=["bt-plain"])
-            row.set_child(rule_heading(text, right, spaced=True))
+            head = rule_heading(text, right, spaced=True)
+            if act:
+                act.set_focusable(False)
+                head.append(act)
+            row.set_child(head)
             self.list.append(row)
 
         def note(text):
@@ -350,32 +355,27 @@ class Bluetooth(View):
             row.set_child(label(text, "bt-empty", wrap=True))
             self.list.append(row)
 
-        def nothing(*what):   # Modern: the whole list is this
+        def nothing(*what):   # the whole list is this
             self.list.append(Gtk.ListBoxRow(selectable=False, activatable=False, css_classes=["bt-plain"], child=empty(*what)))
 
-        if MODERN and not self.adapter:
+        if not self.adapter:
             return nothing(ICON_OTHER, "No Bluetooth adapter", "This PC has none that works. If it's a USB dongle, plug it in again.")
-        if MODERN and not powered:
+        if not powered:
             return nothing(ICON_OTHER, "Bluetooth is off", "Turn it on to see your devices.",
                            button("Turn on", lambda: self.set_power(True), "primary"))
-        if not self.adapter:
-            heading("No adapter")
-            note("BlueZ sees no Bluetooth adapter. Check `rfkill list` and `systemctl status bluetooth`; "
-                 "a USB dongle may need replugging.")
-            return
-        if not powered:
-            heading("Bluetooth is off")
-            note("Turn it on with the switch above, or press p.")
-            return
-        heading("My devices", f"{len(mine)} paired")
-        if not mine:
-            note("Nothing paired yet. Put your device in pairing mode; it shows up under Nearby.")
+        scanning = self.adapter_props.get("Discovering")
+        scan = lambda *kind: button("Stop looking" if scanning else "Look for devices", self.toggle_scan, *kind, tooltip="s")
+        if not mine and not near:
+            return nothing(ICON_OTHER, "Looking for devices…" if scanning else "No devices yet",
+                           "Put your headphones, mouse or phone in pairing mode: it shows up here.",
+                           *(() if scanning else (scan("primary"),)))
+        if mine:
+            heading("My devices", str(len(mine)))
         for p in mine:
             self.add_row(p)
-        scanning = self.adapter_props.get("Discovering")
-        heading("Nearby", (f"+{nameless} without a name · " if nameless else "") + ("scanning…" if scanning else "s to scan"))
+        heading("Nearby", act=scan("flat", "small"))
         if not near:
-            note("Looking…" if scanning else "Nothing found. Press s to scan.")
+            note("Put a new device in pairing mode: it shows up here." if scanning else "Nothing found.")
         for p in near:
             self.add_row(p)
         carded_rows(self.list)
@@ -392,18 +392,14 @@ class Bluetooth(View):
         d = self.devices[path]
         mark = icon(ICONS.get(d.get("Icon", ""), ICON_OTHER), "bt-icon")
         name = label("", "bold", ellipsize=True)
-        detail = label("", "dim", xalign=1.0)
+        detail = label("", "setting-sub")
         main = button("", lambda: self.act(path))
         forget = button("Forget", lambda: self.forget(path), "flat", tooltip="Unpair (f)")
         for b in (main, forget):
             b.set_focusable(False)   # keys go to the list: Enter acts on the selected row
             b.set_valign(Gtk.Align.CENTER)
-        if MODERN:   # what it's doing under its name, not beside it
-            detail.set_xalign(0)
-            detail.add_css_class("setting-sub")
-            line = box(False, 12, mark, box(True, 0, name, detail), forget, main, classes=("bt-row",))
-        else:
-            line = box(False, 12, mark, name, detail, main, forget, classes=("bt-row",))
+        # what it's doing under its name, not beside it: a long name keeps its room
+        line = box(False, 12, mark, box(True, 0, name, detail), forget, main, classes=("bt-row",))
         row = Gtk.ListBoxRow()
         row.path = path
         row.set_child(line)
@@ -419,17 +415,18 @@ class Bluetooth(View):
         if path in self.busy:
             parts.append(self.busy[path])
         elif d.get("Connected"):
-            parts.append("connected")
+            parts.append("Connected")
         elif d.get("Paired"):
-            parts.append("not connected")
+            parts.append("Not connected")
         if d.get("Battery") is not None:
-            parts.append(f"\U000f0079 {d['Battery']}%")
+            parts.append(f"battery {d['Battery']}%")
         if not d.get("Paired") and d.get("RSSI") is not None:
             parts.append(self.signal(d["RSSI"]))
         w["detail"].set_text(" · ".join(parts))
         for c in ("green", "amber"):
             w["detail"].remove_css_class(c)
-        if path in self.busy:
+        low = d.get("Battery") is not None and d["Battery"] <= 15   # worth charging
+        if path in self.busy or low and d.get("Connected"):
             w["detail"].add_css_class("amber")
         elif d.get("Connected"):
             w["detail"].add_css_class("green")
@@ -437,8 +434,6 @@ class Bluetooth(View):
         main = w["main"]
         main.set_label("Disconnect" if d.get("Connected") else "Connect" if d.get("Paired") else "Pair")
         main.set_sensitive(path not in self.busy)
-        if not MODERN:   # one main button per view, and here each device has one
-            (main.remove_css_class if d.get("Connected") else main.add_css_class)("primary")
         f = w["forget"]
         f.set_visible(bool(d.get("Paired")))
         f.set_label("Sure?" if self.armed == path else "Forget")
@@ -447,7 +442,7 @@ class Bluetooth(View):
     @staticmethod
     def signal(rssi):
         """RSSI in words: close by is around -50 dBm, the edge of range around -90."""
-        return "close by" if rssi > -65 else "in range" if rssi > -80 else "far"
+        return "Close by" if rssi > -65 else "In range" if rssi > -80 else "Far away"
 
     def key(self, keyval, state):
         if self.typing():
@@ -475,7 +470,7 @@ def make():
 
 
 def main():
-    run(make(), "panels.bluetooth", (760, 560))
+    run(make(), "panels.bluetooth", (760, 600))
 
 
 if __name__ == "__main__":
