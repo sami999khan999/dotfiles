@@ -43,3 +43,8 @@ list.ctable > row.activatable:hover { background: var(--hover); }
 /* the tiles compact: a few numbers, not the page's main thing */
 .win-card .card.big { padding: 10px 14px; }
 .win-card .card.big .stat { font-size: 20px; }
+/* no hard lines through the page: the stage's edge is its own (win-card), the dividers stay draggable but
+   unseen until hovered; under the Containers title one line, not a second one under the column names */
+window.panel paned > separator { background: transparent; }
+window.panel paned > separator:hover { background: alpha(var(--accent), .5); }
+.chead-row { border-bottom: none; margin-bottom: 0; }
