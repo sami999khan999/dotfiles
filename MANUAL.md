@@ -1025,13 +1025,11 @@ clash. `projects clone` pulls a project's files after cloning it. Command line: 
 ## Updates
 
 `Super + Ctrl + U` (`panels/updatesgui.py`). **Updates**: what pacman (`checkupdates`, which never locks the
-database) and paru (`paru -Qua`) would update, the ones worth a look first in amber with why: the kernels
-(in use after a reboot; the LTS one stays bootable), the graphics stack and drivers, Hyprland (a new version
-can change the config's syntax: `hyprctl configerrors` after), the core (systemd, glibc), the boot loader,
-what the panels run on (GTK, PyGObject, VTE), tmux (`agentmux reload` after), waybar, Docker, and a Python
-version change (pip-installed packages stop loading), each warning once over the packages it's about; the rest
-in two columns, the old version in the tooltip. When pacman's repos or the AUR can't be asked (offline), a red line
-says the list isn't complete. Above
+database) and paru (`paru -Qua`) would update. *After the update* lists what needs something from you, a line each
+with what to do: the kernel, the graphics driver, the core system, the boot loader, Hyprland (a new version can
+change the config's syntax), Docker, what the panels run on, tmux, waybar, a Python version change. Everything else
+is one line; click a line for its packages and versions. When pacman's repos or the AUR can't be asked (offline), a
+red line says the list isn't complete. Above
 them, Arch's news since your last full upgrade (a manual intervention is announced there). **Update all**
 (`u`) runs `paru -Syu` in the terminal popup, where sudo asks for the password. It runs in a tmux session of
 its own (`tmux -L update`), so closing the popup doesn't stop it: `Super + Ctrl + U` while it runs opens it
@@ -1040,7 +1038,8 @@ looks when it opens (`F5` again).
 
 **Snapshots**: snap-pac snapshots the system before and after every pacman run and grub-btrfs lists them in
 the boot menu. After a bad update: reboot, open GRUB's **Arch Linux snapshots** submenu, boot the one from
-before it (read-only: check it works), then **Open btrfs-assistant** → Snapper → Restore, and reboot. `/home`
+before it (read-only: check it works), then **Open btrfs-assistant** → Snapper → Restore, and reboot. The list says when, what changed and the number of the
+snapshot before and after it. `/home`
 isn't in them: only the system goes back. The last 10 are kept (5 updates, a pre and a post each), plus up to 4
 kernel updates; snapper's daily cleanup deletes older ones. Listing them here and that limit need
 `system/root-setup.sh` once.
