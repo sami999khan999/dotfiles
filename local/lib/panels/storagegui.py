@@ -48,7 +48,7 @@ CSS = """
 .item-disk { color: #a9b1d6; font-size: 9pt; font-weight: 700; }
 .item-where button, .sub-row .open { padding: 0 6px; min-height: 0; color: #6b8fe0; background: transparent; }
 .item-where button:hover, .sub-row .open:hover { color: #c0caf5; }
-.item { padding: 12px 0; border-bottom: 1px solid alpha(#3b4261, .7); }
+.item { padding: 9px 0; border-bottom: 1px solid alpha(#3b4261, .7); }
 .item-title { font-weight: 700; }
 .item-size { font-weight: 700; color: #e0af68; min-width: 90px; }
 .item-size.small { color: #565f89; }
@@ -197,8 +197,8 @@ class Storage(View):
     def where(self, paths):
         """The item's folders, each with Open (in Files) when you may read it: Docker's is root's."""
         disks = sorted({self.disk_of(p) for p in paths} - {""})
-        row = box(False, 6, *([label(f"on the {' and '.join(disks)}", "item-disk")] if disks else []),
-                  label("\uf07b", "item-where"), classes=("item-where",))
+        row = box(False, 6, *([label(" and ".join(disks), "item-disk")] if disks else []), classes=("item-where",))
+        row.set_valign(Gtk.Align.BASELINE_CENTER)
         for p in paths:
             row.append(label(p.replace(HOME, "~"), "item-where"))
             if os.access(p, os.R_OK | os.X_OK):
@@ -351,10 +351,12 @@ class Storage(View):
             fold.set_opacity(0)
             fold.set_sensitive(False)
         fold.set_focusable(False)
-        where = self.where(paths)
-        where.append(label(f"· {how}", "item-where"))
-        text = box(True, 3, label(title, "item-title"), label(what, "dim", wrap=True), where)
+        # two lines, not three: where it is beside its name, how it's cleaned in Clean's tooltip
+        name = label(title, "item-title")
+        name.set_hexpand(False)
+        text = box(True, 2, box(False, 12, name, self.where(paths)), label(what, "dim", wrap=True))
         text.set_hexpand(True)
+        text.set_valign(Gtk.Align.CENTER)
         size_l = label("measuring…" if size is None else human(size), "item-size", xalign=1.0)
         if size is not None and size < 50_000_000:
             size_l.add_css_class("small")
@@ -364,7 +366,7 @@ class Storage(View):
         sized.set_valign(Gtk.Align.CENTER)
         sure = self.armed and self.armed[0] == key and time.time() - self.armed[1] < 3
         clean = button("Click again" if sure else "Clean", lambda key=key: self.clean(key),
-                       *(("armed",) if sure else ("flat", "danger")))
+                       *(("armed",) if sure else ()), tooltip=f"{how} (click twice)")   # red once pressed: 7 red words said nothing
         clean.set_sensitive(bool(size) and not self.cleaning)
         clean.set_focusable(False)
         clean.set_valign(Gtk.Align.CENTER)

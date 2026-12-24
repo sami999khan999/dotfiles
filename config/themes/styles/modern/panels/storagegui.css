@@ -7,9 +7,9 @@
 .disk levelbar.green block.filled, .disk levelbar.yellow block.filled { background: var(--accent); }
 .disk levelbar.red block.filled { background: var(--danger); }
 .disk .green, .disk .amber { color: var(--text); }
-.summary { padding: 10px 0 12px 0; border-bottom: none; }
+.summary { padding: 4px 0 2px 0; border-bottom: none; }
 .total, .total.none { font-size: 22px; font-weight: 600; color: var(--text); }
-.item { padding: 14px 0; border-bottom: none; border-top: 1px solid var(--hairline); }
+.item { padding: 10px 0; border-bottom: none; border-top: 1px solid var(--hairline); }
 .item-title { font-weight: 500; }
 .item-where { color: var(--quiet); font-size: 12px; }
 .item-disk { color: var(--text-2); font-size: 12px; font-weight: 500; }
