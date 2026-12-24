@@ -17,6 +17,15 @@ from uikit import moves
 SLIDE = 180_000   # µs, the current row's change of place
 
 
+def frame_rgba():
+    """The window's frame: a little lighter than the cards, as gtk.css's window.panel.windowed (keep the two alike)."""
+    card, raised = rgba("#1a1b26"), rgba("#24283b")
+    c = Gdk.RGBA()
+    c.red, c.green, c.blue, c.alpha = (a + (b - a) * .35 for a, b in
+                                       ((card.red, raised.red), (card.green, raised.green), (card.blue, raised.blue), (1, 1)))
+    return c
+
+
 def rgba(colour, alpha=1.0):
     c = Gdk.RGBA()
     c.parse(recolor(colour))
@@ -144,7 +153,7 @@ class Frame(Gtk.Box):
 
     def do_snapshot(self, snap):
         w, h = self.get_width(), self.get_height()
-        snap.append_color(rgba("#24283b"), rect(0, 0, w, h))
+        snap.append_color(frame_rgba(), rect(0, 0, w, h))
         path = Gsk.PathBuilder()
         left, r = self.wide, self.TAB_R
         rounded(path, left, self.TOP, w - left - self.GAP, h - self.TOP - self.GAP, self.R)

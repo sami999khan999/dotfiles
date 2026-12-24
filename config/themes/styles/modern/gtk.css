@@ -46,7 +46,7 @@ window.panel.over-backdrop { backdrop-filter: none; }
 
 /* a floating window (gtkkit's ViewHost.windowed), after DevFlow's: a lighter frame with the title bar, the content on a
    darker card in it. The one behind has a quieter title. Its corners are Hyprland's. */
-window.panel.windowed { background: var(--raised); backdrop-filter: none; }
+window.panel.windowed { background: mix(var(--card), var(--raised), .35); backdrop-filter: none; }   /* only a little lighter than the cards (a full step was too bright in Tokyo Night); uiframe.frame_rgba draws the same */
 .win-bar { min-height: 44px; padding: 0 8px 0 16px; }
 .win-title { font-weight: 600; }
 window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); }
