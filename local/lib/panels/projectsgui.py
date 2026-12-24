@@ -29,9 +29,9 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, backdrop_setting, window_blur, box, button, clear, dropdown, label, recolor, rgbf, rule_heading, wrap_box,
-                    run, scrolled, styled, switch, themelib)
+                    run, scrolled, setting_row, styled, switch, themelib)
 from uiframe import card, mark, split
-from uikit import empty
+from uikit import carded, empty
 from keys import fuzzy
 import envgui
 
@@ -840,7 +840,7 @@ class Projects(View):
         if self.org not in counts:
             self.org = ""
         clear(self.org_box)
-        dd = dropdown([("", "All owners")] + [(k, f"{names[k]}  {counts[k]}") for k in keys], self.org,
+        dd = dropdown([("", "All owners")] + [(k, f"{names[k]}\t{counts[k]}") for k in keys], self.org,
                       self.pick_org)
         dd.set_tooltip_text("only one GitHub account's or org's projects")
         dd.set_hexpand(True)   # the column's width, like the search under it
@@ -862,7 +862,7 @@ class Projects(View):
             self.sort = ""
         clear(self.sort_box)
         dd = dropdown([("", "Sort: by folder"), (BY_STATUS, "Sort: by status")]
-                      + [(k, f"Only {name.lower()}  {counts[k]}") for k, (name, _c) in STATUS.items() if k in counts],
+                      + [(k, f"Only {name.lower()}\t{counts[k]}") for k, (name, _c) in STATUS.items() if k in counts],
                       self.sort, self.pick_sort)
         dd.set_tooltip_text("the list by folder or by status (set on a project's page), or one status only")
         dd.set_hexpand(True)
@@ -970,6 +970,7 @@ class Projects(View):
             n = counts[key]
             b.set_label(f"{name} {n}" if n or key == "all" else name)
             b.set_sensitive(bool(n) or key in ("all", self.filter))
+            b.set_visible(bool(n) or key in ("all", "changes", self.filter))   # nothing behind, no conflicts: no tab for it
             (b.add_css_class if key == self.filter else b.remove_css_class)("on")
         self.sync_btn.set_label("\uf021 {} / {}".format(*self.sync_done) if self.syncing else "\uf021" if MODERN else "\uf021 Sync")
         (self.sync_btn.add_css_class if self.syncing else self.sync_btn.remove_css_class)("busy")
@@ -1145,6 +1146,8 @@ class Projects(View):
         page = self.pages.get_visible_child_name()
         if row.kind != "project" or (self.busy and page in ("progress", "new", "setup")):
             return   # keep a running clone / create in view
+        if page == "new" and row.key == self.selected:
+            return   # the list was repainted, not clicked: the form being filled stays
         if row.key != self.selected or page != "detail":
             self.selected, self.ref = row.key, ""
             self.show_detail()
@@ -2093,25 +2096,32 @@ class Projects(View):
         self.preview = label("", "dim", wrap=True)
         self.create_btn = button("Create", self.create, "primary")
 
-        def row(title, *widgets):
-            r = box(False, 12, label(title, "form-label"), *widgets)
-            r.set_margin_top(10)
-            for w in children(r):
-                w.set_valign(Gtk.Align.CENTER)
-            return r
-        self.folder_row2 = row("", self.new_folder)
-        self.url_row = row("URL", self.new_url)
-        self.repo_row = row("Repo", self.repo_box)
-        self.gh_rows = box(True, 0, row("GitHub repo", self.gh_switch, label("create it and push", "dim")),
-                           row("Owner", self.owner_box), row("Private", self.private_switch))
-        buttons = box(False, 8, self.create_btn, button("Cancel", self.leave_page))
-        buttons.set_margin_top(18)
-        self.preview.set_margin_top(14)
-        return box(True, 0, label("New project", "heading"),
-                   label("A folder in ~/code with git, recorded in your list (and pushed).", "dim"),
-                   rule_heading("Project", spaced=True), row("Name", self.new_name), row("Folder", self.folder_box),
-                   self.folder_row2, row("Start from", self.start_box), self.url_row, self.repo_row, self.gh_rows,
-                   self.preview, buttons)
+        for e in (self.new_name, self.new_folder, self.new_url):
+            e.set_hexpand(False)
+            e.set_size_request(300, -1)
+        # each setting on a line with what it means, not labels beside a field as wide as the window
+        self.folder_row2 = setting_row("New folder", "made in ~/code", self.new_folder)
+        self.url_row = setting_row("URL", "of the repo to clone", self.new_url)
+        self.repo_row = setting_row("Repo", "one of yours that isn't here yet", self.repo_box)
+        self.gh_repo_row = setting_row("Create a GitHub repo", "and push the first commit to it", self.gh_switch)
+        self.owner_row = setting_row("Owner", "your account, or an organisation you're in", self.owner_box)
+        self.private_row = setting_row("Private", "only you, and who you invite, can see it", self.private_switch)
+        self.gh_head = rule_heading("GitHub", spaced=True)
+        self.preview.add_css_class("bare")
+        self.preview.set_margin_top(16)
+        buttons = box(False, 8, self.create_btn, button("Cancel", self.leave_page, "flat"), classes=("bare",))
+        buttons.set_margin_top(12)
+        page = box(True, 0, label("New project", "heading", "bare"),
+                   rule_heading("Project", spaced=True),
+                   setting_row("Name", "also its folder's name", self.new_name),
+                   setting_row("Folder", "where in ~/code it goes", self.folder_box), self.folder_row2,
+                   setting_row("Start from", "", self.start_box), self.url_row, self.repo_row,
+                   self.gh_head, self.gh_repo_row, self.owner_row, self.private_row, self.preview, buttons)
+        carded(page)
+        page.set_size_request(640, -1)
+        page.set_halign(Gtk.Align.START)
+        page.set_valign(Gtk.Align.START)
+        return scrolled(page)   # a hidden page's height counts too: it made the whole window taller than the screen
 
     def show_new(self):
         if self.busy or not os.path.exists(pj.LIST):
@@ -2139,7 +2149,7 @@ class Projects(View):
                                        self.pick_start))
         self.repos = None             # the GitHub repos not in the list, asked once "Clone from GitHub" is picked
         self.repo = None
-        self.owner = ""
+        self.owner = None   # not known yet
         clear(self.owner_box)
         self.owner_box.append(label("loading…", "dim"))
         threading.Thread(target=lambda: GLib.idle_add(self.paint_owners, pj.gh_owners()), daemon=True).start()
@@ -2184,6 +2194,7 @@ class Projects(View):
             self.owner_box.append(dropdown([(o, o) for o in owners], self.owner,
                                            lambda o: (setattr(self, "owner", o), self.new_preview())))
         else:
+            self.owner = ""
             self.owner_box.append(label("gh isn't logged in (gh auth login): no GitHub repo", "amber"))
             self.gh_switch.set_active(False)
         self.new_preview()
@@ -2204,7 +2215,12 @@ class Projects(View):
         self.folder_row2.set_visible(self.folder == NEW_FOLDER)
         self.url_row.set_visible(self.start == "clone")
         self.repo_row.set_visible(self.start == "github")
-        self.gh_rows.set_visible(not cloning)
+        for w in (self.gh_head, self.gh_repo_row):
+            w.set_visible(not cloning)
+        if self.gh_repo_row.get_parent().has_css_class("group"):   # Modern: its card too
+            self.gh_repo_row.get_parent().set_visible(not cloning)
+        for w in (self.owner_row, self.private_row):   # nothing to choose without a repo
+            w.set_visible(not cloning and self.gh_switch.get_active())
         folder, name = self.new_rel()
         rel = f"{folder}/{name}" if folder else name
         problem = ("a name" if not name else "a folder" if self.folder == NEW_FOLDER and not folder else
@@ -2212,16 +2228,18 @@ class Projects(View):
                    "a URL" if cloning and not self.clone_url() else "")
         exists = not problem and os.path.exists(f"{pj.ROOT}/{rel}")
         if problem:
-            self.preview.set_text(f"Needs {problem}.")
+            self.preview.set_text(f"Give it {problem} to create it." if problem != "a repo" else "Pick a repo to clone it.")
         elif exists:
             self.preview.set_text(f"~/code/{rel} already exists.")
         else:
             gh = self.gh_switch.get_active() and self.owner
             what = ((f"{self.repo['name']}, " if self.start == "github" else "") + "cloned with every branch" if cloning else
                     f"GitHub: {self.owner}/{name}, {'private' if self.private_switch.get_active() else 'public'}"
-                    if gh else "no GitHub repo: local only until you add one")
-            self.preview.set_text(f"→ ~/code/{rel}    {what}")
-        self.create_btn.set_sensitive(not problem and not exists and not self.busy)
+                    if gh else "asking GitHub who you are…" if self.gh_switch.get_active() and self.owner is None else
+                    "on this PC only, no GitHub repo")
+            self.preview.set_text(f"Creates ~/code/{rel} · {what}")
+        waiting = not cloning and self.gh_switch.get_active() and self.owner is None   # it would skip the repo asked for
+        self.create_btn.set_sensitive(not problem and not exists and not waiting and not self.busy)
 
     def create(self):
         if self.busy or not self.create_btn.get_sensitive():
