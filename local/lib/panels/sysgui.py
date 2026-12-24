@@ -62,6 +62,7 @@ levelbar.red block.filled { background: #f7768e; }
 .sys-big { font-weight: bold; }
 columnview, columnview listview { background: transparent; color: #c0caf5; }
 columnview > header > button { background: transparent; border: none; box-shadow: none; color: #565f89; padding: 4px 8px; }
+columnview > header > button label { color: #a9b1d6; font-size: 9pt; opacity: 1; }
 columnview > header > button:hover { color: #c0caf5; }
 columnview > header > button sort-indicator { -gtk-icon-source: none; min-width: 0; min-height: 0; }
 columnview listview { padding-top: 3px; }

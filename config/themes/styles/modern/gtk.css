@@ -309,6 +309,7 @@ window.panel columnview, window.panel columnview listview { background: transpar
 window.panel columnview > header { border-bottom: 1px solid var(--hairline); }
 window.panel columnview > header > button { background: transparent; border: none; box-shadow: none; border-radius: 0; color: var(--quiet);
                                             font-size: 12px; font-weight: 500; padding: 0 10px; min-height: 30px; transform: none; }
+window.panel columnview > header > button label { color: inherit; font-size: 12px; font-weight: 500; opacity: 1; }   /* the theme's own are tiny and faint */
 window.panel columnview > header > button:hover { color: var(--text); background: transparent; }
 window.panel columnview listview { padding-top: 4px; }   /* the first row off the titles' line */
 window.panel columnview listview > row { border-radius: var(--r-small); margin-bottom: 2px; }

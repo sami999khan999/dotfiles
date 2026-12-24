@@ -753,7 +753,26 @@ class FadeTable(Gtk.ScrolledWindow):
         if titles and titles.get_visible():
             ok, area = titles.compute_bounds(self)   # with its line: get_height() leaves the border out
             head = math.ceil(area.get_y() + area.get_height()) if ok else 0
-        snapshot_fading(self, snap, lambda s: Gtk.ScrolledWindow.do_snapshot(self, s), above, below, head=head)
+        rows = lambda s: snapshot_fading(self, s, lambda s: Gtk.ScrolledWindow.do_snapshot(self, s), above, below, head=head)
+        side = self.get_hadjustment()
+        w, h = self.get_width(), self.get_height()
+        right = int(min(24, max(side.get_upper() - side.get_page_size() - side.get_value(), 0), w / 3))
+        if not right:
+            return rows(snap)
+        once = Gtk.Snapshot()   # columns further to the right: that edge fades too
+        rows(once)
+        node = once.to_node()
+        if node is None:
+            return
+        snap.push_clip(Graphene.Rect().init(0, 0, w - right, h))
+        snap.append_node(node)
+        snap.pop()
+        push_fade(snap, Graphene.Rect().init(w - right, 0, right, h), (w - right, 0), (w, 0))
+        snap.append_node(node)
+        snap.pop()
+        snap.pop()
+        if (bar := self.get_vscrollbar()).get_mapped():   # the scrollbar is on that edge: sharp
+            self.snapshot_child(bar, snap)
 
 
 def scrolled(child, vexpand=True):
