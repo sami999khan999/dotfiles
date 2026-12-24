@@ -2242,7 +2242,11 @@ def unarchive(sid):
 
 
 def thread_dir(name):
-    """The folder a thread runs in (its session's: the project, or its worktree)."""
+    """The folder a thread runs in (its session's: the project, or its worktree; an app thread's, which
+    has no session, from its record)."""
+    app = read_state().get("app_threads", {}).get(name)
+    if app:
+        return app.get("worktree") or app.get("project", "")
     rc, out = agents("display-message", "-p", "-t", f"={name}:", "#{session_path}")
     return out if rc == 0 else ""
 
@@ -2251,7 +2255,7 @@ def wants_checkpoints(name, state=None):
     """The folder to checkpoint as the thread starts a turn, "" if not: a worktree thread's own folder, or
     the project when checkpoints are on for it."""
     state = state or load_state()
-    rec = state.get("sessions", {}).get(name) or {}
+    rec = state.get("sessions", {}).get(name) or state.get("app_threads", {}).get(name) or {}
     if rec.get("worktree"):
         return rec["worktree"]
     folder = thread_dir(name)

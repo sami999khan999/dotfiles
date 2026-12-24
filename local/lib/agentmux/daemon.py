@@ -336,6 +336,11 @@ class Daemon:
         elif kind == "state":
             tid, state = data
             name = self.by_sid(tid)
+            if name and state == "working" and name in self.app_threads() and lib.wants_checkpoints(name):
+                # a turn starts: its folder as it is now (agentmux's checkpoints, as its hooks make for the
+                # others), so Changes can show what this turn did; detached, git can take a moment
+                subprocess.Popen([lib.BIN, "checkpoint", name], start_new_session=True, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if name and state == "done" and lib.queued(name):   # your next queued message, now it's free
                 text = lib.queue_pop(name)
                 rec = self.app_threads().get(name)

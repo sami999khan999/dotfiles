@@ -876,7 +876,7 @@ class Agents(View):
             return
         self.head_title.set_text(t["title"] or t["name"])
         self.term_btn.set_visible(not t.get("app"))   # an app thread (Codex) has no screen of its own here
-        self.diff_btn.set_visible(not t.get("app"))   # (nor agentmux's checkpoints)
+        self.diff_btn.set_visible(True)   # (an app thread's checkpoints: agentmuxd makes them as its turns start)
         bits = [harness_name(t["harness"])]
         if t["harness"] in lib.ACCOUNT_AGENTS:
             bits.append(lib.account_label(t["harness"], t["account"]))

@@ -61,7 +61,8 @@ class AgentDiff(View):
         self.now = ""
         self.shown = None
         self.armed = None
-        self.worktree = (lib.load_state().get("sessions", {}).get(name) or {}).get("worktree", "")
+        st = lib.load_state()
+        self.worktree = (st.get("sessions", {}).get(name) or st.get("app_threads", {}).get(name) or {}).get("worktree", "")
 
     # ---- layout ---------------------------------------------------------------------------------------
     def build(self):
