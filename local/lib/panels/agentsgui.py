@@ -101,6 +101,7 @@ button.am-terms-tab.active { color: #c0caf5; border-bottom-color: #6b8fe0; }
 .am-closed-head { color: #565f89; font-size: 12px; margin-bottom: 4px; }
 .am-closed-row { padding: 6px 10px; border-top: 1px solid alpha(#3b4261, 0.7); }
 .am-pin { color: #565f89; }
+row.am-drop { box-shadow: inset 0 2px #6b8fe0; }
 .am-working { padding: 4px 24px 8px; }
 .am-working-text { color: #565f89; }
 .am-thread-age { color: #565f89; font-size: 12px; }
@@ -610,6 +611,7 @@ class Agents(View):
             click = Gtk.GestureClick(button=3)
             click.connect("pressed", lambda *_, p=p, b=more: self.project_menu(p, b))
             row.add_controller(click)
+            self.draggable(row, f"project\t{p}")
             row.project, row.thread, row.fold = p, None, None
             lst.append(row)
             if p == self.project and not self.current:
@@ -660,10 +662,40 @@ class Agents(View):
             inner.set_margin_start(16 * min(t["depth"], 3))
             lines[0].prepend(label("\u21b3", "am-sub-mark"))
         r = Gtk.ListBoxRow(child=inner, tooltip_text=f"{harness_name(t['harness'])} · {STATE_WORD.get(state, state)}")
+        self.draggable(r, f"thread\t{t['name']}")
         click = Gtk.GestureClick(button=3)   # right-click: the same menu
         click.connect("pressed", lambda *_: self.thread_menu(t, more))
         r.add_controller(click)
         return r
+
+    def draggable(self, row, what):
+        """Dragged onto another row of its kind (a project onto a project, a thread onto a thread of the same
+        project), it takes that one's place: agentmux's own order, as Move up / down."""
+        src = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
+        src.connect("prepare", lambda *_: Gdk.ContentProvider.new_for_value(what))
+        src.connect("drag-begin", lambda s, d: s.set_icon(Gtk.WidgetPaintable.new(row), 20, 12))
+        row.add_controller(src)
+        drop = Gtk.DropTarget.new(str, Gdk.DragAction.MOVE)
+        drop.connect("enter", lambda *_: (row.add_css_class("am-drop"), Gdk.DragAction.MOVE)[1])
+        drop.connect("leave", lambda *_: row.remove_css_class("am-drop"))
+        drop.connect("drop", lambda _d, value, *_: (row.remove_css_class("am-drop"), self.dropped(value, what))[1])
+        row.add_controller(drop)
+
+    def dropped(self, moved, onto):
+        kind, name = moved.split("\t", 1)
+        kind_to, target = onto.split("\t", 1)
+        if kind != kind_to or name == target:
+            return False
+        if kind == "project":
+            projects = list(self.projects)
+            lib.move_item("order", projects, name, projects.index(target))
+            return True
+        by = {t["name"]: t for t in self.threads}
+        if name not in by or target not in by or by[name]["project"] != by[target]["project"]:
+            return False   # a thread stays in its project
+        among = [t["name"] for t in self.threads if t["project"] == by[name]["project"] and t["kind"] == "agent"]
+        lib.move_item("thread_order", among, name, among.index(target), keep=set(by))
+        return True
 
     def menu(self, anchor, items):
         """A small menu under anchor: [(glyph, text, fn)]."""

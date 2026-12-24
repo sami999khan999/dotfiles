@@ -95,3 +95,4 @@ button.am-foot:hover { background: var(--hover); }
 .am-said-working { color: var(--success); }
 .am-said-done { color: var(--accent); }
 .am-working { padding: 4px 48px 10px; } .am-working-text { color: var(--muted); }
+row.am-drop { box-shadow: inset 0 2px var(--accent); }
