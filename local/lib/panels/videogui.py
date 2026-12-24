@@ -265,7 +265,7 @@ class Videos(View):
 
     def chrome(self, on):
         """The header and the hint line (hidden in fullscreen)."""
-        outer = self.window.get_child()
+        outer = self.host.outer
         outer.get_first_child().set_visible(on)
         outer.get_last_child().set_visible(on)
 

@@ -437,7 +437,7 @@ class Images(View):
 
     def chrome(self, on):
         """The header and the hint line (hidden in fullscreen)."""
-        outer = self.window.get_child()
+        outer = self.host.outer
         head, foot = outer.get_first_child(), outer.get_last_child()
         head.set_visible(on)
         foot.set_visible(on)

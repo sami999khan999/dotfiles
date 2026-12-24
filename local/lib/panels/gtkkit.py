@@ -29,6 +29,7 @@ import sys
 LIB = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(LIB, "theme"))
 import themelib
+import tips
 from themelib import recolor, rgbf
 
 CSS = """
@@ -263,12 +264,11 @@ class CutLabel(Gtk.Box):
     FADE = 40   # px: 2.5rem, as in the ui-design skill
 
     def __init__(self, xalign=0.0):
-        super().__init__(css_name="cut", has_tooltip=True)
+        super().__init__(css_name="cut")
         self.text = Gtk.Label(xalign=xalign)
         self.cut, self.keep_end, self.least, self.most = False, False, -1, -1
         self.append(self.text)
         self.set_layout_manager(_CutLayout())
-        self.connect("query-tooltip", self._tooltip)
         # GTK redraws a changed text a hair too small: the dots of an i or a j stayed behind when a shorter text
         # took its place. A clear rectangle that differs each time has the label's whole area drawn again.
         self.turn = 0
@@ -283,11 +283,8 @@ class CutLabel(Gtk.Box):
             raise AttributeError(name)
         return getattr(self.text, name)
 
-    def _tooltip(self, _w, _x, _y, _keyboard, tip):
-        if not self.cut or self.get_tooltip_text():
-            return False
-        tip.set_text(self.text.get_text())
-        return True
+    def tip_at(self, _x, _y):   # tips.py
+        return self.get_tooltip_text() or (self.text.get_text() if self.cut else None)
 
     def chars(self, n):
         return int(n * self.text.get_pango_context().get_metrics(None, None).get_approximate_char_width() / Pango.SCALE) if n > 0 else 0
@@ -807,7 +804,7 @@ def panel_module(view):
 def stylesheet(extra="", panel=""):
     """The CSS of a panel in the active style and theme: the style's base, the panel's own (extra), then what
     the style changes in that panel (panels/<panel>.css). One text, parsed once."""
-    base = themelib.style_text("gtk.css") or CSS
+    base = themelib.style_text("gtk.css") or CSS + tips.CSS
     # the panel's background at its setting's opacity, after the base so it wins over the .85 there
     opacity = f"window.panel {{ background: alpha(#16161e, {panel_opacity():.2f}); }}\n"
     return recolor(base + opacity + extra + (themelib.style_text(f"panels/{panel}.css") if panel else ""))
@@ -1180,7 +1177,10 @@ class ViewHost:
         if framed and self.view.framed:
             body = box(True, 0, body, classes=("win-card",))
         self.show_hints()
-        self.win.set_child(box(True, 0, *([head] if self.view.header or framed else []), body, self.status))
+        self.outer = box(True, 0, *([head] if self.view.header or framed else []), body, self.status)
+        over = Gtk.Overlay(child=self.outer)
+        self.win.set_child(over)
+        self.tips = tips.Tips(self.win, over)
 
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._on_key)

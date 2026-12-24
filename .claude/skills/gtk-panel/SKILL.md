@@ -49,6 +49,8 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    - text that may not fit → `label(…, ellipsize=True)`: Modern fades it out where it's cut, whole in its tooltip (never
      "…"), Terminal keeps the "…"; `set_ellipsize(START)` for a path, whose end matters;
    - in Modern a panel is a window to move and minimize; one that's picked from and gone sets `floats = False`, one that draws its whole surface `framed = False`;
+   - a tooltip → `tooltip="What it does (key)"` or `set_tooltip_text`, as always: `tips.py` draws it inside the window, the
+     key as a cap. One that depends on where the pointer is (a chart) → a `tip_at(x, y)` method, never `query-tooltip`;
    - what scrolls → `scrolled(child)`, not a `Gtk.ScrolledWindow` of your own: Modern fades it out at each edge that has more;
    - an icon → `icon(glyph)`, never a glyph inside a text: only then can a style draw its own;
    - a form's fields → `uikit.field(title, control, help)`, its `error()` for what's wrong; `uikit.search`, `password`,
