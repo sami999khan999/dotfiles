@@ -2,21 +2,23 @@
 # clipgui.py — Clipboard (Super + V): the clipboard history, kept by elephant's clipboard provider (the same
 # one walker -m clipboard shows, Super + Ctrl + V), with pinning, a preview and more.
 #
-#   left    tabs: All, Pinned, Text, Images, Links (with counts)
-#   middle  the history, newest first (pinned ones in their place, marked; walker keeps them on top); typing searches
-#   right   the selected item in full (text, image), its actions
+#   top     the search, and what to show: All, Pinned, Text, Images, Links (with counts)
+#   left    the history by day, newest first (pinned ones in their place, marked; walker keeps them on top)
+#   right   the selected item in full (text, image), its actions under it
+# Nothing copied, nothing found, still reading and no answer from elephant each have a page of their own.
 #
-# Keys: Enter copy and close · Shift+Enter paste into the window under the panel · Ctrl+P pin / unpin · Delete delete
+# Keys: Enter (or a double click) copy and close · Shift+Enter paste into the window under the panel · Ctrl+P pin / unpin · Delete delete
 # (a pinned one asks once) · Ctrl+E edit · Ctrl+O open a link · Ctrl+S send to the phone (LocalSend) ·
-# Ctrl+1…5 or Ctrl+Tab the tabs · Ctrl+Shift+Delete clear the history (pinned items stay; asks once).
+# Ctrl+1…5 or Ctrl+Tab what to show · Ctrl+Shift+Delete clear the history (pinned items stay; asks once).
 # Elephant is driven through its command line (elephant query / activate, a few ms each): nothing polls,
 # the list is read again after each change.
 import json, os, re, subprocess, sys, threading, time
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, clear, label, run, scrolled
-from uikit import empty_row
+from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, clear, icon, label, run, scrolled
+from uikit import empty, failed, loading, search
+from gi.repository import GdkPixbuf
 
 ICON = "\U000f0a38"   # nf-md-clipboard_text_outline
 PIN = "\U000f0403"    # nf-md-pin
@@ -24,35 +26,47 @@ GLYPH = {"text": "\U000f09a8", "image": "\U000f0976", "link": "\U000f0339"}   # 
 TABS = [("all", "All"), ("pinned", "Pinned"), ("text", "Text"), ("image", "Images"), ("link", "Links")]
 TERMINALS = {"kitty", "agentmux", "ghostty", "Alacritty", "konsole"}   # paste there is Ctrl+Shift+V
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
-SHOWN = 300   # rows drawn at most (the history can hold thousands); the search goes through all of them
+BATCH = 60   # rows drawn at a time (the history can hold thousands): the next ones as the list is scrolled
 LINK = re.compile(r"^(https?://|www\.)\S+$")
+THUMB = (40, 32)
+ROW = 50     # a row's height, about: which pictures are near enough to be read
 CSS = """
-.clip-tabs > row { padding: 8px 14px; }
-.clip-list > row { padding: 6px 10px; border-bottom: 1px solid alpha(#c0caf5, .04); }
-.clip-glyph { min-width: 20px; }
+.clip-tools { padding: 12px 14px; border-bottom: 1px solid alpha(#3b4261, .7); }
+.clip-list > row { padding: 7px 12px; }
+.clip-day { padding: 12px 12px 4px 12px; }
+.clip-lead { min-width: 40px; min-height: 32px; background: #292e42; }
 .clip-text { font-family: "JetBrainsMono Nerd Font"; }
-.clip-actions button { padding: 4px 10px; }
-.clip-search { margin: 10px 10px 4px 10px; }
-.clip-middle { border-right: 1px solid alpha(#3b4261, .7); }
+.chip { padding: 3px 10px; color: #565f89; background: transparent; }
+.chip:hover { color: #a9b1d6; background: alpha(#c0caf5, .06); }
+.chip.on { color: #c0caf5; background: #292e42; }
+.clip-left { border-right: 1px solid alpha(#3b4261, .7); }
+.clip-body { padding: 14px; }
+.clip-foot { padding: 10px 14px; border-top: 1px solid alpha(#3b4261, .7); }
 """
 
 
 # ---- elephant ----------------------------------------------------------------------------------------------
-def elephant(*args, timeout=5):
+def elephant(*args, timeout=15):
+    """What it prints; None if it failed or didn't answer (on a busy PC it can take seconds)."""
     try:
-        return subprocess.run(["elephant", *args], capture_output=True, text=True, timeout=timeout).stdout
+        done = subprocess.run(["elephant", *args], capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
-        return ""
+        return None
+    return done.stdout if done.returncode == 0 else None
 
 
 def load():
-    """Every item in the history, newest first: dicts with id, kind, text, path, when, pinned."""
+    """(every item in the history, newest first: dicts with id, kind, text, path, when, pinned; whether it's paused).
+    The items are None when elephant didn't answer: not the same as an empty history."""
     # a filter picked in walker (Ctrl+I: only images…) is elephant's state and would hide items here
     state = elephant("state", "--json", "clipboard")
     if state and '"show_combined"' not in state:
         elephant("activate", "clipboard;;show_combined;;")
+    found = elephant("query", "--json", "clipboard;;10000;false")
+    if state is None or found is None:
+        return None, False
     items = []
-    for line in elephant("query", "--json", "clipboard;;10000;false").splitlines():
+    for line in found.splitlines():
         try:
             it = json.loads(line)["item"]
         except (ValueError, KeyError):
@@ -65,7 +79,7 @@ def load():
                       "when": when, "pinned": "unpin" in it.get("actions", [])})
     # elephant lists pinned items first (pinned_on_top, for walker); here they keep their place in time
     items.sort(key=lambda it: -it["when"])
-    return items
+    return items, '"paused"' in state
 
 
 def parse_date(text):
@@ -94,9 +108,51 @@ def ago(ts):
         return f"{int(s // 60)} min ago"
     if s < 86400:
         return f"{int(s // 3600)} h ago"
-    if s < 7 * 86400:
-        return time.strftime("%a %H:%M", time.localtime(ts))
-    return time.strftime("%d %b", time.localtime(ts))
+    return time.strftime("%d %b %H:%M", time.localtime(ts))
+
+
+def day(ts):
+    """The heading an item is under."""
+    if not ts:
+        return "Earlier"
+    then, now = datetime.fromtimestamp(ts).date(), datetime.now().date()
+    n = (now - then).days
+    return "Today" if n <= 0 else "Yesterday" if n == 1 else then.strftime("%A") if n < 7 else \
+        f"{then.day} {MONTHS[then.month - 1]}" + (f" {then.year}" if then.year != now.year else "")
+
+
+def in_row(ts):
+    """The time in a row: its day is in the heading."""
+    return ago(ts) if time.time() - ts < 3600 else time.strftime("%H:%M", time.localtime(ts)) if ts else ""
+
+
+def plural(n, what):
+    return f"{n:,} {what}{'s' * (n != 1)}"
+
+
+def about(it):
+    """The second line of a row (a picture's size comes with its thumbnail: that's a read from the disk)."""
+    if it["kind"] == "link":
+        return re.sub(r"^https?://(www\.)?", "", it["text"].strip()).split("/")[0]
+    rest = " ".join(l.strip() for l in it["text"].strip().splitlines()[1:6] if l.strip())
+    return rest[:200] or plural(len(it["text"]), "character")
+
+
+def picture_size(path):
+    _format, w, h = GdkPixbuf.Pixbuf.get_file_info(path)   # reads the file's head only
+    return f"{w} × {h}" if w else "the file is gone"
+
+
+def thumb(path):
+    """The middle of a picture at a row's size (twice as sharp), or None if it can't be read."""
+    w, h = (2 * n for n in THUMB)
+    try:
+        _format, fw, fh = GdkPixbuf.Pixbuf.get_file_info(path)
+        k = max(w / fw, h / fh)
+        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, max(w, round(fw * k)), max(h, round(fh * k)), False)
+        return Gdk.Texture.new_for_pixbuf(pix.new_subpixbuf((pix.get_width() - w) // 2, (pix.get_height() - h) // 2, w, h))
+    except (GLib.Error, ZeroDivisionError, TypeError):
+        return None
 
 
 def first_line(text, n=200):
@@ -122,67 +178,68 @@ class Clipboard(View):
     title = "Clipboard"
     interval = 0
     css = CSS
-    hints = [("Enter", "copy"), ("Shift+Enter", "paste"), ("Ctrl+P", "pin"), ("Del", "delete"),
-             ("Ctrl+E", "edit"), ("Ctrl+1…5", "tabs"), ("Esc", "clear / close")]
+    KEYS = [("Enter", "copy"), ("Shift+Enter", "paste"), ("Ctrl+P", "pin"), ("Del", "delete"),
+            ("Ctrl+E", "edit"), ("Ctrl+1…5", "what to show"), ("Esc", "close")]
+    hints = KEYS[-1:]   # until there's something to act on
 
     def __init__(self):
         super().__init__()
-        self.items, self.tab, self.selected = [], "all", None
+        self.items, self.tab, self.selected = None, "all", None   # items: None until read, or when that failed
         self.armed, self.armed_timer, self.armed_button = None, 0, None
-        self.paused = False
-        self.subtitle = "history, newest first"
+        self.paused = self.painting = False
+        self.shown, self.drawn = [], 0       # what the search and the tab leave; how many of them have a row
+        self.thumbs, self.pending = {}, []   # path → its small picture; [(row, where it goes, path)] still to read
+        self.subtitle = ""
 
     # ---- layout ------------------------------------------------------------------------------------------
     def header_extra(self):
-        self.pause_b = button("Pause", lambda: self.toggle_pause(), "flat", tooltip="Stop / start recording copies")
-        return [self.pause_b]
-
-    def build(self):
-        self.tabs = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["clip-tabs"])
-        self.tabs.set_margin_top(8)
-        self.tab_labels = {}
-        for key, name in TABS:
-            count = label("", "dim")
-            self.tab_labels[key] = count
-            text = label(name, "sub")
-            text.set_hexpand(True)
-            row = Gtk.ListBoxRow(child=box(False, 8, text, count))
-            row.tab = key
-            row.set_focusable(False)
-            self.tabs.append(row)
-        self.tabs.select_row(self.tabs.get_row_at_index(0))
-        self.tabs.connect("row-selected", self.tab_selected)
         self.clear_b = button("Clear history", lambda: self.clear_history(), "flat", "danger",
                               tooltip="Delete everything that isn't pinned (Ctrl+Shift+Delete)")
-        self.clear_b.set_margin_start(10)
-        self.clear_b.set_margin_bottom(10)
-        self.clear_b.set_halign(Gtk.Align.START)
-        side = box(True, 0, scrolled(self.tabs), self.clear_b, classes=("side",))
-        side.set_size_request(180, -1)
+        self.pause_b = button("Pause", lambda: self.toggle_pause(), "flat", tooltip="Stop keeping what you copy, until Resume")
+        for b in (self.clear_b, self.pause_b):
+            b.set_visible(False)   # until the history is read
+        return [self.clear_b, self.pause_b]
 
-        # a plain Entry, not a SearchEntry (that one draws a magnifier and a clear icon)
-        self.search = Gtk.Entry(placeholder_text="Search…", hexpand=True, css_classes=["clip-search"])
-        self.search.connect("changed", lambda *_: self.paint_list())
+    def build(self):
+        self.search = search("Search", lambda _t: self.paint_list(), self.close)
+        self.search.set_hexpand(True)
         enter = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)   # Shift+Enter too
         enter.connect("key-pressed", lambda _c, kv, _k, st: kv in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
                       and (self.copy(paste=bool(st & Gdk.ModifierType.SHIFT_MASK)) or True))
         self.search.add_controller(enter)
+        self.chips, chips = {}, box(False, 2, classes=("chips",))
+        for key, name in TABS:
+            self.chips[key] = button(name, lambda key=key: self.set_tab(key), "chip")
+            self.chips[key].set_focusable(False)
+            chips.append(self.chips[key])
+        self.tools = box(False, 12, self.search, chips, classes=("clip-tools",))
+
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["clip-list"])
+        self.list.set_activate_on_single_click(False)   # a click shows it, a double click copies
+        self.list.set_header_func(self.day_heading)
         self.list.connect("row-selected", self.row_selected)
         self.list.connect("row-activated", lambda *_: self.copy())
         self.scroll = scrolled(self.list)
-        middle = box(True, 0, self.search, self.scroll, classes=("clip-middle",))
-        middle.set_size_request(380, -1)
-        middle.set_hexpand(False)   # the search's hexpand would spread to it: the preview gets the rest
+        self.scroll.get_vadjustment().connect("value-changed", self.scrolled_to)
+        left = box(True, 0, self.scroll, classes=("clip-left",))
+        left.set_size_request(400, -1)
+        left.set_hexpand(False)
 
-        self.detail = box(True, 10)
-        for edge in ("start", "end", "top", "bottom"):
-            getattr(self.detail, f"set_margin_{edge}")(18)
-        page = scrolled(self.detail)
-        page.set_hexpand(True)   # the detail takes the rest of the width (a wrapped line otherwise wraps per word)
+        self.detail = box(True, 12, classes=("clip-body",))
+        self.page = scrolled(self.detail)
+        self.page.set_hexpand(True)   # the detail takes the rest of the width (a wrapped line otherwise wraps per word)
+        self.foot = box(False, 6, classes=("clip-foot",))
+        right = box(True, 0, self.page, self.foot)
+        right.set_hexpand(True)
+
+        self.none = box(True, 0)   # the one page of the states with nothing to list
+        self.stack = Gtk.Stack(vexpand=True, hhomogeneous=False, vhomogeneous=False)
+        self.stack.add_named(self.none, "none")
+        self.stack.add_named(box(False, 0, left, right), "list")
+        self.tools.set_visible(False)
+        self.none.append(loading("Reading the history"))
         self.reload()
-        GLib.idle_add(lambda: self.search.grab_focus() and False)
-        return box(False, 0, side, middle, page)
+        return box(True, 0, self.tools, self.stack)
 
     def leave_text(self):
         row = self.list.get_selected_row()
@@ -192,23 +249,31 @@ class Clipboard(View):
     def reload(self, then=None):
         """Read the history in a thread, then repaint (keeping the selection)."""
         def work():
-            items = load()
-            paused = '"paused"' in elephant("state", "--json", "clipboard")
-            GLib.idle_add(self.loaded, items, paused, then)
+            GLib.idle_add(self.loaded, *load(), then)
         threading.Thread(target=work, daemon=True).start()
 
     def loaded(self, items, paused, then):
+        first = not self.items
         self.items, self.paused = items, paused
         self.pause_b.set_label("Resume" if paused else "Pause")
-        self.set_subtitle("paused: copies aren't recorded" if paused else "history, newest first")
+        self.pause_b.set_visible(bool(items))   # an empty page has its own Resume
+        self.clear_b.set_visible(any(not it["pinned"] for it in items or ()))
+        self.set_subtitle("" if not items else "paused: new copies aren't kept" if paused else plural(len(items), "copy").replace("copys", "copies"))
         if then:
             then()
         self.paint_list()
+        if first and items:
+            self.search.grab_focus()
+
+    def try_again(self):
+        clear(self.none)
+        self.none.append(loading("Reading the history"))
+        self.reload()
 
     def shown_items(self):
         q = self.search.get_text().strip().lower()
         out = []
-        for it in self.items:
+        for it in self.items or ():
             if self.tab == "pinned" and not it["pinned"] or self.tab not in ("all", "pinned") and it["kind"] != self.tab:
                 continue
             if q and (it["kind"] == "image" or q not in it["text"].lower()):
@@ -217,40 +282,121 @@ class Clipboard(View):
         return out
 
     def current(self):
-        return next((it for it in self.items if it["id"] == self.selected), None)
+        return next((it for it in self.items or () if it["id"] == self.selected), None)
 
     # ---- painting ----------------------------------------------------------------------------------------
     def paint_list(self):
-        for key, _ in TABS:
-            n = sum(1 for it in self.items if key == "all" or (it["pinned"] if key == "pinned" else it["kind"] == key))
-            self.tab_labels[key].set_text(str(n) if n else "")
+        for key, name in TABS:
+            n = sum(1 for it in self.items or () if key == "all" or (it["pinned"] if key == "pinned" else it["kind"] == key))
+            self.chips[key].set_label(f"{name} {n:,}" if n else name)
+            (self.chips[key].add_css_class if key == self.tab else self.chips[key].remove_css_class)("on")
+        shown = self.shown_items()
+        self.tools.set_visible(bool(self.items))
+        self.hints = self.KEYS if shown else self.KEYS[-2:] if self.items else self.KEYS[-1:]
+        self.host.show_hints()
         self.painting = True
         clear(self.list)
-        shown = self.shown_items()
-        if shown and not any(it["id"] == self.selected for it in shown):
-            self.selected = shown[0]["id"]
-        for it in shown[:SHOWN]:
-            glyph = label(PIN if it["pinned"] else GLYPH[it["kind"]], "accent" if it["pinned"] else "dim",
-                          "clip-glyph")
-            text = "Image" if it["kind"] == "image" else first_line(it["text"]) or "(blank)"
-            row = Gtk.ListBoxRow(child=box(False, 8, glyph, label(text, "sub", ellipsize=True),
-                                           label(ago(it["when"]), "dim")))
-            row.item = it["id"]
-            self.list.append(row)
-            if it["id"] == self.selected:
-                self.list.select_row(row)
-        if len(shown) > SHOWN:
-            more = label(f"{len(shown) - SHOWN} older — search to find them", "dim", xalign=0.5)
-            self.list.append(Gtk.ListBoxRow(child=more, activatable=False, selectable=False))
+        self.pending = []
         if not shown:
-            q = self.search.get_text().strip()
-            says = ("\uf002", f"Nothing matches “{q}”") if q else \
-                {"pinned": (PIN, "Nothing pinned yet", "Ctrl+P on an item keeps it here, and through Clear history"),
-                 "image": (GLYPH["image"], "No images copied"), "link": (GLYPH["link"], "No links copied")}.get(self.tab, (ICON, "Nothing copied yet", "What you copy is kept here"))
-            self.list.append(empty_row(*says))
             self.selected = None
+            clear(self.none)
+            self.none.append(self.nothing())
+        elif not any(it["id"] == self.selected for it in shown):
+            self.selected = shown[0]["id"]
+        self.shown, self.drawn = shown, 0
+        at = next((i for i, it in enumerate(shown) if it["id"] == self.selected), 0)
+        self.draw_to(at + BATCH)
+        if shown:
+            self.list.select_row(self.list.get_row_at_index(at))
+        self.stack.set_visible_child_name("list" if shown else "none")
         self.painting = False
         self.paint_detail()
+        GLib.idle_add(self.read_thumbs, priority=GLib.PRIORITY_DEFAULT)
+
+    def draw_to(self, n):
+        """Have the first n rows (or all there are) in the list."""
+        for i in range(self.drawn, min(n, len(self.shown))):
+            self.list.append(self.row(self.shown[i], i))
+            self.drawn = i + 1
+
+    def scrolled_to(self, adj):
+        if adj.get_value() + 2 * adj.get_page_size() > adj.get_upper() and self.drawn < len(self.shown) and not self.painting:
+            self.draw_to(self.drawn + BATCH)
+        self.read_thumbs()
+
+    def nothing(self):
+        """What the window says when there's nothing to list, and the way out of it."""
+        q = self.search.get_text().strip()
+        if self.items is None:
+            return failed("The clipboard service didn't answer. What you copied is still there.", self.try_again,
+                          "Couldn't read the history")
+        if not self.items:
+            if self.paused:
+                return empty(ICON, "Copying is paused", "What you copy isn't kept until you resume",
+                             button("Resume", self.toggle_pause, "primary"))
+            return empty(ICON, "Nothing copied yet", "Copy text, a link or a picture in any app and it shows here")
+        every = button("Show all", lambda: self.set_tab("all"))
+        if q:
+            where = "" if self.tab == "all" else f" in {dict(TABS)[self.tab]}"
+            return empty("\uf002", f"Nothing matches “{q}”{where}", None, button("Clear search", lambda: self.search.set_text("")),
+                         *([every] if where else []))
+        glyph, title, text = {
+            "pinned": (PIN, "Nothing pinned yet", "Pin what you use often: it stays when the history is cleared"),
+            "image": (GLYPH["image"], "No images copied", "A screenshot or a copied picture shows here"),
+            "link": (GLYPH["link"], "No links copied", "A copied web address shows here"),
+            "text": (GLYPH["text"], "No text copied", None)}[self.tab]
+        return empty(glyph, title, text, every)
+
+    def row(self, it, i):
+        image = it["kind"] == "image"
+        lead = Gtk.Overlay(css_classes=["clip-lead"], valign=Gtk.Align.CENTER, hexpand=False)
+        lead.set_size_request(*THUMB)
+        glyph = icon(GLYPH[it["kind"]], "dim")
+        glyph.set_halign(Gtk.Align.CENTER)
+        lead.set_child(glyph)
+        sub = label("" if image else about(it), "dim", "setting-sub", ellipsize=True)
+        if image and it["path"] in self.thumbs:
+            self.put_thumb(lead, sub, it["path"])
+        elif image:
+            self.pending.append((i, lead, sub, it["path"]))
+        text = box(True, 1, label("Image" if image else first_line(it["text"]) or "(blank)", ellipsize=True), sub)
+        text.set_hexpand(True)
+        text.set_valign(Gtk.Align.CENTER)
+        row = Gtk.ListBoxRow(child=box(False, 12, lead, text, *([icon(PIN, "accent")] if it["pinned"] else []),
+                                       label(in_row(it["when"]), "dim", "setting-sub")))
+        row.item, row.day = it["id"], day(it["when"])
+        return row
+
+    def day_heading(self, row, before):
+        name = getattr(row, "day", None)
+        row.set_header(label(name, "caption", "dim", "clip-day") if name and name != getattr(before, "day", None) else None)
+
+    def put_thumb(self, lead, sub, path):
+        pic, size = self.thumbs[path]
+        sub.set_text(size)
+        if pic:   # over the glyph: an overlay's size doesn't count, so the row's lead keeps its own
+            lead.add_overlay(Gtk.Picture(paintable=pic, can_shrink=True))
+
+    def read_thumbs(self):
+        """Read the pictures of the rows in view and a page around them, in a thread: a history holds hundreds."""
+        adj = self.scroll.get_vadjustment()
+        page = adj.get_page_size() or 500
+        near = range(int((adj.get_value() - page) // ROW), int((adj.get_value() + 2 * page) // ROW))
+        todo = [p for p in self.pending if p[0] in near]
+        if not todo:
+            return False
+        self.pending = [p for p in self.pending if p[0] not in near]
+
+        def work():
+            for _i, lead, sub, path in todo:
+                got = self.thumbs.get(path) or (thumb(path), picture_size(path))
+                GLib.idle_add(done, lead, sub, path, got, priority=GLib.PRIORITY_DEFAULT)
+
+        def done(lead, sub, path, got):
+            self.thumbs[path] = got
+            self.put_thumb(lead, sub, path)
+        threading.Thread(target=work, daemon=True).start()
+        return False
 
     def row_selected(self, _l, row):
         if row is not None and not self.painting and getattr(row, "item", None):
@@ -258,53 +404,50 @@ class Clipboard(View):
             self.disarm()
             self.paint_detail()
 
-    def tab_selected(self, _l, row):
-        if row is not None and row.tab != self.tab:
-            self.tab = row.tab
+    def set_tab(self, key):
+        if key != self.tab:
+            self.tab = key
             self.paint_list()
             self.scroll.get_vadjustment().set_value(0)
 
-    def set_tab(self, key):
-        idx = [k for k, _ in TABS].index(key)
-        self.tabs.select_row(self.tabs.get_row_at_index(idx))
-
     def paint_detail(self):
         clear(self.detail)
+        clear(self.foot)
         it = self.current()
         if not it:
-            if self.items:   # (nothing copied: the list says so)
-                self.detail.append(label("Nothing selected", "dim"))
             return
-        what = {"image": "Image", "link": "Link", "text": "Text"}[it["kind"]]
-        if it["kind"] != "image":
-            n = len(it["text"])
+        self.page.get_vadjustment().set_value(0)
+        facts = [ago(it["when"])]
+        if it["kind"] == "image":
+            facts.insert(0, picture_size(it["path"]))
+        else:
             lines = it["text"].count("\n") + 1
-            what += f" · {n} character{'s' * (n != 1)}" + (f" · {lines} lines" if lines > 1 else "")
-        head = box(False, 8, label(what, "bold", ellipsize=True), label(ago(it["when"]), "dim"))
-        if it["pinned"]:
-            head.prepend(label(PIN, "accent"))
-        self.detail.append(head)
+            facts.insert(0, plural(len(it["text"]), "character") + (f", {plural(lines, 'line')}" if lines > 1 else ""))
+        self.detail.append(box(False, 8, label({"image": "Image", "link": "Link", "text": "Text"}[it["kind"]], "bold"),
+                               label(" · ".join(f for f in facts if f), "dim", "setting-sub", ellipsize=True)))
 
-        acts = box(False, 6, classes=("clip-actions",))
-        acts.append(button("Copy", lambda: self.copy(), "primary", tooltip="Enter"))
-        acts.append(button("Paste", lambda: self.copy(paste=True), "flat", tooltip="Into the window under the panel (Shift+Enter)"))
-        acts.append(button("Unpin" if it["pinned"] else "Pin", lambda: self.toggle_pin(), "flat", tooltip="Ctrl+P"))
+        self.foot.append(button("Copy", lambda: self.copy(), "primary", tooltip="Enter, or a double click in the list"))
+        self.foot.append(button("Paste", lambda: self.copy(paste=True), tooltip="Into the window under this one (Shift+Enter)"))
+        rest = box(False, 2)
+        rest.set_hexpand(True)
+        rest.set_halign(Gtk.Align.END)
         if it["kind"] == "link":
-            acts.append(button("Open", lambda: self.open_link(), "flat", tooltip="In the browser (Ctrl+O)"))
-        acts.append(button("Edit", lambda: self.edit(), "flat", tooltip="In the editor; saved back to the history (Ctrl+E)"))
-        acts.append(button("Phone", lambda: self.send_phone(), "flat", tooltip="Send it with LocalSend (Ctrl+S)"))
+            rest.append(button("Open", lambda: self.open_link(), "flat", tooltip="In the browser (Ctrl+O)"))
+        rest.append(button("Unpin" if it["pinned"] else "Pin", lambda: self.toggle_pin(), "flat",
+                           tooltip="Pinned ones stay when the history is cleared (Ctrl+P)"))
+        rest.append(button("Edit", lambda: self.edit(), "flat", tooltip="In the editor; saved back to the history (Ctrl+E)"))
+        rest.append(button("To phone", lambda: self.send_phone(), "flat", tooltip="Send it with LocalSend (Ctrl+S)"))
         self.delete_b = button("Delete", lambda: self.delete(), "flat", "danger", tooltip="Delete")
-        acts.append(self.delete_b)
-        self.detail.append(acts)
+        rest.append(self.delete_b)
+        self.foot.append(rest)
 
         if it["kind"] == "image":
             pic = Gtk.Picture.new_for_filename(it["path"])
-            pic.set_content_fit(Gtk.ContentFit.CONTAIN)
+            pic.set_content_fit(Gtk.ContentFit.SCALE_DOWN)
             pic.set_can_shrink(True)
             pic.set_vexpand(True)
             pic.set_size_request(-1, 300)
             self.detail.append(pic)
-            self.detail.append(label(it["path"], "dim", ellipsize=True))
         else:
             text = it["text"] if len(it["text"]) < 20000 else it["text"][:20000] + "\n…"
             # tabs as spaces: Pango can't wrap at a tab stop, so a spreadsheet row (cells copied as tabs)
@@ -351,7 +494,7 @@ class Clipboard(View):
         threading.Thread(target=work, daemon=True).start()
 
     def clear_history(self):
-        if not self.ask("clear", self.clear_b, "Clear all?"):
+        if not self.clear_b.get_visible() or not self.ask("clear", self.clear_b, "Clear all?"):
             return
         count = sum(not it["pinned"] for it in self.items)
 
@@ -421,12 +564,12 @@ class Clipboard(View):
 
     # ---- keys --------------------------------------------------------------------------------------------
     def move(self, step):
-        shown = self.shown_items()
-        ids = [it["id"] for it in shown[:SHOWN]]
+        ids = [it["id"] for it in self.shown]
         if not ids:
             return
         pos = ids.index(self.selected) if self.selected in ids else 0
         pos = max(0, min(len(ids) - 1, pos + step))
+        self.draw_to(pos + BATCH // 2)
         row = self.list.get_row_at_index(pos)
         self.list.select_row(row)
         row.grab_focus() if not self.typing() else None
@@ -466,7 +609,7 @@ class Clipboard(View):
             self.open_link()
         elif ctrl and name == "s":
             self.send_phone()
-        elif not self.typing() and not ctrl:
+        elif not self.typing() and not ctrl and self.items:
             ch = chr(Gdk.keyval_to_unicode(keyval) or 0)
             if not (ch.isprintable() and ch != "\0"):
                 return False

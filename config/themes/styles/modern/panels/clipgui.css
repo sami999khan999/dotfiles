@@ -1,8 +1,10 @@
 /* Clipboard (clipgui.py) in Modern */
-.clip-tabs > row { padding: 8px 12px; }
-.clip-list > row { padding: 8px 10px; border-bottom: none; }
-.clip-glyph { color: var(--muted); }
+.clip-tools { padding: 12px 14px; border-bottom: 1px solid var(--hairline); }
+.clip-list { padding: 0 8px 8px 8px; }
+.clip-list > row { padding: 7px 10px; }
+.clip-day { padding: 12px 10px 4px 10px; }
+.clip-lead { background: var(--field); border-radius: var(--r-small); }
 .clip-text { font-family: inherit; }
-.clip-actions button { padding: 0 10px; }
-.clip-search { margin: 12px 12px 6px 12px; }
-.clip-middle { border-right: 1px solid var(--hairline); }
+.clip-left { border-right: 1px solid var(--hairline); }
+.clip-body { padding: 16px 18px; }
+.clip-foot { padding: 12px 14px; border-top: 1px solid var(--hairline); }
