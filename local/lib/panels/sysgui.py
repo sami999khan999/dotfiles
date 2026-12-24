@@ -683,7 +683,7 @@ class System(View):
                        classes=("hub-tile",))
             tiles.append(tile)
             self.res_rows[name] = (bar, pct, detail, [tile])
-        apps = Gtk.Grid(column_spacing=14, row_spacing=5, css_classes=["numbers"])
+        apps = Gtk.Grid(column_spacing=14, row_spacing=3, css_classes=["numbers"])
         for c, (text, right) in enumerate((("Apps", 0), ("CPU", 1), ("Memory", 1))):
             head = label(text, "caption", xalign=right)
             head.set_hexpand(not right)
@@ -700,7 +700,7 @@ class System(View):
             for c, w in enumerate((name, cpu, bar, size)):
                 apps.attach(w, c, i, 1, 1)
             self.app_rows.append((name, cpu, bar, size))
-        apps.set_margin_top(14)
+        apps.set_margin_top(9)
         self.blocks = {}   # show() waits for this
         return box(True, 0, tiles, apps)
 

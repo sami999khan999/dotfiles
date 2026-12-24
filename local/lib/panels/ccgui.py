@@ -16,7 +16,7 @@ import importlib, os, subprocess, sys, time
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import GLib, Gtk, View, box, button, icon, label, run, themelib
+from gtkkit import GLib, Gtk, View, box, button, icon, label, run, scrolled, themelib
 import uiframe
 
 # (module, column, row, width) on a 6-column grid: two cards on top, three below
@@ -59,9 +59,10 @@ class ControlCenter(View):
         return self.current.hints
 
     def build(self):
-        grid = Gtk.Grid(row_spacing=14, column_spacing=14, row_homogeneous=True, column_homogeneous=True)
-        for edge in ("start", "end", "top", "bottom"):
-            getattr(grid, f"set_margin_{edge}")(14)
+        # tight from top to bottom: all five cards on a 768 px screen, under the bar
+        grid = Gtk.Grid(row_spacing=10, column_spacing=14, row_homogeneous=True, column_homogeneous=True)
+        for edge, px in (("start", 14), ("end", 14), ("top", 8), ("bottom", 8)):
+            getattr(grid, f"set_margin_{edge}")(px)
         for v, (_, col, row, width) in zip(self.views, TILES):
             v.host = self.host           # say(), typing(), close() go to this window
             v.on_change = lambda v=v: self.paint_chrome(v)   # a card that updates on its own (no timer)
@@ -72,7 +73,9 @@ class ControlCenter(View):
             grid.set_margin_top(0)
             self.hello, self.today = label("", "title"), label("", "setting-sub")
             self.greet()
-            words = box(True, 2, self.hello, self.today)
+            self.today.set_valign(Gtk.Align.BASELINE_CENTER)
+            self.hello.set_hexpand(False)
+            words = box(False, 12, self.hello, self.today)   # one line: the height is the cards'
             words.set_hexpand(True)
             head = box(False, 8, words, *(button(text, lambda f=f: self.launch(f), "flat", icon=glyph)
                                           for text, glyph, f in (("Overview", "\U000f0570", "overviewgui.py"),
@@ -103,6 +106,8 @@ class ControlCenter(View):
         underline.set_margin_top(6)
         underline.set_margin_bottom(10)
         content = v.build()
+        if v.title in ("System", "Network", "Workspaces"):   # the other two scroll: a card's never taller than its place
+            content = scrolled(content)
         content.set_vexpand(True)
         foot = label("", "card-foot", markup=True, ellipsize=True)
         if v.hints:   # its keys (System's line is its load): Modern shows them on the focused card only
@@ -123,7 +128,7 @@ class ControlCenter(View):
                       button("", lambda: self.open_panel(v), "flat", "small", icon="\uf08e", tooltip=f"Open {v.title}"))
             for w in list(top):
                 w.set_valign(Gtk.Align.CENTER)
-            underline = Gtk.Box(height_request=12)
+            underline = Gtk.Box(height_request=9)
         card = box(True, 0, top, underline, content, foot, classes=("cc-card",))
         card.set_hexpand(True)
         click = Gtk.GestureClick()   # a click anywhere in the card focuses it
