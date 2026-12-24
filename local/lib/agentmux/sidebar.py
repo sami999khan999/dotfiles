@@ -42,6 +42,9 @@ SUB = ("#{S:" + FS.join(["#{session_name}", "#{@project}", "#{@harness}", "#{@ki
 # "0": lib.FIELDS' activity, not shown here; #{session_activity} changed on every redraw of an agent's
 # screen (an idle one's too), and each change rebuilt the sidebars. #{pane_pid} never changes (no
 # extra updates): its cgroup is where the thread's CPU is read
+# the filter tabs under the search, as the Projects panel's (the other filters: the More filters dropdown)
+TABS = {"projects": [("all", "All"), ("working", "Working"), ("changes", "Changes"), ("sync", "Sync")],
+        "threads": [("all", "All"), ("working", "Working"), ("needs", "Needs you"), ("done", "Done")]}
 EDGE_EVERY = 0.12   # s: a row dragged onto the list's edge moves a place this often
 LIMIT_BAR = 6   # columns of a thread's usage bar
 BUSY_CPU = 10   # % of one core: a thread using this much shows it, e.g. "· vitest 180%"
@@ -153,7 +156,8 @@ class Sidebar(App):
         self.to_first = False   # the search changed: the selection goes to the first match
         self.metas = []       # every item's meta on the last build (the filters offered skip empty ones)
         self.counts = (0, 0)  # (rows shown, rows in all) on the last build
-        self.bar_rows = {}    # the search field's and the chips' screen rows -> their clickable parts
+        self.bar_rows = {}    # the search box's, tabs' and dropdowns' screen rows -> their clickable parts
+        self.menu = None      # the open dropdown: "filter" / "sort"
         self.proj_cost, self.cost_at = {}, None   # project -> today's API-price $; what it was read for
         self.cost_busy, self.tok_names = False, None   # tok_names: tokenlib's project names (cached remotes)
         self.wake_at = None   # when the next snoozed thread wakes (a timer to unfold it then)
@@ -640,9 +644,10 @@ class Sidebar(App):
             lines = header("", "Projects", count, w, closable=True, fold=FOLD)
         else:
             every = self.view.get("scope") == "all"   # the bar says so: the header gives the count
-            where = fit(lib.project_name(self.project), w - 20) if self.project and not every else ""
-            lines = header("\U000f06a9", "Threads", where + ("  " if where and shown != total else "") +
-                           (count if every or shown != total else ""), w, closable=True, fold=FOLD)
+            where = "all projects" if every else fit(lib.project_name(self.project), w - 20) if self.project else ""
+            tally = count if every or shown != total else ""
+            lines = header("\U000f06a9", "Threads", where + ("  " if where and tally else "") + tally, w,
+                           closable=True, fold=FOLD)
         bar = self.view_lines(w)
         self.bar_rows = {len(lines) + n: p for n, p in self.bar_rows.items()}
         lines += bar
@@ -753,70 +758,112 @@ class Sidebar(App):
         return lines
 
     def view_lines(self, w):
-        """Under the header: the search field (an icon, what's typed or "Search threads", the filter and sort
-        buttons at its right end), then a chip for each of filter, sort and scope that's on (a click on one
-        changes it, its × takes it off), then air. Their clickable parts go in bar_rows: {line: [(x0, x1, what)]}."""
+        """Under the header, as the Projects panel has them (square, in the Terminal look): the search box, the
+        filter tabs with their counts as one bar, then two dropdowns: more filters, and the sort. An open
+        dropdown lists its choices under it (the current one ticked). Clickable parts go in bar_rows:
+        {line: [(x0, x1, what)]}, what "q", ("tab", id), ("menu", "filter" | "sort"), ("pick", kind, id)."""
         v, kind = self.view, self.kind
         typing = self.typing and self.focused
-        out, rows = [], {}
-        # the field: a box in the panels' 1px lines (square corners), its buttons in a cell of their own at the
-        # right end; the box goes accent while you type
+        out, rows, room = [], {}, w - 2 * PAD
+        flts = views.filters(kind, self.metas)
+        count = {f[0]: sum(1 for m in self.metas if f[2](m)) for f in flts}
+        # the search box: the panels' 1px lines, accent while typing
         edge = "accent" if typing else "line"
-        right = [("\uf0b0", "amber" if v["filter"] != "all" else "muted", "filter"),
-                 ("\uf0dc", "green" if v["sort"] != "manual" else "muted", "sort")]
-        if kind == "threads":
-            right.append(("\uf0ac", "accent" if v.get("scope") == "all" else "muted", "scope"))
-        inner = w - 2 * PAD - 2              # between the box's sides
-        cell = 3 * len(right)                 # the buttons' cell
-        text_room = inner - cell - 1 - 4      # "│" before the cell; " \uf002  " before the text
-        top = Line().pad(PAD).add("\u250c" + "\u2500" * (inner - cell - 1) + "\u252c" + "\u2500" * cell + "\u2510", edge)
+        out.append(Line().pad(PAD).add("\u250c" + "\u2500" * (room - 2) + "\u2510", edge))
         f = Line().pad(PAD).add("\u2502", edge)
-        parts, start = [], f.w
-        f.add(" \uf002  ", "accent" if typing or v["q"] else "muted")
+        x0 = f.w
+        f.add(" \uf002 ", "accent" if typing or v["q"] else "muted")
         text = v["q"] or ("" if typing else f"Search {kind}")
-        shown = text if width(text) <= text_room - 1 else "\u2026" + text[-(text_room - 2):]
-        f.add(shown, "text" if v["q"] else "muted")
+        fits = room - 2 - 5
+        f.add(text if width(text) <= fits else "\u2026" + text[-(fits - 1):], "text" if v["q"] else "muted")
         if typing:
             f.add("\u258f", "accent")
-        f.pad(start + 4 + text_room - f.w)
-        parts.append((start, f.w, "q"))
-        f.add("\u2502", edge)
-        for glyph, fg, what in right:
-            x = f.w
-            f.add(" " + glyph + " ", fg)
-            parts.append((x, f.w, what))
-        f.add("\u2502", edge)
-        bottom = Line().pad(PAD).add("\u2514" + "\u2500" * (inner - cell - 1) + "\u2534" + "\u2500" * cell + "\u2518", edge)
-        out.append(top)
-        rows[1] = parts
+        f.pad(PAD + room - 1 - f.w).add("\u2502", edge)
+        rows[len(out)] = [(x0, f.w - 1, "q")]
         out.append(f)
-        out.append(bottom)
-        # the chips: what's on, each its own pill
-        chips = []
-        if v["filter"] != "all":
-            chips.append((views.label(kind, "filter", v["filter"], self.metas), "amber", "filter"))
-        if v["sort"] != "manual":
-            chips.append(("\u2193 " + views.label(kind, "sort", v["sort"]), "green", "sort"))
-        if v.get("scope") == "all":
-            chips.append(("All projects", "accent", "scope"))
-        c, parts = Line().pad(PAD), []
-        for name, fg, what in chips:   # as many to a line as fit, then the next line
-            name = fit(name, w - 2 * PAD - 5)
-            if parts and c.w + width(name) + 5 > w - PAD:
-                rows[len(out)] = parts
-                out.append(c)
-                c, parts = Line().pad(PAD), []
-            x = c.w
-            c.add(" " + name + " ", fg, "overlay")
-            parts.append((x, c.w, what))
-            parts.append((c.w, c.w + 2, "off-" + what))
-            c.add(CLOSE + " ", "muted", "overlay").add(" ")
-        if parts:
+        out.append(Line().pad(PAD).add("\u2514" + "\u2500" * (room - 2) + "\u2518", edge))
+        # the filter tabs: one bar, the chosen one lit, those with nothing dim; as many as fit
+        tabs = [(t, name) for t, name in TABS[kind] if t in count]
+        while tabs:
+            words = [f"{name} {count[t]}" for t, name in tabs]
+            if sum(width(x) for x in words) + 2 * len(tabs) <= room:
+                break
+            tabs.pop()
+        if tabs:
+            spare = room - sum(width(x) + 2 for x in words)
+            l, parts = Line().pad(PAD), []
+            for n, ((t, _), word) in enumerate(zip(tabs, words)):
+                extra = spare // len(tabs) + (1 if n < spare % len(tabs) else 0)
+                on = v["filter"] == t
+                lead = (extra + 2) // 2
+                x = l.w
+                l.add(" " * lead + word + " " * (extra + 2 - lead), "text" if on else "muted" if not count[t] else "sub",
+                      "overlay" if on else "hover", bold=on)
+                parts.append((x, l.w, ("tab", t)))
             rows[len(out)] = parts
-            out.append(c)
+            out.append(l)
+            out.append(Line())
+        # the dropdowns: more filters (those not in the tabs), the sort
+        more = [f for f in flts if f[0] not in dict(tabs)]
+        half = (room - 1) // 2
+        cur = views.label(kind, "filter", v["filter"], self.metas)
+        left = cur if v["filter"] not in dict(tabs) else "More filters"
+        right = "Sort" if v["sort"] == "manual" else "\u2193 " + views.label(kind, "sort", v["sort"])
+        l, parts = Line().pad(PAD), []
+        for text, what, size, lit in ((left, "filter", half, v["filter"] not in dict(tabs)),
+                                     (right, "sort", room - half - 1, v["sort"] != "manual")):
+            x = l.w
+            opened = self.menu == what
+            l.add(" " + fit(text, size - 4), ("amber" if what == "filter" else "green") if lit else "sub",
+                  "overlay" if opened else "hover")
+            band = "overlay" if opened else "hover"
+            l.add(" " * max(x + size - 2 - l.w, 0), bg=band).add("\u25be ", "text" if opened else "muted", band)
+            parts.append((x, l.w, ("menu", what)))
+            if what == "filter":
+                l.add(" ")
+        rows[len(out)] = parts
+        out.append(l)
+        if self.menu:   # the open dropdown's choices, under it
+            choices = [(f[0], f[1], count.get(f[0])) for f in more] if self.menu == "filter" else \
+                [(s_[0], s_[1], None) for s_ in views.SORTS[kind]]
+            now = v["filter"] if self.menu == "filter" else v["sort"]
+            if self.menu == "filter" and kind == "threads":   # every project's threads (a): a choice of its own
+                choices.insert(0, ("@scope", "Every project's threads", None))
+            for cid, name, n in choices:
+                on = cid == now or (cid == "@scope" and v.get("scope") == "all")
+                l = Line().pad(PAD).add(" \u2713 " if on else "   ", "accent", "hover")
+                l.add(fit(name, room - 10), "text" if on else "muted" if n == 0 else "sub", "hover", bold=on)
+                tail = f"{n} " if n is not None else ""
+                l.add(" " * max(PAD + room - width(tail) - l.w, 0), bg="hover").add(tail, "muted", "hover")
+                rows[len(out)] = [(PAD, PAD + room, ("pick", self.menu, cid))]
+                out.append(l)
         out.append(Line())
         self.bar_rows = rows
         return out
+
+    def bar_click(self, what):
+        """A click on the search box, a tab, a dropdown or one of its choices."""
+        v = self.view
+        if what == "q":
+            self.typing, self.menu = True, None
+            return
+        kind, arg = what[0], what[1]
+        if kind == "menu":
+            self.menu = None if self.menu == arg else arg
+            return
+        self.menu = None
+        if kind == "tab":
+            v["filter"] = "all" if v["filter"] == arg and arg != "all" else arg
+        elif kind == "pick" and what[2] == "@scope":
+            v["scope"] = "project" if v.get("scope") == "all" else "all"
+        elif kind == "pick":
+            v["filter" if arg == "filter" else "sort"] = what[2]
+        self.save_view()
+
+    def save_view(self):
+        self.to_first, self.free = True, False
+        kept = {k: self.view[k] for k in ("filter", "sort", "scope")}
+        lib.edit_state(lambda s: s.__setitem__(f"view_{self.role}", kept))
 
     def set_query(self, q, typing=None):
         self.view["q"] = q
@@ -948,13 +995,15 @@ class Sidebar(App):
                 return self.set_query(q + k)
         if isinstance(k, tuple) and k[0] == "click" and k[2] in self.bar_rows and self.width >= STRIP:
             what = next((p[2] for p in self.bar_rows[k[2]] if p[0] <= k[1] < p[1]), None)
-            if what == "q":
-                self.typing = True
-            elif what:
-                self.change_view(what)
+            if what:
+                self.bar_click(what)
             else:
                 self.still = True
             return
+        if self.menu and (k == "esc" or isinstance(k, tuple) and k[0] == "click"):   # a click elsewhere closes it
+            self.menu = None
+            if k == "esc":
+                return
         if k == "/":
             self.typing = True
         elif k == "esc":
