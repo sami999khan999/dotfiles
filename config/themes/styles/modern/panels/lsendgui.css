@@ -1,5 +1,5 @@
 /* LocalSend (lsendgui.py) in Modern */
-.split-side.devices { padding: 10px 12px 12px 12px; }
+.split-side.devices { padding: 14px 12px 12px 12px; }
 .devices list > row { border-left: none; padding: 10px 12px; }
 .dev-glyph { color: var(--quiet); font-size: 18px; }
 .devices list > row:selected .dev-glyph { color: var(--accent-text); }

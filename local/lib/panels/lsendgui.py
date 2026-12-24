@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, label, qr,
                     rule_heading, scrolled, themelib)
 import uiframe
+from uikit import empty
 
 HOME = os.path.expanduser("~")
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "lsend.sock")
@@ -87,7 +88,7 @@ class LSend(View):
     interval = 0
     css = CSS
     hints = [("Ctrl+O", "add files"), ("Ctrl+V", "paste"), ("Enter", "send"), ("y/n", "accept / decline"),
-             ("r", "scan"), ("b", "browser code"), ("Esc", "close")]
+             ("r", "look again"), ("b", "browser code"), ("Esc", "close")]
 
     def __init__(self, paths=()):
         super().__init__()
@@ -104,17 +105,18 @@ class LSend(View):
         self.dev_list.connect("row-selected", self.device_picked)
         self.dev_empty = box(True, 10, label(G_PHONE, "big", xalign=0.5),
                              label("No devices yet", "sub", xalign=0.5),
-                             label("Open LocalSend on the phone, on the same Wi-Fi, then scan. No app on it? "
+                             label("Open LocalSend on the phone, on the same Wi-Fi. No app on it? "
                                    "Phone without the app, below.", "dim", xalign=0.5,
                                    wrap=True), classes=("dev-empty",))
         self.dev_empty.set_margin_top(40)
         self.dev_empty.get_last_child().set_justify(Gtk.Justification.CENTER)
         self.dev_empty.get_last_child().set_max_width_chars(28)   # wraps instead of widening the column
-        self.scan_btn = button(f"{G_SCAN}  Scan", self.scan, tooltip="r")
+        self.scan_btn = button(f"{G_SCAN}  Look again", self.scan, tooltip="r")
         self.scan_btn.set_focusable(False)
         self.web_btn = button(f"{G_QR}  Phone without the app", self.toggle_web, "flat", tooltip="b")
         self.web_btn.set_focusable(False)
-        self.web_box = box(True, 10)   # the code, while it's asked for (above Send)
+        self.web_box = box(True, 10)   # the code, while it's asked for (in place of Send and Activity)
+        self.web_box.set_visible(False)
         left = box(True, 10, rule_heading("Devices"), self.dev_empty, scrolled(self.dev_list), self.scan_btn,
                    self.web_btn, classes=("devices",))
         left.set_size_request(300, -1)
@@ -160,25 +162,27 @@ class LSend(View):
 
         self.activity = box(True, 0)
         self.activity.set_margin_top(4)
-        self.activity_empty = label("Nothing sent or received yet.", "dim")
+        self.activity_empty = label("Nothing sent or received yet", "dim")
         self.clear_activity = button("Clear", lambda: self.request({"op": "clear"}), "flat")
         self.clear_activity.set_focusable(False)
         head = rule_heading("Activity")
         head.append(self.clear_activity)
-        right = box(True, 10, self.web_box, rule_heading("Send"), self.drop, send_row, head, self.activity_empty,
-                    scrolled(self.activity), classes=("pane",))
+        send_head = rule_heading("Send")
+        self.send_title = send_head.get_first_child()   # "Send to Pixel 9": which device, where you look
+        self.sending = box(True, 10, send_head, self.drop, send_row, head, self.activity_empty, scrolled(self.activity))
+        right = box(True, 0, self.web_box, self.sending, classes=("pane",))
         right.set_hexpand(True)
 
-        self.offline = box(True, 10, label("The LocalSend service isn't running.", "red"),
-                           button("Start it", self.start_service, "primary"), classes=("pane",))
-        self.offline.set_valign(Gtk.Align.CENTER)
-        self.offline.set_halign(Gtk.Align.CENTER)
+        self.offline = empty(G_SEND, "LocalSend isn't running", "Start it to send files to the phone, and get what it sends.",
+                             button("Start it", self.start_service, "primary"))
         self.body = box(False, 0, left, right) if themelib.style() == themelib.TERMINAL else uiframe.split(left, right)
         self.stack = Gtk.Stack()
         self.stack.add_named(self.body, "main")
         self.stack.add_named(self.offline, "offline")
         self.fill_picked()
         self.connect()
+        # not the message box, which GTK would give the keys to: y answers a request, r looks again
+        self.window.connect("map", lambda *_: GLib.idle_add(lambda: self.window.set_focus(None) and False))
         return self.stack
 
     # ---- the service ----------------------------------------------------------------------------------
@@ -236,11 +240,16 @@ class LSend(View):
             if not self.devices:
                 self.scan()
         elif kind == "devices":
+            new = {d["fingerprint"] for d in ev["devices"]} - {d["fingerprint"] for d in self.devices}
             self.devices = ev["devices"]
+            web = next((d for d in self.devices if d["type"] == "browser" and d["fingerprint"] in new), None)
+            if web and self.web_box.get_visible():   # the phone scanned the code: to sending, with it chosen
+                self.target = web["fingerprint"]
+                self.toggle_web()
             self.fill_devices()
         elif kind == "scanning":
             self.scan_btn.set_sensitive(not ev["on"])
-            self.scan_btn.set_label("Scanning…" if ev["on"] else "Scan")
+            self.scan_btn.set_label("Looking…" if ev["on"] else f"{G_SCAN}  Look again")
         elif kind in ("incoming", "outgoing"):
             data = ev.get("session") or ev.get("job")
             known = data["id"] in self.transfers
@@ -261,7 +270,8 @@ class LSend(View):
     def fill_devices(self):
         clear(self.dev_list)
         self.dev_empty.set_visible(not self.devices)
-        devices = sorted(self.devices, key=lambda d: d["alias"].lower())
+        # phones first: what this is mostly for, and the first is the one chosen
+        devices = sorted(self.devices, key=lambda d: (d["type"] not in ("mobile", "browser", "tablet"), d["alias"].lower()))
         if devices and self.target not in [d["fingerprint"] for d in devices]:
             self.target = devices[0]["fingerprint"]
         for d in devices:
@@ -277,25 +287,32 @@ class LSend(View):
 
     def toggle_web(self):
         """The code that opens lsend's page in the phone's browser: then the phone is in the list."""
-        if self.web_box.get_first_child():
-            clear(self.web_box)
+        show = not self.web_box.get_visible()
+        clear(self.web_box)
+        self.web_box.set_visible(show)
+        self.sending.set_visible(not show)
+        if not show:
             return
         url = (self.me or {}).get("web")
-        if not url:
-            self.web_box.append(label("This PC has no address on a private network: the phone can't reach it.",
-                                      "red", wrap=True))
-            return
-        text = box(True, 6,
-                   label("Scan with the phone's camera", "bold"),
-                   label("On the same Wi-Fi. The page is LocalSend in its browser, no app: while it's open the "
-                         "phone is in Devices, both ways.", "sub", wrap=True),
-                   label("The browser warns that the connection isn't private (this PC's own certificate): "
-                         "Advanced → Proceed.", "dim", wrap=True),
-                   button("Hide", self.toggle_web, "flat"))
-        text.get_last_child().set_halign(Gtk.Align.START)
-        text.set_hexpand(True)
         self.web_box.append(rule_heading("Phone without the app"))
-        self.web_box.append(box(False, 16, qr(url, 170), text, classes=("web-code",)))
+        done = button("Done", self.toggle_web, tooltip="b")
+        done.set_focusable(False)
+        done.set_halign(Gtk.Align.START)
+        if not url:
+            self.web_box.append(label("This PC isn't on a private network, so the phone can't reach it.", "red", wrap=True))
+            self.web_box.append(done)
+            return
+        text = box(True, 10, *(box(False, 10, label(str(i), "accent", "bold"), label(step, "sub", wrap=True)) for i, step in enumerate(
+            ("Be on the same Wi-Fi as this PC.", "Scan the code with the phone's camera.",
+             "The browser warns about the connection (this PC made its own certificate): Advanced → Proceed.",
+             "Keep the page open: the phone is in Devices, to send and receive."), 1)), done)
+        for line in text:
+            if line is not done:
+                line.get_first_child().set_valign(Gtk.Align.START)
+        done.set_margin_top(6)
+        text.set_hexpand(True)
+        text.set_valign(Gtk.Align.CENTER)
+        self.web_box.append(box(False, 24, qr(url, 230), text, classes=("web-code",)))
 
     def device_picked(self, _l, row):
         if row is not None:
@@ -341,7 +358,7 @@ class LSend(View):
         name = self.target_name()
         ready = name is not None and (bool(self.picked) or bool(self.message.get_text().strip()))
         self.send_btn.set_sensitive(ready)
-        self.send_btn.set_label(f"{G_SEND}  Send to {name}" if name else f"{G_SEND}  Send")
+        self.send_title.set_text(f"Send to {name}" if name else "Send")
 
     def pick(self, folders):
         dialog = Gtk.FileDialog(title="Pick a folder to send" if folders else "Pick files to send", modal=True)
@@ -378,7 +395,7 @@ class LSend(View):
     def send(self):
         name, text = self.target_name(), self.message.get_text().strip()
         if not name:
-            self.say("no device to send to: open LocalSend on the phone and scan (r)", "bad")
+            self.say("no device to send to: open LocalSend on the phone and look again (r)", "bad")
             return
         if not self.picked and not text:
             self.say("pick files (Ctrl+O, drop them here) or type a message first")
@@ -397,7 +414,8 @@ class LSend(View):
     def fill_activity(self):
         clear(self.activity)
         self.rows = {}
-        for tid in reversed(list(self.transfers)):   # newest first
+        # what waits for an answer first, then the newest
+        for tid in sorted(reversed(list(self.transfers)), key=lambda t: self.transfers[t][1]["state"] != "asking"):
             row = box(False, 10, classes=("transfer",))
             self.rows[tid] = row
             self.activity.append(row)
