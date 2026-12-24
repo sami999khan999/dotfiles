@@ -153,7 +153,7 @@ class Sidebar(App):
         self.to_first = False   # the search changed: the selection goes to the first match
         self.metas = []       # every item's meta on the last build (the filters offered skip empty ones)
         self.counts = (0, 0)  # (rows shown, rows in all) on the last build
-        self.bar_y, self.bar_parts = None, []   # the view bar's screen row and its clickable parts
+        self.bar_rows = {}    # the search field's and the chips' screen rows -> their clickable parts
         self.proj_cost, self.cost_at = {}, None   # project -> today's API-price $; what it was read for
         self.cost_busy, self.tok_names = False, None   # tok_names: tokenlib's project names (cached remotes)
         self.wake_at = None   # when the next snoozed thread wakes (a timer to unfold it then)
@@ -643,8 +643,9 @@ class Sidebar(App):
             where = fit(lib.project_name(self.project), w - 20) if self.project and not every else ""
             lines = header("\U000f06a9", "Threads", where + ("  " if where and shown != total else "") +
                            (count if every or shown != total else ""), w, closable=True, fold=FOLD)
-        self.bar_y = len(lines)
-        lines.append(self.view_bar(w))
+        bar = self.view_lines(w)
+        self.bar_rows = {len(lines) + n: p for n, p in self.bar_rows.items()}
+        lines += bar
         # every row laid out first (owner: the row each line belongs to), then the part that fits is
         # shown, scrolled so the selected row is always in view; "↑ more" / "↓ more" where it's cut
         self.ys = {}
@@ -751,47 +752,63 @@ class Sidebar(App):
             lines.append(l)
         return lines
 
-    def view_bar(self, w):
-        """The line under the header: the search, filter, sort and scope while any is set (a part clicked:
-        changed; × clears them all), the search with its cursor while typing, else the keys while the sidebar
-        has the keyboard; blank otherwise. Its parts' columns go in bar_parts for clicks."""
-        self.bar_parts = []
-        v, role, l = self.view, self.kind, Line().pad(PAD)
-        parts = []
-        if self.typing or v["q"]:
-            parts.append(("/ " + v["q"], "text" if self.typing else "accent", "q"))
-        set_ = views.is_set(v) or self.typing
-        if set_:
-            if v["filter"] != "all":
-                parts.append((views.label(role, "filter", v["filter"], self.metas), "amber", "filter"))
-            if v["sort"] != "manual":
-                parts.append(("\u2193 " + views.label(role, "sort", v["sort"]), "green", "sort"))
-            if v.get("scope") == "all":
-                parts.append(("all projects", "accent", "scope"))
-        elif self.focused:   # what the keys do, dim
-            parts = [("/ search", "muted", "q"), ("f filter", "muted", "filter"), ("S sort", "muted", "sort")] + \
-                ([("a all", "muted", "scope")] if role == "threads" else [])
-        else:
-            return l
-        room = w - 2 * PAD - (3 if set_ else 0)
-        for n, (text, fg, what) in enumerate(parts):
-            sep = " \u00b7 " if n else ""
-            if l.w - PAD + width(sep) + width(text) + (1 if what == "q" else 0) > room:
-                text = fit(text, max(room - (l.w - PAD) - width(sep) - 1, 0))
-                if width(text) < 2:
-                    break
-            if sep:
-                l.add(sep, "line")
-            x = l.w
-            l.add(text, fg, bold=what == "q" and self.typing)
-            if what == "q" and self.typing:
-                l.add("\u258f", "accent")   # the cursor
-            self.bar_parts.append((x, l.w, what))
-        if set_ and not self.typing:
-            l.pad(max(w - PAD - 1 - l.w, 1))
-            self.bar_parts.append((l.w, l.w + 1, "clear"))
-            l.add(CLOSE, "muted")
-        return l
+    def view_lines(self, w):
+        """Under the header: the search field (an icon, what's typed or "Search threads", the filter and sort
+        buttons at its right end), then a chip for each of filter, sort and scope that's on (a click on one
+        changes it, its × takes it off), then air. Their clickable parts go in bar_rows: {line: [(x0, x1, what)]}."""
+        v, kind = self.view, self.kind
+        typing = self.typing and self.focused
+        out, rows = [], {}
+        # the field: its own darker band, an accent edge and cursor while typing
+        f = Line().pad(PAD - 1).add("\u258e" if typing else " ", "accent")
+        parts, inner = [], w - 2 * PAD
+        start = f.w
+        f.add(" \uf002 ", "accent" if typing or v["q"] else "muted", "hover")
+        text = v["q"] or ("" if typing else f"Search {kind}")
+        right = [("\uf0b0", "amber" if v["filter"] != "all" else "muted", "filter"),
+                 ("\uf0dc", "green" if v["sort"] != "manual" else "muted", "sort")]
+        if kind == "threads":
+            right.append(("\uf0ac", "accent" if v.get("scope") == "all" else "muted", "scope"))
+        room = inner - (f.w - start) - 2 * len(right) - 2
+        shown = text if width(text) < room else "\u2026" + text[-(room - 2):]
+        f.add(shown, "text" if v["q"] else "muted", "hover")
+        if typing:
+            f.add("\u258f", "accent", "hover")
+        parts.append((start, f.w, "q"))
+        f.add(" " * max(start + inner - f.w - 2 * len(right) - 1, 0), bg="hover")
+        for glyph, fg, what in right:
+            x = f.w
+            f.add(glyph + " ", fg, "hover")
+            parts.append((x, f.w, what))
+        f.add(" ", bg="hover")
+        rows[0] = parts
+        out.append(f)
+        # the chips: what's on, each its own pill
+        chips = []
+        if v["filter"] != "all":
+            chips.append((views.label(kind, "filter", v["filter"], self.metas), "amber", "filter"))
+        if v["sort"] != "manual":
+            chips.append(("\u2193 " + views.label(kind, "sort", v["sort"]), "green", "sort"))
+        if v.get("scope") == "all":
+            chips.append(("All projects", "accent", "scope"))
+        c, parts = Line().pad(PAD), []
+        for name, fg, what in chips:   # as many to a line as fit, then the next line
+            name = fit(name, w - 2 * PAD - 5)
+            if parts and c.w + width(name) + 5 > w - PAD:
+                rows[len(out)] = parts
+                out.append(c)
+                c, parts = Line().pad(PAD), []
+            x = c.w
+            c.add(" " + name + " ", fg, "overlay")
+            parts.append((x, c.w, what))
+            parts.append((c.w, c.w + 2, "off-" + what))
+            c.add(CLOSE + " ", "muted", "overlay").add(" ")
+        if parts:
+            rows[len(out)] = parts
+            out.append(c)
+        out.append(Line())
+        self.bar_rows = rows
+        return out
 
     def set_query(self, q, typing=None):
         self.view["q"] = q
@@ -809,6 +826,8 @@ class Sidebar(App):
             v["sort"] = views.cycle(self.kind, "sort", v["sort"], step, self.metas)
         elif what == "scope" and self.role == "agents":
             v["scope"] = "project" if v.get("scope") == "all" else "all"
+        elif what.startswith("off-"):   # a chip's ×: that one off
+            v[what[4:]] = views.EMPTY[what[4:]]
         elif what == "clear":
             self.view = {**views.EMPTY}
             self.typing = False
@@ -919,8 +938,8 @@ class Sidebar(App):
                 return self.set_query(q.rstrip().rsplit(" ", 1)[0] if " " in q.rstrip() else "")
             if len(k) == 1 and k.isprintable():
                 return self.set_query(q + k)
-        if isinstance(k, tuple) and k[0] == "click" and k[2] == self.bar_y and self.width >= STRIP:
-            what = next((p[2] for p in self.bar_parts if p[0] <= k[1] < p[1]), None)
+        if isinstance(k, tuple) and k[0] == "click" and k[2] in self.bar_rows and self.width >= STRIP:
+            what = next((p[2] for p in self.bar_rows[k[2]] if p[0] <= k[1] < p[1]), None)
             if what == "q":
                 self.typing = True
             elif what:

@@ -472,6 +472,7 @@ ACTIONS = [
     ("open-project", "Open project", "open", "C-M-o"),
     ("diff", "Changes: what the thread changed, per turn (rewind, commit)", "diff", "C-M-g"),
     ("queue", "Queue a message for the thread: typed in when its turn ends", "queue", "C-M-j"),
+    ("details", "The thread's details: prompts, context, tokens, cost, time, commits", "details", "C-M-v"),
     ("attention", "Next thread that needs you, failed or finished (any project)", "attention", "C-M-u"),
     ("switch", "Go to any thread: type part of its name or project (every project)", "switch", "C-M-Space"),
     ("new-terminal", "New terminal", "term", "C-M-t"),
