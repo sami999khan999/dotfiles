@@ -363,3 +363,26 @@ window.motion scale slider { transition: box-shadow 120ms ease-out; }
 window.motion checkbutton check { -gtk-icon-transform: scale(.4); transition: background-color 120ms ease-out, border-color 120ms ease-out,
                                   -gtk-icon-transform 150ms cubic-bezier(.34, 1.45, .64, 1); }
 window.motion checkbutton check:checked, window.motion checkbutton check:indeterminate { -gtk-icon-transform: none; }
+
+/* the stage's parts (uiframe.stage, card, titled, stats, pill, tile, table, tiles), after Overview: every Modern
+   panel's pages are built from these */
+.stage-head { padding: 20px 28px 14px 28px; }
+.stage-head .title { font-size: 18px; font-weight: 600; font-variation-settings: "opsz" 18; }
+.stage-head .stage-icon { color: var(--text-2); }
+.stage-body { padding: 4px 28px 28px 28px; }
+.stat { font-size: 26px; font-weight: 600; line-height: 1.2; font-variation-settings: "opsz" 26; }
+.big.card { padding: 16px 18px; border-radius: 16px; }
+.fact { background: var(--hover); border-radius: 10px; min-width: 34px; min-height: 34px; color: var(--text-2); }
+.pill { font-size: 12px; font-weight: 500; border-radius: 99px; padding: 2px 9px; background: alpha(currentColor, .14); color: var(--quiet); }
+.pill.green { color: var(--success); } .pill.amber { color: var(--warning); } .pill.red { color: var(--danger); }
+.pill.accent { color: var(--accent-text); }
+list.mtable { background: transparent; }
+list.mtable > row { border-radius: var(--r); padding: 0; }
+list.mtable > row.activatable:hover { background: var(--hover); }
+.mrow { padding: 8px 10px; }
+.mhead { padding-top: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--hairline); margin-bottom: 4px; }
+.chead { color: var(--quiet); font-weight: 500; font-size: 12px; }
+flowbox.mtiles > flowboxchild { padding: 0; border-radius: var(--r); }
+.mtile { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r); padding: 9px 11px; }
+flowbox.mtiles > flowboxchild:hover .mtile, flowbox.mtiles > flowboxchild:focus .mtile { background: var(--hover); border-color: var(--field-line); }
+.mtile .fact { min-width: 30px; min-height: 30px; border-radius: var(--r-small); }

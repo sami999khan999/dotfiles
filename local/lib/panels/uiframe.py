@@ -7,11 +7,20 @@
 #   Ring(parts, big, small, whole)   parts of a whole, [(name, value, colour)], a number in its middle
 #   Year(days)                 a year of days ({date: number}), darker to brighter
 #
+# The stage's parts, so every Modern panel is built alike (their look is in the style's gtk.css):
+#   stage(lead, title, actions, *cards, back=, after=)   a page: its head (back, icon, title, what's beside it, the
+#                              actions at the right) over the cards, which scroll
+#   card(*children), titled(title, sub, *right), section(title, sub, child, *right)   a card; a card's head; both
+#   spread(*cards)             cards side by side, the same width;  stats([(name, value, note)]) number tiles in a row
+#   pill(text, colour)         a short state in its colour;  tile(glyph) an icon in a square of its own
+#   table(columns, rows, on_open)   rows of fixed columns that line up, a click opening one
+#   tiles(items, on_open)      a grid of tiles: an icon in a square, a name, a line under it
+#
 # Drawn with GTK's own shapes, not cairo: they stay on the graphics chip and are only made again when something
 # changes. Colours are Tokyo Night's, through recolor. Every chart says its exact values in a tooltip.
 import datetime, math
 
-from gtkkit import Gdk, GLib, Graphene, Gsk, Gtk, Pango, box, icon, label, recolor
+from gtkkit import Gdk, GLib, Graphene, Gsk, Gtk, Pango, box, button, icon, label, recolor, scrolled
 from uikit import moves
 
 SLIDE = 180_000   # µs, the current row's change of place
@@ -50,6 +59,125 @@ def split(side, stage):
     stage.add_css_class("win-card")
     stage.add_css_class("split-stage")
     return box(False, 0, side, stage)
+
+
+def card(*children, spacing=12):
+    return box(True, spacing, *children, classes=("card", "big"))
+
+
+def titled(title, sub, *right):
+    """A card's head: its name, a quieter line under it, what can be done at the right."""
+    names = box(True, 2, label(title, "bold"), *([label(sub, "setting-sub", ellipsize=True)] if sub else []))
+    names.set_hexpand(True)
+    for w in right:
+        w.set_valign(Gtk.Align.START)
+    return box(False, 12, names, *right)
+
+
+def section(title, sub, child, *right):
+    return card(titled(title, sub, *right), child)
+
+
+def spread(*cards, spacing=14):
+    row = box(False, spacing, *cards)
+    row.set_homogeneous(True)
+    return row
+
+
+def stat(name, value, note="", *classes):
+    """A number tile: what it counts, the number, a line about it (classes colour that line)."""
+    return card(label(name, "setting-sub"), label(value, "stat"), label(note, "setting-sub", *classes, ellipsize=True),
+                spacing=2)
+
+
+def stats(items):
+    """[(name, value, note)] or (name, value, note, colour class) as tiles in a row."""
+    return spread(*(stat(*it) for it in items))
+
+
+def pill(text, colour=""):
+    """A short state (running, 3 behind…): green, amber, red, accent or quiet."""
+    w = label(text, "pill", *([colour] if colour else []))
+    w.set_valign(Gtk.Align.CENTER)
+    w.set_halign(Gtk.Align.START)
+    return w
+
+
+def tile(glyph, *classes):
+    """An icon in a small square of its own."""
+    return Gtk.CenterBox(center_widget=icon(glyph), css_classes=["fact", *classes], valign=Gtk.Align.CENTER,
+                         halign=Gtk.Align.START)
+
+
+def stage(lead, title, actions=(), *cards, back=None, after=()):
+    """A page of the stage: its head (back, the icon, the title, after it what belongs to it such as a pill, the
+    actions at the right) and under it the cards, scrolling. page.head, page.body: to fill them again."""
+    head = box(False, 10, classes=("stage-head",))
+    if back:
+        head.append(button("", back, "small", icon="\uf060", tooltip="Back (Alt ←)"))
+    if lead:
+        head.append(icon(lead, "stage-icon") if isinstance(lead, str) else lead)
+    name = label(title, "title", ellipsize=True)
+    name.set_hexpand(False)
+    head.append(name)
+    for w in after:
+        head.append(w)
+    head.append(Gtk.Box(hexpand=True))
+    for w in actions:
+        head.append(w)
+    for w in list(head):
+        w.set_valign(Gtk.Align.CENTER)
+    body = box(True, 14, *cards, classes=("stage-body",))
+    page = box(True, 0, head)
+    page.head, page.title, page.body = head, name, body
+    page.scroller = scrolled(body)
+    page.scroller.set_vexpand(True)
+    page.append(page.scroller)
+    return page
+
+
+def table(columns, rows, on_open=None):
+    """columns: [(title, width or None: the one that takes the rest, xalign)]; rows: [(key, [cell…])], a cell a
+    string or a widget. A ListBox whose rows line up; a click (Enter) on one calls on_open(key)."""
+    lst = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["mtable"])
+    if on_open:
+        lst.connect("row-activated", lambda _l, row: row.key is not None and on_open(row.key))
+
+    def line(cells, *classes):
+        out = box(False, 12, classes=("mrow", *classes))
+        for (_title, width, xalign), cell in zip(columns, cells):
+            w = cell if isinstance(cell, Gtk.Widget) else label(str(cell), xalign=xalign, ellipsize=width is not None and xalign == 0)
+            w.set_hexpand(width is None)
+            if width:
+                w.set_size_request(width, -1)
+                if hasattr(w, "set_max_width_chars"):   # its width, not its text's: a long one is cut, not pushed into the next
+                    w.set_max_width_chars(1)
+            out.append(w)
+        return out
+    head = Gtk.ListBoxRow(child=line([label(t, "chead", xalign=x) for t, _w, x in columns], "mhead"), activatable=False)
+    head.key = None
+    lst.append(head)
+    for key, cells in rows:
+        row = Gtk.ListBoxRow(child=line(cells), activatable=on_open is not None)
+        row.key = key
+        lst.append(row)
+    return lst
+
+
+def tiles(items, on_open=None, width=230):
+    """items: [(key, glyph, name, line under it)] as a grid of tiles; a click on one calls on_open(key)."""
+    grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, max_children_per_line=12,
+                       column_spacing=8, row_spacing=8, valign=Gtk.Align.START, css_classes=["mtiles"])
+    if on_open:
+        grid.connect("child-activated", lambda _g, child: on_open(child.key))
+    for key, glyph, name, note in items:
+        words = box(True, 1, label(name, ellipsize=True), *([label(note, "setting-sub", ellipsize=True)] if note else []))
+        words.set_valign(Gtk.Align.CENTER)
+        child = Gtk.FlowBoxChild(child=box(False, 10, tile(glyph), words, classes=("mtile",)), tooltip_text=name)
+        child.set_size_request(width, -1)
+        child.key = key
+        grid.append(child)
+    return grid
 
 
 def nav_list():

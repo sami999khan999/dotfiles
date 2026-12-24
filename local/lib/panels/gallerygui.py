@@ -10,6 +10,7 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (GLib, Gtk, Pango, View, box, button, dropdown, icon, label, rule_heading, run, scrolled, setting_row,
                     slider, spin, switch, themelib, wrap_box)
+import uiframe
 from uikit import actions, busy, carded_rows, confirm, empty, failed, field, group, item, loading, off, pages, password, readonly, search, segments, text_area
 
 LONG = "A very long name that never fits its row, such as a_download_with_no_spaces_in_it-2026-12-23-final.tar.zst"
@@ -65,7 +66,8 @@ class Gallery(View):
     # (group, [(name, icon, what fills it)]): a new component gets its page here
     pages = [("Foundations", [("Colours", "\U000f03d8", "colours"), ("Text", "\uf031", "text"), ("Icons", "\uf0c8", "icons")]),
              ("Components", [("Buttons", "\uf245", "buttons"), ("Fields", "\uf246", "fields"),
-                             ("Settings", "\uf1de", "settings"), ("Lists", "\uf03a", "lists"), ("States", "\uf05a", "states")])]
+                             ("Settings", "\uf1de", "settings"), ("Lists", "\uf03a", "lists"), ("States", "\uf05a", "states"),
+                             ("Pages", "\uf2d0", "stage_parts")])]
 
     def header_extra(self):
         return [dropdown([(s, themelib.style_info(s).get("name", "Terminal")) for s in themelib.styles()],
@@ -257,6 +259,20 @@ class Gallery(View):
                 card(empty("\uf019", "No downloads yet", "Files you download appear here.", button("Add a link", nothing, "primary"))),
                 card(failed("Its service isn't running.", nothing, title="Couldn't reach Docker")))
 
+    def stage_parts(self):
+        """The Modern stage's parts (uiframe): how every panel's pages are built."""
+        page = uiframe.stage("\uf308", "my-project", [button("Stop all", nothing), button("Logs", nothing, "flat")],
+                             uiframe.stats([("Running", "5", "of 6 containers"), ("CPU", "3.2%", "all of them"),
+                                            ("Memory", "412 MB", "1.3% of RAM", "amber")]),
+                             uiframe.section("Containers", "A click opens one", uiframe.table(
+                                 [("", 14, 0), ("Name", 200, 0), ("State", 160, 0), ("CPU", 60, 1.0), ("Ports", None, 0)],
+                                 [(1, [label("\u25cf", "green"), "postgres", "healthy", "0.4%", "5432"]),
+                                  (2, [label("\u25cf", "dim"), LONG, "exited", "", ""])], nothing)),
+                             uiframe.section("Tables", "Tiles", uiframe.tiles(
+                                 [(i, "\uf0ce", n, "table") for i, n in enumerate(("account", "activity_log", "billing_rate"))], nothing)),
+                             after=[uiframe.pill("running 5/6", "green")])
+        page.set_size_request(760, 640)
+        return (page,)
 
 def make():
     return Gallery()

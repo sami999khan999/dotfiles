@@ -14,6 +14,9 @@
 #   --then      run once it's drawn, with the view as `view` and click("Label") / find("Label") for its buttons
 #               (another state: view.selected = "a"; view.paint() — or click("Add"))
 #   --wait      ms from there to the picture (300): longer for what a thread still has to read
+#   --filled    hosted as a workspace app (Control Center, Projects, Docker…: the frame filling the workspace)
+#   --style     terminal / modern: that style, whatever is active (as DOTFILES_STYLE=)
+#   --theme     a colour theme by id, whatever is active (as DOTFILES_THEME=)
 #
 # DOTFILES_THEME=crimson in front checks it in another colour theme, DOTFILES_STYLE=modern in another style.
 # SNAPSHOT_DISPLAY=8 in front uses a server of its own: two snapshots on one display disturb each other.
@@ -28,6 +31,9 @@ ap.add_argument("--size", default="900x560")
 ap.add_argument("--setup", default="")
 ap.add_argument("--then", default="")
 ap.add_argument("--wait", type=int, default=300)
+ap.add_argument("--filled", action="store_true")
+ap.add_argument("--style", default="")
+ap.add_argument("--theme", default="")
 a = ap.parse_args()
 DISPLAY = f":{int(os.environ.get('SNAPSHOT_DISPLAY', 7))}"
 width, height = (int(x) for x in a.size.split("x"))
@@ -41,6 +47,10 @@ with open(f"{os.environ.get('XDG_RUNTIME_DIR', '/tmp')}/snapshot-broadway.lock",
                          stderr=subprocess.DEVNULL, start_new_session=True)
         time.sleep(1)
 os.environ.update(GDK_BACKEND="broadway", BROADWAY_DISPLAY=DISPLAY)
+if a.style:
+    os.environ["DOTFILES_STYLE"] = a.style
+if a.theme:
+    os.environ["DOTFILES_THEME"] = a.theme
 
 # this checkout's panels, so a git worktree's snapshots show the worktree
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
@@ -116,4 +126,4 @@ def ready():
 
 
 GLib.timeout_add(1200, ready)
-gtkkit.run(view, f"panels.snapshot{os.getpid()}", (width, height))
+gtkkit.run(view, f"panels.snapshot{os.getpid()}", (width, height), toggle=not a.filled)

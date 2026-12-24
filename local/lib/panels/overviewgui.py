@@ -15,7 +15,7 @@ os.environ.setdefault("DOTFILES_STYLE", "modern")   # it has no Terminal version
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, icon, label, run, scrolled
 from uikit import pages, search, segments
-from uiframe import Bars, Frame, Ring, Year, nav_list, nav_row, nav_title
+from uiframe import Bars, Frame, Ring, Year, card, nav_list, nav_row, nav_title, spread, stat, tile, titled
 
 _path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "bin", "projects")
 _loader = importlib.machinery.SourceFileLoader("projects", _path)
@@ -32,13 +32,6 @@ STATUS = {"active": ("Active", "#9ece6a", "green"), "in-progress": ("In progress
 MARKS = ["blue", "green", "violet", "amber", "red", "cyan"]
 RANGES = [("2w", "2 weeks"), ("3m", "3 months"), ("1y", "1 year")]
 CSS = """
-.stage-head { padding: 20px 28px 14px 28px; }
-.stage-head .title { font-size: 18px; font-weight: 600; font-variation-settings: "opsz" 18; }
-.stage-body { padding: 4px 28px 28px 28px; }
-.stat { font-size: 26px; font-weight: 600; line-height: 1.2; font-variation-settings: "opsz" 26; }
-.big.card { padding: 16px 18px; border-radius: 16px; }
-.fact { background: var(--hover); border-radius: 10px; min-width: 34px; min-height: 34px; }
-.pill { font-size: 12px; font-weight: 500; border-radius: 99px; padding: 2px 9px; background: alpha(currentColor, .14); }
 .mark { border-radius: 7px; min-width: 26px; min-height: 26px; font-size: 10px; font-weight: 700; color: var(--mark); background: alpha(var(--mark), .18); }
 .mark.blue { --mark: var(--accent-text); } .mark.green { --mark: var(--success); } .mark.violet { --mark: var(--special); }
 .mark.amber { --mark: var(--warning); } .mark.red { --mark: var(--danger); } .mark.cyan { --mark: var(--info); }
@@ -166,31 +159,9 @@ def streaks(days):
     return now, d and (today if days[today] else today - one) - one * max(now - 1, 0), best, end
 
 
-def spread(*cards, spacing=14):
-    row = box(False, spacing, *cards)
-    row.set_homogeneous(True)
-    return row
 
 
-def card(*children, spacing=12):
-    return box(True, spacing, *children, classes=("card", "big"))
 
-
-def titled(title, sub, *right):
-    names = box(True, 2, label(title, "bold"), label(sub, "setting-sub", ellipsize=True))
-    names.set_hexpand(True)
-    for w in right:
-        w.set_valign(Gtk.Align.START)
-    return box(False, 12, names, *right)
-
-
-def stat(name, value, note, *classes):
-    return card(label(name, "setting-sub"), label(value, "stat"), label(note, "setting-sub", *classes, ellipsize=True), spacing=2)
-
-
-def tile(glyph, *classes):
-    """An icon in a small square of its own."""
-    return Gtk.CenterBox(center_widget=icon(glyph), css_classes=classes, valign=Gtk.Align.CENTER, halign=Gtk.Align.START)
 
 
 def mark(rel):
@@ -453,7 +424,7 @@ class Overview(View):
         now, start, best, end = streaks(days)
 
         def fact(glyph, name, value, note):
-            return box(False, 12, tile(glyph, "fact"), box(True, 1, label(name, "setting-sub"), label(value, "bold"), label(note, "setting-sub", ellipsize=True)))
+            return box(False, 12, tile(glyph), box(True, 1, label(name, "setting-sub"), label(value, "bold"), label(note, "setting-sub", ellipsize=True)))
         facts = spread(fact("\uf06d", "Streak", count(now, "day"), f"Since {nice(start)}" if now else "Commit today to start one"),
                        fact("\uf091", "Longest streak", count(best, "day"), f"Until {nice(end)}" if end else "None yet"),
                        fact("\uf274", "Busiest day", count(within[busiest], "commit") if busiest else "None yet", nice(busiest, True) if busiest else ""),

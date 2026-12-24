@@ -149,3 +149,20 @@ picture must stay the same (compare old and new with `snapshot.py`).
 - Setting rows: `uikit.carded(page)` under `rule_heading`s, `uikit.grouped(page)` without headings (after every repaint).
 - A page with nothing in it: `uikit.empty(glyph, title, text)`. An icon only Modern's button has: `icon=styled("\uf067")`.
 - Never open `sessionendgui.py` to photograph it: it ends the session.
+
+**Restructure, don't reskin.** A Modern page is built from the stage's parts in `uiframe.py`, after Overview:
+`stage(lead, title, actions, *cards, after=[pill(…)])` (the head and the scrolling cards), `stats([...])` (number
+tiles), `section(title, sub, child)` / `card` / `titled`, `table(columns, rows, on_open)` (columns that line up, a
+click opening a row), `tiles(items, on_open)`, `pill`, `tile`. Their look is in the style's `gtk.css`, so a panel's
+own CSS holds only what is its alone. Each panel is one of these shapes:
+
+| Shape | Panels |
+|---|---|
+| Sidebar app: `Frame` or `split`, the list on the frame, a `stage` page | Projects, Docker, Databases, Files, Settings, System, Tokens, Storage, Ports, Updates, Connections, Workspaces, Setups, Sync, Downloads, LocalSend, agentmux settings, .env |
+| Dashboard: `stats` then cards, each opening its app | Control Center |
+| Dialog / picker: a search head, `uikit.item` rows, `uikit.actions` under them | launcher, clipboard, power, polkit, pickers, commit, notifications, the hub's popups |
+| Viewer: the picture edge to edge, a floating toolbar, details in a card | image, video, documents, Mirror |
+| Chat: the conversation on the stage, history on the frame, the composer a card | Ask, System agent, database Ask |
+
+Check it with `snapshot.py … --filled` (a workspace app) `--style modern --theme onyx`, and Terminal with
+`--style terminal` from the old and the new code: `magick compare -metric AE old.png new.png null:` must say 0.
