@@ -1609,8 +1609,8 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   Status, Name, Cost today, Changes*; Threads *Manual, Last active, Status, Newest, Context, Cost, Tokens, Name*
   (pinned threads first in every sort, a subthread under its thread). **`a`** in Threads lists **every project's
   threads** (each row says whose; opening one goes to its project). Under the header, two lines as in the Projects panel:
-  the **search** (click it, or `/`) with the **Sort** button at its end (green while a sort is on), and the
-  **filter tabs** with their counts (Projects: All, Working, Changes, Sync; Threads: All, Working, Needs you, Done,
+  the **search** (`/ search`: click it, or `/`) with the **Sort** button at its end (green while a sort is on), and the
+  **filter tabs** with their counts, the chosen one underlined (Projects: All, Working, Changes, Sync; Threads: All, Working, Needs you, Done,
   as many as fit; a click picks one, again goes back to All), ending in **▾**: the other filters, with their counts
   (Threads' also *Every project's threads*); one picked there shows in that cell. A menu opens its list under it
   (the current one ticked). `Esc` takes it all off; the header counts what's shown (`3/12`). Filter, sort and scope are kept

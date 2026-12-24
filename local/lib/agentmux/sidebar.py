@@ -767,51 +767,51 @@ class Sidebar(App):
         out, rows, room = [], {}, w - 2 * PAD
         flts = views.filters(kind, self.metas)
         count = {f[0]: sum(1 for m in self.metas if f[2](m)) for f in flts}
-        # the search: one flat band (the tab bar's), brighter while typing; the sort button at its end
+        # the search: a field as the Projects panel's ("/ search"), lighter while typing; Sort at its end
         band = "overlay" if typing else "hover"
         sort_on = v["sort"] != "manual"
         f = Line().pad(PAD)
         x0 = f.w
-        f.add(" \uf002 ", "accent" if typing or v["q"] else "muted", band)
-        text = v["q"] or ("" if typing else f"Search {kind}")
-        fits = room - 3 - 5 - 1
-        f.add(text if width(text) <= fits else "\u2026" + text[-(fits - 1):], "text" if v["q"] else "muted", band)
-        if typing:
-            f.add("\u258f", "accent", band)
-        f.add(" " * max(PAD + room - 4 - f.w, 0), bg=band)
+        f.add(" ", bg=band)
+        if v["q"] or typing:
+            fits = room - 6
+            q = v["q"]
+            f.add(q if width(q) <= fits else "\u2026" + q[-(fits - 1):], "text", band)
+            if typing:
+                f.add("\u258f", "accent", band)
+        else:
+            f.add(f"/ search {kind}", "muted", band)
+        f.add(" " * max(PAD + room - 3 - f.w, 0), bg=band)
         parts = [(x0, f.w, "q")]
         xs = f.w
-        f.add("\u2502", "line", band).add(" \uf0dc ", "green" if sort_on else "text" if self.menu == "sort" else "muted",
-                                           "overlay" if self.menu == "sort" else band)
+        opened = self.menu == "sort"
+        f.add(" \uf0dc ", "green" if sort_on else "text" if opened else "muted", "overlay" if opened else band)
         parts.append((xs, f.w, ("menu", "sort")))
         rows[len(out)] = parts
         out.append(f)
-        # the filter tabs: one bar, the chosen one lit, those with nothing dim; its last cell (▾) the other
-        # filters, showing the chosen one when it's not a tab
+        # the filter tabs: plain words, the chosen one bold and underlined in accent, empty ones dim; at the right
+        # end ▾ the other filters (the one picked there shown in amber)
         tabs = [(t, name) for t, name in TABS[kind] if t in count]
-        while True:   # as many tabs as fit beside the ▾ cell (which shows the filter when it isn't a tab shown)
+        while True:
             extra_on = v["filter"] not in dict(tabs)
             last = (views.label(kind, "filter", v["filter"], self.metas) + f" {count.get(v['filter'], 0)} \u25be") \
                 if extra_on else "\u25be"
             words = [f"{name} {count[t]}" for t, name in tabs]
-            if not tabs or sum(width(x) + 2 for x in words) + width(last) + 2 <= room:
+            if not tabs or sum(width(x) + 2 for x in words) + width(last) + 1 <= room:
                 break
             tabs.pop()
-        spare = room - sum(width(x) + 2 for x in words) - width(last) - 2 if tabs else 0
-        l, parts = Line().pad(PAD), []
-        for n, ((t, _), word) in enumerate(zip(tabs, words)):
-            pad_ = spare // len(tabs) + (1 if n < spare % len(tabs) else 0)
+        l, parts = Line().pad(PAD + 1), []
+        for (t, _), word in zip(tabs, words):
             on = v["filter"] == t
-            lead = (pad_ + 2) // 2
             x = l.w
-            l.add(" " * lead + word + " " * (pad_ + 2 - lead), "text" if on else "muted" if not count[t] else "sub",
-                  "overlay" if on else "hover", bold=on)
-            parts.append((x, l.w, ("tab", t)))
-        x = l.w
+            l.add(word, "text" if on else "muted" if not count[t] else "sub", bold="accent" if on else False)
+            parts.append((x - 1, l.w + 1, ("tab", t)))
+            l.add("  ")
         opened = self.menu == "filter"
-        l.add(" " + fit(last, PAD + room - x - 2) + " ", "amber" if extra_on else "text" if opened else "muted",
-              "overlay" if extra_on or opened else "hover", bold=extra_on)
-        parts.append((x, l.w, ("menu", "filter")))
+        l.pad(PAD + room - width(last) - 1 - l.w)
+        x = l.w
+        l.add(fit(last, PAD + room - x), "amber" if extra_on else "text" if opened else "muted", bold=extra_on)
+        parts.append((x - 1, PAD + room, ("menu", "filter")))
         more = [f for f in flts if f[0] not in dict(tabs)]
         rows[len(out)] = parts
         out.append(l)
