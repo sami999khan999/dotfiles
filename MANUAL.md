@@ -1595,7 +1595,25 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
 - **Reorder projects and threads** by dragging a row up or down its list, or with **`Alt+Shift+↑↓`**
   (remappable): with a sidebar focused it moves the selected row, anywhere else the shown thread
   (`Shift+↑↓` / `K` `J` also work while a sidebar has the keyboard). The order is kept (`order` / `thread_order` in `state.json`) and is the one
-  `Ctrl+Tab` and the home screen go by; a new thread goes last.
+  `Ctrl+Tab` and the home screen go by; a new thread goes last. **Hold a dragged row on `↑ more` / `↓ more`** (or past
+  the list's edge) and it keeps moving a place at a time, the list scrolling with it, until you let go or move back
+  into the list. Moving by hand works in the list's own order: with a sort or a search on, it says so instead.
+- **Search, filter and sort** both sidebars. **`/`** searches as you type (Backspace, `Ctrl+U` clears, Enter opens
+  the selected match and keeps the search, **`Esc`** clears it), the matched letters lit: Projects by name, folder,
+  branch and their threads' titles, names and notes; Threads by title, your name, note, agent, account, model,
+  branch and `#number`. **`>words`** searches what you typed to the threads instead (their prompts, from the agents'
+  own files), showing the line it found. **`f`** / **`F`** steps through the filters, skipping those nothing passes:
+  Projects *Needs you, Working, Done, Has threads, No threads, Changes, Ahead / behind, In VS Code, Not a repo*;
+  Threads *Needs you, Working, Done, Waiting, Exited, Pinned, Subthreads, Worktree, Context ≥ 60%, Cold cache, Has a
+  note, Snoozed, Shelved* and one per agent listed. **`S`** steps through the sorts: Projects *Manual, Last active,
+  Status, Name, Cost today, Changes*; Threads *Manual, Last active, Status, Newest, Context, Cost, Tokens, Name*
+  (pinned threads first in every sort, a subthread under its thread). **`a`** in Threads lists **every project's
+  threads** (each row says whose; opening one goes to its project). The line under the header shows what's on
+  (`/ api · Working · ↓ Last active   ×`: a click on a part changes it, `×` or `Esc` clears them), or the keys while
+  the sidebar has the keyboard; the header counts what's shown (`3/12`). Filter, sort and scope are kept
+  (`view_projects` / `view_threads` in `state.json`), the search isn't.
+- **Each project's spend today** ends its row (`$12.40 today`): every session of it, closed ones too, at API prices,
+  from the Tokens panel's usage db, which the agents' hook writes as each turn ends.
 - **Picking a project** (`Ctrl+Alt+O`, or `+ Open project`) is a folder browser. The first time (agentmux
   opens it by itself) it asks for your projects folder, the **root**, and remembers it
   (`~/.local/state/agentmux/state.json`); after that it opens there. `→` or a click goes into a folder,
@@ -1748,6 +1766,23 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   working. It comes back by itself when its time is up (the sidebar wakes once then, not a poll) or sooner when it
   needs you or fails. `s` **settles** it: done for now, dimmed at the bottom, until its next turn. The order is also
   the one `Ctrl+Tab` and `Ctrl+1…9` go by. Kept in `state.json` (`marks`).
+- **Shelve** (`A`, `agentmux mark shelve`): a thread you're keeping but not using folds into one `▸ 3 shelved` row
+  at the bottom (Enter opens it), dimmed, until its next turn or `A` again. One left waiting (or exited) for 3 days
+  is shelved by itself (agentmux settings, `Ctrl+Alt+S` → Projects; never one that works, needs you, just finished or is pinned, nor the
+  one on screen); `A` on it brings it back and its days count from then. Not the archive: a shelved thread is still
+  open, an archived one was closed.
+- **A note per thread** (`N`, `agentmux note [thread] [text]`): one line of your own (`✎ waiting on the client`),
+  in amber under its name, found by the search, shown in its details. A popup takes it; empty removes it
+  (`notes` in `state.json`).
+- **Thread details** (`i` on a thread's row, `agentmux details [thread]`): the thread in numbers — prompts and turns,
+  how full its context is (of its model's window) and how it grew turn by turn (the drops are compactions), its
+  tokens (in, out, cache) and their cost at API prices, by hour or by day, how long it worked and its longest turn,
+  the model, account and its limit, branch and folder, the commits made in its folder since it started (anyone's)
+  with the files and lines, and every prompt you typed, newest first. Each prompt can be **copied** or started
+  as a **new thread** of the same agent, in the same project, on the same account (for a thread whose context is
+  full): only your words, nothing added. Modern: a window with tiles and charts (`threadgui.py`); Terminal: a page
+  over agentmux (`details.py`: `↑↓` a prompt, `y` copy, `n` new thread with it, `r` read again, `Esc` close);
+  `I` opens the other one. All of it is read from the agent's own files, the usage db and git: no agent is asked.
 - **Archive:** a thread you close keeps its conversation in the archive (the last 40). The home screen lists the
   project's latest five under **Archived** (`↺ title · claude · closed 2h ago`), and Enter or a click reopens one on its
   conversation, on its account, in its worktree if it had one and that's still there (`agentmux reopen <id>`).
@@ -1849,7 +1884,10 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   `Ctrl+Alt+D` split terminal, `Ctrl+Alt+↑↓` previous / next terminal, `Ctrl+Alt+W` close terminal, `Ctrl+Alt+X` close, `Ctrl+Alt+1/2/3` panels, `Ctrl+Alt+Z` maximize, `Ctrl+Alt+←→`
   resize, `Ctrl+Alt+S` settings, `Ctrl+Alt+R` reload (configs read again, every pane restarted; agents
   and shells keep running), `Ctrl+Alt+Q` quit, `Ctrl+Alt+?` this list. In the sidebars: `↑↓`, Enter or a click, the
-  wheel; long lists scroll with the selection (`↑ more` / `↓ more`); Agents: `n` new, `a` adopt, `r` rescan, `p` pin, `z` snooze, `s` settle, `e` name it, `R` restart an agent that quit, `y` copy its last answer, `X` close the settled and finished.
+  wheel; long lists scroll with the selection (`↑ more` / `↓ more`); both: `/` search, `f` / `F` filter, `S` sort, `Esc`
+  clear; Agents: `n` new, `a` every project's threads, Enter on a ⚠ row adopts it, `r` rescan, `p` pin, `z` snooze,
+  `s` settle, `A` shelve, `e` name it, `N` note, `i` details (`I` the other style's), `R` restart an agent that quit,
+  `y` copy its last answer, `X` close the settled and finished.
 - **Closing the window only detaches:** the agents keep working (and notifying), the terminals keep
   running, and `Super + A` comes back to it as it was. **`Ctrl+Alt+Q` really quits:** a popup asks
   first (`↵` quit, `Esc` cancel), saying what's still running (agents at work or waiting on you, terminals running a

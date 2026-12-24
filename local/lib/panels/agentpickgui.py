@@ -11,6 +11,8 @@
 #                             Ctrl+D or Make default: new threads start on it. A new name adds one.
 #   agentpickgui.py project   Open project: a folder browser. The first time it asks for the projects
 #                             folder (the root, remembered in agentmux's state.json); after that it opens there.
+#   agentpickgui.py rename <thread> / note <thread>
+#                             Your own name for a thread / a note on it, shown in Threads.
 #   agentpickgui.py quit [what's running…]
 #                             Quit agentmux? What's still running (one line each), what comes back;
 #                             Quit (↵) or Cancel (Esc).
@@ -1220,6 +1222,30 @@ class Rename(View):
         self.close()
 
 
+class Note(Rename):
+    """N on a thread's row (agentmux note): a line of your own about the thread ("waiting on the client",
+    "phase 2 next"), shown under its name in Threads and in its details, and found by the sidebar's search.
+    Empty: no note."""
+    title = "Note on the thread"
+    icon = "\U000f082e"   # notebook
+
+    def __init__(self, name):
+        super().__init__(name)
+        self.current = lib.read_state().get("notes", {}).get(name, "")
+
+    def build(self):
+        page = super().build()
+        self.entry.set_placeholder_text(f"About {self.agent_title}")
+        self.entry.set_max_length(120)
+        page.get_last_child().set_text("Shown under its name in Threads. Empty: no note.")
+        return page
+
+    def save(self):
+        lib.set_note(self.name, self.entry.get_text())
+        subprocess.Popen([AGENTMUX, "redraw"], start_new_session=True)
+        self.close()
+
+
 def main():
     kind = sys.argv[1] if len(sys.argv) > 1 else "project"
     if kind == "harness":
@@ -1234,6 +1260,8 @@ def main():
         run(Switch(), "panels.agentswitch", (620, 520))
     elif kind == "rename":
         run(Rename(sys.argv[2]), "panels.agentrename", (560, 200))
+    elif kind == "note":
+        run(Note(sys.argv[2]), "panels.agentnote", (560, 200))
     else:
         run(Project(), "panels.openproject", (820, 600))
 

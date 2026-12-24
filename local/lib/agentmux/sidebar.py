@@ -11,12 +11,15 @@
 #
 # keys   ↑↓ / j k  move     ↵ / click  open     x or the selected row's ×: close it (asks under the
 #        row: y / ↵ / the red button closes, n / Esc / a click elsewhere cancels)
+#        /  search as you type (Esc clears; `>words` searches the threads' prompts)   f / F  filter   S  sort
+#        (view.py: the line under the header shows them; a click on a part changes it, × clears)
 #        projects: o open project     threads: n new · ↵ on a ⚠ row adopts it · r rescan the VS Code kittys
-#                 p pin · z snooze · s settle · e name it · R restart an agent that quit · y copy its last
-#                 answer · X close the settled and finished threads (asks)
+#                 a every project's threads · p pin · z snooze · s settle · A shelve · e name it · N note
+#                 i details (I: the other style's) · R restart an agent that quit · y copy its last answer
+#                 X close the settled and finished threads (asks)
 #        c or the header's ‹: collapse to a strip of the rows' icons (› or c again: back to its width)
 #        Shift+↑↓ / K J, Alt+Shift+↑↓ (agentmux move) or a drag: move the project / thread up or down the list (the order is kept:
-#        state "order" / "thread_order")
+#        state "order" / "thread_order"); a row held on ↑ more / ↓ more keeps going, the list scrolling with it
 import os, subprocess, sys, textwrap, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -399,7 +402,8 @@ class Sidebar(App):
                     until = lib.snooze_until(t["name"], state, t) if grp == 3 else 0
                     rec = sessions.get(t["name"])
                     active = lib.last_active(t, rec)
-                    fold = "snoozed" if until else "shelved" if lib.shelved(t, state, active, st) else None
+                    # the one on screen is never folded away: you're looking at it
+                    fold = "snoozed" if until else "shelved" if t["name"] != shown and lib.shelved(t, state, active, st) else None
                     if until:
                         self.wake_at = min(self.wake_at or until, until)
                     parent = lib.parent_of(t["name"], state)

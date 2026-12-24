@@ -1793,8 +1793,14 @@ def details(args):
     if not term_view:
         return subprocess.Popen([os.path.join(PANELS, "threadgui.py"), name], start_new_session=True,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    lib.app("display-popup", "-E", "-w", "80%", "-h", "85%", "-b", "rounded", "-T", " Thread ",
-            "-e", f"AGENTMUX_NS={lib.NS}", f"{sys.executable} {os.path.join(HERE, 'details.py')} {shlex.quote(name)}")
+    client = (lib.app("list-clients", "-t", SESSION, "-F", "#{client_name}")[1].split() or [""])[0]
+    if not client:   # agentmux isn't on a screen: the window, which needs none
+        return subprocess.Popen([os.path.join(PANELS, "threadgui.py"), name], start_new_session=True,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    env = [f"AGENTMUX_NS={lib.NS}"] + ([f"AGENTMUX_BIN={lib.BIN}"] if lib.NS else [])
+    lib.app("display-popup", "-c", client, "-E", "-w", "84%", "-h", "88%", "-b", "single", "-S", "fg=" + recolor("#3b4261"),
+            *[x for e in env for x in ("-e", e)],
+            f"exec {shlex.quote(sys.executable)} {shlex.quote(os.path.join(HERE, 'details.py'))} {shlex.quote(name)}")
 
 
 def copy_reply(args):

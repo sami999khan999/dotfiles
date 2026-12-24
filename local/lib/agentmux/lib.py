@@ -1591,6 +1591,106 @@ def last_active(t, rec):
     ctx = thread_context(t.get("harness"), rec) if rec else {}
     return max(ctx.get("ended") or 0, t.get("created") or 0)
 
+def thread_details(name):
+    """Everything known of one thread, for its details (threadgui.py, details.py): read from the agent's own
+    files, the usage db and git, never by asking the agent. {} when there's no such thread."""
+    state = read_state()
+    t = next((t for t in threads() if t["name"] == name), None)
+    rec = state.get("sessions", {}).get(name) or {}
+    if not t and not rec:
+        return {}
+    t = t or {"name": name, "project": rec.get("project", ""), "harness": rec.get("harness", ""), "title": "",
+              "account": rec.get("account", ""), "created": 0, "attached": 0, "kind": "agent"}
+    h = t["harness"] or ""
+    log = thread_log(h, rec) if h else {}
+    ctx = thread_context(h, rec) if h else {}
+    model = (thread_model(h, rec) if h else "") or configured_model(h) or ""
+    used = ctx.get("used") or 0
+    turns = log.get("turns", [])
+    d = {
+        "name": name, "number": name.rsplit(SEP, 1)[-1], "project": t["project"], "harness": h,
+        "agent": HARNESSES.get(h, (h or "shell",))[0] if h else "shell",
+        "title": state.get("names", {}).get(name) or clean_title(t.get("title", "")) or "",
+        "agent_title": clean_title(t.get("title", "")), "note": state.get("notes", {}).get(name, ""),
+        "state": state_of(t) if t.get("title") is not None and "busy" in t else "", "sid": rec.get("id", ""),
+        "account": account_label(h, t.get("account") or rec.get("account") or "main") if h in ACCOUNT_AGENTS else "",
+        "branch": (rec.get("branch") or "").removeprefix("am/"), "folder": rec_dir(rec) or t["project"],
+        "worktree": bool(rec.get("worktree")),   # its conversation's start (the session restarts with a reload)
+        "created": min([x for x in (t.get("created"), log.get("first")) if x] or [0]),
+        "active": last_active(t, rec), "attached": t.get("attached", 0),
+        "model": model, "models": log.get("models", []),
+        "limit": thread_limit(h, t.get("account") or "main", model) if h in ACCOUNT_AGENTS else None,
+        "context": {"used": used, "window": ctx.get("window") or 0, "ended": ctx.get("ended") or 0,
+                    "ttl": ctx.get("ttl") or 0, "history": [x[1] for x in turns if x[1]]},
+        "prompts": log.get("prompts", []), "turns": len(turns), "compactions": log.get("compactions", 0),
+        "tools": log.get("tools", 0), "working": sum(x[2] for x in turns),
+        "longest": max([x[2] for x in turns] or [0]),
+        "parent": parent_of(name, state), "kids": subthreads_of(name, state),
+        "queued": len(queued(name, state)), "marks": marks(name, state),
+    }
+    d["tokens"] = _thread_tokens(d["sid"])
+    d["git"] = _thread_git(d["folder"], d["created"])
+    return d
+
+
+def _thread_tokens(sid):
+    """A session's tokens from the usage db (tokens): totals by kind, its cost at API prices, per hour."""
+    out = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "reasoning": 0, "cost": 0.0, "msgs": 0,
+           "hours": []}
+    if not sid:
+        return out
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tokens"))
+        import tokenlib
+        rows = tokenlib.rows(where="session = ?", args=(sid,))
+    except Exception:   # no usage db yet, or tokens not linked
+        return out
+    hours = {}
+    for r in rows:
+        for k in ("input", "output", "cache_read", "cache_write", "reasoning", "msgs"):
+            out[k] += r.get(k) or 0
+        c = tokenlib.cost(r) or 0
+        out["cost"] += c
+        work = tokenlib.work(r)
+        hours[r["hour"]] = (hours.get(r["hour"], (0, 0))[0] + work, hours.get(r["hour"], (0, 0))[1] + c)
+    out["hours"] = sorted((h * 3600, w, c) for h, (w, c) in hours.items())
+    out["work"] = out["input"] + out["cache_write"] + out["output"]
+    return out
+
+
+def _thread_git(folder, since):
+    """What happened in the thread's folder since it started: its commits (newest first), the files they
+    touched, and what's changed and not committed yet. Git asked here, in the details' own process."""
+    out = {"repo": False, "commits": [], "files": 0, "added": 0, "removed": 0, "uncommitted": 0}
+    if not folder or not os.path.isdir(folder):
+        return out
+    def git(*args):
+        try:
+            r = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, timeout=4)
+            return r.stdout if r.returncode == 0 else None
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+    if git("rev-parse", "--git-dir") is None:
+        return out
+    out["repo"] = True
+    if since:
+        log = git("log", f"--since=@{int(since)}", "--format=\x1e%h\x1f%s\x1f%ct", "--numstat", "-n", "200") or ""
+        files = set()
+        for chunk in log.split("\x1e")[1:]:
+            head, *stats = chunk.strip("\n").split("\n")
+            sha, subject, when = (head.split("\x1f") + ["", "", "0"])[:3]
+            out["commits"].append((sha, subject, int(when or 0)))
+            for line in stats:
+                parts = line.split("\t")
+                if len(parts) == 3:
+                    files.add(parts[2])
+                    out["added"] += int(parts[0]) if parts[0].isdigit() else 0
+                    out["removed"] += int(parts[1]) if parts[1].isdigit() else 0
+        out["files"] = len(files)
+    status = git("status", "--porcelain") or ""
+    out["uncommitted"] = len([l for l in status.splitlines() if l.strip()])
+    return out
+
 
 CONFIGURED_MODEL = {"claude": f"{HOME}/.claude/settings.json", "agy": f"{HOME}/.gemini/antigravity-cli/settings.json"}
 
