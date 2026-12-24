@@ -2,8 +2,8 @@
   "name": "Onyx",
   "description": "Near black, after T3 Code: neutral greys, one soft blue.",
   "colors": {
-    "bg": "0b0b0b",
-    "page": "050505",
+    "bg": "080808",
+    "page": "020202",
     "base": "0a0a0a",
     "surface": "1a1a1a",
     "hover": "1d1d1d",
