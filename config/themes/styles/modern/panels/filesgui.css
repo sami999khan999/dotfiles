@@ -4,7 +4,8 @@
 .place-head-text { color: var(--quiet); font-weight: 500; font-size: 12px; }
 .place-glyph { color: var(--muted); }
 .files-side > row:selected .place-glyph { color: var(--accent-text); }
-.crumbs button.flat { padding: 0 7px; min-height: 26px; }
+.crumbs button.flat { padding: 0 6px; min-height: 24px; min-width: 0; }
+.crumbs button.crumb-more { padding: 0 5px; }
 .crumb-sep { color: var(--muted); }
 .crumb-last { color: var(--text); font-weight: 600; }
 .files columnview rubberband { background: alpha(var(--accent), .14); border: 1px solid var(--accent); border-radius: 4px; }

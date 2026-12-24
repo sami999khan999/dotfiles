@@ -11,7 +11,7 @@
 import gc, grp, json, os, pwd, shutil, stat, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, label, scrolled, styled
+from gtkkit import Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, icon, label, scrolled, styled
 from uiframe import split
 from uikit import empty
 from gi.repository import GdkPixbuf, GObject, Graphene
@@ -38,7 +38,7 @@ CSS = """
 .place-head-text { color: #565f89; font-weight: 700; font-size: 9pt; }
 .place-glyph { min-width: 18px; color: #6b8fe0; }
 .crumbs button.flat { padding: 3px 6px; }
-.crumb-sep { color: #3b4261; }
+.crumb-sep { color: #3b4261; font-size: 7pt; }
 .crumb-last { color: #c0caf5; font-weight: 700; }
 .files columnview, .files columnview listview { background: transparent; color: #c0caf5; }
 .files columnview > header > button { background: transparent; border: none; box-shadow: none; color: #a9b1d6; padding: 4px 8px; }
@@ -198,11 +198,15 @@ class Files(View):
         self.nav_fwd = button("\uf061", self.go_forward, "flat", tooltip="forward (Alt+→)")
         up = button(G_UP, self.go_up, "flat", tooltip="the folder above (Alt+↑)")
         self.crumbs = box(False, 0, classes=("crumbs",))
-        # a long path scrolls, its end in view, rather than widening the window past a small screen
+        # it never widens the window past a small screen: fit_crumbs() shows what there's room for, and a single
+        # name too long for it scrolls, its end in view
         self.crumb_scroll = Gtk.ScrolledWindow(child=self.crumbs, hexpand=True, vscrollbar_policy=Gtk.PolicyType.NEVER,
                                                hscrollbar_policy=Gtk.PolicyType.EXTERNAL)
         self.crumb_scroll.get_hadjustment().connect(   # laid out: the end (after it, or the size it has then wins)
             "changed", lambda a: GLib.idle_add(lambda: a.set_value(a.get_upper()) and False))
+        self.parts = []
+        self.crumb_scroll.get_hadjustment().connect("notify::page-size", lambda *_: GLib.idle_add(
+            lambda: self.fit_crumbs() and False))   # more or less room: as many folders as fit now
         self.path_entry = Gtk.Entry(hexpand=True)
         self.path_entry.connect("activate", lambda e: self.typed_path(e.get_text()))
         self.path_entry.set_visible(False)
@@ -534,16 +538,31 @@ class Files(View):
         for name in rest.split("/") if rest else []:
             base = os.path.join(base, name)
             parts.append((name, base))
-        if len(parts) > 5:   # deep: the last three, the ones between behind an … (it goes to the nearest)
-            parts = [("\u2026", parts[-4][1]), *parts[-3:]]
+        self.parts = parts
+        self.fit_crumbs()
+
+    def fit_crumbs(self):
+        """As many of the last folders as the box has room for; the ones before are behind an … (it goes to the
+        nearest). Scrolled instead, the first one was cut at the box's edge."""
+        room = self.crumb_scroll.get_hadjustment().get_page_size()   # 0 before the window is laid out
+        for keep in range(min(len(self.parts), 6), 0, -1):
+            self.fill_crumbs(self.parts[-keep:], self.parts[-keep - 1] if keep < len(self.parts) else None)
+            if not room or self.crumbs.measure(Gtk.Orientation.HORIZONTAL, -1)[1] <= room:
+                break
+
+    def fill_crumbs(self, parts, before):
+        clear(self.crumbs)
+        if before:
+            self.crumbs.append(button("", lambda: self.go(before[1]), "flat", "crumb-more", icon="\uf141",
+                                      tooltip=before[1].replace(HOME, "~", 1)))
+            self.crumbs.append(icon("\uf054", "crumb-sep", size=10))
         for i, (name, p) in enumerate(parts):
-            last = i == len(parts) - 1
-            b = button(name, lambda p=p: self.go(p), "flat", tooltip=p.replace(HOME, "~", 1) if name == "\u2026" else None)
-            if last:
+            b = button(name, lambda p=p: self.go(p), "flat")
+            if i == len(parts) - 1:
                 b.get_child().add_css_class("crumb-last")
             self.crumbs.append(b)
-            if not last:
-                self.crumbs.append(label("\uf054", "crumb-sep"))
+            if i < len(parts) - 1:
+                self.crumbs.append(icon("\uf054", "crumb-sep", size=10))
 
     def edit_path(self):
         self.crumb_scroll.set_visible(False)
