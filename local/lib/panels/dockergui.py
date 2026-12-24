@@ -26,7 +26,7 @@ import dockerlogs
 import dockerpanel as dp
 from gtkkit import (Gdk, GLib, Gtk, Pango, View, box, button, clear, hypr_socket, icon, label, recolor, run_windows, scrolled, styled,
                     themelib, wrap_box)
-from uiframe import split
+from uiframe import card, split, spread
 
 MODERN = themelib.style() != themelib.TERMINAL
 
@@ -232,7 +232,16 @@ class Docker(View):
             self.state.set_halign(Gtk.Align.START)
             self.state.set_hexpand(False)
             self.state.add_css_class("state-pill")
-            top = box(True, 0, box(False, 10, self.heading, self.state), self.kv, self.actions)
+            self.heading.add_css_class("display")
+            # the numbers as Overview's tiles (set_tiles), up to four, between the name and the facts
+            self.tile_cells = []
+            for _ in range(4):
+                name, value, note = label("", "setting-sub"), label("", "stat"), label("", "setting-sub", ellipsize=True)
+                self.tile_cells.append((card(name, value, note, spacing=2), name, value, note))
+            self.tiles = spread(*(t[0] for t in self.tile_cells), spacing=12)
+            self.tiles.set_margin_top(16)
+            self.tiles.set_visible(False)
+            top = box(True, 0, box(False, 10, self.heading, self.state), self.tiles, self.kv, self.actions)
         else:
             top = box(True, 0, self.heading, self.state, self.kv, self.actions)
         for edge in ("start", "end", "top"):
@@ -791,12 +800,25 @@ class Docker(View):
             return
         if MODERN:
             self.lower.set_visible_child_name("text")
+            self.set_tiles([])   # the pages with numbers set them again
         if dp.is_project(e):
             self.project_detail(e)
         else:
             {"containers": self.container_detail, "images": self.image_detail, "volumes": self.volume_detail,
              "networks": self.network_detail, "dokploy": self.container_detail}[m.tab](e)
         self.fit_split()
+
+    def set_tiles(self, items):
+        """Modern: [(name, value, note)] as number tiles; none hides them. Only their text changes each second."""
+        if not MODERN:
+            return
+        self.tiles.set_visible(bool(items))
+        for i, (tile, name, value, note) in enumerate(self.tile_cells):
+            tile.set_visible(i < len(items))
+            if i < len(items):
+                for w, text in zip((name, value, note), items[i]):
+                    if w.get_text() != text:
+                        w.set_text(text)
 
     def fit_split(self):
         """The divider under the details, as tall as they are, until it's dragged: then it stays put."""
@@ -959,6 +981,14 @@ class Docker(View):
             pairs.append(("Restart", f"{policy} · restarted {info.get('RestartCount', 0)}×"))
         if c["workdir"]:
             pairs.append(("Project", c["workdir"].replace(dp.HOME, "~")))
+        if MODERN and s:   # a running one's numbers as tiles
+            used, _, of = s["MemUsage"].partition(" / ")
+            got, _, sent = s["NetIO"].partition(" / ")
+            self.set_tiles([("CPU", f"{dp.percent(s['CPUPerc']):.1f}%", "of one core" if dp.percent(s['CPUPerc']) <= 100 else "several cores"),
+                            ("Memory", human(size_bytes(used)), f"of {human(size_bytes(of))}" if of else ""),
+                            ("Network", human(size_bytes(got)), f"in · {human(size_bytes(sent))} out"),
+                            ("Up", re.sub(r"^Up |\s*\(.*\)$", "", c["Status"]), "since it started")])
+            pairs = [(k, v) for k, v in pairs if k not in ("CPU", "Memory", "Net I/O", "Up")]
         self.kv_rows(pairs)
 
         # Swarm starts a stopped task again: an app's service is scaled instead, Dokploy's own is its switch
@@ -1106,6 +1136,14 @@ class Docker(View):
         pp = [f"{h} {c['short']}" for c in up for h, _, _ in dp.ports(c["Ports"])]
         if pp:
             pairs.append(("Ports", "  ".join(pp)))
+        if MODERN:   # the numbers as tiles, the facts that are words under them
+            mem = sum(size_bytes(s["MemUsage"].split("/")[0]) for s in stats)
+            self.set_tiles([("Running", f"{len(up)}/{len(group)}", "containers" if up else "all stopped"),
+                            ("CPU", f"{sum(dp.percent(s['CPUPerc']) for s in stats):.1f}%" if stats else "–", "all of them" if stats else ""),
+                            ("Memory", human(mem) if stats else "–",
+                             f"{sum(dp.percent(s['MemPerc']) for s in stats):.1f}% of RAM" if stats else ""),
+                            ("Ports", str(len(pp)), "published" if pp else "none published")])
+            pairs = [(k, v) for k, v in pairs if k not in ("Containers", "CPU", "Memory")]
         dokploy = group[0]["dokploy"] == "app"
         if dokploy:
             pairs.append(("Deployed by", "Dokploy: redeploy, update or delete it there"))
