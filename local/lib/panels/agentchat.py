@@ -12,7 +12,7 @@ import difflib, json, re
 from gtkkit import GLib, Gtk, Pango, box, button, label, recolor
 
 TOOL_LINES = 40     # a tool's input / result shown at most this many lines (the rest: "… n more lines")
-GLYPH = {"Bash": "\uf120", "Read": "\uf15c", "Edit": "\uf044", "MultiEdit": "\uf044", "Write": "\uf0c7",
+GLYPH = {"Patch": "\uf044", "Bash": "\uf120", "Read": "\uf15c", "Edit": "\uf044", "MultiEdit": "\uf044", "Write": "\uf0c7",
          "Grep": "\uf002", "Glob": "\uf07c", "WebFetch": "\uf0ac", "WebSearch": "\uf0ac", "Task": "\U000f06a9",
          "Agent": "\U000f06a9", "TodoWrite": "\uf0ae", "AskUserQuestion": "\uf128", "ExitPlanMode": "\uf0cb"}
 
@@ -146,6 +146,9 @@ def summary(item):
         if isinstance(i.get(key), str) and i[key].strip():
             v = i[key].strip().split("\n")[0]
             return v.replace(GLib.get_home_dir(), "~") if key in ("file_path", "path") else v
+    if name == "Patch":
+        paths = [c.get("path", "").replace(GLib.get_home_dir(), "~") for c in i.get("changes") or []]
+        return ", ".join(paths[:3]) + (f" +{len(paths) - 3}" if len(paths) > 3 else "")
     if name == "TodoWrite":
         return f"{len(i.get('todos') or [])} to-dos"
     return ""
@@ -154,6 +157,15 @@ def summary(item):
 def edit_diff(item):
     """An edit tool's change as diff lines [(sign, text)]: Edit / MultiEdit / Write."""
     i, name = item.get("input") or {}, item.get("name")
+    if name == "Patch":   # Codex's: a unified diff per file
+        out = []
+        for c in i.get("changes") or []:
+            out.append(("@", c.get("path", "").replace(GLib.get_home_dir(), "~")))
+            for line in (c.get("diff") or "").split("\n"):
+                if line.startswith(("+++", "---")):
+                    continue
+                out.append(("@", "…") if line.startswith("@@") else (line[:1], line[1:]) if line[:1] in "+-" else (" ", line[1:]))
+        return out
     pairs = [(e.get("old_string", ""), e.get("new_string", "")) for e in i.get("edits") or []] if name == "MultiEdit" \
         else [("", i.get("content", ""))] if name == "Write" else [(i.get("old_string", ""), i.get("new_string", ""))]
     out = []
@@ -197,7 +209,7 @@ def tool_widget(item):
     w = fold(head, [body], "chat-tool", opened=False)
     w.item_status, w.item_body = status, body
     update_tool(w, item)
-    if item["name"] in ("Edit", "MultiEdit", "Write") and item.get("result") is not None and not item.get("error"):
+    if item["name"] in ("Edit", "MultiEdit", "Write", "Patch") and item.get("result") is not None and not item.get("error"):
         w.open(True)
     return w
 
@@ -218,7 +230,7 @@ def update_tool(w, item):
     body = w.item_body
     while body.get_first_child():
         body.remove(body.get_first_child())
-    if item["name"] in ("Edit", "MultiEdit", "Write"):
+    if item["name"] in ("Edit", "MultiEdit", "Write", "Patch"):
         body.append(diff_widget(edit_diff(item), 16))
     else:
         given = item.get("input") or {}
@@ -300,14 +312,19 @@ class AskCard(Gtk.Box):
     def permission(self):
         item = {"name": self.ask.get("tool", ""), "input": self.ask.get("input") or {}}
         self.append(box(False, 8, label("\uf071", "ask-icon"), label(f"Allow {item['name']}?", "ask-title")))
-        if item["name"] in ("Edit", "MultiEdit", "Write"):
+        if item["name"] in ("Edit", "MultiEdit", "Write", "Patch"):
             self.append(diff_widget(edit_diff(item)))
         else:
             text = summary(item) or json.dumps(item["input"], ensure_ascii=False)
             self.append(code_block(clip(text, 16)))
         self.append(box(False, 8, button("Allow", lambda: self.on_answer({"allow": True}), "primary"),
                         button("Deny", lambda: self.on_answer({"allow": False}), "flat", "danger"),
-                        button("Answer in the terminal", lambda: self.on_answer(None), "flat")))
+                        *self.terminal_button()))
+
+    def terminal_button(self):
+        """Answer it on the agent's own screen instead (not for an app thread: it has none)."""
+        return [] if self.ask.get("terminal") is False else \
+            [button("Answer in the terminal", lambda: self.on_answer(None), "flat")]
 
     def question(self):
         self.picked = {}
@@ -327,7 +344,7 @@ class AskCard(Gtk.Box):
         self.send = button("Answer", self.answer, "primary")
         self.send.set_sensitive(False)
         self.send.set_visible(not self.at_once)
-        self.append(box(False, 8, self.send, button("Answer in the terminal", lambda: self.on_answer(None), "flat")))
+        self.append(box(False, 8, self.send, *self.terminal_button()))
 
     def toggled(self, b, q, choice, opts):
         text = q.get("question", "")

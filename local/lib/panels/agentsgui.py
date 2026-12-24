@@ -196,6 +196,11 @@ class Agents(View):
             self.asks.pop(m.get("id"), None)
             self.paint_asks()
             self.paint_side()
+        elif ev == "created":
+            if m.get("error"):
+                self.say(f"Not started: {m['error']}", "bad", 8)
+            elif m.get("thread"):
+                self.open_thread(m["thread"])
         elif ev == "sent" and m.get("thread") == self.current and not m.get("ok"):
             self.say("Not sent: the agent shows a dialog. Answer it (Ctrl+T), then send again", "bad", 6)
 
@@ -393,7 +398,7 @@ class Agents(View):
                  ("\uf186", "Snooze (30 min, 2 h, tomorrow)", lambda: agentmux("mark", "snooze", name)),
                  ("\uf187", "Back in the list" if t.get("group") == 4 else "Shelve", lambda: agentmux("mark", "shelve", name)),
                  ("\uf05a", "Details", lambda: self.details_of(name)),
-                 ("\uf120", "Show its screen", lambda: (self.open_thread(name), self.show_term())),
+                 *([] if t.get("app") else [("\uf120", "Show its screen", lambda: (self.open_thread(name), self.show_term()))]),
                  ("\uf00d", "Close thread…", lambda: self.close_thread(t))]
         pop.set_child(box(True, 0, *[button(text, act(fn), "flat", "am-menu-item", icon=g) for g, text, fn in items]))
         pop.set_parent(anchor)
@@ -408,7 +413,11 @@ class Agents(View):
                             buttons=["Cancel", "Close thread"], cancel_button=0, default_button=0)
         def done(dlg, res):
             try:
-                if dlg.choose_finish(res) == 1:
+                if dlg.choose_finish(res) == 1 and t.get("app"):
+                    self.send({"op": "close", "thread": t["name"]})
+                    if self.current == t["name"]:
+                        self.show_home()
+                elif dlg.choose_finish(res) == 1:
                     lib.forget_thread(t["name"])
                     lib.agents("kill-session", "-t", f"={t['name']}")
                     if self.current == t["name"]:
@@ -474,6 +483,7 @@ class Agents(View):
         if not t:
             return
         self.head_title.set_text(t["title"] or t["name"])
+        self.term_btn.set_visible(not t.get("app"))   # an app thread (Codex) has no screen of its own here
         bits = [harness_name(t["harness"])]
         if t["harness"] in lib.ACCOUNT_AGENTS:
             bits.append(lib.account_label(t["harness"], t["account"]))
@@ -579,15 +589,9 @@ class Agents(View):
         buf.set_text("")
 
     def start_thread(self, text):
-        """A new thread in the project, its first message what you wrote (the agent's own command line)."""
-        fd, path = tempfile.mkstemp(prefix="prompt-", suffix=".txt", dir=lib.RUN)
-        with os.fdopen(fd, "w") as f:
-            f.write(text)
-        q = lambda s: "'" + s.replace("'", "'\\''") + "'"
-        subprocess.Popen(["sh", "-c", f"{q(AGENTMUX)} project {q(self.project)} && "
-                                      f"{q(AGENTMUX)} new-thread {q(self.home_agent)} --prompt-file {q(path)}"],
-                         start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
+        """A new thread in the project, its first message what you wrote (agentmuxd starts it: Codex through
+        its app-server, the others as their own program in tmux)."""
+        self.send({"op": "new", "harness": self.home_agent, "project": self.project, "text": text})
         self.say(f"Starting {harness_name(self.home_agent)}…", "ok", 4)
 
     def stop(self):

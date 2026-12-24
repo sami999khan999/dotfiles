@@ -14,6 +14,8 @@ Protocol: one JSON object per line, both ways.
             {"op": "watch" | "unwatch", "thread"}
             {"op": "earlier", "thread", "before": id, "count"}   older items, for "Show earlier"
             {"op": "send", "thread", "text"}    {"op": "stop", "thread"}
+            {"op": "new", "harness", "project", "text", "account"?}   a thread, its first message yours
+            {"op": "close", "thread"}           an app thread (Codex) leaves the list; its conversation stays Codex's
             {"op": "answer", "id", "answer"}    answer: {"allow": bool, "message"?, "answers"?} or null (in the terminal)
   hook   -> {"op": "ask", "thread", "kind": "permission" | "question", "tool", "input", "suggestions"?}
             <- {"answer": ...} once a window answers (null: show the agent's own dialog)
@@ -24,7 +26,7 @@ Protocol: one JSON object per line, both ways.
             {"ev": "earlier", "thread", "items", "first"}   {"ev": "items", "thread", "ops"}
             {"ev": "ask", "id", "thread", "kind", "tool", "input"}   {"ev": "asked", "id"} (answered or gone)
             {"ev": "sent", "thread", "ok"}"""
-import json, os, subprocess, sys, threading, time
+import json, os, signal, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gi
@@ -32,6 +34,7 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib
 
 import chat
+import codexapp
 import lib
 
 SOCK = f"{lib.RUN}/app.sock"
@@ -198,9 +201,38 @@ class Threads:
         self.on_change(rows)
 
 
+class AppFollow:
+    """A thread the app runs itself (Codex, through its app-server): its items come from the server."""
+
+    def __init__(self, d, thread, rec):
+        self.d, self.thread, self.rec, self.watchers = d, thread, rec, set()
+        self.server = d.codex_server(rec.get("account") or "main")
+        th = self.server.threads.get(rec["sid"])
+        if th is None or not th.items:
+            self.server.read(rec["sid"])
+
+    def items(self):
+        th = self.server.threads.get(self.rec["sid"])
+        return th.items if th else []
+
+    def snapshot(self):
+        items = self.items()
+        first = max(0, len(items) - SHOWN)
+        th = self.server.threads.get(self.rec["sid"])
+        return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first,
+                "context": th.context if th else 0, "model": th.model if th else ""}
+
+    def open(self):
+        return False
+
+    def stop(self):
+        pass
+
+
 class Daemon:
     def __init__(self):
         self.conns, self.follows, self.asks, self.next_id = set(), {}, {}, 1
+        self.codex = {}   # account -> codexapp.Server, started when a thread needs it
         self.listed = {"ev": "threads", "threads": [], "projects": []}
         os.makedirs(lib.RUN, exist_ok=True)
         try:
@@ -219,6 +251,92 @@ class Daemon:
         self.state_mon.connect("changed", self.state_changed)
         self.threads = Threads(lambda rows: self.list_threads())
 
+    # ---- the app's own threads (Codex) ---------------------------------------------------------------
+    def app_threads(self, st=None):
+        return (st or lib.read_state()).get("app_threads", {})
+
+    def by_sid(self, sid):
+        return next((n for n, r in self.app_threads().items() if r.get("sid") == sid), None)
+
+    def codex_server(self, account):
+        if account not in self.codex or self.codex[account].proc.poll() is not None:
+            self.codex[account] = codexapp.Server(account, lambda kind, data, a=account: self.codex_event(a, kind, data))
+        return self.codex[account]
+
+    def codex_event(self, account, kind, data):
+        if kind == "gone":
+            self.codex.pop(account, None)
+        elif kind == "ops":
+            tid, ops = data
+            name = self.by_sid(tid)
+            fl = self.follows.get(name)
+            if fl and ops:
+                th = fl.server.threads.get(tid)
+                self.tell(fl.watchers, {"ev": "items", "thread": name, "ops": [[o, chat.slim(i)] for o, i in ops],
+                                        "context": th.context if th else 0, "model": th.model if th else ""})
+        elif kind == "reset":
+            name = self.by_sid(data)
+            if name in self.follows:
+                self.tell(self.follows[name].watchers, self.follows[name].snapshot())
+        elif kind == "state":
+            self.list_threads()
+        elif kind == "ask":
+            tid, rid, method, ask = data
+            aid = self.next_id
+            self.next_id += 1
+            ev = {"ev": "ask", "id": aid, "thread": self.by_sid(tid) or "", "terminal": False, **ask}
+            self.asks[aid] = {"codex": (self.codex.get(account), rid, method, ask), "ev": ev}
+            self.tell(self.apps(), ev)   # no window open: it waits (Codex waits for its answer too)
+            self.list_threads()
+
+    def new_thread(self, c, m):
+        """A thread whose first message is what you wrote: Codex through its app-server, the others as
+        agentmux has always started them (their own interactive program in tmux)."""
+        harness, project, text = m.get("harness"), m.get("project"), (m.get("text") or "").strip()
+        if not (harness and project and text and os.path.isdir(project)):
+            return c.send({"ev": "created", "error": "nothing to start"})
+        account = m.get("account") or lib.default_account(harness) or "main"
+        self.log_send(f"new {harness} thread in {lib.project_name(project)}", text)
+        if harness == "codex":
+            server = self.codex_server(account or "main")
+            def started(tid, err):
+                if not tid:
+                    return c.send({"ev": "created", "error": str(err or "Codex didn't start the thread")})
+                name = self.free_name(project)
+                title = " ".join(text.split())[:60]
+                lib.edit_state(lambda s: s.setdefault("app_threads", {}).__setitem__(
+                    name, {"harness": "codex", "project": project, "account": account or "main", "sid": tid,
+                           "created": int(time.time()), "title": title}))
+                self.list_threads()
+                c.send({"ev": "created", "thread": name})
+            server.start(project, text, started)
+            return
+        import tempfile
+        fd, path = tempfile.mkstemp(prefix="prompt-", suffix=".txt", dir=lib.RUN)
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        subprocess.Popen(["sh", "-c", f'"$0" project "$1" && "$0" new-thread "$2" --prompt-file "$3"',
+                          lib.BIN, project, harness, path], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        c.send({"ev": "created", "thread": None})
+
+    def free_name(self, project):
+        """<project>·<n>, not used by a tmux thread or another app thread."""
+        base = lib.project_name(project)
+        used = {t["name"] for t in self.threads.rows} | set(self.app_threads())
+        n = 1
+        while f"{base}{lib.SEP}{n}" in used:
+            n += 1
+        return f"{base}{lib.SEP}{n}"
+
+    def log_send(self, what, text):
+        try:
+            os.makedirs(os.path.dirname(SENDS), exist_ok=True)
+            with open(SENDS, "a") as f:
+                f.write(f"{time.strftime('%F %T')} {what} {len(text)} chars\n")
+        except OSError:
+            pass
+
     def list_threads(self):
         """What the windows list: each thread with its state and name (yours, else its agent's title)."""
         st = lib.read_state()
@@ -235,7 +353,19 @@ class Daemon:
                         "created": t["created"], "sid": rec.get("id", ""), "group": grp,
                         "note": st.get("notes", {}).get(t["name"], ""), "parent": lib.parent_of(t["name"], st),
                         "worktree": bool(rec.get("worktree"))})
-        listed = {"ev": "threads", "threads": out, "projects": lib.projects(self.threads.rows)}
+        asked = {a["ev"]["thread"] for a in self.asks.values() if "codex" in a}
+        for name, rec in self.app_threads(st).items():   # the app's own (Codex): their state from the server
+            server = self.codex.get(rec.get("account") or "main")
+            th = server.threads.get(rec.get("sid")) if server else None
+            state = "needs" if name in asked else th.state if th else "idle"
+            out.append({"name": name, "project": rec["project"], "harness": rec["harness"], "kind": "agent",
+                        "title": st.get("names", {}).get(name) or rec.get("title", ""), "state": state,
+                        "account": rec.get("account") or "main", "created": rec.get("created", 0), "sid": rec.get("sid", ""),
+                        "group": lib.group({"name": name}, st), "note": st.get("notes", {}).get(name, ""), "parent": "",
+                        "worktree": False, "app": True})
+        projects = lib.projects(self.threads.rows)
+        projects += [r["project"] for r in self.app_threads(st).values() if r["project"] not in projects]
+        listed = {"ev": "threads", "threads": out, "projects": projects}
         if listed != self.listed:
             self.listed = listed
             self.tell(self.apps(), listed)
@@ -265,12 +395,14 @@ class Daemon:
                     c.send(a["ev"])
         elif op == "watch" and m.get("thread"):
             t = m["thread"]
-            fl = self.follows.get(t) or self.follows.setdefault(t, Follow(self, t))
+            rec = self.app_threads().get(t)
+            fl = self.follows.get(t) or self.follows.setdefault(t, AppFollow(self, t, rec) if rec else Follow(self, t))
             fl.watchers.add(c)
             c.watched.add(t)
             c.send(fl.snapshot())
         elif op == "earlier" and m.get("thread") in self.follows:
-            items = self.follows[m["thread"]].reader.items
+            fl = self.follows[m["thread"]]
+            items = fl.items() if isinstance(fl, AppFollow) else fl.reader.items
             before = max(0, min(int(m.get("before") or 0), len(items)))
             first = max(0, before - int(m.get("count") or SHOWN))
             c.send({"ev": "earlier", "thread": m["thread"], "items": [chat.slim(i) for i in items[first:before]],
@@ -278,14 +410,39 @@ class Daemon:
         elif op == "unwatch":
             self.unwatch(c, m.get("thread"))
         elif op == "send" and m.get("thread") and (m.get("text") or "").strip():
-            self.send_text(c, m["thread"], m["text"])
+            rec = self.app_threads().get(m["thread"])
+            if rec:
+                self.codex_server(rec.get("account") or "main").send(rec["sid"], m["text"])
+                self.log_send(f"{m['thread']}", m["text"])
+                c.send({"ev": "sent", "thread": m["thread"], "ok": True})
+            else:
+                self.send_text(c, m["thread"], m["text"])
         elif op == "stop" and m.get("thread"):
-            lib.agents("send-keys", "-t", f"={m['thread']}:", "Escape")
+            rec = self.app_threads().get(m["thread"])
+            if rec:
+                self.codex_server(rec.get("account") or "main").interrupt(rec["sid"])
+            else:
+                lib.agents("send-keys", "-t", f"={m['thread']}:", "Escape")
+        elif op == "new":
+            self.new_thread(c, m)
+        elif op == "close" and m.get("thread") in self.app_threads():
+            name = m["thread"]
+            lib.edit_state(lambda s: s.get("app_threads", {}).pop(name, None))
+            fl = self.follows.pop(name, None)
+            if fl:
+                fl.stop()
+            self.list_threads()
         elif op == "ask":
             self.ask(c, m)
         elif op == "answer":
             a = self.asks.pop(m.get("id"), None)
-            if a:
+            if a and "codex" in a:
+                server, rid, method, ask = a["codex"]
+                if server:
+                    server.answer(rid, method, ask, m.get("answer"))
+                self.tell(self.apps(), {"ev": "asked", "id": m.get("id")})
+                self.list_threads()
+            elif a:
                 a["hook"].send({"answer": m.get("answer")})
                 self.tell(self.apps(), {"ev": "asked", "id": m.get("id")})
 
@@ -329,18 +486,26 @@ class Daemon:
         for t in list(c.watched):
             self.unwatch(c, t)
         for aid, a in list(self.asks.items()):   # a hook that gave up (its agent answered, it timed out)
-            if a["hook"] is c:
+            if a.get("hook") is c:
                 del self.asks[aid]
                 self.tell(self.apps(), {"ev": "asked", "id": aid})
         if c.role == "app" and not self.apps():   # the last window closed: the agents' own dialogs again
             for aid, a in list(self.asks.items()):
-                a["hook"].send({"answer": None})
-                del self.asks[aid]
+                if "hook" in a:   # (Codex's wait for a window: it has no dialog of its own here)
+                    a["hook"].send({"answer": None})
+                    del self.asks[aid]
 
 
 def main():
-    Daemon()
-    GLib.MainLoop().run()
+    d, loop = Daemon(), GLib.MainLoop()
+    def end():   # stopped (systemd, Ctrl+C): Codex's servers go with it, mid-turn work is in their own files
+        for server in d.codex.values():
+            server.stop()
+        loop.quit()
+        return False
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, end)
+    loop.run()
 
 
 if __name__ == "__main__":
