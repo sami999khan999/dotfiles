@@ -203,8 +203,8 @@ class Files(View):
         self.crumb_scroll = Gtk.ScrolledWindow(child=self.crumbs, hexpand=True, vscrollbar_policy=Gtk.PolicyType.NEVER,
                                                hscrollbar_policy=Gtk.PolicyType.EXTERNAL)
         self.crumb_scroll.get_hadjustment().connect(   # laid out: the end (after it, or the size it has then wins)
-            "changed", lambda a: GLib.idle_add(lambda: a.set_value(a.get_upper()) and False))
-        self.parts = []
+            "changed", lambda a: GLib.idle_add(self.crumbs_laid_out, a))
+        self.parts, self.fitted = [], None
         self.crumb_scroll.get_hadjustment().connect("notify::page-size", lambda *_: GLib.idle_add(
             lambda: self.fit_crumbs() and False))   # more or less room: as many folders as fit now
         self.path_entry = Gtk.Entry(hexpand=True)
@@ -549,6 +549,14 @@ class Files(View):
             self.fill_crumbs(self.parts[-keep:], self.parts[-keep - 1] if keep < len(self.parts) else None)
             if not room or self.crumbs.measure(Gtk.Orientation.HORIZONTAL, -1)[1] <= room:
                 break
+
+    def crumbs_laid_out(self, a):
+        """Still too long (they were measured before the box had its last width): once more, now that it has."""
+        if a.get_upper() > a.get_page_size() + 1 and self.fitted != (self.cwd, a.get_page_size()):
+            self.fitted = (self.cwd, a.get_page_size())
+            self.fit_crumbs()
+        a.set_value(a.get_upper())
+        return False
 
     def fill_crumbs(self, parts, before):
         clear(self.crumbs)
