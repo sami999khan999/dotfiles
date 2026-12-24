@@ -36,6 +36,7 @@ FILTERS = [("all", "All threads"), ("needs", "Needs you"), ("working", "Working"
            ("idle", "Waiting"), ("pinned", "Pinned"), ("subthreads", "Subthreads"), ("worktree", "In a worktree")]
 SORTS = [("manual", "Your order"), ("recent", "Newest first"), ("state", "By state"), ("name", "By name")]
 STATE_RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "idle": 4, "shell": 5}
+SHORT = {"claude": "Claude", "codex": "Codex", "opencode": "opencode", "agy": "agy"}
 STATE_WORD = {"needs": "needs you", "error": "error", "working": "working", "done": "done", "idle": "waiting",
               "shell": "exited"}
 
@@ -98,6 +99,9 @@ button.am-terms-tab.active { color: #c0caf5; border-bottom-color: #6b8fe0; }
 .am-closed-head { color: #565f89; font-size: 12px; margin-bottom: 4px; }
 .am-closed-row { padding: 6px 10px; border-top: 1px solid alpha(#3b4261, 0.7); }
 .am-pin { color: #565f89; }
+.am-thread-age { color: #565f89; font-size: 12px; }
+.am-said-needs { color: #f7768e; } .am-said-error { color: #f7768e; }
+.am-said-working { color: #9ece6a; } .am-said-done { color: #6b8fe0; }
 .am-side-foot { border-top: 1px solid alpha(#3b4261, 0.7); padding: 6px 0 8px; }
 button.am-foot { color: #a9b1d6; padding: 3px 8px; }
 dropdown.am-model > button { min-width: 0; min-height: 0; padding: 0 4px; background: none; border: none; box-shadow: none;
@@ -606,24 +610,35 @@ class Agents(View):
                 lst.append(r)
 
     def thread_row(self, t, asked):
-        glyph, colour = STATE_GLYPH.get("needs" if asked else t["state"], STATE_GLYPH["idle"])
+        """One line, as T3 Code's: its state, title, agent and age. A second only when there's something to
+        see: it's working, needs you, failed or finished; your note; what's queued for it."""
+        state = "needs" if asked else t["state"]
+        glyph, colour = STATE_GLYPH.get(state, STATE_GLYPH["idle"])
         title = t["title"] or f"#{t['name'].rsplit(lib.SEP, 1)[-1]} {harness_name(t['harness'])}"
         line = box(False, 8, label(glyph, colour, "am-state"), label(title, "am-thread-title", ellipsize=True))
+        line.get_last_child().set_hexpand(True)
         if t.get("group") == 0:
             line.append(label("\uf08d", "am-pin"))
+        line.append(label(f"{SHORT.get(t['harness'], t['harness'])} · {ago(t['created'])}", "am-thread-age"))
         more = button("", lambda: self.thread_menu(t, more), "flat", "am-more", tooltip="More", icon="\uf141")
         line.append(more)
-        state = "needs" if asked else t["state"]
-        lines = [line, label(f"{harness_name(t['harness'])} · {STATE_WORD.get(state, state)} · {ago(t['created'])}"
-                             + (" · subthread" if t.get("parent") and not t.get("depth") else "")
-                             + (f" · {len(t['queue'])} queued" if t.get("queue") else ""), "am-thread-sub", ellipsize=True)]
+        lines = [line]
+        said = [STATE_WORD[state]] if state in ("working", "needs", "error", "done") else []
+        if t.get("parent") and not t.get("depth"):
+            said.append("subthread")
+        if t.get("queue"):
+            said.append(f"{len(t['queue'])} queued")
+        if said:
+            lines.append(label(" · ".join(said), "am-thread-sub", f"am-said-{state}", ellipsize=True))
         if t.get("note"):
             lines.append(label("\u270e " + t["note"], "am-note", ellipsize=True))
-        inner = box(True, 2, *lines, classes=("am-thread",))
+        for extra in lines[1:]:   # under the title, not the state glyph
+            extra.set_margin_start(20)
+        inner = box(True, 1, *lines, classes=("am-thread",))
         if t.get("depth"):   # a subthread: under its thread, indented
             inner.set_margin_start(16 * min(t["depth"], 3))
             lines[0].prepend(label("\u21b3", "am-sub-mark"))
-        r = Gtk.ListBoxRow(child=inner)
+        r = Gtk.ListBoxRow(child=inner, tooltip_text=f"{harness_name(t['harness'])} · {STATE_WORD.get(state, state)}")
         click = Gtk.GestureClick(button=3)   # right-click: the same menu
         click.connect("pressed", lambda *_: self.thread_menu(t, more))
         r.add_controller(click)

@@ -90,3 +90,7 @@ dropdown.am-model > button:hover { background: var(--hover); }
 .am-side-foot { border-top: 1px solid var(--hairline); padding: 8px 0 10px; }
 button.am-foot { color: var(--text-2); padding: 5px 10px; border-radius: var(--r); }
 button.am-foot:hover { background: var(--hover); }
+.am-thread-age { color: var(--quiet); font-size: 12px; }
+.am-said-needs, .am-said-error { color: var(--danger); }
+.am-said-working { color: var(--success); }
+.am-said-done { color: var(--accent); }
