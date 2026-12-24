@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, backdrop_setting, window_blur, box, button, clear, dropdown, label, recolor, rgbf, rule_heading, wrap_box,
                     run, scrolled, styled, switch, themelib)
-from uiframe import card, mark, split, spread
+from uiframe import card, mark, split
 from uikit import empty
 from keys import fuzzy
 import envgui
@@ -475,7 +475,9 @@ class Projects(View):
             picks.set_homogeneous(True)
             top = box(True, 8, box(False, 6, self.search, self.sync_btn), bar, picks)
         else:
-            top = box(True, 6, self.org_box, self.search, bar, self.sort_box)
+            picks = box(False, 6, self.org_box, self.sort_box)   # side by side: two more projects in the list
+            picks.set_homogeneous(True)
+            top = box(True, 6, self.search, bar, picks)
         top.set_margin_bottom(8)
         left = box(True, 0, top, scrolled(self.tree))
         left.add_css_class("side")
@@ -601,28 +603,19 @@ class Projects(View):
             self.urls.set_spacing(12)
             self.manage.set_valign(Gtk.Align.CENTER)
             facts = box(False, 12, self.where, self.urls, self.fetched_lbl, classes=("pj-facts",))
-            # after Overview: the project's mark by its name, its numbers as tiles, the tabs on a card of their own
+            # after Overview: the project's mark by its name, its state beside it, the tabs on a card with the rest of the height
             self.mark_slot = box(False, 0)
             self.mark_slot.set_valign(Gtk.Align.CENTER)
             names = box(True, 2, box(False, 12, self.heading, self.chips), facts)
             names.set_hexpand(True)
-            self.stat_cells = {}
-
-            def stat(key, name):
-                value, note = label("–", "stat"), label("", "setting-sub", ellipsize=True)
-                self.stat_cells[key] = (value, note)
-                return card(label(name, "setting-sub"), value, note, spacing=2)
-            self.stats = spread(stat("branch", "Branch"), stat("push", "To push"), stat("pull", "To pull"),
-                                stat("changes", "Changed files"))
-            self.stats.set_margin_top(18)
             self.actions.set_margin_top(16)
             self.tabs_bar.remove_css_class("inner")
             tabs = card(self.tabs_bar, self.tab_pages, spacing=4)
             tabs.add_css_class("pj-tabcard")
             tabs.set_vexpand(True)
             tabs.set_margin_top(16)
-            return box(True, 0, box(False, 14, self.mark_slot, names, self.manage), self.note, self.stats, self.actions,
-                       tabs)
+            self.tabs_card = tabs
+            return box(True, 0, box(False, 14, self.mark_slot, names, self.manage), self.note, self.actions, tabs)
         return box(True, 0, box(False, 12, self.title_col, self.manage), self.cards, self.actions, self.tabs_bar,
                    self.tab_pages)
 
@@ -1177,16 +1170,13 @@ class Projects(View):
         if MODERN and not same:
             clear(self.mark_slot)
             self.mark_slot.append(mark(p.rel, "big"))
-            for value, note in self.stat_cells.values():
-                value.set_text("–")
-                note.set_text("")
-            self.stats.set_visible(p.kind != "missing")
         if not same:
             clear(self.chips)
             self.fetched_lbl.set_text("")
             clear(self.others)
             self.others.set_visible(False)
             clear(self.change_list)
+            self.change_list.append(Gtk.ListBoxRow(child=label("Reading its changes…", "dim"), activatable=False))
             clear(self.conflict_list)
         clear(self.urls)
         e = p.entry
@@ -1208,6 +1198,8 @@ class Projects(View):
         self.note.set_visible(p.kind in notes)
         has_git = p.kind == "repo" or (p.kind == "local" and e.get("git"))
         self.tabs_bar.set_visible(has_git)
+        if MODERN:   # no git: not an empty card
+            self.tabs_card.set_visible(has_git)
         self.tab_pages.set_visible(has_git)
         if not same or not has_git:
             clear(self.graph)
@@ -1279,7 +1271,7 @@ class Projects(View):
                 self.actions.append(button("Sync", self.sync_one, tooltip="s: bring GitHub's changes down "
                                            "(every branch; never merges, pushes or touches your edits)", icon=styled("\uf021")))
                 self.push_btn = button("Push", self.push, tooltip="push the checked-out branch", icon=styled("\uf062"))
-                self.push_btn.set_sensitive(False)
+                self.push_btn.set_visible(False)   # only while there's something to push
                 self.actions.append(self.push_btn)
         if p.kind != "local" and web_url(p.entry["url"]):
             self.actions.append(button("GitHub", self.open_web, "flat", tooltip="g", icon=styled("\uf08e")))
@@ -1574,45 +1566,20 @@ class Projects(View):
         elif behind:
             chip(f"↓{behind} to pull", "cyan")
         else:
-            chip("in sync", "green")
-        chip(f"{dirty} changed" if dirty else "clean", "amber" if dirty else "dim")
+            chip("up to date", "green")
+        chip(f"{dirty} file{'s' * (dirty != 1)} changed" if dirty else "no changes", "amber" if dirty else "dim")
         if p.behind and (not cur or cur["name"] != p.main or not behind):   # main behind, the branch shown or not
             chip(f"{p.main} ↓{p.behind} behind GitHub", "cyan")
         self.fetched_lbl.set_text("fetching…" if p.rel in self.fetching else ago(pj.fetched_ago(p.path)))
         if self.push_btn:
-            self.push_btn.set_sensitive(bool(ahead) or (ahead is None and has_origin))
+            self.push_btn.set_visible(bool(ahead) or (ahead is None and has_origin))
         self.paint_branches(branches)
         if MODERN:
             n = sum(b["local"] for b in branches)
             self.tab_btns["branches"].set_label(f"Branches {n}" if n > 1 else "Branches")
-            self.paint_stats(cur, n, dirty, ahead, behind, p)
         self.branch_names = [b["name"] for b in branches]
         self.paint_filter()
         return False
-
-    def paint_stats(self, cur, n, dirty, ahead, behind, p):
-        """Modern's number tiles: the branch, what's to push and pull, what's changed."""
-        def put(key, value, note, cls=None):
-            v, sub = self.stat_cells[key]
-            v.set_text(value)
-            sub.set_text(note)
-            for c in ("amber", "green", "red", "cyan"):
-                sub.remove_css_class(c)
-            if cls:
-                sub.add_css_class(cls)
-        put("branch", cur["name"] if cur else "detached", f"{n} local branches" if n > 1 else "the only branch")
-        if cur and cur["gone"]:
-            put("push", "–", "its remote was deleted", "red")
-            put("pull", "–", "", None)
-        elif ahead is None:
-            put("push", "–", "no upstream", "amber")
-            put("pull", "–", "", None)
-        else:
-            put("push", str(ahead), "commits not on GitHub" if ahead else "all on GitHub", "amber" if ahead else None)
-            put("pull", str(behind), "diverged: pull first" if ahead and behind else "commits on GitHub" if behind
-                else f"{p.main} ↓{p.behind} behind" if p.behind else "up to date", "red" if ahead and behind else
-                "cyan" if behind or p.behind else None)
-        put("changes", str(dirty), "not committed" if dirty else "the working tree is clean", "amber" if dirty else None)
 
     def paint_branches(self, branches):
         clear(self.branch_list)
