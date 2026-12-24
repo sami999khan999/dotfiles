@@ -440,10 +440,20 @@ static const struct { const char *of[7]; } groups[] = {   /* their modules, from
     {{"custom-clock"}},
     {{"custom-notifications", "custom-load", "custom-idle-indicator", "custom-power"}}};
 
+/* a group's line shows while one of its modules takes room: visible isn't enough, a stopped player (a Chrome tab
+   with a paused video it let go) is visible with no width, and its line stood beside the next group's: two lines */
+static gboolean takes_room(GtkWidget *w) {
+    return gtk_widget_get_visible(w) && gtk_widget_get_allocated_width(w) > 1;
+}
+
 static void line_check(GtkWidget *w, gpointer line) {
     gboolean any = FALSE;
-    for (GList *l = g_object_get_data(line, "group"); l; l = l->next) any |= gtk_widget_get_visible(l->data);
-    gtk_widget_set_visible(line, any);
+    for (GList *l = g_object_get_data(line, "group"); l; l = l->next) any |= takes_room(l->data);
+    if (gtk_widget_get_visible(line) != any) gtk_widget_set_visible(line, any);   /* its width doesn't move theirs */
+}
+
+static void kid_sized(GtkWidget *w, GdkRectangle *r, gpointer line) {
+    line_check(w, line);
 }
 
 static void group_lines(GtkWidget *bar) {
@@ -460,6 +470,7 @@ static void group_lines(GtkWidget *bar) {
             kids = g_list_prepend(kids, w);
             g_signal_connect(w, "show", G_CALLBACK(line_check), line);
             g_signal_connect(w, "hide", G_CALLBACK(line_check), line);
+            g_signal_connect(w, "size-allocate", G_CALLBACK(kid_sized), line);   /* emptied or filled */
         }
         if (!first) {
             gtk_widget_destroy(g_object_ref_sink(line));
