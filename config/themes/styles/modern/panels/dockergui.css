@@ -37,3 +37,6 @@ list.ctable > row.activatable:hover { background: var(--hover); }
 .quiet { color: var(--quiet); }
 .cempty { padding: 14px 10px; }
 .card.dock-lower { padding: 2px 4px 4px 4px; }   /* the containers, logs…: a card under the details */
+/* a stack's letters in its colour in the list, as Projects' */
+.mark.dock-mark { min-width: 22px; min-height: 22px; border-radius: 6px; font-size: 9px; }
+.mark.dock-mark.faded { opacity: .5; }

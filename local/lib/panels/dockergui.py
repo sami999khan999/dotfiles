@@ -26,7 +26,7 @@ import dockerlogs
 import dockerpanel as dp
 from gtkkit import (Gdk, GLib, Gtk, Pango, View, box, button, clear, hypr_socket, icon, label, recolor, run_windows, scrolled, styled,
                     themelib, wrap_box)
-from uiframe import card, split, spread
+from uiframe import card, mark, split, spread
 
 MODERN = themelib.style() != themelib.TERMINAL
 
@@ -241,7 +241,10 @@ class Docker(View):
             self.tiles = spread(*(t[0] for t in self.tile_cells), spacing=12)
             self.tiles.set_margin_top(16)
             self.tiles.set_visible(False)
-            top = box(True, 0, box(False, 10, self.heading, self.state), self.tiles, self.kv, self.actions)
+            self.where = label("", "setting-sub", ellipsize=True, xalign=0.0)   # a stack's folder, under its name
+            self.where.set_margin_top(4)
+            self.where.set_visible(False)
+            top = box(True, 0, box(False, 10, self.heading, self.state), self.where, self.tiles, self.kv, self.actions)
         else:
             top = box(True, 0, self.heading, self.state, self.kv, self.actions)
         for edge in ("start", "end", "top"):
@@ -691,6 +694,8 @@ class Docker(View):
             toggle = button("" if MODERN else "+" if folded else "−", lambda: self.fold(eid), "flat", "fold",
                             icon=styled("\uf054" if folded else "\uf078"),
                             tooltip="Expand (Enter)" if folded else "Collapse (Enter)")
+            if MODERN:   # a stack's letters in its colour, as a project's in Projects and Overview
+                line.prepend(mark(p, "dock-mark", *(() if up else ("faded",))))
             line.prepend(toggle)
             line.set_spacing(8)
             return line
@@ -713,6 +718,12 @@ class Docker(View):
                          dim=not e["members"], dot=(DOT, ("green",) if e["members"] else ("dim",)))
 
     def container_line(self, c):
+        line = self.container_cols(c)
+        if MODERN and c.get("project"):   # under its stack's name, past the chevron: the list reads as a tree
+            line.set_margin_start(28)
+        return line
+
+    def container_cols(self, c):
         m = self.model
         _, _, words = dp.status(c)
         running = c["State"] == "running"
@@ -722,15 +733,21 @@ class Docker(View):
             return self.cols(c["short"], (m.busy[c["ID"]], -32, ("accent",)), dim=not running, dot=dot)
         if not running:
             when = re.sub(r"^Exited \(\d+\) ", "", c["Status"])
+            if MODERN:   # the dot says stopped; only an error's code is worth words
+                code = re.match(r"exited \((\d+)\)", words)
+                return self.cols(c["short"], ((f"exit {code[1]} · " if code else "") + when, -32,
+                                              ("red",) if bad else ("quiet",)), dim=True, dot=dot)
             return self.cols(c["short"], (f"{words} · {when}", -32, ("red",) if bad else ("dim",)), dim=True, dot=dot)
         s = m.stats.get(c["ID"])
         cpu = f"{dp.percent(s['CPUPerc']):.1f}%" if s else "…"
         mem = dp.short_size(s["MemUsage"]) if s else "…"
         pp = dp.ports(c["Ports"])
         port = (pp[0][0] + ("+" if len(pp) > 1 else "")) if pp else ""
+        state = "unhealthy" if bad else words if words != "running" else ""
+        if MODERN and state == "healthy":   # the green dot says it, on every running row
+            state = ""
         return self.cols(c["short"], (cpu, -6, ()), (mem, -6, ()), (port, -7, ("dim",)),
-                         ("unhealthy" if bad else words if words != "running" else "", -9,
-                          ("red",) if bad else ("dim",)), dot=dot)
+                         (state, -9, ("red",) if bad else ("dim",)), dot=dot)
 
     def on_select(self, _list, row):
         if getattr(self, "building", False) or row is None or not row.eid:
@@ -806,6 +823,7 @@ class Docker(View):
         if MODERN:
             self.lower.set_visible_child_name("text")
             self.set_tiles([])   # the pages with numbers set them again
+            self.where.set_visible(False)
         if dp.is_project(e):
             self.project_detail(e)
         else:
@@ -919,6 +937,9 @@ class Docker(View):
                 continue
             _, _, words = dp.status(c)
             s = m.stats.get(c["ID"]) if c["State"] == "running" else None
+            if c["State"] != "running":   # when it stopped, and its code only if it failed
+                code = re.match(r"exited \((\d+)\)", words)
+                words = (f"exit {code[1]} · " if code else "stopped · ") + re.sub(r"^Exited \(\d+\) ", "", c["Status"])
             rows.append((c["ID"], c["short"], dot_class(c), m.busy.get(c["ID"], words), c["ID"] in m.busy,
                          f"{dp.percent(s['CPUPerc']):.1f}%" if s else "", dp.short_size(s["MemUsage"]) if s else "",
                          "  ".join(h for h, _, _ in dp.ports(c["Ports"]))))
@@ -933,18 +954,28 @@ class Docker(View):
                 w.set_hexpand(width is None)
                 if width:
                     w.set_size_request(width, -1)
-            return box(False, 12, *(w for w, _ in items), classes=("crow",))
-        widths = (14, 210, 180, 60, 70, None)
-        head = cells(*zip((label(""), label("Name", "chead"), label("State", "chead"), label("CPU", "chead", xalign=1.0),
-                           label("Memory", "chead", xalign=1.0), label("Ports", "chead")), widths))
+            return box(False, 24, *(w for w, _ in items), classes=("crow",))
+        # only the columns something fills: a stopped stack had empty CPU / Memory / Ports
+        live = any(r[5] for r in rows)
+        has_ports = any(r[7] for r in rows)
+        cols = [("", 14, None), ("Name", 240, None), ("State", 260 if live or has_ports else None, None)]
+        if live:
+            cols += [("CPU", 80, 1.0), ("Memory", 90, 1.0)]
+        if has_ports:
+            cols.append(("Ports", None, None))
+        widths = [w for _, w, _ in cols]
+        head = cells(*zip([label(t, "chead", **({"xalign": x} if x else {})) for t, _, x in cols], widths))
         head.add_css_class("chead-row")
         self.table.append(Gtk.ListBoxRow(child=head, activatable=False))
         for cid, name, dot, state, busy, cpu, mem, ports in rows:
-            line = cells(*zip((label(DOT, dot if dot in ("red", "amber", "green") else "dim"),
-                               label(name, "cname", ellipsize=True),
-                               label(state, "accent" if busy else "red" if dot == "red" else "quiet", ellipsize=True),
-                               label(cpu, xalign=1.0), label(mem, xalign=1.0),
-                               label(ports, "accent", ellipsize=True)), widths))
+            cells_ = [label(DOT, dot if dot in ("red", "amber", "green") else "dim"),
+                      label(name, "cname", ellipsize=True),
+                      label(state, "accent" if busy else "red" if dot == "red" else "quiet", ellipsize=True)]
+            if live:
+                cells_ += [label(cpu, xalign=1.0), label(mem, xalign=1.0)]
+            if has_ports:
+                cells_.append(label(ports, "accent", ellipsize=True))
+            line = cells(*zip(cells_, widths))
             row = Gtk.ListBoxRow(child=line)
             row.cid = cid
             self.table.append(row)
@@ -1148,14 +1179,23 @@ class Docker(View):
         pp = [f"{h} {c['short']}" for c in up for h, _, _ in dp.ports(c["Ports"])]
         if pp:
             pairs.append(("Ports", "  ".join(pp)))
-        if MODERN:   # the numbers as tiles, the facts that are words under them
+        if MODERN and not up:   # stopped: no dashes for CPU and memory, but what stopped and how
+            failed = sum(dp.status(c)[2].startswith("exited (") for c in group)
+            self.set_tiles([("Running", f"0/{len(group)}", "all stopped"),
+                            ("Exited with an error", str(failed), "see their logs" if failed else "all stopped cleanly"),
+                            ("Images", str(len({c.get("Image") for c in group})), "to start them from")])
+            pairs = [(k, v) for k, v in pairs if k not in ("Containers", "Folder")]
+        elif MODERN:   # the numbers as tiles, the facts that are words under them
             mem = sum(size_bytes(s["MemUsage"].split("/")[0]) for s in stats)
             self.set_tiles([("Running", f"{len(up)}/{len(group)}", "containers" if up else "all stopped"),
                             ("CPU", f"{sum(dp.percent(s['CPUPerc']) for s in stats):.1f}%" if stats else "–", "all of them" if stats else ""),
                             ("Memory", human(mem) if stats else "–",
                              f"{sum(dp.percent(s['MemPerc']) for s in stats):.1f}% of RAM" if stats else ""),
                             ("Ports", str(len(pp)), "published" if pp else "none published")])
-            pairs = [(k, v) for k, v in pairs if k not in ("Containers", "CPU", "Memory")]
+            pairs = [(k, v) for k, v in pairs if k not in ("Containers", "CPU", "Memory", "Folder", "Ports")]   # the table has them
+        if MODERN:
+            self.where.set_text(workdir.replace(dp.HOME, "~") or "no folder")
+            self.where.set_visible(True)
         dokploy = group[0]["dokploy"] == "app"
         if dokploy:
             pairs.append(("Deployed by", "Dokploy: redeploy, update or delete it there"))
@@ -1512,6 +1552,8 @@ class Docker(View):
         pop.connect("show", lambda *_: entry.grab_focus())
 
         mb = Gtk.MenuButton(label="Run…", tooltip_text="Run a command in it (x)")
+        if MODERN:   # a label as its child: no empty arrow box after it, a gap in the row of buttons
+            mb.set_child(Gtk.Label(label="Run…"))
         mb.set_popover(pop)
         self.exec_menu = mb
         return mb
