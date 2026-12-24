@@ -338,7 +338,8 @@ def style_choice(view, file):
                               os.path.abspath(file)], start_new_session=True, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             view.close()
-    return choice([(i, themelib.style_info(i).get("name", "Terminal")) for i in ids], themelib.style(), pick), \
+    return (segments if len(ids) <= 4 else dropdown)(
+        [(i, themelib.style_info(i).get("name", "Terminal")) for i in ids], themelib.style(), pick), \
         lambda: pick(ids[(ids.index(themelib.style()) + 1) % len(ids)])
 
 

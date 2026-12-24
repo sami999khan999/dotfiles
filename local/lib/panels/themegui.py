@@ -2,64 +2,91 @@
 # themegui.py — the colour theme picker (GTK 4): Super + Shift + T, or Settings → Theme & fonts. Running
 # it again closes it.
 #
-# A row of every theme's preview (config/themes/<id>/preview.png): the chosen one large with the accent
-# border, the others smaller and dimmed, its name below. Enter (or a click on the chosen one) applies it:
-# `theme apply <id>` (local/bin/theme) makes the files and reloads what's running. No preview picture
-# (a theme you made): a sketch of its colours is drawn instead.
+# Every theme beside each other: a small desktop drawn in its colours and in the panel style in use, its name, what
+# it's like, its colours. Enter, a double-click or the button uses the chosen one: `theme apply <id>`
+# (local/bin/theme) makes the files and reloads what's running. Under them the panel style, for every theme.
 #
-#   ← →  choose     Enter  apply     Esc  close
-import os, subprocess, sys
+#   ← →  choose     Enter  use it     s  the other panel style     Esc  close
+import math, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, label, recolor, run
-from gi.repository import GdkPixbuf
+from gtkkit import Gdk, GLib, Gtk, View, box, button, label, run
 
 from gtkkit import themelib
 from uikit import style_choice
 
 THEME = os.path.expanduser("~/.local/bin/theme")
-BIG, SMALL = (540, 304), (320, 180)   # the chosen preview, the others (a 1366 × 768 screenshot, scaled)
+MODERN = themelib.style() != themelib.TERMINAL
+W, H = 290, 168   # a preview at least: three themes share the window's width, more scroll
 CSS = """
-.theme-card { border: 2px solid transparent; padding: 0; }
-.theme-card.chosen { border-color: #6b8fe0; }
-.theme-card picture, .theme-card .sketch { opacity: .5; }
-.theme-card.chosen picture, .theme-card.chosen .sketch { opacity: 1; }
-.theme-name { font-size: 15pt; font-weight: 700; }
-.theme-note { color: #565f89; }
-.theme-on { color: #9ece6a; font-weight: 700; }
+.theme-card { border: 1px solid alpha(#3b4261, .7); padding: 10px; }
+.theme-card:hover { background: alpha(#292e42, .35); }
+.theme-card.chosen { border-color: #6b8fe0; background: alpha(#292e42, .5); }
+.theme-name { font-weight: 700; font-size: 12pt; }
+.theme-on { color: #9ece6a; }
 """
-# the roles drawn as the sketch's blocks and the strip of dots under a name
-STRIP = ("base", "overlay", "accent", "alert", "green", "amber", "magenta", "cyan")
+STRIP = ("base", "overlay", "accent", "alert", "green", "amber", "magenta", "cyan")   # the dots under a name
 
 
 def hexrgb(h):
     return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
-def sketch(colors, size):
-    """A stand-in preview from the theme's colours: a bar, two panes with a title line, a selection."""
+def sketch(colors):
+    """A small desktop in the theme's colours: the bar, a window with its list, two cards. Modern's shapes are
+    round, Terminal's square with a line under each title."""
     c = {k: hexrgb(v) for k, v in colors.items()}
-    area = Gtk.DrawingArea(css_classes=["sketch"])   # sized by show_chosen, like a picture
+    area = Gtk.DrawingArea(content_width=W, content_height=H)
 
     def draw(_a, cr, w, h):
-        def rect(col, x, y, rw, rh):
+        def rect(col, x, y, rw, rh, r=0, line=None):
+            r = r if MODERN else 0
+            cr.new_sub_path()
+            if r:
+                for cx, cy, a in ((x + rw - r, y + r, -90), (x + rw - r, y + rh - r, 0), (x + r, y + rh - r, 90), (x + r, y + r, 180)):
+                    cr.arc(cx, cy, r, math.radians(a), math.radians(a + 90))
+                cr.close_path()
+            else:
+                cr.rectangle(x, y, rw, rh)
             cr.set_source_rgb(*c[col])
-            cr.rectangle(x, y, rw, rh)
-            cr.fill()
-        rect("bg", 0, 0, w, h)
-        rect("base", 0, 0, w, 22)
-        rect("line", 0, 21, w, 1)
-        for i in range(4):
-            rect("accent" if i == 0 else "muted", 10 + i * 18, 8, 10, 6)
-        pane = (w - 30) / 2
-        for x in (10, 20 + pane):
-            rect("base", x, 34, pane, h - 44)
-            rect("accent", x + 10, 46, 46, 3)
-            rect("overlay", x + 10, 49, pane - 20, 2)
-            for r in range(5):
-                rect("overlay" if r == 1 else "base", x + 6, 62 + r * 22, pane - 12, 18)
-                rect(("green", "amber", "alert", "cyan", "magenta")[r], x + 12, 68 + r * 22, 8, 6)
-                rect("subtext", x + 28, 69 + r * 22, 60 + r * 14, 4)
+            cr.fill_preserve() if line else cr.fill()
+            if line:
+                cr.set_source_rgb(*c[line])
+                cr.set_line_width(1)
+                cr.stroke()
+        rect("bg", 0, 0, w, h, 8)
+        for i in range(5):   # the bar: workspaces, a title, the clock
+            rect("accent" if i == 0 else "muted", 12 + i * 12, 8, 6, 6, 3)
+        rect("subtext", w / 2 - 24, 10, 48, 3, 1)
+        rect("muted", w - 44, 10, 32, 3, 1)
+        x, y, ww, wh = 10.5, 22.5, w - 21, h - 33
+        rect("base", x, y, ww, wh, 7, "line")
+        side = 78
+        rect("text", x + 10, y + 11, 34, 4, 2)
+        if not MODERN:
+            rect("line", x + 10, y + 21, ww - 20, 1)
+            rect("accent", x + 10, y + 20, 34, 2)
+            rect("line", x + side, y + 28, 1, wh - 36)
+        for i in range(5):
+            top = y + 30 + i * 18
+            if i == 1:
+                rect("overlay", x + 6, top - 6, side - 12, 16, 4)
+            rect("accent" if i == 1 else "muted", x + 11, top, 5, 5, 2)
+            rect("text" if i == 1 else "subtext", x + 22, top + 1, (34, 40, 28, 36, 24)[i], 3, 1)
+        cx, cw = x + side + 8, (ww - side - 24) / 2
+        for i, (a, b) in enumerate((("green", .7), ("amber", .45))):   # two readings
+            px = cx + i * (cw + 8)
+            rect("surface", px, y + 28.5, cw, 38, 5, "line")
+            rect("muted", px + 8, y + 37, 22, 3, 1)
+            rect("overlay", px + 8, y + 52, cw - 16, 4, 2)
+            rect(a, px + 8, y + 52, (cw - 16) * b, 4, 2)
+        rect("surface", cx, y + 74.5, cw * 2 + 8, wh - 83, 5, "line")
+        for i, dot in enumerate(("alert", "magenta", "cyan")):
+            ty = y + 84 + i * 13
+            if ty + 6 < y + wh - 10:
+                rect(dot, cx + 8, ty, 5, 5, 2)
+                rect("subtext", cx + 20, ty + 1, (70, 52, 84)[i], 3, 1)
+        rect("accent", cx + cw * 2 - 32, y + wh - 24, 32, 11, 4)
     area.set_draw_func(draw)
     return area
 
@@ -70,7 +97,7 @@ class Themes(View):
     icon = "\U000f03d8"   # palette
     subtitle = "colours of the whole desktop"
     interval = 0
-    hints = [("←→", "choose"), ("Enter", "apply"), ("Esc", "close")]
+    hints = [("←→", "choose"), ("Enter", "use it"), ("Esc", "close")]
     css = CSS
 
     def __init__(self):
@@ -80,34 +107,36 @@ class Themes(View):
         self.chosen = self.ids.index(self.now)
         self.cards = []
         self.next_style = None
-        self.textures = {}
 
     def build(self):
-        self.row = box(False, 24)
-        self.row.set_halign(Gtk.Align.CENTER)
+        self.row = box(False, 16)
+        self.row.set_homogeneous(True)
         self.row.set_valign(Gtk.Align.CENTER)
+        for edge in ("start", "end"):
+            getattr(self.row, f"set_margin_{edge}")(20)
         # no scrollbar (EXTERNAL): it was drawn over the cards, and the row follows the chosen one by itself
         self.scroller = Gtk.ScrolledWindow(vscrollbar_policy=Gtk.PolicyType.NEVER,
-                                           hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vexpand=True)
-        self.scroller.set_child(self.row)
-        self.scroller.get_hadjustment().connect("changed", lambda _a: GLib.idle_add(self.center))
+                                           hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vexpand=True, child=self.row)
         for i, tid in enumerate(self.ids):
             self.cards.append(self.card(i, tid))
-            self.row.append(self.cards[-1][0])
-        self.name = label("", "theme-name", xalign=0.5)
-        self.note = label("", "theme-note", xalign=0.5)
-        self.strip = Gtk.DrawingArea(content_width=8 * 22, content_height=10, halign=Gtk.Align.CENTER)
-        self.strip.set_draw_func(self.draw_strip)
-        foot = box(True, 4, self.name, self.note, self.strip)
+            self.row.append(self.cards[-1])
+        self.use = button("Use", self.apply, "primary", tooltip="Enter")
+        self.use.set_focusable(False)
+        foot = box(False, 12)
         if len(themelib.styles()) > 1:
             control, self.next_style = style_choice(self, __file__)
             self.hints = [*self.hints[:2], ("s", "panel style"), self.hints[-1]]
-            styles = box(False, 12, label("Panel style", "dim"), control)
-            styles.set_halign(Gtk.Align.CENTER)
-            styles.set_margin_top(10)
-            foot.append(styles)
-        foot.set_margin_bottom(14)
-        page = box(True, 10, self.scroller, foot)
+            foot.append(label("Panel style", "dim"))
+            foot.append(control)
+        gap = Gtk.Box(hexpand=True)
+        foot.append(gap)
+        foot.append(self.use)
+        for w in foot:
+            w.set_valign(Gtk.Align.CENTER)
+        for edge in ("start", "end"):
+            getattr(foot, f"set_margin_{edge}")(20)
+        foot.set_margin_bottom(16)
+        page = box(True, 16, self.scroller, foot)
         page.set_margin_top(16)
         # the keys before any widget: the header's Close button has the focus when the window opens,
         # and would take Enter for itself
@@ -119,74 +148,57 @@ class Themes(View):
 
     def card(self, i, tid):
         data = themelib.load(tid)
-        path = os.path.join(themelib.THEMES, tid, "preview.png")
-        if os.path.exists(path):
-            shot = Gtk.Picture(content_fit=Gtk.ContentFit.COVER)
-            shot.path = path   # scaled to the card's size in show_chosen: a picture's own size is the screenshot's
-        else:
-            shot = sketch(data["colors"], BIG)
-        frame = box(False, 0, shot, classes=("theme-card",))
-        frame.set_valign(Gtk.Align.CENTER)
+        name = label(data["name"], "theme-name")
+        name.set_hexpand(True)
+        top = box(False, 8, name, *([label("In use", "theme-on")] if tid == self.now else []))
+        top.set_margin_top(10)
+        about = label(data.get("description", ""), "setting-sub", wrap=True)
+        about.set_max_width_chars(1)   # as wide as the preview, on as many lines as it takes
+        about.set_valign(Gtk.Align.START)
+        about.set_vexpand(True)
+        strip = Gtk.DrawingArea(content_width=len(STRIP) * 20, content_height=10, halign=Gtk.Align.START)
+        strip.set_draw_func(self.draw_strip, data["colors"])
+        strip.set_margin_top(8)
+        card = box(True, 2, sketch(data["colors"]), top, about, strip, classes=("theme-card",))
         click = Gtk.GestureClick()
-        click.connect("pressed", lambda *_: self.click(i))
-        frame.add_controller(click)
-        return frame, shot, data
+        click.connect("pressed", lambda _g, n, *_: self.click(i, n))
+        card.add_controller(click)
+        return card
 
-    def scaled(self, path, size):
-        """The preview at exactly size (kept: switching back and forth doesn't load it again)."""
-        key = (path, size)
-        if key not in self.textures:
-            try:
-                pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size[0], size[1], False)
-                self.textures[key] = Gdk.Texture.new_for_pixbuf(pix)
-            except GLib.Error:
-                self.textures[key] = None
-        return self.textures[key]
-
-    def draw_strip(self, _a, cr, w, h):
-        colors = self.cards[self.chosen][2]["colors"]
+    def draw_strip(self, _a, cr, _w, h, colors):
         for n, role in enumerate(STRIP):
             cr.set_source_rgb(*hexrgb(colors[role]))
-            cr.rectangle(n * 22 + 2, 0, 18, h)
+            if MODERN:
+                cr.arc(n * 20 + h / 2, h / 2, h / 2, 0, math.tau)
+            else:
+                cr.rectangle(n * 20, 0, 16, h)
             cr.fill()
 
     def show_chosen(self):
-        for i, (frame, shot, data) in enumerate(self.cards):
-            size = BIG if i == self.chosen else SMALL
-            shot.set_size_request(*size)
-            if getattr(shot, "path", None):
-                shot.set_paintable(self.scaled(shot.path, size))
-            (frame.add_css_class if i == self.chosen else frame.remove_css_class)("chosen")
-        data = self.cards[self.chosen][2]
-        self.name.set_markup(f"{GLib.markup_escape_text(data['name'])}"
-                             + (f"  <span foreground='{recolor('#9ece6a')}' size='small'>in use</span>"
-                                if self.ids[self.chosen] == self.now else ""))
-        self.note.set_text(data.get("description", ""))
-        self.strip.queue_draw()
-        GLib.idle_add(self.center)
+        for i, card in enumerate(self.cards):
+            (card.add_css_class if i == self.chosen else card.remove_css_class)("chosen")
+        now = self.ids[self.chosen] == self.now
+        self.use.set_label(f"Use {themelib.load(self.ids[self.chosen])['name']}")
+        self.use.set_opacity(0 if now else 1)   # its card says "In use"; the room stays, so nothing moves
+        self.use.set_sensitive(not now)
+        GLib.idle_add(self.follow)
 
-    def center(self):
-        """Scroll the row so the chosen card is in the middle: the first and last too, with room beside them."""
-        widths = [frame.measure(Gtk.Orientation.HORIZONTAL, -1)[1] for frame, _shot, _data in self.cards]
-        adj = self.scroller.get_hadjustment()
-        room = max(0, int(adj.get_page_size() - widths[self.chosen]) // 2)
-        if room != self.row.get_margin_start():
-            self.row.set_margin_start(room)
-            self.row.set_margin_end(room)   # laid out again: "changed" comes back here
-        # with that room before the row, a card is in the middle when what's before it is scrolled away
-        adj.set_value(sum(widths[:self.chosen]) + self.row.get_spacing() * self.chosen)
+    def follow(self):
+        """More themes than fit: the chosen one in view."""
+        ok, at = self.cards[self.chosen].compute_bounds(self.row)
+        if ok:
+            self.scroller.get_hadjustment().clamp_page(at.get_x(), at.get_x() + at.get_width() + 40)
         return False
 
     def move(self, step):
         self.chosen = (self.chosen + step) % len(self.ids)
         self.show_chosen()
 
-    def click(self, i):
-        if i == self.chosen:
+    def click(self, i, times):
+        self.chosen = i
+        self.show_chosen()
+        if times == 2:
             self.apply()
-        else:
-            self.chosen = i
-            self.show_chosen()
 
     def apply(self):
         tid = self.ids[self.chosen]
@@ -214,7 +226,7 @@ def make():
 
 
 def main():
-    run(make(), "panels.theme", (1060, 560))
+    run(make(), "panels.theme", (1060, 480))
 
 
 if __name__ == "__main__":

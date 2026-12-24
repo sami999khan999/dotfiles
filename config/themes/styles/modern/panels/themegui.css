@@ -1,6 +1,6 @@
 /* The theme picker (themegui.py) in Modern */
-.theme-card { border-radius: var(--r-card); padding: 3px; }
-.theme-card.chosen { border-color: var(--accent); }
-.theme-card picture, .theme-card .sketch { border-radius: var(--r); }
-.theme-name { font-size: 20px; font-weight: 600; }
-.theme-note { color: var(--quiet); }
+.theme-card { border: 1px solid var(--hairline); border-radius: var(--r-card); background: var(--card); padding: 12px; }
+.theme-card:hover { background: mix(var(--card), var(--text), .04); }
+.theme-card.chosen { border-color: var(--accent); background: var(--raised); }
+.theme-name { font-size: 15px; font-weight: 600; }
+.theme-on { color: var(--success); font-size: 12.5px; }
