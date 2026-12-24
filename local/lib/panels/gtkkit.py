@@ -98,6 +98,8 @@ list > row { padding: 4px 12px; }
 list > row:hover { background: alpha(#292e42, .45); }
 list > row:selected { background: #292e42; color: #c0caf5; }
 list > row:focus { outline: none; }
+list.moving > row:hover:not(:selected), list > row.lifted { background: none; }   /* a row being dragged (uikit.Reorder): it lies on */
+.lift-card { background: #292e42; box-shadow: inset 0 0 0 1px #6b8fe0; }               /* this, and the others aren't pointed at */
 
 /* text fields (and the number box): a sunken square box with a thin frame that turns blue while it
    has the keyboard; Adwaita's rounded corners, inner focus ring and shadows taken off */
