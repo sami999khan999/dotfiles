@@ -24,6 +24,7 @@ import json, os, re, shlex, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dockerlogs
 import dockerpanel as dp
+import popups
 from gtkkit import (Gdk, GLib, Gtk, Pango, View, box, button, clear, hypr_socket, icon, label, recolor, run_windows, scrolled, styled,
                     themelib, wrap_box)
 from uiframe import card, mark, split, spread
@@ -1581,6 +1582,7 @@ class Docker(View):
         if MODERN:   # a label as its child: no empty arrow box after it, a gap in the row of buttons
             mb.set_child(Gtk.Label(label="Run…"))
         mb.set_popover(pop)
+        mb.set_create_popup_func(lambda b: popups.fit(b.get_popover()))
         self.exec_menu = mb
         return mb
 

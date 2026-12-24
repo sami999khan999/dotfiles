@@ -312,6 +312,10 @@ window.panel columnview listview > row:selected { background: var(--selected); c
 window.panel columnview listview > row > cell { padding: 5px 10px; }
 window.panel paned > separator { background: var(--hairline); }
 window.panel .dialog { background: var(--card); border: 1px solid var(--field-line); border-radius: var(--r-card); padding: 20px 22px; }
+/* a question over the panel (popups.py) */
+.ask-dim { background: alpha(var(--page), .72); }
+.ask { background: var(--card); border: 1px solid var(--field-line); border-radius: var(--r-card); padding: 20px 22px; box-shadow: 0 12px 32px alpha(black, .45); }
+.ask-title { font-size: 16px; font-weight: 600; }
 window.panel .dialog-title { font-size: 16px; font-weight: 600; }
 window.panel button.danger-fill { background: var(--danger); border-color: var(--danger); color: var(--bg); font-weight: 600; }
 window.panel button.danger-fill:hover { background: mix(var(--danger), white, .18); }

@@ -9,6 +9,7 @@
 import os, re, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import popups
 from gtkkit import (Gdk, GLib, Gtk, Pango, View, backdrop_setting, panel_opacity, box, button, clear, dropdown, label,
                     rule_heading, run, scrolled, setting_row, slider, spin, switch, themelib)
 from uikit import carded, choice, pages, style_choice
@@ -985,6 +986,7 @@ class Settings(View):
             menu.connect("row-activated", lambda _l, row: (pop.popdown(), use(row.app)))
             pop.set_child(menu)
             pick.set_popover(pop)
+            pick.set_create_popup_func(lambda b: popups.fit(b.get_popover()))
             gap = Gtk.Box(hexpand=True)
             acts = box(False, 8, button("Save", save, "primary"), pick, gap,
                        button("Clear", clear_it, "flat", "danger", tooltip="This workspace holds no app"),
