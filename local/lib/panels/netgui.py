@@ -16,7 +16,8 @@ from uikit import carded
 import netpanel
 import warplib   # local/lib/hypr, on the path through gtkkit
 
-CSS = ".red { color: #f7768e; }"
+CSS = ".red { color: #f7768e; } .setting-sub.green { color: #9ece6a; }"
+TYPES = {"ethernet": "Cable", "wifi": "Wi-Fi"}
 ACCENT, TRACK = rgbf("#6b8fe0"), rgbf("#292e42")
 CYAN, MAGENTA = rgbf("#7dcfff"), rgbf("#bb9af7")   # the card: down, up
 CONNECTIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "connectionsgui.py")
@@ -92,18 +93,16 @@ class Network(View):
         return page
 
     def traffic(self, height, size="readout"):
-        """The two directions beside each other: the rate, its last minute, and in the card what went through."""
+        """The two directions beside each other: the rate, its last minute, and what went through."""
         tiles = box(False, 12)
         tiles.set_homogeneous(True)
         self.rates, self.totals = {}, {}
         for name, attr in (("Down", "down"), ("Up", "up")):
             rate = self.rates[attr] = label("", size)
             bars = self.rates[attr + "_graph"] = graph(lambda a=attr: getattr(self.net, a), height, ACCENT)
-            top = label(name, "caption")
-            if self.compact:
-                self.totals[attr] = label("", "setting-sub", xalign=1.0)
-                self.totals[attr].set_hexpand(True)
-                top = box(False, 8, top, self.totals[attr])
+            self.totals[attr] = label("", "setting-sub", xalign=1.0)
+            self.totals[attr].set_hexpand(True)
+            top = box(False, 8, label(name, "caption"), self.totals[attr])
             tiles.append(box(True, 4, top, rate, bars, classes=("hub-tile" if self.compact else "card",)))
         return tiles
 
@@ -158,22 +157,26 @@ class Network(View):
         self.dot = label("\u25cf")
         self.conn = label("", "heading", ellipsize=True)
         self.state = label("", xalign=1.0)
-        page.append(box(False, 12, self.dot, self.conn, self.state))
         self.device = label("", "dim")
-        page.append(self.device)
+        head = box(False, 12, self.dot, box(True, 0, self.conn, self.device), self.state,
+                   button("Manage connections", self.manage, tooltip="Wi-Fi, saved connections, hostname (Enter)"))
+        for w in (self.dot, self.state, head.get_last_child()):
+            w.set_valign(Gtk.Align.CENTER)
+        page.append(head)
 
         # traffic: each direction's rate as a readout, its last minute as bars beside it
-        traffic = Gtk.Grid(column_spacing=24, row_spacing=14)
+        traffic = Gtk.Grid(column_spacing=24, row_spacing=16)
         traffic.set_margin_top(18)
-        self.rates = {}
+        self.rates, self.totals = {}, {}
         for i, (name, attr, colour, cls) in enumerate((("\u2193 Down", "down", CYAN, "cyan"),
                                                         ("\u2191 Up", "up", MAGENTA, "magenta"))):
             eyebrow = label(name, cls, "bold")
             rate = label("", "readout")
-            left = box(True, 0, eyebrow, rate)
+            self.totals[attr] = label("", "setting-sub")
+            left = box(True, 0, eyebrow, rate, self.totals[attr])
             left.set_size_request(170, -1)
             self.rates[attr] = rate
-            g = graph(lambda a=attr: getattr(self.net, a), 46, colour)
+            g = graph(lambda a=attr: getattr(self.net, a), 58, colour)
             self.rates[attr + "_graph"] = g
             traffic.attach(left, 0, i, 1, 1)
             traffic.attach(g, 1, i, 1, 1)
@@ -188,13 +191,9 @@ class Network(View):
         self.details = Gtk.Grid(column_spacing=16, row_spacing=6)
         page.append(rule_heading("Details", spaced=True))
         page.append(self.details)
-        spacer = label("")
-        spacer.set_vexpand(True)
-        page.append(spacer)
-        page.append(box(False, 0, button("Manage connections", self.manage, tooltip="Wi-Fi, saved connections, hostname (Enter)")))
         self.update()
         self.follow_warp()
-        return page
+        return scrolled(page)
 
     # ---- 1.1.1.1 ----
     def build_warp(self):
@@ -270,12 +269,12 @@ class Network(View):
         ip, gw, dns, wifi = n.info
         self.conn.set_text(n.conn or "Not connected")
         ok = n.state == "connected"
-        self.state.set_text(n.state)
+        self.state.set_text(n.state if self.compact else n.state.capitalize())
         for w in (self.dot, self.state):   # green when connected, red when not
             w.remove_css_class("green" if not ok else "red")
             w.add_css_class("green" if ok else "red")
         if not self.compact:
-            self.device.set_text(f"{n.dev} · {n.typ}")
+            self.device.set_text(f"{TYPES.get(n.typ, n.typ)} · {n.dev}")
         self.rates["down"].set_text(netpanel.rate(n.down[-1]))
         self.rates["up"].set_text(netpanel.rate(n.up[-1]))
         self.rates["down_graph"].queue_draw()
@@ -283,14 +282,14 @@ class Network(View):
 
         if self.warp == "Connected" and self.warp_mode in warplib.WHAT:   # both modes answer DNS themselves
             dns = "1.1.1.1, encrypted"
-        kv = [("IP", ip), ("Gateway", gw), ("DNS", dns)] + ([("Wi-Fi", wifi)] if wifi else [])
+        kv = [("IP" if self.compact else "IP address", ip), ("Gateway" if self.compact else "Router", gw), ("DNS", dns)] + ([("Wi-Fi", wifi)] if wifi else [])
         if self.compact and self.has_warp:
             kv.append(("1.1.1.1", "Off" if self.warp == "Disconnected" else "\u2026" if self.warp is None else
                        "Not available" if not self.warp else
                        dict(warplib.MODES).get(self.warp_mode, self.warp_mode) if self.warp == "Connected" else
                        f"{self.warp}\u2026"))
         through = netpanel.total(n.prev[0]), netpanel.total(n.prev[1])
-        if self.compact and MODERN:   # beside each direction's rate
+        if not self.compact or MODERN:   # beside each direction's rate
             self.totals["down"].set_text(f"{through[0]} received")
             self.totals["up"].set_text(f"{through[1]} sent")
         else:
@@ -332,7 +331,7 @@ def make():
 
 
 def main():
-    run(make(), "panels.network", (680, 690))
+    run(make(), "panels.network", (680, 620))
 
 
 if __name__ == "__main__":
