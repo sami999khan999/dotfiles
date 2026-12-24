@@ -203,7 +203,7 @@ spinbutton button:active, .tab:active, .segments button:active { box-shadow: non
 window.motion .chips button.chip:active { transform: none; }
 
 /* the grip between two parts of a window: a hairline, lit while it's dragged */
-paned > separator { background: var(--hairline); min-width: 1px; min-height: 1px; margin: 0; padding: 0; }
+paned > separator { background: var(--hairline); min-width: 1px; min-height: 1px; margin: 0; padding: 0; box-shadow: none; }   /* one line: adw-gtk3 adds its own as a box-shadow */
 paned > separator:hover { background: alpha(var(--accent), .6); }
 
 menubutton arrow { -gtk-icon-source: none; min-width: 0; min-height: 0; margin: 0; }

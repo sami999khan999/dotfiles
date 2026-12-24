@@ -47,6 +47,13 @@ with open(f"{os.environ.get('XDG_RUNTIME_DIR', '/tmp')}/snapshot-broadway.lock",
                          stderr=subprocess.DEVNULL, start_new_session=True)
         time.sleep(1)
 os.environ.update(GDK_BACKEND="broadway", BROADWAY_DISPLAY=DISPLAY)
+# the desktop's GTK theme (adw-gtk3-dark), which broadway doesn't read from gsettings: without it a snapshot missed
+# what the theme draws (a divider's line as a box-shadow) and looked right while the real window didn't
+if "GTK_THEME" not in os.environ:
+    gtk_theme = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "gtk-theme"],
+                               capture_output=True, text=True).stdout.strip().strip("'")
+    if gtk_theme:
+        os.environ["GTK_THEME"] = gtk_theme
 if a.style:
     os.environ["DOTFILES_STYLE"] = a.style
 if a.theme:
