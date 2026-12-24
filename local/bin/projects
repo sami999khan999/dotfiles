@@ -939,7 +939,7 @@ def clone_one(e, progress=lambda text: None):
     made = track_all_branches(path)
     if e.get("branch") and current_branch(path) != e["branch"]:
         git(path, "checkout", "-q", e["branch"])
-    return True, f"{made + 1} branches"
+    return True, f"{made + 1} branch{'es' * (made > 0)}"
 
 
 def missing(paths=()):

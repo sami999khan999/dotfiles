@@ -23,7 +23,7 @@
 # .git (a commit, push or fetch anywhere) and are redone when the workspace shows again (edits; a fetch of
 # the repos not fetched for an hour). Every git call runs in a thread.
 # The data, clone, new and pull are the `projects` command's.
-import importlib.machinery, importlib.util, os, subprocess, sys, threading, time
+import importlib.machinery, importlib.util, os, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1143,8 +1143,8 @@ class Projects(View):
         page = self.pages.get_visible_child_name()
         if row.kind != "project" or (self.busy and page in ("progress", "new", "setup")):
             return   # keep a running clone / create in view
-        if page == "new" and row.key == self.selected:
-            return   # the list was repainted, not clicked: the form being filled stays
+        if page in ("new", "progress") and row.key == self.selected:
+            return   # the list was repainted, not clicked: the form being filled (a clone run's result) stays
         if row.key != self.selected or page != "detail":
             self.selected, self.ref = row.key, ""
             self.show_detail()
@@ -2389,7 +2389,15 @@ class Projects(View):
         top.set_margin_top(6)
         lst = scrolled(self.prog_list)
         lst.set_margin_top(12)
-        return box(True, 0, self.prog_title, top, lst)
+        if not MODERN:
+            return box(True, 0, self.prog_title, top, lst)
+        top.remove(self.prog_counts)   # the buttons beside the title and its counts, a bar for the whole run under them
+        self.prog_title.set_hexpand(True)
+        top.set_margin_top(0)
+        top.set_valign(Gtk.Align.CENTER)
+        self.prog_bar = Gtk.ProgressBar(margin_top=14)
+        self.prog_list.add_css_class("clones")
+        return box(True, 0, box(False, 12, box(True, 2, self.prog_title, self.prog_counts), top), self.prog_bar, lst)
 
     def clone_missing(self):
         if self.busy:
@@ -2402,15 +2410,22 @@ class Projects(View):
         self.busy = True
         self.stop = threading.Event()
         self.prog_title.set_text(f"Cloning {len(todo)} project{'s' * (len(todo) > 1)}")
-        self.prog_state = {}
+        self.prog_state, self.prog_part = {}, {}   # rel -> its spinner and state; how much of it is downloaded (0 to 1)
         self.prog_tally = {"ok": 0, "failed": 0, "skipped": 0}
         clear(self.prog_list)
         for e in todo:
             st = label("waiting", "dim", xalign=1.0, ellipsize=True)   # an error is what gets cut, not the name
             st.set_max_width_chars(1)
             spin = Gtk.Spinner()
-            self.prog_list.append(Gtk.ListBoxRow(child=box(False, 10, spin, label(e["path"]), st),
-                                                 activatable=False))
+            if MODERN:   # as in the list: its letters, its folder dimmed; the spinner by the state, only while it turns
+                folder, _, name = e["path"].rpartition("/")
+                spin.set_visible(False)
+                line = box(False, 10, mark(e["path"], "pj-mark"),
+                           label((f"<span foreground='{recolor('#565f89')}'>{GLib.markup_escape_text(folder)}/</span>"
+                                  if folder else "") + GLib.markup_escape_text(name), markup=True), st, spin)
+            else:
+                line = box(False, 10, spin, label(e["path"]), st)
+            self.prog_list.append(Gtk.ListBoxRow(child=line, activatable=False))
             self.prog_state[e["path"]] = (spin, st)
         self.prog_stop.set_visible(True)
         self.prog_stop.set_sensitive(True)
@@ -2428,7 +2443,15 @@ class Projects(View):
 
     def progress(self, rel, state, detail, total):
         spin, st = self.prog_state[rel]
-        spin.set_spinning(state in ("started", "progress"))
+        going = state in ("started", "progress")
+        spin.set_spinning(going)
+        if MODERN:
+            spin.set_visible(going)
+        share = re.match(r"(\d+)%", detail) if state == "progress" else None
+        if share:
+            self.prog_part[rel] = int(share[1]) / 100
+        elif not going:
+            self.prog_part[rel] = 1
         for c in ("dim", "green", "red"):
             st.remove_css_class(c)
         text, cls = {"started": ("cloning…", "dim"), "progress": (detail, "dim"), "ok": (f"✓ {detail}", "green"),
@@ -2448,7 +2471,12 @@ class Projects(View):
             bits.append(f"{t['failed']} failed")
         if t["skipped"]:
             bits.append(f"{t['skipped']} skipped")
+        if sum(t.values()) == total and not self.prog_done.get_visible():   # clone_all still brings their .env files: nothing left to stop
+            self.prog_stop.set_visible(False)
+            bits.append("finishing…")
         self.prog_counts.set_text(" · ".join(bits))
+        if MODERN:
+            self.prog_bar.set_fraction(sum(self.prog_part.values()) / total)
 
     def stop_clones(self):
         if self.stop:
@@ -2457,14 +2485,19 @@ class Projects(View):
             self.say("stopping after the running clones…")
 
     def clones_done(self):
-        self.busy = False
-        self.prog_stop.set_visible(False)
+        # still busy until the list is repainted, and the focus is Done's: left to GTK, it goes to a project's row,
+        # which selects it and leaves this page before the result was seen
         self.prog_done.set_visible(True)
+        self.prog_done.grab_focus()
+        self.prog_stop.set_visible(False)
         t = self.prog_tally
+        self.paint_counts(len(self.prog_state))
+        self.prog_title.set_text(f"Cloned {t['ok']} project{'s' * (t['ok'] != 1)}")
         self.say(f"{t['ok']} cloned" + (f", {t['failed']} failed" if t["failed"] else ""),
                  "bad" if t["failed"] else "ok", seconds=10)
         self.projects = load_projects()
         self.paint_tree()
+        self.busy = False
         self.update_counts()
         threading.Thread(target=self.count_changes, daemon=True).start()
         return False

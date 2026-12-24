@@ -45,3 +45,6 @@ button.pj-tool.danger:hover .icon { color: var(--danger); }
 .tree > row { padding-top: 5px; padding-bottom: 5px; }
 .tree .pj-dot { font-size: 9px; }
 .tree .pj-glyph { min-width: 24px; }   /* a local-only folder's warning: as wide as a project's letters, the names line up */
+/* the clone run (Clone missing): each project as in the list */
+.clones > row { padding: 7px 8px; }
+.clones .mark.pj-mark { min-width: 24px; min-height: 24px; border-radius: 7px; font-size: 10px; }
