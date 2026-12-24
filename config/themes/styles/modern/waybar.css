@@ -75,7 +75,7 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #wsbuttons label#custom-ws4, #wsbuttons label#custom-ws7, #wsbuttons label#custom-ws8, #wsbuttons label#custom-ws9,
 #wsbuttons label#custom-ws10 { padding: 0 7px; min-width: 16px; }   /* the icons all sit in the middle of their box */
 #wsbuttons label:hover { color: @text; }
-/* a workspace with nothing on it isn't there, unless you are on it */
+/* a workspace with nothing on it stays, quieter: a click opens its app (Discord's was gone when it was closed) */
 #wsbuttons label#custom-ws1.empty:not(.active),
 #wsbuttons label#custom-ws2.empty:not(.active),
 #wsbuttons label#custom-ws3.empty:not(.active),
@@ -85,7 +85,7 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #wsbuttons label#custom-ws7.empty:not(.active),
 #wsbuttons label#custom-ws8.empty:not(.active),
 #wsbuttons label#custom-ws9.empty:not(.active),
-#wsbuttons label#custom-ws10.empty:not(.active) { font-size: 0; min-width: 0; padding: 0; margin: 0; }
+#wsbuttons label#custom-ws10.empty:not(.active) { color: @quiet; opacity: .55; }
 #wsbuttons label.active, #wsbuttons label.active:hover { background: transparent; color: @onaccent; }   /* its tile: dress.c, tile_draw */
 #wsbuttons label.urgent { background: alpha(@alert, 0.15); color: @alert; }
 
