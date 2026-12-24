@@ -82,6 +82,9 @@ row:selected .am-thread-title { color: #c0caf5; }
 .composer-hint { color: #565f89; font-size: 12px; }
 .am-home-title { font-size: 20px; font-weight: bold; color: #c0caf5; }
 .am-badge { color: #f7768e; font-weight: bold; }
+.am-closed { margin-top: 28px; min-width: 460px; }
+.am-closed-head { color: #565f89; font-size: 12px; margin-bottom: 4px; }
+.am-closed-row { padding: 6px 10px; border-top: 1px solid alpha(#3b4261, 0.7); }
 .am-pin { color: #565f89; }
 .am-note { color: #e0af68; font-size: 12px; }
 .am-fold { color: #565f89; padding: 4px 18px; font-size: 12px; }
@@ -291,10 +294,36 @@ class Agents(View):
     def build_home(self):
         self.home_title = label("", "am-home-title")
         self.home_sub = label("Write the first message below; it starts a new thread.", "am-sub")
-        page = box(True, 8, self.home_title, self.home_sub)
+        self.closed = box(True, 2, classes=("am-closed",))   # the project's closed threads, to reopen
+        page = box(True, 8, self.home_title, self.home_sub, self.closed)
         page.set_valign(Gtk.Align.CENTER)
         page.set_halign(Gtk.Align.CENTER)
         return page
+
+    def paint_closed(self):
+        """The project's closed threads (agentmux's archive, newest first): each reopens its conversation."""
+        while self.closed.get_first_child():
+            self.closed.remove(self.closed.get_first_child())
+        items = lib.archived(self.project)[:6] if self.project else []
+        self.closed.set_visible(bool(items))
+        if not items:
+            return
+        self.closed.append(label("Closed threads", "am-closed-head"))
+        for a in items:
+            what = f"{harness_name(a['harness'])} · closed {ago(a.get('closed', 0))}"
+            row = box(False, 10, box(True, 1, label(a.get("title") or "Untitled thread", "am-thread-title", ellipsize=True),
+                                     label(what, "am-thread-sub")),
+                      classes=("am-closed-row",))
+            row.get_first_child().set_hexpand(True)
+            row.append(button("Reopen", lambda sid=a["id"]: self.reopen(sid), "flat"))
+            self.closed.append(row)
+
+    def reopen(self, sid):
+        """Back as a thread, by agentmux itself (in its project, on its account and worktree)."""
+        subprocess.Popen([AGENTMUX, "reopen", sid], start_new_session=True, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+        self.say("Reopening…", "ok", 4)
+        GLib.timeout_add(600, lambda: self.paint_closed() and False)
 
     # ---- the left: projects and threads ----------------------------------------------------------
     def searched(self, text):
@@ -471,6 +500,7 @@ class Agents(View):
         self.stop_term()
         self.stack.set_visible_child_name("home")
         self.home_title.set_text(f"New thread in {lib.project_name(self.project)}" if self.project else "No project yet")
+        self.paint_closed()
         self.head.set_visible(False)
         self.agent_pick.set_visible(True)
         self.composer_hint.set_text("Enter starts the thread · Shift+Enter a new line")

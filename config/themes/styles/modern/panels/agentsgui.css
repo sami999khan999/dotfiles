@@ -62,3 +62,7 @@ row:selected .am-thread-title { color: var(--text); }
 .am-fold { color: var(--quiet); padding: 6px 10px 6px 18px; font-size: 12.5px; }
 popover.am-menu > contents { border-radius: var(--r-card); padding: 6px; }
 button.am-menu-item { border-radius: var(--r-small); padding: 6px 10px; }
+.am-closed { margin-top: 32px; min-width: 480px; }
+.am-closed-head { color: var(--quiet); font-size: 12.5px; margin: 0 0 6px 12px; }
+.am-closed-row { padding: 8px 8px 8px 12px; border: none; border-radius: var(--r); }
+.am-closed-row:hover { background: var(--hover); }
