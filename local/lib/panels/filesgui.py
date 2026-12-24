@@ -207,6 +207,7 @@ class Files(View):
         # name too long for it scrolls, its end in view
         self.crumb_scroll = Gtk.ScrolledWindow(child=self.crumbs, hexpand=True, vscrollbar_policy=Gtk.PolicyType.NEVER,
                                                hscrollbar_policy=Gtk.PolicyType.EXTERNAL)
+        self.crumb_scroll.set_size_request(190, -1)   # a narrow window: the filter gives way, or the first icon is cut
         self.crumb_scroll.get_hadjustment().connect(   # laid out: the end (after it, or the size it has then wins)
             "changed", lambda a: GLib.idle_add(self.crumbs_laid_out, a))
         self.parts, self.crumb_from, self.fitted = [], (HOME, G_HOME, "Home"), None
