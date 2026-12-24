@@ -306,10 +306,12 @@ class Agents(View):
             self.asks[m["id"]] = m
             self.paint_asks()
             self.paint_side()
+            self.paint_head()
         elif ev == "asked":
             self.asks.pop(m.get("id"), None)
             self.paint_asks()
             self.paint_side()
+            self.paint_head()
         elif ev == "created":
             if m.get("error"):
                 self.say(f"Not started: {m['error']}", "bad", 8)
@@ -559,7 +561,8 @@ class Agents(View):
             line.append(label("\uf08d", "am-pin"))
         more = button("", lambda: self.thread_menu(t, more), "flat", "am-more", tooltip="More", icon="\uf141")
         line.append(more)
-        lines = [line, label(f"{harness_name(t['harness'])} · {STATE_WORD.get(t['state'], t['state'])} · {ago(t['created'])}"
+        state = "needs" if asked else t["state"]
+        lines = [line, label(f"{harness_name(t['harness'])} · {STATE_WORD.get(state, state)} · {ago(t['created'])}"
                              + (" · subthread" if t.get("parent") and not t.get("depth") else "")
                              + (f" · {len(t['queue'])} queued" if t.get("queue") else ""), "am-thread-sub", ellipsize=True)]
         if t.get("note"):
@@ -723,7 +726,8 @@ class Agents(View):
         if self.context and t["harness"] == "claude":
             window = lib.claude_window(self.model)
             bits.append(f"context {round(100 * self.context / window)}%")
-        bits.append(STATE_WORD.get(t["state"], t["state"]))
+        state = "needs" if any(a["thread"] == t["name"] for a in self.asks.values()) else t["state"]
+        bits.append(STATE_WORD.get(state, state))
         self.head_sub.set_text(" · ".join(bits))
         self.stop_btn.set_visible(t["state"] == "working")
 
