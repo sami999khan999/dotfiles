@@ -13,6 +13,7 @@ import gc, grp, json, os, pwd, shutil, stat, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, label, scrolled, styled
 from uiframe import split
+from uikit import empty
 from gi.repository import GdkPixbuf, GObject, Graphene
 
 HOME = os.path.expanduser("~")
@@ -171,11 +172,14 @@ class Files(View):
         self.show_hidden = bool(self.state.get("hidden", False))
         self.cwd = None
         self.start = start if start and os.path.isdir(start) else self.state.get("dir", HOME)
+        if not os.access(self.start, os.R_OK | os.X_OK):   # gone or closed to you since: not a blank window
+            self.start = HOME
         self.back, self.forward = [], []
         self.clip = None   # ("copy" | "cut", [paths]) we put on the clipboard
         self.monitor = None
         self.gen = 0       # the folder load in flight: an older one's result is dropped
         self.prompt_ok = None
+        self.problem = None   # why the folder couldn't be read
         self.details_gen = 0   # the details shown: an older folder tally's result is dropped
         self.details_timer = 0
 
@@ -254,8 +258,10 @@ class Files(View):
         self.table.add_controller(empty)
         self.list_scroll = scrolled(self.table)
         self.list_scroll.add_css_class("files")
-        self.empty_note = label("", "dim")
-        self.empty_note.set_margin_top(12)
+        self.empty_note = box(True, 0)   # over the empty list, its middle; a right click goes through to the folder's menu
+        self.empty_note.set_can_target(False)
+        listing = Gtk.Overlay(child=self.list_scroll)
+        listing.add_overlay(self.empty_note)
 
         # the question bar under the toolbar: a name to type (rename, new folder) or a yes / no
         self.prompt_text = label("", "sub")
@@ -267,7 +273,7 @@ class Files(View):
         self.prompt.set_visible(False)
         self.info = label("", "info", ellipsize=True)
 
-        main = box(True, 8, bar, self.prompt, self.list_scroll, self.empty_note, self.info)
+        main = box(True, 8, bar, self.prompt, listing, self.info)
         main.set_hexpand(True)
         self.main = main
         for edge in ("start", "end", "top", "bottom"):
@@ -420,13 +426,15 @@ class Files(View):
         threading.Thread(target=self.load, args=(path, gen, keep, scroll), daemon=True).start()
 
     def load(self, path, gen, keep, scroll):
+        problem = None
         try:
             with os.scandir(path) as it:
                 entries = [Entry(path, de) for de in it]
         except OSError as e:
+            problem = e.strerror
             GLib.idle_add(lambda: self.say(f"can't read {path}: {e.strerror}", "bad") and False)
             entries = []
-        GLib.idle_add(self.loaded, gen, entries, keep, scroll)
+        GLib.idle_add(self.loaded, gen, entries, keep, scroll, problem)
         for e in entries:   # then each folder's item count (one listing each), shown as they come
             if gen != self.gen:
                 return
@@ -437,9 +445,10 @@ class Files(View):
                     e.count = None
         GLib.idle_add(self.counted, gen)
 
-    def loaded(self, gen, entries, keep, scroll):
+    def loaded(self, gen, entries, keep, scroll, problem=None):
         if gen != self.gen:
             return False
+        self.problem = problem
         self.store.splice(0, self.store.get_n_items(), entries)
         if keep:   # a reload: the same files selected, the list where it was
             for i in range(self.sorted.get_n_items()):
@@ -630,8 +639,19 @@ class Files(View):
         if self.manages:
             self.set_subtitle(" · ".join(bits))
         q = self.filter.get_text().strip()
-        self.empty_note.set_text(f"Nothing matches “{q}”." if q and not n else "This folder is empty." if not n else "")
-        self.empty_note.set_visible(not n)
+        clear(self.empty_note)
+        if not n:
+            if self.problem:
+                note = empty("\uf071", "This folder can't be opened", self.problem)
+            elif q:
+                note = empty("\uf002", f"Nothing matches “{q}”", "Esc clears the filter")
+            elif other > 0:
+                note = empty(G_FOLDER, "Nothing to choose here", f"{plural(other, 'file')} of other types")
+            elif hidden:
+                note = empty(G_FOLDER, "Only hidden files here", f"Ctrl+H shows {'it' if hidden == 1 else f'all {hidden}'}")
+            else:
+                note = empty(G_FOLDER, "This folder is empty", "Ctrl+Shift+N makes a folder in it")
+            self.empty_note.append(note)
 
     def save_state(self):
         self.state.update(dir=self.cwd, hidden=self.show_hidden, details=self.details.get_visible())
