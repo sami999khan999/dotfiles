@@ -1495,7 +1495,7 @@ control applies at once; the bottom line says where it was saved.
 
 | Group | Sections |
 |---|---|
-| Look & feel | Appearance (gaps, borders, corners, opacity, blur, shadow (its size in the Terminal style: Modern's windows float with a deeper shadow of their own; on / off holds in both), what's behind an open panel: on / off, how blurry, how dark) · Animations (on/off, speed, workspace slide) · Wallpaper (thumbnails, fill / fit) · Theme & fonts (dark mode, icons, cursor, fonts; nwg-look / qt6ct for more) |
+| Look & feel | Appearance (gaps, borders, corners, opacity, blur, shadow (its size in the Terminal style: Modern's windows float with a soft shadow of their own; on / off holds in both), what's behind an open panel: on / off, how blurry, how dark) · Animations (on/off, speed, workspace slide) · Wallpaper (thumbnails, fill / fit) · Theme & fonts (dark mode, icons, cursor, fonts; nwg-look / qt6ct for more) |
 | Input & display | Keyboard (layouts, switch key, repeat, Num Lock) · Mouse (speed, acceleration, natural scroll, focus follows mouse, zoom) · Key mapping (any key or mouse button, side buttons included, to Copy / Paste / media / a shortcut / a command) · Display (mode and scale, with a 15 s "keep?" that reverts; VRR) · Night light (warmth, schedule) |
 | Power & bar | Idle & lock (lock / screen-off timeouts, lock before sleep, the lock screen's animation and a preview, stay awake) · Power profile · Notifications (corner, timeout, Do not disturb, hidden apps) · Top bar (position, height, stats: frames drawn, processor, memory…) |
 | System | Default apps (terminal, browser…, and what opens links / files) · Date & time (time zone, NTP, 24-hour clock) · More settings (opens the other panels) · About this PC |
