@@ -1,6 +1,6 @@
 /* Ports (portsgui.py) in Modern: the filters are one control, as segments */
 .port-list > row { padding: 8px 12px; }
-.port-num { font-weight: 500; font-feature-settings: "tnum"; min-width: 60px; }
+.port-num { font-weight: 500; font-feature-settings: "tnum"; min-width: 82px; }
 .port-glyph { color: var(--quiet); }
 .port-name { color: var(--text); font-weight: 500; }
 .port-where { color: var(--quiet); }
@@ -10,7 +10,7 @@
 .port-head { padding: 14px 12px 4px 12px; }
 .port-head .caption { color: var(--quiet); }
 .port-list > row { padding: 7px 12px; border-radius: var(--r); }
-.port-num { font-weight: 600; min-width: 62px; font-feature-settings: "tnum"; }
+.port-num { font-weight: 600; min-width: 82px; font-feature-settings: "tnum"; }
 .fact.port-kind { min-width: 30px; min-height: 30px; border-radius: 8px; }
 .fact.port-kind.dev { color: var(--accent-text); background: alpha(var(--accent), .14); }
 .fact.port-kind.docker { color: var(--info); background: alpha(var(--info), .12); }

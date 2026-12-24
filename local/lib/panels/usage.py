@@ -131,6 +131,11 @@ def pane_name(path):
     return _panes["names"].get(path)
 
 
+def unescaped(name):
+    """A unit's name as it was before systemd escaped it: "Video\\x20Grabber" is "Video Grabber"."""
+    return re.sub(r"\\x([0-9a-f]{2})", lambda m: chr(int(m.group(1), 16)), name)
+
+
 def describe(path, pids=()):
     """(name, kind) of a cgroup: kind app / agent / service / container / system. pids: its processes,
     to name an app started through an interpreter (python3 x.py) by what it runs."""
@@ -143,7 +148,7 @@ def describe(path, pids=()):
             return (label_of(pids[0]) if pids else "tmux"), "app"
         return name, "app" if name.startswith("agentmux ") else "agent"
     if m := re.fullmatch(r"app-(?:Hyprland|hyprland)-(.+?)(?:@[^-]*)?-[0-9a-f]+\.scope", leaf):
-        prog = m.group(1).replace("\\x2d", "-")
+        prog = unescaped(m.group(1))
         if prog in INTERPRETERS and pids:
             prog = label_of(pids[0])
         return TITLES.get(prog, prog), "app"
@@ -155,8 +160,11 @@ def describe(path, pids=()):
     if leaf.startswith("dbus-") and pids:   # a D-Bus activated service (the file dialogs' portal)
         prog = label_of(pids[0])
         return TITLES.get(prog, prog), "service"
+    if re.fullmatch(r"run-[pru]\w+(?:-i\d+)?\.(?:service|scope)", leaf) and pids:   # systemd-run, no name given (a popup)
+        prog = label_of(pids[0])
+        return TITLES.get(prog, prog), "app"
     if m := re.fullmatch(r"(?:app-)?(.+?)(?:@.*)?\.service", leaf):
-        name = m.group(1).replace("\\x2d", "-")
+        name = unescaped(m.group(1))
         system = path.startswith("system.slice") or "user@" not in path
         return TITLES.get(name, name), "system" if system else "service"
     return leaf.removesuffix(".scope").removesuffix(".slice"), "system"

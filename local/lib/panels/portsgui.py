@@ -41,7 +41,7 @@ G_DEV, G_DOCKER, G_APP, G_SYSTEM = "", "", "", ""   # code, docker, 
 
 CSS = """
 .port-list > row { padding: 7px 12px; }
-.port-num { font-weight: 700; min-width: 64px; }
+.port-num { font-weight: 700; min-width: 80px; }
 .port-glyph { min-width: 20px; color: #565f89; }
 .port-name { color: #c0caf5; }
 .port-where { color: #565f89; }
@@ -67,6 +67,10 @@ def ago(seconds):
 
 def counted(things, word):
     return f"{len(things)} {word}{'s' * (len(things) != 1)}"
+
+
+def plain(name):
+    return re.sub(r"[\W_]", "", name).casefold()
 
 
 def docker_up(status):
@@ -241,6 +245,8 @@ class Ports(View):
             # what a person calls it first: a dev server's project, then the program that serves it
             dev = item["kind"] == "dev" and item["where"]
             item["title"], item["sub"] = (item["where"], item["name"]) if dev else (item["name"], item["where"])
+            if item["kind"] == "app" and plain(item["title"]) == plain(item["sub"]):   # "video-grabber", "Video Grabber"
+                item["title"], item["sub"] = max(item["title"], item["sub"], key=lambda t: t != t.lower()), "app"
             items.append(item)
         order = {"dev": 0, "docker": 1, "app": 2, "system": 3}
         items.sort(key=lambda i: (order[i["kind"]], i["port"]))
@@ -334,8 +340,8 @@ class Ports(View):
             reach.set_tooltip_text("reachable from other machines on the network" if i["wide"]
                                    else "only from this PC (localhost)")
             name = label(i["title"], "port-name", ellipsize=True)
-            name.set_width_chars(20)   # a column: the projects line up under each other
-            name.set_max_width_chars(20)
+            name.set_width_chars(26)   # a column: the projects line up under each other
+            name.set_max_width_chars(26)
             name.set_hexpand(False)
             where = label(i["sub"], "port-where", ellipsize=True)
             where.set_hexpand(True)
