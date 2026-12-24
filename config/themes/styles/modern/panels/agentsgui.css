@@ -87,3 +87,6 @@ levelbar.am-ctx trough { min-height: 5px; padding: 0; border: none; background: 
 dropdown.am-model > button { min-width: 0; min-height: 0; padding: 1px 6px; background: none; border: none; box-shadow: none;
     color: var(--text-2); font-size: 12.5px; border-radius: var(--r); }
 dropdown.am-model > button:hover { background: var(--hover); }
+.am-side-foot { border-top: 1px solid var(--hairline); padding: 8px 0 10px; }
+button.am-foot { color: var(--text-2); padding: 5px 10px; border-radius: var(--r); }
+button.am-foot:hover { background: var(--hover); }

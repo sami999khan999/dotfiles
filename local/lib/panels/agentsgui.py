@@ -98,6 +98,8 @@ button.am-terms-tab.active { color: #c0caf5; border-bottom-color: #6b8fe0; }
 .am-closed-head { color: #565f89; font-size: 12px; margin-bottom: 4px; }
 .am-closed-row { padding: 6px 10px; border-top: 1px solid alpha(#3b4261, 0.7); }
 .am-pin { color: #565f89; }
+.am-side-foot { border-top: 1px solid alpha(#3b4261, 0.7); padding: 6px 0 8px; }
+button.am-foot { color: #a9b1d6; padding: 3px 8px; }
 dropdown.am-model > button { min-width: 0; min-height: 0; padding: 0 4px; background: none; border: none; box-shadow: none;
     color: #a9b1d6; font-size: 12px; }
 dropdown.am-model > button:hover { background: #292e42; }
@@ -350,7 +352,14 @@ class Agents(View):
         picks = box(False, 6, dropdown(FILTERS, self.filter, lambda v: self.set_view(filter=v)),
                     dropdown(SORTS, self.sort, lambda v: self.set_view(sort=v)), classes=("am-picks",))
         picks.set_homogeneous(True)
-        side = box(True, 8, top, self.search, picks, scrolled(self.side_list), classes=("am-side",))
+        foot = box(False, 2, button("Open project", self.open_project, "flat", "am-foot", icon="\uf07c",
+                                    tooltip="Open a folder as a project (Ctrl+O)"),
+                   classes=("am-side-foot",))
+        foot.get_first_child().set_hexpand(True)
+        foot.get_first_child().set_halign(Gtk.Align.START)
+        foot.append(button("", self.accounts, "flat", "am-foot", tooltip="Accounts and their limits", icon="\uf2bd"))
+        foot.append(button("", self.settings, "flat", "am-foot", tooltip="agentmux's settings", icon="\uf013"))
+        side = box(True, 8, top, self.search, picks, scrolled(self.side_list), foot, classes=("am-side",))
         side.set_size_request(290, -1)
         for edge in ("start", "end", "top"):
             getattr(side, f"set_margin_{edge}")(10)
@@ -566,7 +575,16 @@ class Agents(View):
                 [t for t in ts if t.get("group", 1) >= 3 and t["name"] != self.current]
             head = box(False, 6, label(lib.project_name(p), "am-project", ellipsize=True),
                        label(str(len(ts)) if ts else "", "am-project-count"))
+            head.get_first_child().set_hexpand(True)
+            held = []   # (the menu opens under the button itself)
+            more = button("", lambda p=p, h=held: self.project_menu(p, h[0]), "flat", "am-more", tooltip="More",
+                          icon="\uf141")
+            held.append(more)
+            head.append(more)
             row = Gtk.ListBoxRow(child=head, css_classes=["am-project-row"])
+            click = Gtk.GestureClick(button=3)
+            click.connect("pressed", lambda *_, p=p, b=more: self.project_menu(p, b))
+            row.add_controller(click)
             row.project, row.thread, row.fold = p, None, None
             lst.append(row)
             if p == self.project and not self.current:
@@ -611,6 +629,74 @@ class Agents(View):
         r.add_controller(click)
         return r
 
+    def menu(self, anchor, items):
+        """A small menu under anchor: [(glyph, text, fn)]."""
+        pop = Gtk.Popover(css_classes=["am-menu"])
+        def act(fn):
+            def run_():
+                pop.popdown()
+                fn()
+            return run_
+        pop.set_child(box(True, 0, *[button(text, act(fn), "flat", "am-menu-item", icon=g) for g, text, fn in items]))
+        pop.set_parent(anchor)
+        pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
+        pop.popup()
+
+    def project_menu(self, path, anchor):
+        projects = list(self.projects)
+        i = projects.index(path) if path in projects else 0
+        def new_here():
+            self.project = path
+            self.new_thread()
+        def terms_here():
+            self.project = path
+            if not self.terms.get_visible():
+                self.toggle_terms()
+            else:
+                self.terms.open()
+        items = [("\uf067", "New thread here", new_here), ("\uf489", "Its terminals", terms_here)]
+        if i > 0:
+            items.append(("\uf062", "Move up", lambda: self.move_project(path, i - 1)))
+        if i < len(projects) - 1:
+            items.append(("\uf063", "Move down", lambda: self.move_project(path, i + 1)))
+        items.append(("\uf00d", "Close project…", lambda: self.close_project(path)))
+        self.menu(anchor, items)
+
+    def move_project(self, path, to):
+        lib.move_item("order", list(self.projects), path, to)
+
+    def move_thread(self, name, by):
+        """Up or down among its project's threads (agentmux's own order: state "thread_order")."""
+        t = next((t for t in self.threads if t["name"] == name), None)
+        if not t:
+            return
+        among = [x["name"] for x in self.threads if x["project"] == t["project"] and x["kind"] == "agent"]
+        lib.move_item("thread_order", among, name, among.index(name) + by, keep={x["name"] for x in self.threads})
+
+    def close_project(self, path):
+        """Its threads and terminals end (agentmux close-project; a VS Code kitty's thread stays), the
+        app's own (Codex) ones leave the list; asked first."""
+        n = sum(1 for t in self.threads if t["project"] == path and t["kind"] == "agent")
+        d = Gtk.AlertDialog(message=f"Close {lib.project_name(path)}?",
+                            detail=f"Its {n} thread{'s' if n != 1 else ''} and its terminals stop. Their conversations "
+                                   "are kept." if n else "It leaves the list.",
+                            buttons=["Cancel", "Close project"], cancel_button=0, default_button=0)
+        def done(dlg, res):
+            try:
+                if dlg.choose_finish(res) != 1:
+                    return
+            except GLib.Error:
+                return
+            for t in self.threads:
+                if t["project"] == path and t.get("app"):
+                    self.send({"op": "close", "thread": t["name"]})
+            subprocess.Popen([AGENTMUX, "close-project", path], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if self.project == path:
+                self.project = next((p for p in self.projects if p != path), None)
+                self.show_home()
+        d.choose(self.main.get_root(), None, done)
+
     def thread_menu(self, t, anchor):
         """What you can do with a thread: name it, note, pin, snooze, shelve, details, its screen, close it."""
         pop = Gtk.Popover(css_classes=["am-menu"])
@@ -630,6 +716,8 @@ class Agents(View):
                  ("\uf186", "Snooze (30 min, 2 h, tomorrow)", lambda: agentmux("mark", "snooze", name)),
                  ("\uf187", "Back in the list" if t.get("group") == 4 else "Shelve", lambda: agentmux("mark", "shelve", name)),
                  ("\uf05a", "Details", lambda: self.details_of(name)),
+                 ("\uf062", "Move up", lambda: self.move_thread(name, -1)),
+                 ("\uf063", "Move down", lambda: self.move_thread(name, 1)),
                  *([] if t.get("app") else [("\uf120", "Show its screen", lambda: (self.open_thread(name), self.show_term())),
                                             ("\uf2d0", "Open in kitty", lambda: self.in_kitty(name))]),
                  ("\uf00d", "Close thread…", lambda: self.close_thread(t))]
@@ -992,6 +1080,20 @@ class Agents(View):
         if self.current:
             self.details_of(self.current)
 
+    def open_project(self):
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentpickgui.py"), "project"],
+                         start_new_session=True)
+
+    def accounts(self):
+        t = self.thread()
+        harness = t["harness"] if t and t["harness"] in lib.ACCOUNT_AGENTS else "claude"
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentpickgui.py"), "account", harness],
+                         start_new_session=True)
+
+    def settings(self):
+        subprocess.Popen([AGENTMUX, "settings"], start_new_session=True, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+
     def changes(self):
         """agentmux's diff panel on the thread: its changes per turn, from its checkpoints."""
         if self.current:
@@ -1074,6 +1176,8 @@ class Agents(View):
             self.toggle_term()
         elif ctrl and keyval == Gdk.KEY_i:
             self.details()
+        elif ctrl and keyval == Gdk.KEY_o:
+            self.open_project()
         elif ctrl and keyval == Gdk.KEY_g:
             self.changes()
         elif ctrl and keyval == Gdk.KEY_grave:
