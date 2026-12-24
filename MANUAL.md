@@ -1608,9 +1608,10 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   note, Snoozed, Shelved* and one per agent listed. **`S`** steps through the sorts: Projects *Manual, Last active,
   Status, Name, Cost today, Changes*; Threads *Manual, Last active, Status, Newest, Context, Cost, Tokens, Name*
   (pinned threads first in every sort, a subthread under its thread). **`a`** in Threads lists **every project's
-  threads** (each row says whose; opening one goes to its project). The line under the header shows what's on
-  (`/ api · Working · ↓ Last active   ×`: a click on a part changes it, `×` or `Esc` clears them), or the keys while
-  the sidebar has the keyboard; the header counts what's shown (`3/12`). Filter, sort and scope are kept
+  threads** (each row says whose; opening one goes to its project). Under the header is the **search field**
+  (click it, or `/`), with the filter, sort and every-project buttons at its right end (lit while on); what's on
+  shows under it as chips (`Waiting ×`, `↓ Last active ×`: a click on a chip changes it, its `×` takes it off, `Esc`
+  takes them all off); the header counts what's shown (`3/12`). Filter, sort and scope are kept
   (`view_projects` / `view_threads` in `state.json`), the search isn't.
 - **Each project's spend today** ends its row (`$12.40 today`): every session of it, closed ones too, at API prices,
   from the Tokens panel's usage db, which the agents' hook writes as each turn ends.
@@ -1774,7 +1775,7 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
 - **A note per thread** (`N`, `agentmux note [thread] [text]`): one line of your own (`✎ waiting on the client`),
   in amber under its name, found by the search, shown in its details. A popup takes it; empty removes it
   (`notes` in `state.json`).
-- **Thread details** (`i` on a thread's row, `agentmux details [thread]`): the thread in numbers — prompts and turns,
+- **Thread details** (`i` on a thread's row, `Ctrl+Alt+V` for the shown thread, `agentmux details [thread]`): the thread in numbers — prompts and turns,
   how full its context is (of its model's window) and how it grew turn by turn (the drops are compactions), its
   tokens (in, out, cache) and their cost at API prices, by hour or by day, how long it worked and its longest turn,
   the model, account and its limit, branch and folder, the commits made in its folder since it started (anyone's)
