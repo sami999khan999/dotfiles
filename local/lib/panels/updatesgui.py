@@ -19,7 +19,7 @@ from urllib.request import urlopen
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, label, rule_heading, run, scrolled, themelib
-from uikit import loading
+from uikit import empty, loading
 
 MODERN = themelib.style() != themelib.TERMINAL
 
@@ -51,8 +51,12 @@ CSS = """
 .news { padding: 8px 12px; border: 1px solid alpha(#e0af68, .7); }
 .news-title { color: #e0af68; font-weight: 700; }
 .snap-list > row { padding: 5px 12px; }
-.snap-num { color: #565f89; min-width: 50px; }
-.upd-foot { margin: 0 22px; padding: 12px 0 14px 0; border-top: 1px solid alpha(#3b4261, .7); }
+.snap-num { color: #565f89; }
+.upd-tools { padding: 6px 0; }
+.upd-tools button { min-height: 0; padding: 4px 12px; }
+.upd-bar { border-bottom: 1px solid alpha(#c0caf5, .07); padding-right: 22px; }
+.upd-bar .tabs { border-bottom: none; }
+.upd-failed { padding: 8px 12px; border: 1px solid alpha(#f7768e, .7); }
 """
 
 
@@ -67,18 +71,24 @@ def last_upgrade():
 
 
 def pending():
-    """[(name, old, new, aur)] from checkupdates (repos) and paru -Qua (AUR)."""
-    out = []
+    """([(name, old, new, aur)], [what couldn't be asked]) from checkupdates (repos) and paru -Qua (AUR)."""
+    out, failed = [], []
     for cmd, aur in ((["checkupdates"], False), (["paru", "-Qua"], True)):
         try:
-            text = subprocess.run(cmd, capture_output=True, text=True, timeout=180).stdout
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
         except (OSError, subprocess.TimeoutExpired):
+            failed.append("the AUR" if aur else "pacman's repos")
             continue
+        text = r.stdout
+        # checkupdates ends with 2 when there's nothing to update, 1 when it failed (offline, another check running);
+        # paru -Qua with 1 for nothing, so only its error says it failed
+        if (r.returncode == 1 and not aur) or (aur and r.returncode and "error" in r.stderr.lower()):
+            failed.append("the AUR" if aur else "pacman's repos")
         for line in text.splitlines():
             m = re.match(r"(\S+) (\S+) -> (\S+)", line)
             if m:
                 out.append((m.group(1), m.group(2), m.group(3), aur))
-    return out
+    return out, failed
 
 
 def why(name, old, new):
@@ -157,9 +167,11 @@ class Updates(View):
         self.snap_page = box(True, 8, classes=("upd-page",))
         self.stack.add_named(scrolled(self.upd_page), "updates")
         self.stack.add_named(scrolled(self.snap_page), "snapshots")
-        # the lists scroll; the buttons stay at the bottom
-        self.actions = box(False, 8, classes=("upd-foot",))
-        page = box(True, 0, bar, self.stack, self.actions)
+        # one line over the lists: the tabs, and what can be done with the one shown
+        bar.set_hexpand(True)
+        self.actions = box(False, 8, classes=("upd-tools",))
+        self.actions.set_valign(Gtk.Align.CENTER)
+        page = box(True, 0, box(False, 0, bar, self.actions, classes=("upd-bar",)), self.stack)
         self.switch("updates")
         self.check()
         return page
@@ -187,24 +199,25 @@ class Updates(View):
             GLib.idle_add(self.checked, *got)
         threading.Thread(target=work, daemon=True).start()
 
-    def checked(self, updates, items, last, snaps):
-        self.updates = updates
-        self.paint_updates(updates, items, last)
+    def checked(self, asked, items, last, snaps):
+        self.updates, failed = asked
+        self.paint_updates(self.updates, items, last, failed)
         self.paint_snapshots(*snaps)
         self.paint_actions()
         return False
 
     # ---- drawing -----------------------------------------------------------------------------------
-    def paint_updates(self, updates, items, last):
+    def paint_updates(self, updates, items, last, failed):
         clear(self.upd_page)
-        self.upd_page.append(label(
-            "What an update would install. Nothing changes until Update all: it runs paru -Syu in a terminal "
-            "(sudo asks for your password there). The packages that need something from you afterwards come "
-            "first, under what to do; a snapshot before and after lets you undo it (Snapshots).", "dim", wrap=True))
+        if failed:   # a list that isn't whole must say so: it read "up to date" offline
+            words = label(f"Couldn't check {' or '.join(failed)}: this list isn't complete.", "red", wrap=True)
+            words.set_hexpand(True)
+            self.upd_page.append(box(False, 12, words, button("Try again", self.check), classes=("upd-failed",)))
         since = (datetime.datetime.now(datetime.timezone.utc) - last).days if last else None
         watch = [(u, why(*u[:3])) for u in updates]
         flagged = [(u, w) for u, w in watch if w]
-        self.set_subtitle(f"{len(updates)} updates · {len(flagged)} to watch" +
+        n = f"{len(updates)} update{'s' * (len(updates) != 1)}"
+        self.set_subtitle(("couldn't check everything" if failed else f"{n} · {len(flagged)} to watch") +
                           (f" · last full upgrade {since} days ago" if since is not None else ""))
         fresh = [n for n in items if last and n[2] > last] if last else items[:3]
         for title, link, when in fresh[:4]:
@@ -214,7 +227,8 @@ class Updates(View):
                                      classes=("news",)))
             t.set_hexpand(True)
         if not updates:
-            self.upd_page.append(label("Everything is up to date." if updates == [] else "", "dim"))
+            if not failed:
+                self.upd_page.append(empty("\uf00c", "Everything is up to date"))
             return
         # both lists' columns line up: one size group per column
         self.cols = [Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL) for _ in range(2)]
@@ -228,8 +242,8 @@ class Updates(View):
                 self.upd_page.append(self.package_list(us))
         rest = [u for u, w in watch if not w]
         if rest:
-            self.upd_page.append(rule_heading("The rest", f"{len(rest)} · nothing to do", spaced=True))
-            self.upd_page.append(self.package_list(rest))
+            self.upd_page.append(rule_heading("The rest" if flagged else "Packages", f"{len(rest)} · nothing to do", spaced=bool(flagged)))
+            self.upd_page.append(self.short_list(rest))
 
     def package_list(self, rows):
         """name, old → new (AUR), in columns."""
@@ -246,28 +260,53 @@ class Updates(View):
                 grid.attach(label("AUR", "upd-aur"), 4, i, 1, 1)
         return grid
 
+    def short_list(self, rows):
+        """Name and new version (the old one in its tooltip), in two columns: a full upgrade is hundreds of them."""
+        grid = Gtk.Grid(column_spacing=32, row_spacing=3, column_homogeneous=True)
+        half = (len(rows) + 1) // 2 if len(rows) > 6 else len(rows)
+        for i, (name, old, new, aur) in enumerate(rows):
+            n = label(name, ellipsize=True)
+            n.set_hexpand(True)
+            v = label(new, "upd-new" if not MODERN else "upd-ver", xalign=1.0)
+            line = box(False, 10, n, *([label("AUR", "upd-aur")] if aur else []), v)
+            line.set_tooltip_text(f"{name}\n{old} → {new}")
+            grid.attach(line, i // half, i % half, 1, 1)
+        if half == len(rows):   # a few: half the width, not a version at the far end of the window
+            grid.attach(Gtk.Box(), 1, 0, 1, 1)
+        return grid
+
     def paint_snapshots(self, rows, problem):
         clear(self.snap_page)
-        self.snap_page.append(label(
-            "pacman takes a snapshot of the system before and after every run (snap-pac), and the boot menu lists "
-            "them (grub-btrfs). To go back after a bad update: reboot, pick “Arch Linux snapshots” in GRUB and boot the "
-            "one from before it (read-only, to check it works), then open btrfs-assistant → Snapper → Restore it "
-            "and reboot. Your home folder isn't in them: only the system goes back.", "dim", wrap=True))
         if problem:
             self.snap_page.append(label(problem, "upd-why", wrap=True))
             return
         lst = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         lst.add_css_class("snap-list")
+        cols = [Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL) for _ in range(2)]
         for r in rows[:60]:
-            lst.append(Gtk.ListBoxRow(child=box(False, 12, label(r["number"], "snap-num"), label(r["date"][:16], "dim"),
-                                                label(r["what"], ellipsize=True)), activatable=False))
+            num, date = label(r["number"], "snap-num", "numbers"), label(r["date"][:16], "dim", "numbers")
+            cols[0].add_widget(num)
+            cols[1].add_widget(date)
+            lst.append(Gtk.ListBoxRow(child=box(False, 16, num, date, label(r["what"], ellipsize=True)), activatable=False))
+        self.snap_page.append(rule_heading("Going back after a bad update"))
+        steps = box(True, 4)
+        for i, step in enumerate((
+                "Reboot, pick “Arch Linux snapshots” in GRUB and boot the one from before the update. It's read-only: "
+                "a look whether it works.",
+                "Open btrfs-assistant → Snapper, Restore that snapshot, and reboot."), 1):
+            text = label(step, wrap=True)
+            text.set_hexpand(True)
+            n = label(f"{i}", "dim", "numbers")
+            n.set_valign(Gtk.Align.START)
+            steps.append(box(False, 12, n, text))
+        steps.append(label("Only the system goes back: your home folder isn't in the snapshots.", "dim", wrap=True))
+        self.snap_page.append(steps)
+        self.snap_page.append(rule_heading("Snapshots", f"{len(rows)} · before and after every pacman run", spaced=True))
         self.snap_page.append(lst)
 
     def paint_actions(self):
         clear(self.actions)
         self.actions.append(button("Check again", self.check, "flat", tooltip="F5"))
-        self.actions.append(label(""))
-        self.actions.get_last_child().set_hexpand(True)
         if self.tab == "updates":
             up = button("Update all", self.update_all, "primary", tooltip="u: paru -Syu in a terminal popup")
             up.set_sensitive(bool(self.updates))
