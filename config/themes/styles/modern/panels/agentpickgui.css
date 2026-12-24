@@ -4,9 +4,10 @@
 .crumbs button { min-height: 26px; padding: 0 7px; }
 .acct-side > row { border-left: none; padding: 9px 12px; }
 .acct-side > row:selected { background: var(--selected); }
-.acct-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); }
-.pick-list.accounts > row:hover .acct-card { background: mix(var(--card), var(--text), .03); }
-.pick-list.accounts > row:selected .acct-card { background: var(--card); border-color: var(--accent); }
+/* an account is a row of the popup, as the other pickers' rows: no box of its own; the selected one lights up */
+.acct-card { background: transparent; border: none; border-radius: var(--r-card); }
+.pick-list.accounts > row:hover .acct-card { background: var(--hover); }
+.pick-list.accounts > row:selected .acct-card { background: var(--selected); }
 .pick-list.accounts > row:hover, .pick-list.accounts > row:selected { background: transparent; }
 .acct-name { font-size: 14px; font-weight: 600; }
 .acct-rename { font-weight: 600; min-height: 26px; }
