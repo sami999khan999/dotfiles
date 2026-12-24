@@ -132,8 +132,6 @@ other as it was.
   see-through: a chip's CSS `color` still decides. A new glyph: name its icon in `styles/modern/icons.json` (or
   `icons/bar.json`, the bar's own choice), run `.claude/skills/gtk-panel/solar.py`, then
   `uv run --with fonttools --with skia-pathops .claude/skills/waybar/barfont.py`.
-- **Logos**: the workspace buttons use `ModernBarLogos.ttf` first, the apps' logos in colour, by glyph: `icons/logos.json`
-  (Iconify set:icon, flat colours only), then `barfont.py`.
 - Scripts: `bartip.chip(ICON, "58%", 4)` for a stat, `bartip.cut()` for a name that may be long.
 - **The graph isn't measured**: `visualizer.py drawn()` sends cava's levels to the plugin's socket (`BARTIPS_GRAPH`,
   so `cffi/bartips` stays the first module), its label is `max-length` wide at most and GTK shares the gap between it and

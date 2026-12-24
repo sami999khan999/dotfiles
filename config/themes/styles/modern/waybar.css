@@ -75,8 +75,6 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 #wsbuttons label, #wsbuttons label#custom-ws1, #wsbuttons label#custom-ws2, #wsbuttons label#custom-ws3,
 #wsbuttons label#custom-ws4, #wsbuttons label#custom-ws7, #wsbuttons label#custom-ws8, #wsbuttons label#custom-ws9,
 #wsbuttons label#custom-ws10 { padding: 0 6px; min-width: 16px; }   /* the icons all sit in the middle of their box */
-/* the apps' own logos, in colour (icons/logos.json); a glyph without one is two-tone like the rest */
-#wsbuttons label { font-family: 'Modern Bar Logos', 'Modern Bar Icons Soft', 'Geist', 'JetBrainsMono Nerd Font Propo'; }
 #wsbuttons label:hover { color: @text; }
 /* a workspace with nothing on it stays, quieter: a click opens its app (Discord's was gone when it was closed) */
 #wsbuttons label#custom-ws1.empty:not(.active),
