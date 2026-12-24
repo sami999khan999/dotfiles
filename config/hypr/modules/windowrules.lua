@@ -128,7 +128,7 @@ hl.window_rule({ match = { tag = "floating-window", title = "^(syncpanel\\.py)$"
 -- and the fade (fadeIn, 173 ms) goes with the backdrop's
 hl.window_rule({ match = { class = "^(panels\\..*)$", title = "negative:^(panels-backdrop)$" }, animation = "popin 95%" })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.workspaces)$" }, size = { 900, 560 } })
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.system)$" }, size = { 980, 680 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.system)$" }, size = { 1010, 710 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.audio)$" }, size = { 900, 520 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.network)$" }, size = { 680, 690 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.connections)$" }, size = { 900, 620 } })

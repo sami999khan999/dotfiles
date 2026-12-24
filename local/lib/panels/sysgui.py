@@ -535,7 +535,8 @@ class System(View):
         if self.compact:
             return self.build_card()
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE, vexpand=True)
-        self.pages.add_named(self.build_overview(), "Overview")
+        # scrolled: a page taller than the window made the window grow once it was open
+        self.pages.add_named(scrolled(self.build_overview()), "Overview")
         self.pages.add_named(self.build_apps(), "Apps")
         self.pages.add_named(self.build_processes(), "Processes")
         self.pages.add_named(scrolled(self.build_storage()), "Storage")
@@ -1385,7 +1386,7 @@ def main():
     view = make()
     if "--tab" in sys.argv[1:-1]:
         view.start_tab = sys.argv[sys.argv.index("--tab") + 1]
-    run(view, "panels.system", (980, 680))
+    run(view, "panels.system", (1010, 710))
 
 
 if __name__ == "__main__":
