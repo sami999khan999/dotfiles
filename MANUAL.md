@@ -683,17 +683,17 @@ or its workspace button. The program is `local/lib/panels/dbgui.py`; its drivers
 - **Several in the tree** (Ctrl / Shift + click): connections → *Move to group* or delete them all (the
   databases themselves are untouched); one Redis connection's keys → *Set expiry* or delete; one S3
   connection's files → delete. `Del` deletes them too (twice).
-- **Diagram** (`d`, or *Diagram* on a Postgres connection, schema or table, or a SQLite file): the schema in
-  [Liam ERD](https://liambx.com) inside the panel: the tables and the keys between them, laid out by Liam;
-  drag, zoom, click a table for its columns, keys and indexes, *Show* switches names / keys / all fields,
-  *Export* saves it. While it shows, the window is solid (no blur behind it): see-through, every frame of a
-  pan or zoom was composited again over the blurred desktop, a third slower. The bar above it: the schema picker; **search** (`/`): only the tables whose name has it
-  (just that one on an exact name); **Related** (`r`) adds the tables they join, by a key or by a column that
-  only stores their id without one (`impersonated_by` → user: guessed from the name and the key's type, its
-  key named `guessed: …`); *All tables*: the search cleared and every table back (also after Liam's *Open in main
-  area*, which hides the rest); *Close* or `Esc`. Liam's web app is fetched once (pinned version, checked against
-  npm's hash, kept in `~/.local/share/dbclient/`); the panel hands it the schema from memory, nothing goes
-  over the network. Needs `webkitgtk-6.0` (in `setup/packages.txt`).
+- **Diagram** (`d`, or *Diagram* on a Postgres connection, schema or table, or a SQLite file): the schema's
+  tables and the keys between them, inside the panel. Drag to move, scroll to pan, `Ctrl` + scroll to zoom (`+`
+  `-`, `0` shows everything), drag a table to put it elsewhere, click one for its columns, keys and indexes (and
+  the tables it's tied to: a click goes there); *all fields* / *keys* / *names*: how much of each table shows;
+  *Export* saves a PNG in Downloads. It's painted on one canvas by a worker (DevFlow's diagram), so it keeps 60
+  frames a second with hundreds of tables; while it shows, the window is solid (no blur behind it). The bar above
+  it: the schema picker; **search** (`/`): only the tables whose name has it (just that one on an exact name);
+  **Related** (`r`) adds the tables they join, by a key or by a column that only stores their id without one
+  (`impersonated_by` → user: guessed from the name and the key's type, its key named `guessed: …`); *All tables*:
+  the search cleared and every table in view; *Close* or `Esc`. The panel hands the page the schema from memory,
+  nothing goes over the network. Needs `webkitgtk-6.0` (in `setup/packages.txt`).
 - **Ask** (`a`, or *Ask* in the header): a popup like the other panels (`dbaskgui.py`), an AI about the
   connection and what's selected (`dbagent.py`; the System agent's model and machinery: opencode in a
   sandbox with no files, only the panel's tools). It reads on a connection of its own and can't change

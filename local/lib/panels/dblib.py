@@ -28,7 +28,7 @@ and, to change what a leaf holds (its rows, documents, a key's items, a folder's
   update(path, keys, values)   the same change to every row in keys: only the fields in values
   remove(path, keys)      those rows; each returns a message ("3 rows deleted")
 where a row's key is the hidden one browse() gave it (Result.keys: a primary key, a ctid, an _id…).
-Postgres and SQLite also have liam(schema): the schema as Liam ERD's schema.json, for dbliam.py.
+Postgres and SQLite also have diagram(schema): the schema for the diagram (dbdiagram.py), as Liam ERD's schema.json.
 """
 import json, os, shlex, socket, subprocess, tempfile, time, uuid
 
@@ -319,13 +319,7 @@ def docker_merge(found):
     return changed
 
 
-# ---- Liam ERD: the schema diagram (dbliam.py shows it) --------------------------------------------
-# Liam's web app, fetched once from npm (the @liam-hq/cli package, checked against its published hash; only
-# its html/ is kept, no Node needed), reads a schema.json the drivers' liam() write.
-LIAM_VERSION = "0.7.24"
-LIAM_SHA512 = "kb2tcAFYEJ3twbTYnCYEYn1AnjDaCnpP4inSiZR5kh46ZTKlAlt0DZ+61GePLsR+lWBCuPjqOjraHPJ9pxy+Ng=="
-LIAM_URL = f"https://registry.npmjs.org/@liam-hq/cli/-/cli-{LIAM_VERSION}.tgz"
-LIAM_APP = f"{DIR}/liam-{LIAM_VERSION}"
+# ---- the schema diagram (dbdiagram.py shows it; the drivers' diagram() write its schema) ------------
 ACTIONS = {"a": "NO_ACTION", "r": "RESTRICT", "c": "CASCADE", "n": "SET_NULL", "d": "SET_DEFAULT"}
 SHORT_TYPES = {"timestamp with time zone": "timestamptz", "timestamp without time zone": "timestamp",
                "time with time zone": "timetz", "time without time zone": "time", "character varying": "varchar",
@@ -334,49 +328,14 @@ SHORT_TYPES = {"timestamp with time zone": "timestamptz", "timestamp without tim
 
 
 def short_type(t):
-    """Postgres' long type names as its short ones (timestamptz, varchar(40), int8[]…), as Liam shows them."""
+    """Postgres' long type names as its short ones (timestamptz, varchar(40), int8[]…)."""
     base, paren, rest = t.partition("(")
     arr = "[]" if t.endswith("[]") and not paren else ""
     base = base.removesuffix("[]").strip()
     return SHORT_TYPES.get(base, base) + (paren + rest if paren else arr)
 
 
-def liam_app():
-    """The folder holding Liam ERD's web app (index.html, assets/): fetched the first time (on a worker
-    thread: a few seconds), then kept."""
-    if os.path.isfile(f"{LIAM_APP}/index.html"):
-        return LIAM_APP
-    import base64, hashlib, io, shutil, tarfile, tempfile, urllib.request
-    try:
-        with urllib.request.urlopen(LIAM_URL, timeout=60) as r:
-            data = r.read()
-    except OSError as e:
-        raise DbError(f"couldn't fetch Liam ERD: {e}")
-    if base64.b64encode(hashlib.sha512(data).digest()).decode() != LIAM_SHA512:
-        raise DbError("Liam ERD's download doesn't match its published hash: not used")
-    os.makedirs(DIR, mode=0o700, exist_ok=True)
-    tmp = tempfile.mkdtemp(dir=DIR, prefix=".liam-")
-    prefix = "package/dist-cli/html/"
-    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-        for m in tar.getmembers():
-            rel = os.path.normpath(m.name[len(prefix):]) if m.name.startswith(prefix) else ""
-            if not m.isfile() or not rel or rel.startswith("..") or os.path.isabs(rel):
-                continue
-            dest = os.path.join(tmp, rel)
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            with tar.extractfile(m) as src, open(dest, "wb") as out:
-                shutil.copyfileobj(src, out)
-    if not os.path.isfile(f"{tmp}/index.html"):
-        shutil.rmtree(tmp)
-        raise DbError("Liam ERD's package has no web app in it")
-    try:
-        os.rename(tmp, LIAM_APP)
-    except OSError:   # fetched twice at once: the other one won
-        shutil.rmtree(tmp)
-    return LIAM_APP
-
-
-def liam_column(name, typ, not_null, default=None, comment=None):
+def diagram_column(name, typ, not_null, default=None, comment=None):
     return {"name": name, "type": typ, "default": default, "check": None, "notNull": bool(not_null), "comment": comment}
 
 
@@ -739,9 +698,9 @@ class Postgres(Driver):
             out.append(("rows (estimate)", str(rows[0][1])))
         return out + [("columns", ", ".join(c for (c,) in cols))]
 
-    def liam(self, schema):
-        """The schema as Liam ERD's schema.json: its tables and views (partitions under their parent) with
-        their columns, keys, checks and indexes, and its enums. A key to another schema's table isn't a
+    def diagram(self, schema):
+        """The schema for the diagram, as Liam ERD's schema.json: its tables and views (partitions under their
+        parent) with their columns, keys, checks and indexes, and its enums. A key to another schema's table isn't a
         line (that table isn't in it): its column's comment names it."""
         tables = {}
         for t, kind, tcomment, name, typ, not_null, default, comment in self.q("""
@@ -755,7 +714,7 @@ class Postgres(Driver):
                 order by c.relname, a.attnum""", (schema,)):
             note = "view" if kind in ("v", "m") else None
             tb = tables.setdefault(t, {"name": t, "columns": {}, "comment": tcomment or note, "indexes": {}, "constraints": {}})
-            tb["columns"][name] = liam_column(name, short_type(typ), not_null, default, comment)
+            tb["columns"][name] = diagram_column(name, short_type(typ), not_null, default, comment)
         for name, kind, t, cols, rschema, rt, rcols, upd, dele, definition in self.q("""
                 select k.conname, k.contype, t.relname,
                        array(select a.attname from unnest(k.conkey) with ordinality u(n, i)
@@ -831,8 +790,8 @@ class Sqlite(Driver):
     def name(self, path):
         return '"' + path[0].replace('"', '""') + '"'
 
-    def liam(self, _schema=None):
-        """As Postgres.liam: the file's tables and views, their columns, keys and indexes."""
+    def diagram(self, _schema=None):
+        """As Postgres.diagram: the file's tables and views, their columns, keys and indexes."""
         tables = {}
         try:
             names = self.conn.execute("select name, type from sqlite_master where type in ('table', 'view') "
@@ -841,7 +800,7 @@ class Sqlite(Driver):
                 q = self.name((t,))
                 info = self.conn.execute(f"pragma table_info({q})").fetchall()   # cid, name, type, notnull, default, pk
                 tb = tables[t] = {"name": t, "comment": "view" if typ == "view" else None, "indexes": {}, "constraints": {},
-                                  "columns": {r[1]: liam_column(r[1], (r[2] or "").lower(), r[3] or r[5], r[4]) for r in info}}
+                                  "columns": {r[1]: diagram_column(r[1], (r[2] or "").lower(), r[3] or r[5], r[4]) for r in info}}
                 pk = [r[1] for r in sorted(info, key=lambda r: r[5]) if r[5]]
                 if pk:
                     tb["constraints"][f"{t}_pkey"] = {"type": "PRIMARY KEY", "name": f"{t}_pkey", "columnNames": pk}

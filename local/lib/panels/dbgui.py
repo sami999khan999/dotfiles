@@ -26,7 +26,7 @@
 #          writes only the fields you change: a new row gets the database's defaults for the rest, an edit of
 #          several sets those fields on each. Views and query results are read-only.
 #   Diagram  (d, or Diagram on a Postgres connection / schema / table or a SQLite file) the schema's tables
-#          and the keys between them, in Liam ERD (dbliam.py)
+#          and the keys between them (dbdiagram.py)
 #   Ask    (a, or Ask in the header) an AI about this connection and what's selected: its own popup
 #          (dbaskgui.py, dbagent.py), read-only on a connection of its own; "Put in query box" there sends
 #          a query back here (the use-query action), and a write from it needs a second Run.
@@ -38,7 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dbagent
-import dbliam
+import dbdiagram
 import dblib as db
 from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, icon, label, recolor, run, scrolled, styled, themelib
 from uiframe import mark, split, stats, tile
@@ -83,7 +83,7 @@ columnview listview > row:hover { background: alpha(#292e42, .35); }
 columnview listview > row:selected { background: alpha(#292e42, .75); color: #c0caf5; }
 columnview listview > row > cell { padding: 3px 8px; }
 .form-label { color: #a9b1d6; min-width: 160px; }
-.dg-bar { padding: 8px 20px; border-bottom: 1px solid alpha(#3b4261, .7); }   /* over Liam ERD */
+.dg-bar { padding: 8px 20px; border-bottom: 1px solid alpha(#3b4261, .7); }   /* over the diagram */
 /* while the diagram shows the window is solid, no blur behind: see-through, every frame of a pan or zoom
    was composited again over the blurred desktop (a third more per frame: ~45 ms instead of ~30) */
 window.panel.solid { background: #16161e; backdrop-filter: none; }
@@ -285,8 +285,8 @@ class Databases(View):
         keys.connect("key-pressed", self.form_key)
         self.form_page.add_controller(keys)
         self.stack.add_named(scrolled(self.form_page), "form")
-        self.diagram = dbliam.Diagram(lambda: self.stack.set_visible_child_name("browse"),
-                                      lambda s: self.show_diagram(self.diagram_cid, s))
+        self.diagram = dbdiagram.Diagram(lambda: self.stack.set_visible_child_name("browse"),
+                                         lambda s: self.show_diagram(self.diagram_cid, s), self.say)
         self.diagram_cid = None
         self.stack.add_named(self.diagram, "diagram")
         # the diagram's web view only lives while it shows (a WebKit process: ~150 MB); the window is solid then
@@ -1396,7 +1396,7 @@ class Databases(View):
             self.del_btn = button("Delete", lambda: self.delete_node(cid, node), "danger", tooltip="Del; click twice")
             add(self.del_btn)
 
-    # ---- the schema diagram: Liam ERD (dbliam.py) -------------------------------------------------
+    # ---- the schema diagram (dbdiagram.py) ---------------------------------------------------------
     def diagram_shown(self, stack, _prop):
         shown = stack.get_visible_child_name() == "diagram"
         (self.window.add_css_class if shown else self.window.remove_css_class)("solid")
@@ -1418,20 +1418,18 @@ class Databases(View):
     def show_diagram(self, cid, schema, focus=None):
         c = self.conn(cid)
 
-        if dbliam.WebKit is None:
+        if dbdiagram.WebKit is None:
             return self.say("the diagram needs WebKitGTK: sudo pacman -S webkitgtk-6.0", "bad", 10)
-        if not os.path.isfile(f"{db.LIAM_APP}/index.html"):
-            self.say(f"getting Liam ERD {db.LIAM_VERSION} (once)…", seconds=30)
 
         def fetch(d):
             schemas = [n.name for n in d.children(())] if c["kind"] == "postgres" else []
-            return db.liam_app(), d.liam(schema), schemas
+            return d.diagram(schema), schemas
 
         def done(got):
-            app, data, schemas = got
+            data, schemas = got
             self.diagram_cid = cid
             self.stack.set_visible_child_name("diagram")
-            self.diagram.show(app, data, schemas, schema, focus)
+            self.diagram.show(data, schemas, schema, focus)
             self.say(f"{c['name']}{' · ' + schema if schema else ''}: {len(data['tables'])} tables")
         self.job(cid, fetch, done)
 

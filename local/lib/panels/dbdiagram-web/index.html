@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- The schema diagram's page (dbdiagram.py shows it in a web view and recolours this file for the active theme). -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Diagram</title>
+<style>
+:root {
+  --page: #16161e; --card: #1a1b26; --head: #9ece6a; --title: #1a1b26; --border: #292e42; --line: #565f89; --dot: #3b4261;
+  --text: #c0caf5; --muted: #a9b1d6; --faint: #565f89; --accent: #6b8fe0; --soft: #6b8fe026; --key: #e0af68;
+  --font: "JetBrainsMono Nerd Font", monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--page); color: var(--text); font: 13px var(--font); user-select: none; }
+#board { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+button { font: inherit; color: var(--muted); background: none; border: none; padding: 5px 9px; }
+button:hover { background: #292e42; color: var(--text); }
+button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+button.on { color: var(--accent); background: #292e42; }
+.tools, #map, #side { position: absolute; background: var(--card); border: 1px solid #3b4261b3; }
+.tools { left: 14px; bottom: 14px; display: flex; }
+.tools > span { border-left: 1px solid var(--border); }
+#zoom { min-width: 58px; }
+#map { right: 14px; bottom: 14px; width: 190px; height: 124px; }
+#map.spare { display: none; }
+.aside #map { right: calc(min(460px, 45vw) + 14px); }
+@media (max-width: 1100px) { .aside #map { display: none; } }   /* no room beside the tools */
+#side { top: 0; right: 0; bottom: 0; width: min(460px, 45vw); border-width: 0 0 0 1px; overflow-y: auto; padding: 14px 16px; user-select: text; }
+#side[hidden] { display: none; }
+#side header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+h2 { font-size: 15px; margin: 0; overflow-wrap: anywhere; }
+h3 { font-size: 12px; color: var(--faint); margin: 18px 0 4px; font-weight: 400; }
+#side p { color: var(--muted); margin: 6px 0 0; overflow-wrap: anywhere; }
+.row { padding: 5px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.row > div { display: flex; justify-content: space-between; gap: 12px; }
+.row .type, .row small { color: var(--faint); }
+.row small { display: block; font-size: 12px; }
+.row .primary { color: var(--key); }
+.row .foreign { color: var(--accent); }
+.row button { padding: 0; color: var(--accent); text-align: left; overflow-wrap: anywhere; }
+</style>
+<canvas id="board" tabindex="0"></canvas>
+<canvas id="map"></canvas>
+<div class="tools">
+  <button data-mode="all">all fields</button><button data-mode="keys">keys</button><button data-mode="names">names</button>
+  <span><button id="out" title="zoom out (-)">−</button><button id="zoom" title="show everything (0)">100%</button><button id="in" title="zoom in (+)">+</button></span>
+  <span><button id="export" title="save as a picture">Export</button></span>
+</div>
+<aside id="side" hidden></aside>
+<script type="module" src="app.js"></script>
+</html>
