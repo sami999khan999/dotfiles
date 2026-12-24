@@ -46,12 +46,14 @@ window.panel.over-backdrop { backdrop-filter: none; }
 
 /* a floating window (gtkkit's ViewHost.windowed), after DevFlow's: a lighter frame with the title bar, the content on a
    darker card in it. The one behind has a quieter title. Its corners are Hyprland's. */
-window.panel.windowed { background: mix(var(--card), var(--raised), .35); backdrop-filter: none; }   /* only a little lighter than the cards (a full step was too bright in Tokyo Night); uiframe.frame_rgba draws the same */
+/* two tones, as dark as the Terminal style: the frame and the cards are the Terminal's background, the page one step
+   deeper (three greys, a lighter frame and lighter cards on a dark page, looked cheap). uiframe.Frame draws the same */
+window.panel.windowed { --card: var(--bg); --stage: mix(var(--bg), black, .38); background: var(--bg); backdrop-filter: none; }
 .win-bar { min-height: 44px; padding: 0 8px 0 16px; }
 .win-title { font-weight: 600; }
 window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); }
 .win-tools button { color: var(--quiet); }
-.win-card { background: var(--bg); border: 1px solid var(--hairline); border-radius: 10px; margin: 0 6px 6px 6px; padding-top: 8px; }
+.win-card { background: var(--stage, var(--bg)); border: 1px solid var(--hairline); border-radius: 10px; margin: 0 6px 6px 6px; padding-top: 8px; }
 /* a workspace app (uiframe.split): its list is on the frame, the page on the card */
 .split-side.side, .split-side.split-side { border: none; padding: 0; }
 .split-stage { margin-left: 2px; padding: 0; }

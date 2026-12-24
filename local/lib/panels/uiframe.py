@@ -28,11 +28,14 @@ SLIDE = 180_000   # µs, the current row's change of place
 
 
 def frame_rgba():
-    """The window's frame: a little lighter than the cards, as gtk.css's window.panel.windowed (keep the two alike)."""
-    card, raised = rgba("#1a1b26"), rgba("#24283b")
-    c = Gdk.RGBA()
-    c.red, c.green, c.blue, c.alpha = (a + (b - a) * .35 for a, b in
-                                       ((card.red, raised.red), (card.green, raised.green), (card.blue, raised.blue), (1, 1)))
+    """The window's frame: the Terminal style's background, as gtk.css's window.panel.windowed (keep the two alike)."""
+    return rgba("#16161e")
+
+
+def stage_rgba():
+    """The page beside the sidebar: a step deeper than the frame (gtk.css's --stage)."""
+    c = rgba("#16161e")
+    c.red, c.green, c.blue = (v * (1 - .38) for v in (c.red, c.green, c.blue))
     return c
 
 
@@ -299,7 +302,7 @@ class Frame(Gtk.Box):
         path = Gsk.PathBuilder()
         left, r = self.wide, self.TAB_R
         rounded(path, left, self.TOP, w - left - self.GAP, h - self.TOP - self.GAP, self.R)
-        stage = rgba("#16161e")
+        stage = stage_rgba()
         snap.append_fill(path.to_path(), Gsk.FillRule.WINDING, stage)
         self.at, tall = self.place()
         if self.at is not None:

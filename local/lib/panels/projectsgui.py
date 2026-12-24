@@ -494,7 +494,7 @@ class Projects(View):
                              box(True, 0, label("Pick a project on the left.", "dim")), "empty")
         for name in ("detail", "new", "setup", "progress", "empty"):
             page = self.pages.get_child_by_name(name)
-            for edge in ("start", "end", "top"):
+            for edge in ("start", "end", "top") + (("bottom",) if MODERN else ()):   # Modern: its card clear of the page's edge
                 getattr(page, f"set_margin_{edge}")(20)
 
         self.paint_orgs()
