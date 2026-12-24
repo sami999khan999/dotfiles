@@ -1956,11 +1956,12 @@ agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. 
 - **Antigravity:** wrapping the unmodified agy is allowed in so many words. Its OAuth tokens must not be
   used outside the agy runtime, so agy's usage comes from `agy usage --json`, agy itself. Pooling an
   entitlement across several *people* is banned. Several accounts of your own are not addressed.
-- **Open questions** (left as they are; your call): Claude Code's and Codex's usage numbers come from their
-  usage endpoints, called with each account's stored login token (`lib.account_usage`). Anthropic's page says
-  developers "may not collect, store, or intermediate" session tokens. It's written for products, not a
-  personal tool, but it's the nearest rule. The other route is reading what Claude Code itself saves in
-  `.claude.json`, which is less live.
+- **Logins are never touched.** Logging in is always the agent's own (`claude auth login`, `codex login`, agy's
+  sign-in). agentmux reads only *whether* an account is logged in and who as; it never keeps, uses or sends a
+  login's token: Anthropic's page says apps "may not collect, store, or intermediate … session tokens".
+  Usage limits come only from what the agents write themselves: Claude Code's `.claude.json`, the
+  `rate_limits` in Codex's session logs, `agy usage --json`. (Before 2026-12-24 agentmux asked Claude's and
+  Codex's usage servers with the stored login; that's gone.) Nothing pretends to be an official client.
 
 Code: `local/bin/agentmux`, `local/lib/agentmux/` (`lib.py`, `sidebar.py`, `home.py`, `termlist.py`), `local/lib/panels/agentmuxgui.py` (settings), `local/lib/panels/agentpickgui.py` (the pickers: new thread, open project, accounts),
 `config/agentmux/{agents,app}.conf`, `local/bin/kitty-pair`. Needs `tmux` (in `setup/packages.txt`).

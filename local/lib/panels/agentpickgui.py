@@ -514,16 +514,7 @@ class Account(Picker):
             self.usage = usage
             self.paint(self.selected())
         if force:
-            stale = [lib.account_label(h, a) for h, a in usage if h == self.h and self.expired(h, a)]
-            self.say(f"Updated · {', '.join(stale)}: login expired: Log in again, or it updates once a thread runs on it" if stale
-                     else "Updated", "bad" if stale else "ok", seconds=8 if stale else 3)
-
-    @staticmethod
-    def expired(h, a):
-        """Its login is too old to ask with: the agent renews it when it next runs (renewing it here could
-        race a running one and log it out)."""
-        me = lib.account_login(h, a)
-        return bool(me.get("email")) and h in lib.USAGE_URL and me.get("expires", 0) <= time.time() + 60
+            self.say("Updated", "ok", seconds=3)
 
     def watch(self):
         """The cards follow the usage files: agentmux's cache (written after a thread's turn) and Claude
@@ -610,8 +601,8 @@ class Account(Picker):
             head.append(label("default", "green"))
         elif email:
             head.append(button("Make default", lambda: self.make_default(h, a), "flat"))
-        if email:   # a new login over the old one (expired, or another account wanted): stands out when expired
-            head.append(button("Log in again", lambda: self.login(h, a), "accent" if self.expired(h, a) else "flat"))
+        if email:   # a new login over the old one (expired, or another account wanted)
+            head.append(button("Log in again", lambda: self.login(h, a), "flat"))
         head.append(button("Rename", lambda: self.start_rename(h, a), "flat"))
         if a != "main":   # a second click removes it (Delete twice): it logs the account out
             sure = self.removing == (h, a)
@@ -648,12 +639,11 @@ class Account(Picker):
                     if name in ("weekly", "monthly") and reset:
                         card.append(self.today(name, pct, reset, use.get("today", {}).get(name)))
                         break
-            if time.time() - use["at"] > 600:   # what was read last; its token too old to ask now
+            if time.time() - use["at"] > 600:   # what the agent wrote last: it writes again after a turn
                 if h == "agy" and lib.load_state().get("agy_loaded", "main") != a:   # agy asks for its own account only
                     why = "updates once agy is on this account again"
                 else:
-                    why = "login expired: Log in again, or it updates once a thread runs on it" if self.expired(h, a) \
-                        else "Update (F5) asks now"
+                    why = "updates after a thread's next turn on it"
                 card.append(label(f"as of {ago(use['at'])} · {why}", "dim", "acct-note"))
         elif email:
             card.append(label("usage not known yet · shows once a thread has run on it", "dim", "acct-note"))

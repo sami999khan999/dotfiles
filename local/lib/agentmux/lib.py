@@ -940,20 +940,18 @@ def agy_load(account):
 
 
 def account_login(harness, account):
-    """The account's login: {"token", "expires" (epoch), "email", "org", "plan", "id"}; {} when logged
-    out. Claude Code: .credentials.json, who in .claude.json; Codex: auth.json, who in its id token;
-    agy: its keyring token, who in its id token."""
+    """Who an account is logged in as: {"email", "org", "plan"}; {} when logged out. Claude Code:
+    .credentials.json, who in .claude.json; Codex: auth.json, who in its id token; agy: its keyring entry.
+    Only whether a login is there and who it is: its tokens are never kept, used or sent (the agents' terms:
+    "may not collect, store, or intermediate … session tokens"; MANUAL "Rules agentmux keeps")."""
     folder = account_dir(harness, account)
     try:
         if harness == "agy":
-            from datetime import datetime
             j = json.loads(agy_secret(account) or "{}")
             t = j.get("token") or {}
             if not t.get("access_token"):
                 return {}
-            expiry = re.sub(r"(\.\d{6})\d+", r"\1", t.get("expiry", ""))   # Go's nanoseconds: Python takes 6 digits
-            return {"token": t["access_token"], "expires": datetime.fromisoformat(expiry).timestamp() if expiry else 0,
-                    # agy 1.6 keeps the email itself (id_token_email), before only in the id token
+            return {# agy 1.6 keeps the email itself (id_token_email), before only in the id token
                     "email": j.get("id_token_email") or jwt_claims(j.get("id_token", "")).get("email", "logged in"), "org": "", "plan": "Google"}
         if harness == "claude":
             c = json.load(open(f"{folder}/.credentials.json")).get("claudeAiOauth") or {}
@@ -963,8 +961,7 @@ def account_login(harness, account):
                 me = json.load(open(account_config(harness, account))).get("oauthAccount") or {}
             except (OSError, ValueError):
                 me = {}
-            return {"token": c["accessToken"], "expires": c.get("expiresAt", 0) / 1000,
-                    "email": me.get("emailAddress", "logged in"), "org": me.get("organizationName", ""),
+            return {"email": me.get("emailAddress", "logged in"), "org": me.get("organizationName", ""),
                     "plan": c.get("subscriptionType", "")}
         if harness == "codex":
             a = json.load(open(f"{folder}/auth.json"))
@@ -972,16 +969,15 @@ def account_login(harness, account):
             if not t.get("access_token"):
                 return {"email": "API key", "plan": "api"} if a.get("OPENAI_API_KEY") else {}
             claims = jwt_claims(t.get("id_token", ""))
-            return {"token": t["access_token"], "expires": jwt_claims(t["access_token"]).get("exp", 0),
-                    "email": claims.get("email", "logged in"), "org": "", "id": t.get("account_id", ""),
+            return {"email": claims.get("email", "logged in"), "org": "",
                     "plan": claims.get("https://api.openai.com/auth", {}).get("chatgpt_plan_type", "")}
     except (OSError, ValueError):
         pass
     return {}
 
 
-# what each agent's own /usage (/status) reads; undocumented, so a change there shows "not known"
-USAGE_URL = {"claude": "https://api.anthropic.com/api/oauth/usage", "codex": "https://chatgpt.com/backend-api/wham/usage"}
+# Usage is only ever what the agents write themselves: Claude Code's .claude.json, the rate_limits in
+# Codex's session logs, agy's own `agy usage`. agentmux never asks their servers with a login.
 # agy's is its own `agy usage --json` (a quota per group of models, each naming the models it covers):
 # the client asks, with the login it renews itself, so agentmux never calls Google for agy. Only for
 # the account agy is on; the others show their last reading. A few seconds' run: after a turn at most
@@ -1041,19 +1037,10 @@ def account_usage(harness, account, live=False):
                 windows, at, raw = None, time.time(), data
         except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
             pass
-    login = account_login(harness, account)
-    if live and login.get("token") and login.get("expires", 0) > time.time() + 60 and harness in USAGE_URL:
-        import urllib.request
-        head, body = {"Authorization": "Bearer " + login["token"]}, None
-        if harness == "claude":
-            head["anthropic-beta"] = "oauth-2025-04-20"
-        elif harness == "codex":
-            head.update({"ChatGPT-Account-Id": login.get("id", ""), "originator": "codex_cli_rs"})
-        try:
-            with urllib.request.urlopen(urllib.request.Request(USAGE_URL[harness], data=body, headers=head), timeout=8) as r:
-                windows, at, raw = None, time.time(), json.load(r)
-        except (OSError, ValueError):
-            pass
+    if live and harness == "codex":   # the newest rate_limits Codex logged on this account's threads
+        found = codex_limits(account)
+        if found and found[1] > at:
+            windows, at, raw = None, found[1], found[0]
     if windows is None:   # an answer to read: Claude's five_hour / seven_day, Codex's primary / secondary
         windows = []
         if harness == "claude":
@@ -1085,13 +1072,12 @@ def account_usage(harness, account, live=False):
             windows.sort(key=lambda w: spans.index(window_span(w[0])) if window_span(w[0]) in spans else len(spans))
             groups = list(dict.fromkeys(w[0].partition(" · ")[0] for w in windows))   # groups in agy's order
             windows.sort(key=lambda w: groups.index(w[0].partition(" · ")[0]))
-        else:
-            limits = raw.get("rate_limit") or {}
-            for field in ("primary_window", "secondary_window"):
-                w = limits.get(field) or {}
+        else:   # Codex's own rate_limits: primary / secondary, each a window in minutes
+            for field in ("primary", "secondary"):
+                w = raw.get(field) or {}
                 if w.get("used_percent") is not None:
-                    windows.append((window_name(w.get("limit_window_seconds", 0)), float(w["used_percent"]),
-                                    w.get("reset_at", 0), ""))
+                    windows.append((window_name(int(w.get("window_minutes") or 0) * 60), float(w["used_percent"]),
+                                    w.get("resets_at") or 0, ""))
         if windows:   # read again under the lock: the panel asks every account at once, agentmux after turns
             import fcntl
             os.makedirs(os.path.dirname(USAGE_CACHE), exist_ok=True)
@@ -1114,6 +1100,32 @@ def account_usage(harness, account, live=False):
     day = (cache.get(key, {}).get("day") or {}).get("start", {})
     return {"windows": [(n, 0.0, 0, c) if r and r < now else (n, p, r, c) for n, p, r, c in windows], "at": at,
             "today": {n: day[n] for n, _, r, _ in windows if n in day and same_day(day[n], r, now)}}
+
+
+def codex_limits(account):
+    """(rate_limits, when) from the newest session log of a Codex thread on that account (Codex writes them
+    after each turn), or None. Sessions are shared between accounts, so only that account's threads count."""
+    s = load_state()
+    recs = list(s.get("sessions", {}).values()) + s.get("archived", [])
+    files = [conversation_file("codex", r.get("project", ""), r["id"]) for r in recs
+             if r.get("harness") == "codex" and (r.get("account") or "main") == account and r.get("id")]
+    if accounts("codex") == ["main"]:   # one account: every log is its own, run from agentmux or not
+        import glob
+        files += glob.glob(f"{HOME}/.codex/sessions/*/*/*/rollout-*.jsonl")
+    files = sorted({f for f in files if f and os.path.exists(f)}, key=os.path.getmtime, reverse=True)
+    for f in files[:3]:
+        with open(f, "rb") as fh:
+            fh.seek(max(os.path.getsize(f) - 400_000, 0))
+            for raw in reversed(fh.read().splitlines()):
+                if b'"rate_limits"' in raw:
+                    try:
+                        d = json.loads(raw)
+                    except ValueError:
+                        continue
+                    limits = (d.get("payload") or {}).get("rate_limits")
+                    if limits:
+                        return limits, os.path.getmtime(f)
+    return None
 
 
 def day_begin(reset, now=None):
