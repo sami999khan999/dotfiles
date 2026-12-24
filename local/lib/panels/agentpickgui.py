@@ -34,6 +34,8 @@ try:   # the Accounts panel's Log in page is a terminal (vte4, setup/packages.tx
 except (ImportError, ValueError):
     Vte = None
 from keys import fuzzy
+import themelib
+MODERN = themelib.style() != themelib.TERMINAL
 from keysgui import marked
 import lib
 
@@ -123,6 +125,7 @@ class Picker(View):
     css = CSS
     interval = 0
     placeholder = "type to filter"
+    above_first = False   # above() starts with a setting row (Modern: the page starts higher)
 
     def __init__(self):
         super().__init__()
@@ -143,6 +146,8 @@ class Picker(View):
         page = box(True, 0, *self.above(), self.search, self.scroll)
         for edge in ("start", "end", "top", "bottom"):
             getattr(page, f"set_margin_{edge}")(18)
+        if MODERN and self.above_first:   # a setting row up top has padding of its own: no gap under the title
+            page.set_margin_top(2)
         self.paint()
         GLib.idle_add(lambda: self.search.grab_focus() and False)   # once the window is up
         return page
@@ -241,6 +246,14 @@ class Harness(Picker):
     title, subtitle = "New thread", "which agent?"
     icon = "\U000f06a9"
     hints = [("Enter", "start"), ("↑↓", "move"), ("Esc", "cancel")]
+    # Modern: each agent its letters on a square of its colour (the same ✳ on every row told them apart by name only)
+    above_first = True
+    MARKS = {"claude": ("CC", "amber"), "codex": ("CX", "green"), "opencode": ("OC", "blue"), "agy": ("AG", "violet")}
+
+    def __init__(self):
+        super().__init__()
+        if MODERN:
+            self.subtitle = ""   # the title says it; the words floated by the Close button
 
     def above(self):
         """In a git project: the switch for a worktree thread (its own folder and branch; Tab flips it)."""
@@ -272,10 +285,19 @@ class Harness(Picker):
         found.sort(key=lambda f: (f[0], f[1] not in installed))
         for _, k, name, cmd, nh, ch in found:
             on = k in installed
-            text = box(True, 2, label(marked(name, nh, HIT), "bold", markup=True),
-                       label(marked(cmd, ch, HIT) if on else "not installed", "setting-sub", markup=on))
+            if MODERN:   # the command is the name again (claude under Claude Code): only "not installed" is news
+                text = box(True, 2, label(marked(name, nh, HIT), "bold", markup=True),
+                           *(() if on else (label("not installed", "setting-sub"),)))
+                text.set_valign(Gtk.Align.CENTER)
+                letters, colour = self.MARKS.get(k, (name[:2].upper(), "blue"))
+                lead = label(letters, "mark", colour, "pick-mark", *(() if on else ("faded",)), xalign=0.5)
+                lead.set_valign(Gtk.Align.CENTER)
+            else:
+                text = box(True, 2, label(marked(name, nh, HIT), "bold", markup=True),
+                           label(marked(cmd, ch, HIT) if on else "not installed", "setting-sub", markup=on))
+                lead = label("✳", "accent" if on else "dim", "pick-glyph")
             text.set_hexpand(True)
-            line = box(False, 12, label("✳", "accent" if on else "dim", "pick-glyph"), text)
+            line = box(False, 12, lead, text)
             if on and k == last:
                 line.append(label("last used", "green"))
             yield k, line, on

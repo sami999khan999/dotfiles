@@ -19,3 +19,6 @@
 .usage levelbar.green block.filled { background: var(--accent); }
 .usage levelbar.yellow block.filled { background: var(--warning); }
 .usage levelbar.red block.filled { background: var(--danger); }
+/* New thread: an agent's letters on a square of its colour, as a project's in Projects */
+.pick-list .mark.pick-mark { min-width: 30px; min-height: 30px; border-radius: 8px; font-size: 11px; }
+.pick-list .mark.faded { opacity: .45; }
