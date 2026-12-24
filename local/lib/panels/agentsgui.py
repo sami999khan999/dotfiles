@@ -19,7 +19,7 @@ import gi
 gi.require_version("Vte", "3.91")
 from gi.repository import Vte
 
-from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, dropdown, label, recolor, run, scrolled, themelib
+from gtkkit import Gdk, Gio, GLib, Gtk, Pango, View, box, button, dropdown, label, recolor, run, scrolled, themelib
 import agentchat
 import client
 import lib
@@ -100,8 +100,9 @@ togglebutton.am-tree:checked { color: #6b8fe0; }
 .am-sub-mark { color: #565f89; }
 .am-note { color: #e0af68; font-size: 12px; }
 .am-fold { color: #565f89; padding: 4px 18px; font-size: 12px; }
-button.am-more { min-height: 18px; min-width: 18px; padding: 0 4px; opacity: 0; }
-row:hover button.am-more, row:selected button.am-more { opacity: 1; }
+button.am-more { min-height: 18px; min-width: 18px; padding: 0 4px; }
+.am-list button.am-more { opacity: 0; }   /* a thread's ⋯: shown on the row you point at or chose */
+.am-list row:hover button.am-more, .am-list row:selected button.am-more { opacity: 1; }
 button.am-menu-item { padding: 4px 10px; }
 """
 
@@ -395,6 +396,9 @@ class Agents(View):
         focus.connect("enter", lambda *_: wrap.add_css_class("focused"))
         focus.connect("leave", lambda *_: wrap.remove_css_class("focused"))
         self.text.add_controller(focus)
+        drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)   # files dropped in: their paths
+        drop.connect("drop", lambda _d, files, *_: self.attach([f.get_path() for f in files.get_files()]) or True)
+        self.text.add_controller(drop)
         # a new thread's agent, its account (for the agents that have several) and whether it gets a worktree
         self.agent_pick = dropdown(lib.installed_harnesses(), self.home_agent, self.agent_picked)
         self.account_slot = box(False, 0)
@@ -407,7 +411,9 @@ class Agents(View):
         self.composer_hint = label("Enter sends · Shift+Enter a new line", "composer-hint")
         self.composer_hint.set_hexpand(True)
         wrap.append(self.text)
-        wrap.append(box(False, 8, self.home_opts, self.composer_hint, self.send_btn))
+        clip = button("", self.pick_files, "flat", "am-more", tooltip="Attach files or images (or paste one: Ctrl+V)",
+                      icon="\uf0c6")
+        wrap.append(box(False, 8, clip, self.home_opts, self.composer_hint, self.send_btn))
         self.agent_picked(self.home_agent)
         return wrap
 
@@ -797,7 +803,51 @@ class Agents(View):
             self.show_term()
 
     # ---- sending ---------------------------------------------------------------------------------
+    def attach(self, paths):
+        """Files go in as their paths (each agent reads an image or a file it's given by path)."""
+        paths = [p for p in paths if p]
+        if not paths:
+            return
+        buf = self.text.get_buffer()
+        at = buf.get_iter_at_mark(buf.get_insert())
+        before = buf.get_text(buf.get_start_iter(), at, False)
+        quoted = [f"'{p}'" if " " in p else p for p in paths]
+        buf.insert(at, ("" if not before or before[-1].isspace() else " ") + " ".join(quoted) + " ")
+        self.text.grab_focus()
+
+    def pick_files(self):
+        d = Gtk.FileDialog(title="Attach", initial_folder=Gio.File.new_for_path(self.project or lib.HOME))
+        def done(dlg, res):
+            try:
+                files = dlg.open_multiple_finish(res)
+            except GLib.Error:
+                return
+            self.attach([files.get_item(i).get_path() for i in range(files.get_n_items())])
+        d.open_multiple(self.main.get_root(), None, done)
+
+    def paste_image(self):
+        """An image on the clipboard (a screenshot): saved where only you can read it, for the session,
+        and attached by its path. False when the clipboard holds no image (Ctrl+V pastes text as usual)."""
+        clip = self.main.get_clipboard()
+        formats = clip.get_formats()
+        if not formats.contain_gtype(Gdk.Texture) or formats.contain_mime_type("text/plain"):
+            return False
+        def got(cb, res):
+            try:
+                texture = cb.read_texture_finish(res)
+            except GLib.Error:
+                return
+            folder = os.path.join(lib.RUN, "pasted")
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            path = os.path.join(folder, time.strftime("paste-%Y%m%d-%H%M%S.png"))
+            texture.save_to_png(path)
+            self.attach([path])
+        clip.read_texture_async(None, got)
+        return True
+
     def composer_key(self, _c, keyval, _code, state):
+        if keyval == Gdk.KEY_v and state & Gdk.ModifierType.CONTROL_MASK and self.paste_image():
+            return True
         if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and not state & Gdk.ModifierType.SHIFT_MASK:
             self.send_text()
             return True
