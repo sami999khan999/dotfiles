@@ -93,6 +93,8 @@ class Tips:
         event = motion.get_current_event()
         if event is not None and event.get_surface() != self.win.get_surface():   # over a menu of the window's
             return self.hide()
+        if getattr(self.win, "lifted", None):   # a row is being dragged (uikit.Reorder)
+            return self.hide()
         found = self.find(x, y)
         if not found:
             return self.hide()

@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import popups
 from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, hypr_events, icon, label, rule_heading, run, scrolled, themelib
 import uiframe
+from uikit import Reorder
 
 
 def load_wsgroups():
@@ -25,8 +26,8 @@ MODERN = themelib.style() != themelib.TERMINAL
 G_DRAG = "\U000f01dd"   # a window row's grip (nf-md-drag)
 CSS = """
 .win-order > row { padding: 6px 8px; }
-.win-order > row.drop-above { box-shadow: inset 0 2px #6b8fe0; }
-.win-order > row.drop-below { box-shadow: inset 0 -2px #6b8fe0; }
+.win-order.moving > row:not(.lifted) { background: none; }
+.win-order > row.lifted { background: #292e42; box-shadow: inset 0 0 0 1px #6b8fe0; }
 .drag-handle { min-width: 14px; }
 """
 
@@ -55,7 +56,7 @@ class Workspaces(View):
         self.groups, self.clients, self.active = {}, [], 1
         self.sel = None
         self.armed = 0          # GLib source id while "Remove" waits for its second click
-        self.dragging = False   # a window row is being dragged: refresh() doesn't rebuild under it
+        self.win_list = None
 
     # ---- data ------------------------------------------------------------------------------------
     def load(self):
@@ -299,19 +300,14 @@ class Workspaces(View):
         if not wins:
             self.win_box.append(label("none", "dim"))
             return
-        self.win_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["win-order"])
+        self.win_list = Reorder(lambda row, to: self.place(row.address, to), self.number, css_classes=["win-order"])
         self.win_list.set_activate_on_single_click(True)
         self.win_list.connect("row-activated", lambda _l, row: self.focus(row.address))
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)   # before the list's own ↑ ↓
         keys.connect("key-pressed", self.order_key)
         self.win_list.add_controller(keys)
-        drop = Gtk.DropTarget.new(str, Gdk.DragAction.MOVE)
-        drop.connect("motion", self.drag_over)
-        drop.connect("leave", lambda *_: self.mark_drop(None))
-        drop.connect("drop", self.dropped)
-        self.win_list.add_controller(drop)
         for i, w in enumerate(wins):
-            key = label(f"Super+{'QWERTYUIOP'[i]}" if i < 10 else "", "dim")
+            key = label("", "dim")
             key.set_width_chars(7)
             title = label(w["title"] or w["class"], ellipsize=True)
             title.set_hexpand(True)
@@ -322,66 +318,18 @@ class Workspaces(View):
             line.get_last_child().set_width_chars(16)   # a column: the titles end in one place
             line.get_last_child().set_xalign(1.0)
             row = Gtk.ListBoxRow(child=line, tooltip_text="Click to focus · drag (or Alt + \u2191\u2193) to reorder")
-            row.address, row.index = w["address"], i
+            row.address, row.index, row.key = w["address"], i, key
             row.set_cursor_from_name("grab")
-            src = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
-            src.connect("prepare", lambda *_a, a=w["address"]: Gdk.ContentProvider.new_for_value(a))
-            src.connect("drag-begin", self.drag_begin, row)
-            src.connect("drag-end", self.drag_end)
-            row.add_controller(src)
             self.win_list.append(row)
+        self.number(self.win_list.rows())
         self.win_box.append(self.win_list)
 
-    # ---- reordering: drag a row, or Alt + ↑ ↓ ----------------------------------------------------------
-    def drag_begin(self, src, drag, row):
-        self.dragging = True   # refresh() leaves the list alone meanwhile
-        src.set_icon(Gtk.WidgetPaintable.new(row), 20, row.get_height() // 2)
+    def number(self, rows):
+        """Each window's key, by its place: while one is dragged they already say what they will be."""
+        for i, row in enumerate(rows):
+            row.key.set_text(f"Super+{'QWERTYUIOP'[i]}" if i < 10 else "")
 
-    def drag_end(self, *_):
-        self.dragging = False
-        self.mark_drop(None)
-
-    def drop_slot(self, y):
-        """Where a drop at y goes: (the row it's on, before it?), or (None, False) off the rows."""
-        row = self.win_list.get_row_at_y(int(y))
-        if row is None:
-            return None, False
-        ok, rect = row.compute_bounds(self.win_list)
-        return row, (y < rect.get_y() + rect.get_height() / 2) if ok else True
-
-    def drag_over(self, _target, _x, y):
-        self.mark_drop(*self.drop_slot(y))
-        return Gdk.DragAction.MOVE
-
-    def mark_drop(self, row, before=False):
-        """A blue line where the dragged window would go."""
-        child = self.win_list.get_first_child() if getattr(self, "win_list", None) else None
-        while child:
-            child.remove_css_class("drop-above")
-            child.remove_css_class("drop-below")
-            child = child.get_next_sibling()
-        if row is not None:
-            row.add_css_class("drop-above" if before else "drop-below")
-
-    def dropped(self, _target, address, _x, y):
-        row, before = self.drop_slot(y)
-        self.mark_drop(None)
-        if row is None:
-            return False
-        me = next((r for r in self.order_rows() if r.address == address), None)
-        if me is None:
-            return False
-        slot = row.index if before else row.index + 1     # the gap it's dropped in
-        to = slot - 1 if slot > me.index else slot         # its own place no longer counts
-        GLib.idle_add(lambda: self.place(address, to) and False)   # after the drag is done with the rows
-        return True
-
-    def order_rows(self):
-        child = self.win_list.get_first_child()
-        while child:
-            yield child
-            child = child.get_next_sibling()
-
+    # ---- reordering: drag a row (uikit.Reorder), or Alt + ↑ ↓ ------------------------------------------
     def order_key(self, _ctl, keyval, _code, state):
         if not state & Gdk.ModifierType.ALT_MASK or keyval not in (Gdk.KEY_Up, Gdk.KEY_Down):
             return False
@@ -398,9 +346,13 @@ class Workspaces(View):
         if self.ws.place(address, to):
             self.clients = self.ws.query("clients") or []
             self.paint_windows()
-            row = next((r for r in self.order_rows() if r.address == address), None)
+            row = next((r for r in self.win_list.rows() if r.address == address), None)
             if row is not None:
                 row.grab_focus()
+        elif self.win_list:
+            self.win_list.rest()   # refused: as it was
+            self.number(self.win_list.rows())
+            self.win_list.queue_draw()
 
     def app_menu(self):
         pop = Gtk.Popover()
@@ -438,7 +390,7 @@ class Workspaces(View):
         # the card shows no titles: a terminal's changing title doesn't rebuild its ten rows
         seen = lambda: (self.groups, [(c["address"], c["workspace"]["id"], "" if self.compact else c["title"])
                                       for c in self.clients], self.active)
-        if self.dragging:
+        if self.win_list and self.win_list.held:   # a window is being dragged: not rebuilt under it
             return
         old = seen()
         self.load()

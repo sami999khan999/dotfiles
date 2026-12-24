@@ -1543,6 +1543,8 @@ class ViewHost:
         if keyval == Gdk.KEY_Escape and getattr(self, "full", False):   # Esc leaves fullscreen first
             self.set_fullscreen(False)
             return True
+        if keyval == Gdk.KEY_Escape and getattr(self.win, "lifted", None):   # a dragged row goes back (uikit.Reorder)
+            return self.win.lifted.let_go(back=True)
         if keyval == Gdk.KEY_Escape and self.toggle and not self.typing():
             self.win.close()
             return True

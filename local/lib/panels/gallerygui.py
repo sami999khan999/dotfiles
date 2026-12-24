@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (GLib, Gtk, Pango, View, box, button, dropdown, icon, label, rule_heading, run, scrolled, setting_row,
                     slider, spin, switch, themelib, wrap_box)
 import uiframe
-from uikit import actions, busy, carded_rows, confirm, empty, failed, field, group, item, loading, off, pages, password, readonly, search, segments, text_area
+from uikit import Reorder, actions, busy, carded_rows, confirm, empty, failed, field, group, item, loading, off, pages, password, readonly, search, segments, text_area
 
 LONG = "A very long name that never fits its row, such as a_download_with_no_spaces_in_it-2026-12-23-final.tar.zst"
 CSS = """
@@ -252,7 +252,10 @@ class Gallery(View):
             items.append(item(icon(glyph, "dim"), name, note, button("Logs", nothing, "flat"), button("Stop", nothing)))
         items.select_row(items.get_row_at_index(1))
         carded_rows(items)
-        return box(False, 0, *self.tabs, classes=("tabs",)), items
+        order = Reorder(lambda row, to: (order.remove(row), order.insert(row, to), order.rest()))
+        for name in ("Drag me", "Or me", "To another place"):
+            order.append(item(icon("\U000f01dd", "dim"), name))
+        return box(False, 0, *self.tabs, classes=("tabs",)), items, order
 
     def states(self):
         return (card(loading("Reading your containers")),
