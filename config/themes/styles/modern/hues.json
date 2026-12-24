@@ -1,12 +1,11 @@
 {
- "amber": "bolt cup-star file-braces file-zip key moon",
- "blue": "bluetooth bluetooth-wave box box-minimalistic clipboard-text code-square copy cpu file file-text git-diff home-2 info-circle laptop link-minimalistic-2 monitor restart rotate-anticlockwise text widget-plus wifi-high wifi-low wifi-medium window-frame",
- "cyan": "chat-line cloud cloud-download cloud-upload cursor-square devices file-code mouse plain-2 server-path ssd-round structure table tablet text-field upload-minimalistic wind",
- "gold": "folder-2 folder-open",
- "green": "battery-charge battery-full calculator calendar-check check-circle command download-minimalistic history leaf lock lock-keyhole lock-unlocked planet play printer shield",
- "orange": "case chart-2 clock-circle cup-hot fire git-branch git-commit logout-2 paint-brush repeat rocket rocket-2 speaker thermometer",
- "pink": "camera file-image gallery gamepad palette sd-card smartphone square-transfer-horizontal",
- "purple": "database file-audio gameboy ghost hamburger-menu headphones-round keyboard layers music-note playlist stars subtitles tuning-2 volume volume-loud volume-small",
- "red": "bell bell-bing clapperboard danger-circle document file-video-camera microphone power videocamera-record",
- "teal": "eye full-screen inbox qr-code screencast-2 settings speedometer-middle user widget-5"
+ "blue": "bluetooth bluetooth-wave case cpu git-diff home-2 info-circle laptop monitor restart rotate-anticlockwise speaker text wifi-high wifi-low wifi-medium window-frame",
+ "folder": "folder-2 folder-open",
+ "lavender": "cup-star database file-audio file-zip gameboy ghost git-branch git-commit hamburger-menu headphones-round key layers moon music-note paint-brush playlist stars subtitles tuning-2 volume volume-loud volume-small widget-plus",
+ "pink": "camera file-image gallery gamepad logout-2 palette sd-card smartphone square-transfer-horizontal",
+ "rose": "bell bell-bing clapperboard cup-hot danger-circle document file-video-camera fire microphone power rocket rocket-2 thermometer videocamera-record",
+ "sage": "battery-charge battery-full calculator calendar-check check-circle download-minimalistic file-braces history leaf lock lock-keyhole lock-unlocked planet play printer shield",
+ "sky": "bolt box box-minimalistic chat-line clock-circle cloud cloud-download cloud-upload command cursor-square devices file-code mouse plain-2 server-path ssd-round structure table tablet text-field upload-minimalistic wind",
+ "slate": "clipboard-text copy file file-text keyboard link-minimalistic-2",
+ "teal": "chart-2 code-square eye full-screen inbox qr-code repeat screencast-2 settings speedometer-middle user widget-5"
 }

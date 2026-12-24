@@ -23,8 +23,13 @@ window {
   --success: #9ece6a;
   --info: #7dcfff;
   --special: #bb9af7;
-  --orange: #ff9e64;
   --teal: #73daca;
+  /* the icons' own colours: the theme's, softened with its grey; calm ones only, so no yellow and no orange */
+  --icon-blue: mix(var(--accent-text), var(--text-2), .2);   --icon-sky: mix(var(--info), var(--text-2), .5);
+  --icon-teal: mix(var(--teal), var(--text-2), .5);          --icon-sage: mix(var(--success), var(--text-2), .55);
+  --icon-lavender: mix(var(--special), var(--text-2), .4);   --icon-rose: mix(mix(var(--danger), var(--special), .25), var(--text-2), .4);
+  --icon-pink: mix(mix(var(--special), var(--danger), .5), var(--text-2), .4);
+  --icon-slate: mix(var(--accent-text), var(--text-2), .65);
   --hairline: alpha(var(--text), .08);
   --field-line: alpha(var(--text), .13);
   --field: alpha(var(--text), .04);
@@ -79,15 +84,18 @@ window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); 
    see-through colour is mud. The bar's icons stay black and white. What does something (a cross, an arrow) has no colour.
    Off, armed or on a filled button, the rules after these win */
 image.icon { -gtk-icon-palette: success currentColor, warning alpha(currentColor, .64); }
-image.icon.hue-blue { color: var(--accent-text); }  image.icon.hue-green { color: var(--success); }
-image.icon.hue-amber { color: var(--warning); }     image.icon.hue-orange { color: var(--orange); }
-image.icon.hue-red { color: var(--danger); }        image.icon.hue-purple { color: var(--special); }
-image.icon.hue-cyan { color: var(--info); }         image.icon.hue-teal { color: var(--teal); }
-image.icon.hue-pink { color: mix(var(--special), var(--danger), .6); }
-image.icon.hue-blue, image.icon.hue-green, image.icon.hue-amber, image.icon.hue-orange, image.icon.hue-red, image.icon.hue-purple,
-image.icon.hue-cyan, image.icon.hue-teal, image.icon.hue-pink { -gtk-icon-palette: success mix(currentColor, white, .6), warning currentColor; }
-/* a folder's front is what's "drawn on it": that is the yellow, its back the darker one */
-image.icon.hue-gold { color: var(--warning); -gtk-icon-palette: success currentColor, warning mix(currentColor, var(--orange), .75); }
+image.icon.hue-blue { color: var(--icon-blue); }
+image.icon.hue-sky { color: var(--icon-sky); }
+image.icon.hue-teal { color: var(--icon-teal); }
+image.icon.hue-sage { color: var(--icon-sage); }
+image.icon.hue-lavender { color: var(--icon-lavender); }
+image.icon.hue-rose { color: var(--icon-rose); }
+image.icon.hue-pink { color: var(--icon-pink); }
+image.icon.hue-slate { color: var(--icon-slate); }
+image.icon.hue-blue, image.icon.hue-sky, image.icon.hue-teal, image.icon.hue-sage, image.icon.hue-lavender,
+image.icon.hue-rose, image.icon.hue-pink, image.icon.hue-slate { -gtk-icon-palette: success mix(currentColor, white, .55), warning currentColor; }
+/* a folder's front is what's "drawn on it": that is its colour, its back the darker one */
+image.icon.hue-folder { color: var(--icon-blue); -gtk-icon-palette: success currentColor, warning mix(currentColor, black, .3); }
 image.icon.red { color: var(--danger); }
 image.icon.amber { color: var(--warning); }  image.icon.green { color: var(--success); }
 .head-line-lead, .head-line { min-height: 0; background: none; }

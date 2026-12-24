@@ -51,13 +51,13 @@ window.panel columnview > header > button { color: var(--text-2); }
 /* a stack's letters in the list, as Docker's; each kind's icon its own colour on the home page; stopped ones quieter */
 .mark.db-mark { min-width: 20px; min-height: 20px; border-radius: 6px; font-size: 8.5px; }
 .mark.db-mark.faded { opacity: .5; }
-.ws-pic.kind-postgres { color: var(--accent-text); background: alpha(var(--accent), .14); }
-.ws-pic.kind-redis { color: var(--danger); background: alpha(var(--danger), .12); }
-.ws-pic.kind-mongo { color: var(--success); background: alpha(var(--success), .12); }
-.ws-pic.kind-s3 { color: var(--warning); background: alpha(var(--warning), .12); }
-.ws-pic.kind-sqlite { color: var(--info); background: alpha(var(--info), .12); }
+.ws-pic.kind-postgres { color: var(--icon-blue); background: alpha(var(--icon-blue), .14); }
+.ws-pic.kind-redis { color: var(--icon-rose); background: alpha(var(--icon-rose), .12); }
+.ws-pic.kind-mongo { color: var(--icon-sage); background: alpha(var(--icon-sage), .12); }
+.ws-pic.kind-s3 { color: var(--icon-lavender); background: alpha(var(--icon-lavender), .12); }
+.ws-pic.kind-sqlite { color: var(--icon-sky); background: alpha(var(--icon-sky), .12); }
 .db-card.off { opacity: .6; }
 .db-card.off:hover { opacity: 1; }
-.ws-pic.kind-postgres > .icon.icon, .icon.db-glyph.kind-postgres { color: var(--accent-text); } .ws-pic.kind-redis > .icon.icon, .icon.db-glyph.kind-redis { color: var(--danger); }
-.ws-pic.kind-mongo > .icon.icon, .icon.db-glyph.kind-mongo { color: var(--success); } .ws-pic.kind-s3 > .icon.icon, .icon.db-glyph.kind-s3 { color: var(--warning); }
-.ws-pic.kind-sqlite > .icon.icon, .icon.db-glyph.kind-sqlite { color: var(--info); }
+.ws-pic.kind-postgres > .icon.icon, .icon.db-glyph.kind-postgres { color: var(--icon-blue); } .ws-pic.kind-redis > .icon.icon, .icon.db-glyph.kind-redis { color: var(--icon-rose); }
+.ws-pic.kind-mongo > .icon.icon, .icon.db-glyph.kind-mongo { color: var(--icon-sage); } .ws-pic.kind-s3 > .icon.icon, .icon.db-glyph.kind-s3 { color: var(--icon-lavender); }
+.ws-pic.kind-sqlite > .icon.icon, .icon.db-glyph.kind-sqlite { color: var(--icon-sky); }
