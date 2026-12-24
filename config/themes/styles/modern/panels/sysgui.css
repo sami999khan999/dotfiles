@@ -9,3 +9,8 @@ levelbar.yellow block.filled { background: var(--warning); }
 levelbar.red block.filled, levelbar.hot block.filled { background: var(--danger); }
 .sys-page .green { color: var(--text); }
 .sys-band { padding: 10px 16px; }
+/* one line over a page: its title, then its tools */
+.sys-head { padding: 12px 24px 10px 24px; min-height: 34px; }
+.sys-head .port-tools { padding: 0; }
+.sys-page { margin: 6px 24px 18px 24px; }
+.picked { border-top: 1px solid var(--hairline); padding: 10px 20px; }

@@ -47,6 +47,8 @@ class ControlCenter(View):
     def __init__(self):
         super().__init__()
         self.views = [importlib.import_module(m).make() for m, *_ in TILES]
+        for v in self.views:
+            v.compact = True   # before their css: a card may need less of it than its panel
         self.css = CSS + "".join(v.css for v in self.views)
         self.current = self.views[0]
         self.cards, self.infos, self.foots = {}, {}, {}
@@ -62,7 +64,6 @@ class ControlCenter(View):
             getattr(grid, f"set_margin_{edge}")(14)
         for v, (_, col, row, width) in zip(self.views, TILES):
             v.host = self.host           # say(), typing(), close() go to this window
-            v.compact = True
             v.on_change = lambda v=v: self.paint_chrome(v)   # a card that updates on its own (no timer)
             grid.attach(self.card(v), col, row, width, 1)
         self.focus(self.current)

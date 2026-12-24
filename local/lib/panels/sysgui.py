@@ -8,13 +8,15 @@
 #               finished processes counted too (usage.py: cgroups), what in it is busy; Enter: its
 #               processes (a container: the Docker panel). The bar's busy warning opens this tab
 #   Processes   every running process: sort by a column, search, End process / Kill (click twice)
-#   Storage     each drive: model, SSD / HDD, read / write now, how busy it is, each partition's usage
-#   Ports       what's listening: port, this PC only / the network, the program, its project in
-#               ~/code, how long it's been up; open it, copy its URL, close it (Stop / Kill, click
-#               twice; a Docker container is stopped). "Show all" adds UDP, the system's and the
-#               random high ports apps (VS Code, Chrome, the agents) open for themselves
+#   Storage     each drive: model, SSD / HDD, read / write now, how busy it is, each partition's usage;
+#               Free up space opens the Storage panel. A drive that isn't mounted (Windows) is a line at the end
+#   Ports       what's listening: the Ports panel's own view (portsgui.py), read in this panel's thread;
+#               Process on a row goes to it in Processes
 #
-#   1-5  tabs     /  search processes     Delete  end the selected process / close the selected port
+#   1-5  tabs     /  search     Delete  end the selected process / stop the selected port
+#
+# What's selected in Processes has its buttons and its whole command in a bar under the list. In Modern a
+# page's tools are on its title's line (heads); Terminal has them over the page.
 #
 # Everything is read in a background thread (nvidia-smi alone takes a moment), so the window
 # never stutters; the CPU / temperature / memory helpers are sysmon.py's (the terminal version).
@@ -25,9 +27,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gi.repository import GObject
 from datetime import datetime
 from uiframe import Frame, nav_list, nav_row
-from gtkkit import (Gdk, Gio, GLib, Gtk, View, box, button, clear, hint_markup, icon, show_icon, label, level, recolor, rgbf, rule_heading,
+from gtkkit import (Gdk, Gio, GLib, Gtk, View, box, button, clear, hint_markup, icon, label, level, recolor, rgbf, rule_heading,
                     run, scrolled)
-import sysmon, themelib, usage
+import portsgui, sysmon, themelib, usage
 
 HISTORY = 60          # samples kept for the graphs (× INTERVAL = 90 s)
 HOT = 85              # percent: from here a number turns red
@@ -66,6 +68,7 @@ columnview listview > row { padding: 0; }
 columnview listview > row:hover { background: alpha(#292e42, .35); }
 columnview listview > row:selected { background: alpha(#292e42, .75); color: #c0caf5; }
 columnview listview > row > cell { padding: 3px 8px; }
+.picked { padding: 8px 20px; border-top: 1px solid alpha(#3b4261, .7); }
 """
 
 
@@ -273,7 +276,6 @@ class Sampler:
     def __init__(self):
         self.cpu, self.mem, self.gpu = (deque(maxlen=HISTORY) for _ in range(3))
         self.want_procs = False   # only read every process while the Processes tab is shown
-        self.want_ports = False   # the same for the listening sockets (Ports, and Processes' port tags)
         self.want_apps = False    # and the cgroups, while Apps is shown
         self.usage = None
         self.docker, self.docker_at = {}, 0
@@ -308,7 +310,7 @@ class Sampler:
         if now - self.drives_at > 5:
             self.drives, self.drives_at = drives(), now
         ports = []
-        if self.want_ports or self.want_procs:
+        if self.want_procs:   # the ports after a process's name
             if now - self.docker_at > 5:   # docker ps is slow-ish: its containers every 5 s
                 self.docker, self.docker_at = docker_ports(), now
             ports = listening(self.docker)
@@ -339,7 +341,7 @@ class Sampler:
             self.usage = None
         snap = dict(cpu=cpu, cores=cores, temp=sysmon.cpu_temp(), mhz=cpu_mhz(), mem=mi, used=used, gpu=g, procs=procs,
                     drives=self.drives, rates=rates, busy=busy, load=(one, five), nprocs=nprocs, threads=threads,
-                    ports=ports, apps=apps, new_per_min=self.usage.new_per_min if apps else 0)
+                    apps=apps, new_per_min=self.usage.new_per_min if apps else 0)
         with self.lock:
             self.snap = snap
 
@@ -426,6 +428,12 @@ class Proc(GObject.Object):
 
 
 # (title, key, text of a row, sort key, width in chars or 0 = expand, right-aligned, dim)
+def short(cmd):
+    """A command without its program's folder: /opt/google/chrome/chrome --type=… said the same in every row."""
+    prog, _, rest = cmd.partition(" ")
+    return f"{os.path.basename(prog) or prog} {rest}".strip()
+
+
 COLUMNS = [("Name", "name", lambda d: d["name"] + (" · " + " ".join(f":{p}" for p in d["ports"]) if d.get("ports") else ""),
             lambda d: d["name"].lower(), 0, False, False),
            ("PID", "pid", lambda d: str(d["pid"]), lambda d: d["pid"], 7, True, True),
@@ -433,27 +441,14 @@ COLUMNS = [("Name", "name", lambda d: d["name"] + (" · " + " ".join(f":{p}" for
            ("CPU", "cpu", lambda d: f"{d['cpu']:.1f}%", lambda d: d["cpu"], 7, True, False),
            ("Memory", "rss", lambda d: sysmon.size(d["rss"]), lambda d: d["rss"], 9, True, False),
            ("Threads", "threads", lambda d: str(d["threads"]), lambda d: d["threads"], 7, True, True),
-           ("Command", "cmd", lambda d: d["cmd"], lambda d: d["cmd"], 0, False, True)]
+           ("Command", "cmd", lambda d: short(d["cmd"]), lambda d: short(d["cmd"]), 0, False, True)]
 
 
-# the Ports table: (title, text of a row, css class of a row or None, sort key, width in chars or 0, right-aligned)
-PORT_COLUMNS = [
-    ("Port", lambda d: str(d["port"]) + ("/udp" if d["proto"] == "udp" else ""), lambda d: "bold", lambda d: d["port"], 8, True),
-    ("Reachable", lambda d: "this PC" if d["local"] else "network", lambda d: "dim" if d["local"] else "amber",
-     lambda d: d["local"], 9, False),
-    ("Program", lambda d: d["name"] or "system", lambda d: None if d["name"] else "dim", lambda d: (d["name"] or "~").lower(), 18, False),
-    ("PID", lambda d: str(d["pid"] or ""), lambda d: "dim", lambda d: d["pid"] or 0, 7, True),
-    ("Project", lambda d: os.path.basename(d["project"]) or "—", lambda d: "accent" if d["project"] else "dim",
-     lambda d: d["project"] or "~", 18, False),
-    ("Up", lambda d: ago(d["since"]) if d["since"] else "", lambda d: "dim", lambda d: -(d["since"] or 0), 5, True),
-    ("Command", lambda d: d["cmd"], lambda d: "dim", lambda d: d["cmd"], 0, False)]
-
-
-# the Apps table, as PORT_COLUMNS: (title, text of a row, css class of a row or None, sort key, width, right-aligned)
+# the Apps table: (title, text of a row, css class of a row or None, sort key, width in chars or 0, right-aligned)
 KINDS = {"app": "app", "agent": "agent thread", "service": "service", "container": "container", "system": "system"}
 APP_COLUMNS = [
     # Name fixed, Busy with takes the rest: two columns sharing the spare width by their text moved on every refresh
-    ("Name", lambda d: d["name"], lambda d: "bold" if d["cpu"] >= 100 else None, lambda d: d["name"].lower(), 28, False),
+    ("Name", lambda d: d["name"], lambda d: "bold" if d["cpu"] >= 100 else None, lambda d: d["name"].lower(), 22, False),
     ("Kind", lambda d: KINDS[d["kind"]], lambda d: "accent" if d["kind"] == "agent" else "dim", lambda d: d["kind"], 12, False),
     ("CPU", lambda d: f"{d['cpu']:.1f}%", lambda d: "amber" if d["cpu"] >= 100 else None, lambda d: d["cpu"], 8, True),
     ("Memory", lambda d: sysmon.size(d["mem"]), lambda d: None, lambda d: d["mem"], 9, True),
@@ -467,7 +462,6 @@ class System(View):
     popup = "~/.local/lib/panels/sysgui.py"
     icon = "\U000f035b"   # as the terminal card
     interval = sysmon.INTERVAL
-    css = CSS
     start_tab = "Overview"   # main(): --tab Apps (the bar's busy warning)
     framed = not MODERN      # Modern: the sidebar's frame (uiframe.py) is the window's own
 
@@ -475,10 +469,15 @@ class System(View):
         super().__init__()
         self.sampler = Sampler()
         self.tab = "Overview"
+        self.ports_of = None   # a process whose ports are asked for, till they're read
         self.armed = None   # (action, pid, time) while End / Kill waits for its second click
         self.awake = threading.Event()   # cleared while the Control Center's workspace is hidden
         self.awake.set()
         threading.Thread(target=self.sample_loop, daemon=True).start()
+
+    @property
+    def css(self):   # the Control Center's card has no Ports page, and shares its CSS with the other cards
+        return CSS if self.compact else portsgui.CSS + themelib.style_text("panels/portsgui.css") + CSS
 
     @property
     def subtitle(self):
@@ -495,7 +494,7 @@ class System(View):
         if self.tab == "Processes":
             h += [("/", "search"), ("click a column", "sort"), ("Delete", "end process"), ("Enter", "its ports")]
         elif self.tab == "Ports":
-            h += [("Enter", "open"), ("Delete", "close the port")]
+            h += [x for x in portsgui.Ports.hints if x[0] != "Esc"]
         elif self.tab == "Apps":
             h += [("click a column", "sort"), ("Enter", "its processes")]
         return h + [("Esc", "close")]
@@ -514,6 +513,8 @@ class System(View):
                 self.card_stats.tick()
             else:
                 self.sampler.sample()
+                if self.tab == "Ports":
+                    GLib.idle_add(self.take_ports, self.ports.gather())
             GLib.idle_add(self.show)
             time.sleep(self.interval)
 
@@ -534,11 +535,12 @@ class System(View):
     def build(self):
         if self.compact:
             return self.build_card()
+        self.heads = {}
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE, vexpand=True)
         self.pages.add_named(self.build_overview(), "Overview")
         self.pages.add_named(self.build_apps(), "Apps")
         self.pages.add_named(self.build_processes(), "Processes")
-        self.pages.add_named(scrolled(self.build_storage()), "Storage")
+        self.pages.add_named(self.build_storage(), "Storage")
         self.pages.add_named(self.build_ports(), "Ports")
         self.tab_buttons = {}
         bar = box(False, 0, classes=("tabs",))
@@ -557,17 +559,28 @@ class System(View):
                 self.side.append(row)
             self.side.connect("row-selected", lambda _l, row: row and row.tab != self.tab and self.switch(row.tab))
             self.switch(self.start_tab if self.start_tab in TABS else "Overview")
-            self.page_icon, self.page_title = box(False, 0), label("", "title")
-            head = box(False, 10, self.page_icon, self.page_title, classes=("stage-head",))
+            self.page_title = label("", "title")
+            self.page_title.set_hexpand(False)
+            head = box(False, 16, self.page_title, *self.heads.values(), classes=("stage-head", "sys-head"))
             self.switch(self.tab)   # the head's words
-            return Frame(box(True, 0, scrolled(self.side)), box(True, 0, head, self.pages), self.side)
+            return Frame(box(True, 0, scrolled(self.side)), box(True, 0, head, self.pages), self.side, width=164)
         self.switch(self.start_tab if self.start_tab in TABS else "Overview")
         return box(True, 0, bar, self.pages)
+
+    def with_tools(self, tab, tools, *page):
+        """A page and its tools: on the title's line in Modern, over the page in Terminal."""
+        tools.set_hexpand(True)
+        if MODERN:
+            tools.set_valign(Gtk.Align.CENTER)
+            self.heads[tab] = tools
+            return box(True, 0, *page)
+        for edge, px in (("top", 16), ("start", 20), ("end", 20), ("bottom", 8)):
+            getattr(tools, f"set_margin_{edge}")(px)
+        return box(True, 0, tools, *page)
 
     def switch(self, tab):
         self.tab = tab
         self.sampler.want_procs = tab == "Processes"
-        self.sampler.want_ports = tab == "Ports"
         self.sampler.want_apps = tab == "Apps"
         self.pages.set_visible_child_name(tab)
         for t, b in self.tab_buttons.items():
@@ -576,11 +589,12 @@ class System(View):
             self.side.select_row(self.side_rows[tab])   # 1-5 and the bar's --tab move the sidebar too
         if MODERN and getattr(self, "page_title", None):
             self.page_title.set_text(tab)
-            show_icon(self.page_icon, TAB_ICONS[tab], "stage-icon")
+            for t, tools in self.heads.items():
+                tools.set_visible(t == tab)
         if tab == "Processes":   # the list has the keyboard, so 1-4 and Esc keep working; / searches
             GLib.idle_add(lambda: self.table.grab_focus() and False)
         elif tab == "Ports":
-            GLib.idle_add(lambda: self.port_table.grab_focus() and False)
+            GLib.idle_add(lambda: self.ports.list.grab_focus() and False)
         elif tab == "Apps":
             GLib.idle_add(lambda: self.app_table.grab_focus() and False)
         if self.host:
@@ -781,67 +795,45 @@ class System(View):
         esc.connect("key-pressed", self.search_key)
         self.search.add_controller(esc)
         self.count = label("", "dim")
+        # the selected process: its whole command, and what can be done to it
         self.end_btn = button("End process", lambda: self.signal("end"), tooltip="Ask it to quit (Delete); click twice")
-        self.kill_btn = button("Kill", lambda: self.signal("kill"), tooltip="Force it to stop; click twice")
-        top = box(False, 10, self.search, self.count, self.end_btn, self.kill_btn)
-        top.set_margin_top(16)
-        top.set_margin_start(20)
-        top.set_margin_end(20)
-        top.set_margin_bottom(8)
-        return box(True, 0, top, scrolled(inset(self.table)))
+        self.kill_btn = button("Kill", lambda: self.signal("kill"), "flat", "danger", tooltip="Force it to stop; click twice")
+        self.ports_btn = button("Ports", lambda: self.show_ports_of(self.selected_pid()), "flat", tooltip="what it listens on (Enter)")
+        self.picked_name, self.picked_cmd = label("", "bold", ellipsize=True), label("", "setting-sub", ellipsize=True)
+        words = box(True, 1, self.picked_name, self.picked_cmd)
+        words.set_hexpand(True)
+        self.picked = box(False, 8, words, self.ports_btn, self.end_btn, self.kill_btn, classes=("picked",))
+        for b in (self.ports_btn, self.end_btn, self.kill_btn):
+            b.set_valign(Gtk.Align.CENTER)
+        self.picked.set_visible(False)
+        self.selection.connect("notify::selected-item", lambda *_: self.paint_picked())
+        return self.with_tools("Processes", box(False, 12, self.search, self.count), scrolled(inset(self.table)), self.picked)
+
+    def paint_picked(self):
+        item = self.selection.get_selected_item()
+        self.picked.set_visible(bool(item))
+        if item:
+            d = item.d
+            self.picked_name.set_text(f"{d['name']} · PID {d['pid']} · {d['user']}")
+            self.picked_cmd.set_text(d["cmd"])
+            self.ports_btn.set_visible(bool(d.get("ports")))
 
     def build_ports(self):
-        """The listening ports: a table (rows kept from one refresh to the next, as Processes), the
-        "UDP and system" switch and the actions on the selected port."""
-        self.port_store = Gio.ListStore(item_type=Proc)
-        self.port_filter = Gtk.CustomFilter.new(lambda item: self.port_all.get_active() or (
-            item.d["proto"] == "tcp" and not item.d["system"] and (item.d["port"] < EPHEMERAL or item.d["container"])))
-        filtered = Gtk.FilterListModel(model=self.port_store, filter=self.port_filter)
-        self.port_table = Gtk.ColumnView(reorderable=False, show_row_separators=False)
-        first = None
-        for title, text, cls, sort_key, width, right in PORT_COLUMNS:
-            factory = Gtk.SignalListItemFactory()
-            factory.connect("setup", lambda _f, item, right=right:
-                            item.set_child(label("", xalign=1.0 if right else 0.0, ellipsize=not right)))
-            factory.connect("bind", self.bind_port_cell, text, cls)
-            factory.connect("unbind", self.unbind_cell)
-            col = Gtk.ColumnViewColumn(title=title, factory=factory, expand=not width)
-            if width:
-                col.set_fixed_width(width * 9 + 16)
-            col.set_sorter(Gtk.CustomSorter.new(lambda a, b, _u, k=sort_key: (k(a.d) > k(b.d)) - (k(a.d) < k(b.d))))
-            self.port_table.append_column(col)
-            first = first or col
-        self.port_sorted = Gtk.SortListModel(model=filtered, sorter=self.port_table.get_sorter())
-        self.port_sel = Gtk.SingleSelection(model=self.port_sorted, autoselect=True, can_unselect=False)
-        self.port_table.set_model(self.port_sel)
-        self.port_table.sort_by_column(first, Gtk.SortType.ASCENDING)
-        align_titles(self.port_table, [c[5] for c in PORT_COLUMNS])
-        self.port_table.connect("activate", lambda *_: self.open_port())
-        self.port_sel.connect("notify::selected", lambda *_: self.port_count_text())   # the buttons follow the row
+        """The Ports panel's view, without its tiles; sample_loop() reads for it."""
+        self.ports = portsgui.Ports()
+        self.ports.host, self.ports.embedded, self.ports.on_process = self.host, True, self.port_process
+        page = self.ports.build()
+        if MODERN:   # its tools on the title's line, as the other pages'
+            page.remove(self.ports.tools)
+            page.set_margin_top(0)
+            return self.with_tools("Ports", self.ports.tools, page)
+        return page
 
-        self.port_all = Gtk.CheckButton(label="Show all", tooltip_text=f"also UDP, the system's, and the random ports "
-                                        f"({EPHEMERAL} and up) apps open for themselves")
-        self.port_all.connect("toggled", lambda *_: (self.port_filter.changed(Gtk.FilterChange.DIFFERENT),
-                                                     self.port_count_text()))
-        self.port_count = label("", "dim")
-        self.port_count.set_hexpand(True)
-        self.open_btn = button("Open", self.open_port, tooltip="http://localhost:<port> in the browser (Enter)")
-        self.copy_btn = button("Copy URL", self.copy_port, "flat")
-        self.goto_btn = button("Process", self.port_process, "flat", tooltip="the process in Processes")
-        self.stop_btn = button("Close port", lambda: self.close_port("end"),
-                               tooltip="stop what holds it (Delete; a Docker container: docker stop); click twice")
-        self.pkill_btn = button("Kill", lambda: self.close_port("kill"), tooltip="force it to stop; click twice")
-        top = box(False, 10, self.port_count, self.port_all, self.open_btn, self.copy_btn, self.goto_btn,
-                  self.stop_btn, self.pkill_btn)
-        for edge in ("top", "start", "end"):
-            getattr(top, f"set_margin_{edge}")(16 if edge == "top" else 20)
-        top.set_margin_bottom(8)
-        self.port_empty = label("Nothing is listening", "dim", xalign=0.5)
-        self.port_empty.set_vexpand(True)
-        self.port_pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE, vexpand=True)
-        self.port_pages.add_named(scrolled(inset(self.port_table)), "table")
-        self.port_pages.add_named(self.port_empty, "empty")
-        return box(True, 0, top, self.port_pages)
+    def take_ports(self, rows):
+        self.ports.take(rows)
+        if self.ports_of is not None and self.ports.show_of(self.ports_of):
+            self.ports_of = None
+        return False
 
     def build_apps(self):
         """CPU by what caused it (usage.py): one row per app, service, container or agentmux thread, kept
@@ -853,7 +845,7 @@ class System(View):
             factory = Gtk.SignalListItemFactory()
             factory.connect("setup", lambda _f, item, right=right:
                             item.set_child(label("", xalign=1.0 if right else 0.0, ellipsize=not right)))
-            factory.connect("bind", self.bind_port_cell, text, cls)
+            factory.connect("bind", self.bind_app_cell, text, cls)
             factory.connect("unbind", self.unbind_cell)
             col = Gtk.ColumnViewColumn(title=title, factory=factory, expand=not width)
             if width:
@@ -869,11 +861,8 @@ class System(View):
         self.app_table.connect("activate", lambda *_: self.app_processes())   # Enter / double click
         self.app_summary = label("Measuring…", "dim")
         self.app_summary.set_hexpand(True)
-        top = box(False, 10, self.app_summary)
-        for edge in ("top", "start", "end"):
-            getattr(top, f"set_margin_{edge}")(16 if edge == "top" else 20)
-        top.set_margin_bottom(8)
-        return box(True, 0, top, scrolled(inset(self.app_table)))
+        self.app_summary.set_tooltip_text("a row's CPU: 100% is one whole core")
+        return self.with_tools("Apps", box(False, 10, self.app_summary), scrolled(inset(self.app_table)))
 
     def paint_apps(self, s):
         if s["apps"] is None:
@@ -898,7 +887,7 @@ class System(View):
             self.app_table.scroll_to(0, None, Gtk.ListScrollFlags.NONE, None)
         total = sum(r["cpu"] for r in s["apps"])
         self.app_summary.set_text(f"CPU {total / os.cpu_count():.0f}% · {s['new_per_min']:.0f} new processes a minute · "
-                                  f"load {s['load'][0]}   (a row's CPU: 100% is one whole core)")
+                                  f"load {s['load'][0]} · 100% in a row is one core")
 
     def app_processes(self):
         """Enter on a row: its processes (a container: the Docker panel, which knows it better)."""
@@ -915,7 +904,14 @@ class System(View):
 
     def build_storage(self):
         self.storage = box(True, 0, classes=("sys-page",))
-        return self.storage
+        self.storage_sum = label("", "dim", ellipsize=True)
+        self.storage_sum.set_hexpand(True)
+        free = button("Free up space", self.open_storage, tooltip="what can be cleaned: the Storage panel (Super + Ctrl + F)")
+        return self.with_tools("Storage", box(False, 12, self.storage_sum, free), scrolled(self.storage))
+
+    def open_storage(self):
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "storagegui.py")], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     # ---- painting --------------------------------------------------------------------------------
     def show(self):
@@ -933,8 +929,6 @@ class System(View):
                 self.paint_processes(s)
             elif self.tab == "Apps":
                 self.paint_apps(s)
-            elif self.tab == "Ports":
-                self.paint_ports(s)
             elif self.tab == "Storage":
                 self.paint_storage(s)
         return False
@@ -1047,7 +1041,7 @@ class System(View):
         shown = self.sorted.get_n_items()
         self.count.set_text(f"{shown} of {len(s['procs'])}" if shown != len(s["procs"]) else f"{shown} processes")
 
-    def bind_port_cell(self, _factory, item, text, cls):
+    def bind_app_cell(self, _factory, item, text, cls):
         cell, row = item.get_child(), item.get_item()
 
         def paint(r):
@@ -1056,41 +1050,9 @@ class System(View):
                 cell.remove_css_class(c)
             if cls(r.d):
                 cell.add_css_class(cls(r.d))
-            cell.set_tooltip_text(r.d["project"] or None if text is PORT_COLUMNS[4][1] else None)
         paint(row)
         cell._proc = row
         cell._changed = row.connect("changed", paint)
-
-    def paint_ports(self, s):
-        fresh = {(r["proto"], r["port"]): r for r in s["ports"]}
-        key = lambda d: (d["proto"], d["port"])
-        for i in range(self.port_store.get_n_items() - 1, -1, -1):
-            if key(self.port_store.get_item(i).d) not in fresh:
-                self.port_store.remove(i)
-        known = set()
-        for i in range(self.port_store.get_n_items()):
-            row = self.port_store.get_item(i)
-            row.d = fresh[key(row.d)]
-            known.add(key(row.d))
-            row.emit("changed")
-        new = [Proc(r) for k, r in fresh.items() if k not in known]
-        if new:
-            self.port_store.splice(self.port_store.get_n_items(), 0, new)
-            self.port_table.get_sorter().changed(Gtk.SorterChange.DIFFERENT)
-        self.port_count_text()
-
-    def port_count_text(self):
-        shown = self.port_sorted.get_n_items()
-        self.port_count.set_text(f"{shown} port{'s' * (shown != 1)} listening")
-        self.port_pages.set_visible_child_name("table" if shown else "empty")
-        d = self.selected_port()
-        web = bool(d) and d["proto"] == "tcp"
-        for b in (self.open_btn, self.copy_btn):
-            b.set_sensitive(web)
-        self.goto_btn.set_sensitive(bool(d and d["pid"]))
-        for b in (self.stop_btn, self.pkill_btn):
-            b.set_sensitive(bool(d and not d["system"]))
-        self.pkill_btn.set_visible(not (d and d["container"] and not d["pid"]))
 
     def paint_storage(self, s):
         """Each drive as a block: its name and type, read / write now, a map of its partitions
@@ -1108,9 +1070,12 @@ class System(View):
             busy = s["busy"].get(d["kname"], 0)
             layout.append((d, parts, [rate(v) if v >= 1024 else "idle" for v in (rd, wr)],
                            f"{busy:.0f}" if busy >= 1 else "idle"))
+        layout.sort(key=lambda x: not any(m for _, m, _, _ in x[1]))   # what's in use first
         sig = repr(layout)
         if sig == getattr(self, "storage_sig", None):
             return
+        free = sum(f for x in layout for _, _, _, f in x[1] if f)
+        self.storage_sum.set_text(f"{len(layout)} drive{'s' * (len(layout) != 1)} · {sysmon.size(free)} free")
         self.storage_sig = sig
         clear(self.storage)
         cols = [Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL) for _ in range(5)]
@@ -1120,6 +1085,18 @@ class System(View):
             # heading: the drive, and its read / write rates as two small readouts
             name = label((d.get("model") or d["name"]).strip(), "heading", ellipsize=True)
             kind = "HDD" if d.get("rota") else "SSD"
+            if not any(m for _, m, _, _ in parts):   # not mounted (Windows): nothing to measure, so a line
+                name.remove_css_class("heading")
+                name.add_css_class("bold")
+                what = ", ".join(f"{p['name']} {sysmon.size(p['size'])}" for p, *_ in parts)
+                off = box(False, 12, box(True, 2, name, label(f"{kind} · {sysmon.size(d['size'])} · {what}", "dim", ellipsize=True)),
+                          label("not mounted", "dim"), classes=("card", "big") if MODERN else ("hairline",) if i else ())
+                off.get_first_child().set_hexpand(True)
+                off.set_margin_top((14 if MODERN else 18) if i else 0)
+                for w in (off.get_first_child(), off.get_last_child()):   # Terminal: clear of the line over it
+                    w.set_margin_top(14 if i and not MODERN else 0)
+                self.storage.append(off)
+                continue
             title = box(True, 2, name, label(f"{kind} · {sysmon.size(d['size'])} · {d['name']}", "dim"))
             title.set_hexpand(True)
             rd, wr = s["rates"].get(d["kname"], (0, 0))
@@ -1270,82 +1247,24 @@ class System(View):
     def disarm(self):
         self.armed = None
         if not self.compact:
-            for b, text in ((self.end_btn, "End process"), (self.kill_btn, "Kill"),
-                            (self.stop_btn, "Close port"), (self.pkill_btn, "Kill")):
+            for b, text in ((self.end_btn, "End process"), (self.kill_btn, "Kill")):
                 b.set_label(text)
                 b.remove_css_class("armed")
         return False
 
-    # ---- the Ports tab's actions -----------------------------------------------------------------
-    def selected_port(self):
-        item = self.port_sel.get_selected_item() if hasattr(self, "port_sel") else None
-        return item.d if item else None
-
-    def open_port(self):
-        d = self.selected_port()
-        if d and d["proto"] == "tcp":
-            subprocess.Popen(["xdg-open", f"http://localhost:{d['port']}"], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-    def copy_port(self):
-        d = self.selected_port()
-        if d:
-            Gdk.Display.get_default().get_clipboard().set(f"http://localhost:{d['port']}")
-            self.say(f"Copied http://localhost:{d['port']}")
-
-    def port_process(self):
-        """The process holding the port, in Processes (searched by its PID)."""
-        d = self.selected_port()
-        if d and d["pid"]:
-            self.switch("Processes")
-            self.search.set_text(str(d["pid"]))
+    # ---- Processes and Ports, each to the other ----------------------------------------------------
+    def port_process(self, pid):
+        """The process holding a port, in Processes (searched by its PID)."""
+        self.switch("Processes")
+        self.search.set_text(str(pid))
 
     def show_ports_of(self, pid):
         """Enter on a process: its ports, if it has any."""
         item = self.selection.get_selected_item()
         if pid is None or not item or not item.d.get("ports"):
             return
+        self.ports_of = pid
         self.switch("Ports")
-        for i in range(self.port_sorted.get_n_items()):
-            if self.port_sorted.get_item(i).d["pid"] == pid:
-                self.port_sel.set_selected(i)
-                self.port_table.scroll_to(i, None, Gtk.ListScrollFlags.FOCUS, None)
-                break
-
-    def close_port(self, how):
-        """Close the selected port: stop what holds it (every process listed on it; a Docker
-        container with docker stop). Click twice, as End process."""
-        d = self.selected_port()
-        if not d or d["system"]:
-            self.say("That port belongs to the system: not closed here", "bad")
-            return
-        btn = self.stop_btn if how == "end" else self.pkill_btn
-        what = ("port", how, d["proto"], d["port"])
-        if not (self.armed and self.armed[:4] == what and time.time() - self.armed[4] < 3):
-            self.disarm()
-            self.armed = (*what, time.time())
-            btn.add_css_class("armed")
-            btn.set_label("Click again")
-            GLib.timeout_add(3000, self.disarm)
-            return
-        self.disarm()
-        if d["container"] and not d["pid"]:
-            subprocess.Popen(["docker", "stop", d["container"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.say(f"Stopping the {d['container']} container (port {d['port']})")
-            return
-        done, denied = 0, 0
-        for pid in d["pids"]:
-            try:
-                os.kill(pid, signal.SIGTERM if how == "end" else signal.SIGKILL)
-                done += 1
-            except ProcessLookupError:
-                pass
-            except PermissionError:
-                denied += 1
-        if denied and not done:
-            self.say(f"{d['name']} isn't yours: not allowed", "bad")
-        else:
-            self.say(f"{'Asked' if how == 'end' else 'Forced'} {d['name']} to stop: port {d['port']} closes with it")
 
     def search_key(self, _ctrl, keyval, _code, _state):
         if keyval != Gdk.KEY_Escape:
@@ -1363,15 +1282,14 @@ class System(View):
         if name in ("1", "2", "3", "4", "5"):
             self.switch(TABS[int(name) - 1])
             return True
+        if self.tab == "Ports" and self.ports.key(keyval, state):
+            return True
         if name == "slash":
             self.switch("Processes")
             GLib.idle_add(lambda: self.search.grab_focus() and False)
             return True
         if name == "Delete" and self.tab == "Processes":
             self.signal("end")
-            return True
-        if name == "Delete" and self.tab == "Ports":
-            self.close_port("end")
             return True
         return False
 
