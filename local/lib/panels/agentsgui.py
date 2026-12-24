@@ -4,14 +4,16 @@
 # same for every agent: agentchat.py), a box to write to it at the bottom, and the agents' questions as cards
 # to answer. Two looks: the Terminal style (square, 1px lines) and Modern (T3 Code's).
 #
-# The agents run as they always have (Claude Code interactive in tmux -L agents): agentmuxd (agentmux/
-# daemon.py) reads their transcripts and types in what you send, so to their makers it is you using their own
-# program (MANUAL "Rules agentmux keeps"). "Show terminal" is the thread's real screen, for what only it has
-# (/login, its pickers).
+# The agents run as they always have (their own interactive programs in tmux -L agents): agentmuxd
+# (agentmux/daemon.py) reads what they write (transcripts, opencode's database) and types in what you send,
+# so to their makers it is you using their own program (MANUAL "Rules agentmux keeps"). Codex threads started
+# here run on Codex's own app-server instead. "Terminal" is the thread's real screen, for what only it has
+# (/login, its pickers); the project's terminals are a panel under the chat.
 #
 #   Ctrl+K / Ctrl+F  search threads     Ctrl+N  new thread     Enter  send (Shift+Enter: a new line)
-#   Ctrl+T  the thread's real screen    Esc  stop the agent (in the composer)    Ctrl+I  the thread's details
-import os, socket, subprocess, sys, tempfile, time
+#   Alt+Up / Down  previous / next thread     Ctrl+T  the thread's real screen     Ctrl+`  the project's terminals
+#   Ctrl+G  its changes     Ctrl+I  its details     Esc  stop the agent (in the composer)     Ctrl+V  pastes an image too
+import os, socket, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
@@ -947,8 +949,19 @@ class Agents(View):
         self.terms.open()
 
     # ---- keys ------------------------------------------------------------------------------------
+    def step(self, by):
+        """The next (by 1) or previous (-1) thread as the list shows them."""
+        order = [n for n in self.rows]   # paint_side filled it top to bottom
+        if not order:
+            return
+        at = order.index(self.current) if self.current in order else (-1 if by > 0 else len(order))
+        self.open_thread(order[max(0, min(len(order) - 1, at + by))])
+
     def key_pressed(self, _c, keyval, _code, state):
         ctrl = state & Gdk.ModifierType.CONTROL_MASK
+        if state & Gdk.ModifierType.ALT_MASK and keyval in (Gdk.KEY_Up, Gdk.KEY_Down):
+            self.step(1 if keyval == Gdk.KEY_Down else -1)
+            return True
         if ctrl and keyval in (Gdk.KEY_k, Gdk.KEY_f):
             self.search.grab_focus()
         elif ctrl and keyval == Gdk.KEY_n:
