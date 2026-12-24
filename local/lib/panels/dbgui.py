@@ -43,6 +43,7 @@ import dbdiagram
 import dblib as db
 from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, icon, label, recolor, run, scrolled, styled, themelib
 from uiframe import mark, split, tile
+from uikit import empty, failed, loading
 from gi.repository import GObject
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -330,7 +331,7 @@ class Databases(View):
         self.state = label("", "dim", ellipsize=True)
         self.actions = box(False, 8)
         self.actions.set_margin_top(10)
-        self.back_btn = button("", self.go_back, "flat", tooltip="back (Alt+Left)")
+        self.back_btn = button("", self.go_back, "flat", icon=styled("\uf060"), tooltip="back (Alt+Left)")
         self.back_btn.set_halign(Gtk.Align.START)
         self.back_btn.set_margin_bottom(6)
         self.back_btn.set_visible(False)
@@ -437,7 +438,11 @@ class Databases(View):
         tbl.set_margin_end(10)   # off the details' line
         tbl.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)   # wide rows scroll sideways
         split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=False, vexpand=True)
-        split.set_start_child(tbl)
+        self.table_note = box(True, 0)   # over the rows: the table is empty
+        self.table_note.set_can_target(False)
+        over = Gtk.Overlay(child=tbl)
+        over.add_overlay(self.table_note)
+        split.set_start_child(over)
         split.set_end_child(rs)
         split.set_resize_end_child(False)
         split.set_shrink_end_child(False)   # the selected row stays in view beside the table
@@ -488,8 +493,7 @@ class Databases(View):
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self.contents_search_key)
         self.contents_search.add_controller(keys)
-        self.contents_count = label("", "dim", xalign=1.0)
-        self.contents_count.set_width_chars(12)   # the search box keeps its width as the count changes
+        self.contents_count = label("", "dim")
         # each child has a set width: the grid counts its columns from the smallest width (an ellipsizing
         # label's is next to nothing), so without one the names would be cut to a few letters
         self.items = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, max_children_per_line=16,
@@ -510,7 +514,10 @@ class Databases(View):
         self.group_scroll = scrolled(self.group_cards)
         self.group_scroll.set_hexpand(True)
         self.group_scroll.set_visible(False)
-        return box(False, 0, self.contents, self.group_scroll)
+        self.note_page = box(True, 0)   # nothing to list: why (show_note)
+        self.note_page.set_hexpand(True)
+        self.note_page.set_visible(False)
+        return box(False, 0, self.contents, self.group_scroll, self.note_page)
 
     # ---- the tree --------------------------------------------------------------------------------
     def groups(self):
@@ -731,6 +738,7 @@ class Databases(View):
         live = self.live.get(cid)
         if not live:
             live = self.live[cid] = Live()
+            self.paint_closed(cid)
         live.used = time.time()
         live.jobs += 1
         self.set_busy(True)
@@ -756,6 +764,7 @@ class Databases(View):
                     live.pool.shutdown(wait=False)
                     self.errors[cid] = err
                     self.paint_tree()
+                    self.paint_closed(cid)
                 self.say(err.splitlines()[0][:300], "bad", 10)
                 if fail:
                     fail()
@@ -769,6 +778,7 @@ class Databases(View):
         self.say(f"connected to {self.conn(cid)['name']}")
         self.paint_tree()
         if self.sel and self.sel[0] == cid and self.stack.get_visible_child_name() == "browse":
+            self.show_note(None)
             self.paint_actions(self.conn(cid), self.sel[1])   # Open is Reload now, and Disconnect joins it
         return False
 
@@ -1232,6 +1242,8 @@ class Databases(View):
         if cid in self.live or node:
             gen = self.gen
             self.job(cid, lambda d: d.info(node.path if node else ()), lambda kv: gen == self.gen and self.show_info(kv))
+        if not node:
+            self.paint_closed(cid)
         self.paint_back()
 
     # ---- back ------------------------------------------------------------------------------------
@@ -1260,7 +1272,9 @@ class Databases(View):
         self.back_btn.set_visible(target is not None)
         if target:
             name = target[1].name if target[1] else self.conn(target[0])["name"]
-            self.back_btn.set_label(f"\u2039 {_short(name)}")
+            self.back_btn.set_tooltip_text(f"back to {name} (Alt+Left)")
+            if not MODERN:   # Modern: an arrow; a name there read as part of the title
+                self.back_btn.set_label(f"\u2039 {_short(name)}")
 
     def go_back(self):
         if self.query_shown():   # the results of a query: what it ran on, as it was
@@ -1302,7 +1316,8 @@ class Databases(View):
         self.contents_key, self.found = key, None
         self.search_gen += 1
         self.contents_search.set_text("")
-        self.contents_search.set_placeholder_text(f"search {node.name if node else self.conn(cid)['name']}")
+        self.contents_search.set_placeholder_text(
+            f"{styled('Search') or 'search'} {node.name if node else self.conn(cid)['name']}")
         if key in self.kids or self.table_behind():
             self.paint_contents()
         elif node or cid in self.live:   # a connection not open yet stays closed until it's opened
@@ -1311,9 +1326,34 @@ class Databases(View):
         else:
             self.contents.set_visible(False)
 
+    def show_note(self, notice):
+        """The page's words when there's nothing to list: it's empty, not open yet, or couldn't be opened."""
+        clear(self.note_page)
+        self.note_page.set_visible(notice is not None)
+        if notice:
+            self.note_page.append(notice)
+
+    def paint_closed(self, cid):
+        """A connection's page while it isn't open: Open in the middle of it, connecting, or what went wrong."""
+        if self.sel != (cid, None) or self.stack.get_visible_child_name() != "browse":
+            return
+        c, live = self.conn(cid), self.live.get(cid)
+        if live and live.driver:
+            return
+        if live:
+            self.show_note(loading(f"Connecting to {c['name']}"))
+        elif cid in self.errors:
+            self.show_note(failed(self.errors[cid].splitlines()[0][:300], lambda: self.reload(cid), f"Couldn't connect to {c['name']}"))
+        else:
+            off = self.docker_seen and c.get("docker") and c["docker"] not in self.docker_up
+            self.show_note(empty(db.KINDS[c["kind"]][1], "It's stopped" if off else "Not open yet",
+                                 "Start its project in Docker, then open it" if off else "Open it to see what's in it",
+                                 button("Open", lambda: self.reload(cid), "primary", tooltip="Enter")))
+
     def hide_contents(self):
         self.contents_key, self.found = None, None
         self.stop_search()
+        self.show_note(None)
         self.group_scroll.set_visible(False)
         self.contents.set_visible(False)
         self.contents_bar.set_visible(False)
@@ -1388,15 +1428,23 @@ class Databases(View):
     def paint_contents(self):
         text = self.contents_search.get_text().strip()
         table = self.table_behind() and not text
-        self.contents_bar.set_visible(True)
+        self.show_note(None)
+        shown, total = self.contents_nodes()
+        # a handful needs no search (/ then goes to the list's filter)
+        self.contents_bar.set_visible(bool(table or text or total > FEW or self.contents_more()))
+        self.contents_count.set_visible(bool(text))   # what matches; how many there are is in the box, before typing
         self.results.set_visible(table)
         self.contents.set_visible(not table)
         self.items_more.set_visible(False)
         clear(self.items)
         if table:
-            return self.contents_count.set_text("")
-        shown, total = self.contents_nodes()
+            return
         self.contents_count.set_text(self.contents_note(shown, total, text))
+        if not text:
+            kinds = {n.kind for n in shown}
+            noun = "keys" if self.conn(self.contents_key[0])["kind"] == "redis" else \
+                f"{kinds.pop()}s" if len(kinds) == 1 else "tables and views" if kinds == {"table", "view"} else "names"
+            self.contents_search.set_placeholder_text(f"{styled('Search') or 'search'} {self.contents_note(shown, total, '')} {noun}")
         self.items_more.set_visible(not text and self.contents_more() is not None)
         kind = self.conn(self.contents_key[0])["kind"]
         for n in shown:
@@ -1417,10 +1465,15 @@ class Databases(View):
             child.node = n
             self.items.append(child)
         if not shown:
-            waiting = text and self.searches_server() and self.found is None
-            self.items.append(Gtk.FlowBoxChild(child=label("Searching\u2026" if waiting else "Nothing matches." if total or text
-                                                           else "Nothing in here.", "dim"),
-                                               can_focus=False, can_target=False))
+            self.contents.set_visible(False)
+            if text and self.searches_server() and self.found is None:
+                self.show_note(loading("Searching"))
+            elif text:
+                self.show_note(empty("\uf002", f"Nothing matches \u201c{text}\u201d"))
+            else:
+                node = self.sel[1] if self.sel else None
+                self.show_note(empty(GLYPHS.get(node.kind) if node else "\uf1c0", f"This {node.kind if node else 'database'} is empty",
+                                     "Nothing has been made in it yet"))
 
     def open_item(self, node):
         """A click on what's listed: the same as picking its row in the tree, which opens to show it."""
@@ -1459,11 +1512,11 @@ class Databases(View):
         clear(self.actions)
         cid = c["id"]
         add = self.actions.append
-        if self.diagram_of(c, node):
+        if self.diagram_of(c, node) and cid in self.live:
             add(button("Diagram", lambda: self.show_diagram(cid, *self.diagram_of(c, node)), "flat", tooltip="d"))
         if node is None:
-            add(button("Open" if cid not in self.live else "Reload", lambda: self.reload(cid),
-                       "flat" if cid in self.live else "primary", tooltip="Enter / F5"))
+            if cid in self.live:   # not open yet: Open is in the page (paint_closed)
+                add(button("Reload", lambda: self.reload(cid), "flat", tooltip="F5"))
             add(button("Edit", lambda: self.form(c), "flat", tooltip="e"))
             add(button("Rename", lambda: self.start_rename(("conn", cid)), "flat", tooltip="F2"))
             if c["kind"] == "redis":
@@ -1697,7 +1750,7 @@ class Databases(View):
         self.page_entry.set_text(str(pg.index + 1))
         self.page_entry.set_sensitive(pg.kind == "browse" and pg.seekable)
         self.page_of.set_text(of_pages)
-        self.count.set_text(f"rows {first + 1:,}\u2013{first + n:,}{of_rows}" if n else f"no rows{of_rows}")
+        self.count.set_text(f"rows {first + 1:,}\u2013{first + n:,}{of_rows}" if n else "no rows")
         self.nav["first"].set_sensitive(pg.index > 0)
         self.nav["prev"].set_sensitive(pg.index > 0)
         self.nav["next"].set_sensitive(pg.more)
@@ -1725,6 +1778,12 @@ class Databases(View):
         self.rowview.get_buffer().set_text("")
         keys = r.keys if r.keys is not None else [None] * len(r.rows)
         self.store.splice(0, self.store.get_n_items(), [Row(cells, k) for cells, k in zip(r.rows, keys)])
+        clear(self.table_note)
+        if r.columns and not r.rows:
+            node = self.sel[1] if self.sel and pg and pg.kind == "browse" else None
+            self.table_note.append(empty(GLYPHS.get(node.kind, KEY_GLYPH) if node else "\uf002",
+                                         f"This {node.kind} is empty" if node else "No rows",
+                                         None if node else "The query ran, and nothing matched it"))
         if r.columns:
             self.paint_pager()
         else:   # a statement with no rows (an UPDATE…): its message instead of a pager
@@ -2391,6 +2450,7 @@ class Databases(View):
         return True
 
 
+FEW = 8   # names a page lists without a search box
 CELL_CHARS = 40   # a table cell's most characters: a wide table stays scannable
 
 

@@ -132,6 +132,7 @@ entry > text, spinbutton > text { background: transparent; outline: none; box-sh
 entry placeholder, entry > text > placeholder, .area-hint { color: var(--muted); opacity: .8; }
 entry selection, spinbutton selection { background: alpha(var(--accent), .4); color: var(--text); }
 entry > image { color: var(--muted); margin: 0 2px; }
+entry > image.left { margin-right: 8px; }   /* a search's glass off its text */
 entry > image:hover { color: var(--text); }
 entry:disabled, spinbutton:disabled { opacity: .64; }
 entry.readonly { background: transparent; border-style: dashed; color: var(--text-2); }
