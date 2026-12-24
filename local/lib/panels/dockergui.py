@@ -226,7 +226,15 @@ class Docker(View):
         self.kv.set_margin_top(12)
         self.actions = box(True, 6)   # set_actions: the main buttons, then a row of quieter ones
         self.actions.set_margin_top(16)
-        top = box(True, 0, self.heading, self.state, self.kv, self.actions)
+        if MODERN:   # the state as a pill beside the name, not a line under it
+            self.heading.set_hexpand(False)
+            self.state.set_valign(Gtk.Align.CENTER)
+            self.state.set_halign(Gtk.Align.START)
+            self.state.set_hexpand(False)
+            self.state.add_css_class("state-pill")
+            top = box(True, 0, box(False, 10, self.heading, self.state), self.kv, self.actions)
+        else:
+            top = box(True, 0, self.heading, self.state, self.kv, self.actions)
         for edge in ("start", "end", "top"):
             getattr(top, f"set_margin_{edge}")(20)
         top.set_margin_bottom(14)
@@ -265,13 +273,22 @@ class Docker(View):
                             "bold": {"weight": Pango.Weight.BOLD}}.items():
             buf.create_tag(name, **props)
         self.text_scroll = scrolled(self.text)
+        lower = self.text_scroll
+        if MODERN:   # a stack's containers as a table (a click opens one), not lines of monospace text
+            self.table = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["ctable"])
+            self.table.connect("row-activated", lambda _l, row: self.open_container(row.cid))
+            self.table_sig = None
+            self.lower = Gtk.Stack(vexpand=True)
+            self.lower.add_named(self.text_scroll, "text")
+            self.lower.add_named(scrolled(self.table), "table")
+            lower = self.lower
 
         # the details above, the pane below, the divider between them draggable: until it's dragged the
         # details take what they need (fit_split); scrolled, so dragged up they still show, scrolling
         self.top = top
         right = self.split = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=False,
                                        start_child=Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=top),
-                                       end_child=box(True, 0, pane_bar, self.text_scroll), resize_start_child=False,
+                                       end_child=box(True, 0, pane_bar, lower), resize_start_child=False,
                                        shrink_start_child=True, shrink_end_child=False)
         right.set_hexpand(True)
         self.split_dragged = False
@@ -772,6 +789,8 @@ class Docker(View):
             self.set_text([])
             self.fit_split()
             return
+        if MODERN:
+            self.lower.set_visible_child_name("text")
         if dp.is_project(e):
             self.project_detail(e)
         else:
@@ -824,6 +843,10 @@ class Docker(View):
         for b in make():
             b.set_focusable(False)   # Enter belongs to the list
             (end if b.has_css_class("delete") else links if b.has_css_class("flat") else main).append(b)
+        if MODERN:   # one row: what to do, then the quieter links and Delete at its end
+            main.set_hexpand(True)
+            self.actions.append(box(False, 6, main, links, end))
+            return
         self.actions.append(main)
         if links.get_first_child() or end.get_first_child():
             links.set_margin_start(-10)   # the links' text under the buttons' (flat ones pad 10px less)
@@ -851,6 +874,54 @@ class Docker(View):
                 buf.insert(buf.get_end_iter(), text)
         if follow and at_end:
             GLib.idle_add(lambda: self.text.scroll_to_iter(buf.get_end_iter(), 0, False, 0, 1) and False)
+
+    def container_table(self, group):
+        """Modern: a stack's containers as rows (state dot, name, state, CPU, memory, ports) under the pane's
+        filter; built again only when what they show changes."""
+        m, q = self.model, self.pane_query.casefold()
+        rows = []
+        for c in group:
+            if q and q not in c["short"].casefold():
+                continue
+            _, _, words = dp.status(c)
+            s = m.stats.get(c["ID"]) if c["State"] == "running" else None
+            rows.append((c["ID"], c["short"], dot_class(c), m.busy.get(c["ID"], words), c["ID"] in m.busy,
+                         f"{dp.percent(s['CPUPerc']):.1f}%" if s else "", dp.short_size(s["MemUsage"]) if s else "",
+                         "  ".join(h for h, _, _ in dp.ports(c["Ports"]))))
+        self.lower.set_visible_child_name("table")
+        if rows == self.table_sig:
+            return
+        self.table_sig = rows
+        clear(self.table)
+
+        def cells(*items):   # (widget, width): fixed columns, so every row's line up; the last one takes the rest
+            for w, width in items:
+                w.set_hexpand(width is None)
+                if width:
+                    w.set_size_request(width, -1)
+            return box(False, 12, *(w for w, _ in items), classes=("crow",))
+        widths = (14, 210, 180, 60, 70, None)
+        head = cells(*zip((label(""), label("Name", "chead"), label("State", "chead"), label("CPU", "chead", xalign=1.0),
+                           label("Memory", "chead", xalign=1.0), label("Ports", "chead")), widths))
+        head.add_css_class("chead-row")
+        self.table.append(Gtk.ListBoxRow(child=head, activatable=False))
+        for cid, name, dot, state, busy, cpu, mem, ports in rows:
+            line = cells(*zip((label(DOT, dot if dot in ("red", "amber", "green") else "dim"),
+                               label(name, "cname", ellipsize=True),
+                               label(state, "accent" if busy else "red" if dot == "red" else "quiet", ellipsize=True),
+                               label(cpu, xalign=1.0), label(mem, xalign=1.0),
+                               label(ports, "accent", ellipsize=True)), widths))
+            row = Gtk.ListBoxRow(child=line)
+            row.cid = cid
+            self.table.append(row)
+        if not rows:
+            self.table.append(Gtk.ListBoxRow(child=label(f"no container has “{self.pane_query}”", "dim", "cempty"),
+                                             activatable=False))
+
+    def open_container(self, cid):
+        """A row of a stack's table: that container's own page (its logs, env…)."""
+        self.model.sel[self.model.tab] = cid
+        self.update()
 
     def act_button(self, text, fn, *cls, tooltip=None, busy=False):
         if MODERN and text.startswith("Stop"):   # the filled button is for getting something going
@@ -1060,6 +1131,8 @@ class Docker(View):
                                   "network, twice to confirm (d); volumes stay (start it again from the project: "
                                   "docker compose up)")])])
         self.lower_title.set_text("Containers")
+        if MODERN:
+            return self.container_table(group)
         seg = []
         for c in group:
             _, _, words = dp.status(c)

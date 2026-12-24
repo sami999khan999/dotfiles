@@ -334,7 +334,12 @@ class Databases(View):
         qs = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         qs.set_size_request(-1, 76)   # a fixed few lines (a long query scrolls): the results keep the height
         qs.set_child(self.query)
-        self.query_box = box(True, 6, qs, box(False, 8, self.query_hint, Gtk.Box(hexpand=True), self.stop_btn, self.run_btn))
+        qfoot = box(False, 8, self.query_hint, Gtk.Box(hexpand=True), self.stop_btn, self.run_btn)
+        if MODERN:   # one card: the query, and under it in the same card what runs it
+            qfoot.add_css_class("query-foot")
+            self.query_box = box(True, 0, qs, qfoot, classes=("query-card",))
+        else:
+            self.query_box = box(True, 6, qs, qfoot)
         self.query_box.set_margin_top(14)
 
         self.store = Gio.ListStore(item_type=Row)
@@ -423,6 +428,8 @@ class Databases(View):
     def build_contents(self):
         """What a schema / database / connection holds, in the room the table has for a table."""
         self.contents_search = Gtk.Entry(hexpand=True)
+        if MODERN:
+            self.contents_search.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "system-search-symbolic")
         self.contents_search.connect("changed", lambda *_: self.contents_typed())
         self.contents_search.connect("activate", lambda *_: self.open_first())
         keys = Gtk.EventControllerKey()
@@ -434,6 +441,9 @@ class Databases(View):
         # label's is next to nothing), so without one the names would be cut to a few letters
         self.items = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, max_children_per_line=16,
                                  column_spacing=2, row_spacing=2, valign=Gtk.Align.START, css_classes=["db-items"])
+        if MODERN:   # tiles: a gap between them
+            self.items.set_column_spacing(8)
+            self.items.set_row_spacing(8)
         self.items.connect("child-activated", lambda _f, child: self.open_item(child.node))
         self.items_more = button("More keys", self.more_contents, "flat", tooltip="the next page of keys")
         self.items_more.set_halign(Gtk.Align.START)
@@ -1277,9 +1287,16 @@ class Databases(View):
         for n in shown:
             name = label(n.name, ellipsize=True)
             name.set_max_width_chars(30)   # the widest natural width sets every column's: one long name made one column
-            line = box(False, 8, label(GLYPHS.get(n.kind, KEY_GLYPH), "db-glyph"), name)
-            if note := n.note or (n.kind if kind == "redis" else ""):
-                line.append(label(note, "dim"))
+            note = n.note or (n.kind if kind == "redis" else "")
+            if MODERN:   # a tile: its icon in a square, the name, what it is under it
+                pic = box(False, 0, label(GLYPHS.get(n.kind, KEY_GLYPH), "db-glyph"), classes=("db-tile-pic",))
+                pic.set_valign(Gtk.Align.CENTER)
+                line = box(False, 10, pic, box(True, 1, name, label(note or n.kind, "dim", "db-tile-note", ellipsize=True)),
+                           classes=("db-tile",))
+            else:
+                line = box(False, 8, label(GLYPHS.get(n.kind, KEY_GLYPH), "db-glyph"), name)
+                if note:
+                    line.append(label(note, "dim"))
             child = Gtk.FlowBoxChild(child=line, tooltip_text=n.name)
             child.set_size_request(250, -1)
             child.node = n

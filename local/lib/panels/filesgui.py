@@ -286,7 +286,17 @@ class Files(View):
             self.framed = False
             side.set_margin_top(0)
             self.details.set_margin_top(0)
-            return split(side, box(False, 0, main, self.details))
+            # the path as an address bar, the toolbar over a line; the details a card of their own beside the list's
+            self.crumb_scroll.add_css_class("pathbar")
+            bar.add_css_class("files-bar")
+            self.details.remove_css_class("files-details")
+            for c in ("win-card", "details-card"):
+                self.details.add_css_class(c)
+            stage = box(True, 0, main)   # the card around the page's margins, not inside them
+            stage.set_hexpand(True)
+            page = split(side, stage)
+            page.append(self.details)
+            return page
         return box(False, 0, side, main, self.details)
 
     def cell_setup(self, _f, item, kind):
@@ -951,6 +961,8 @@ class Files(View):
 
     def details_head(self, glyph, cls, name):
         g = label(glyph, "details-glyph", cls, xalign=0.5)
+        if self.host.filled:   # Modern draws the icon in a square: only as wide as it
+            g.set_halign(Gtk.Align.CENTER)
         n = label(name, "details-name", wrap=True, xalign=0.5)
         n.set_selectable(True)
         n.set_justify(Gtk.Justification.CENTER)

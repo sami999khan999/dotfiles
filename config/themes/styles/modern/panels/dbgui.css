@@ -31,3 +31,17 @@ entry.page-entry { min-height: 26px; }
 .db-card.off .bold { color: var(--quiet); }
 .db-card.off .icon { color: var(--muted); }
 .db-tree { padding: 0 8px; }
+/* the query: one card, the text and what runs it */
+.query-card { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r-card); }
+.query-card:focus-within { border-color: var(--accent); }
+.query-card .query { background: transparent; border: none; outline: none; border-radius: var(--r-card) var(--r-card) 0 0; padding: 12px 14px 6px 14px; }
+.query-foot { padding: 6px 8px 8px 14px; }
+.query-foot .dim { font-size: 12px; }
+/* what a schema / database holds: tiles, after the connections' cards */
+.db-items > flowboxchild { padding: 0; border-radius: var(--r); }
+.db-tile { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r); padding: 8px 10px; }
+.db-items > flowboxchild:hover .db-tile, .db-items > flowboxchild:focus .db-tile { background: var(--hover); border-color: var(--field-line); }
+.db-items > flowboxchild:hover, .db-items > flowboxchild:focus { background: transparent; }
+.db-tile-pic { background: var(--field); border: 1px solid var(--hairline); border-radius: var(--r-small); min-width: 28px; min-height: 28px; }
+.db-tile-pic .db-glyph { margin: 0 7px; }
+.db-tile-note { font-size: 11.5px; }

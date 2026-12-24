@@ -1945,6 +1945,7 @@ The header sums it up: how many run and are stopped, what the images and volumes
   again, then recreate) from its compose files, Logs (all its containers in one stream), Folder (`F`, in
   Files) / VS Code (`C`), Collapse (`Enter`) to hide its containers, and **Delete all** (`d` twice:
   `docker compose -p NAME down`, its containers and network; volumes stay).
+  In the Modern style its page lists its containers as a table (state, CPU, memory, ports): a click on one opens it.
 - Container: `s` start/stop · `r` restart · `p` pause / resume · `l` logs · `e` shell · `x` run a command ·
   `o` open the first port · `y` copy its ID · `d` twice deletes it (stopped first if it runs). The details
   add its networks and IPs and its restart policy. The lower pane (`w` cycles, or a click) is its

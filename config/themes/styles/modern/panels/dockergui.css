@@ -20,3 +20,19 @@ textview, textview text { color: var(--text-2); }
 .off-pic > .icon { color: var(--text-2); margin: 0 16px; }
 .off-card .display { font-size: 20px; }
 .off-fact { padding: 9px 2px; border-bottom: 1px solid var(--hairline); }
+/* the details' head: the name with its state as a pill */
+.state-pill { padding: 2px 10px; border-radius: 99px; background: var(--field); border: 1px solid var(--hairline); font-size: 12px; }
+.state-pill.green { color: var(--success); background: alpha(var(--success), .10); border-color: alpha(var(--success), .25); }
+.state-pill.amber { color: var(--warning); background: alpha(var(--warning), .10); border-color: alpha(var(--warning), .25); }
+.state-pill.red { color: var(--danger); background: alpha(var(--danger), .10); border-color: alpha(var(--danger), .25); }
+.state-pill.accent { color: var(--accent-text); background: alpha(var(--accent), .12); border-color: alpha(var(--accent), .30); }
+/* a stack's containers: a table, a row each (a click opens it) */
+list.ctable { background: transparent; padding: 6px 10px; }
+list.ctable > row { border-radius: var(--r); padding: 0; }
+list.ctable > row.activatable:hover { background: var(--hover); }
+.crow { padding: 8px 10px; }
+.chead-row { padding-top: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--hairline); margin-bottom: 4px; }
+.chead { color: var(--quiet); font-weight: 500; font-size: 12px; }
+.cname { color: var(--text); }
+.quiet { color: var(--quiet); }
+.cempty { padding: 14px 10px; }
