@@ -1608,11 +1608,12 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   note, Snoozed, Shelved* and one per agent listed. **`S`** steps through the sorts: Projects *Manual, Last active,
   Status, Name, Cost today, Changes*; Threads *Manual, Last active, Status, Newest, Context, Cost, Tokens, Name*
   (pinned threads first in every sort, a subthread under its thread). **`a`** in Threads lists **every project's
-  threads** (each row says whose; opening one goes to its project). Under the header, as in the Projects panel: the
-  **search box** (click it, or `/`), the **filter tabs** with their counts (Projects: All, Working, Changes, Sync;
-  Threads: All, Working, Needs you, Done; a click picks one, again goes back to All), and two dropdowns: **More
-  filters** (the rest, with their counts; Threads' also *Every project's threads*) and **Sort**, each opening its
-  list under it (the current one ticked). `Esc` takes it all off; the header counts what's shown (`3/12`). Filter, sort and scope are kept
+  threads** (each row says whose; opening one goes to its project). Under the header, two lines as in the Projects panel:
+  the **search** (click it, or `/`) with the **Sort** button at its end (green while a sort is on), and the
+  **filter tabs** with their counts (Projects: All, Working, Changes, Sync; Threads: All, Working, Needs you, Done,
+  as many as fit; a click picks one, again goes back to All), ending in **▾**: the other filters, with their counts
+  (Threads' also *Every project's threads*); one picked there shows in that cell. A menu opens its list under it
+  (the current one ticked). `Esc` takes it all off; the header counts what's shown (`3/12`). Filter, sort and scope are kept
   (`view_projects` / `view_threads` in `state.json`), the search isn't.
 - **Each project's spend today** ends its row (`$12.40 today`): every session of it, closed ones too, at API prices,
   from the Tokens panel's usage db, which the agents' hook writes as each turn ends.
