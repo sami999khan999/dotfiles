@@ -77,6 +77,23 @@ def label_of(pid):
     return name
 
 
+# what a browser's (or an Electron app's) process does, by its --type
+ROLES = {"renderer": "page", "gpu-process": "graphics", "utility": "helper", "zygote": "helper", "broker": "helper",
+         "crashpad-handler": "crash reports"}
+
+
+def plain_name(pid, name, cmd):
+    """A process's name for a person: an interpreter by its script ("sidebar.py", not "python3"; a panel by its title),
+    one of a browser's many by what it does ("chrome · page")."""
+    prog = os.path.basename(cmd.split(" ", 1)[0])
+    if prog in INTERPRETERS or name in INTERPRETERS:
+        what = label_of(pid)
+        return TITLES.get(what, what) or name
+    if m := re.search(r"--type=(\S+)", cmd):
+        return f"{name} · {'extension' if '--extension-process' in cmd else ROLES.get(m.group(1), m.group(1))}"
+    return name
+
+
 # ---- names -----------------------------------------------------------------------------------------
 _docker = {"at": 0, "names": {}}
 _panes = {"at": 0, "names": {}}

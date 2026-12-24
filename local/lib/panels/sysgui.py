@@ -7,7 +7,7 @@
 #   Apps        CPU by what caused it: each app, service, Docker container and agentmux thread, its
 #               finished processes counted too (usage.py: cgroups), what in it is busy; Enter: its
 #               processes (a container: the Docker panel). The bar's busy warning opens this tab
-#   Processes   every running process: sort by a column, search, End process / Kill (click twice)
+#   Processes   every running process by a name that says what it is, and what it's part of: sort by a column, search, End process / Kill (click twice)
 #   Storage     each drive: model, SSD / HDD, read / write now, how busy it is, each partition's usage;
 #               Free up space opens the Storage panel. A drive that isn't mounted (Windows) is a line at the end
 #   Ports       what's listening: the Ports panel's own view (portsgui.py), read in this panel's thread;
@@ -126,7 +126,8 @@ def processes():
         try:
             raw = open(f"/proc/{pid}/stat").read()
             uid = os.stat(f"/proc/{pid}").st_uid
-            cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace").strip()
+            cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace")
+            cmd = " ".join(cmd.split())   # one line: an agent's prompt in it made a row ten lines tall
         except OSError:
             continue
         comm = raw[raw.index("(") + 1:raw.rindex(")")]
@@ -140,8 +141,35 @@ def processes():
             except KeyError:
                 users[uid] = str(uid)
         out[int(pid)] = dict(name=sysmon.app_name(pid, comm), user=users[uid], ticks=int(f[11]) + int(f[12]),
-                             rss=rss, threads=int(f[17]), cmd=cmd or f"[{comm}]")
+                             rss=rss, threads=int(f[17]), cmd=cmd or f"[{comm}]", start=f[19])
     return out
+
+
+class Names:
+    """What to call each process and what it's part of (its cgroup's app, service, container or agentmux thread).
+    A process keeps its name, so it's looked up once; a cgroup's is looked up again every 10 s."""
+
+    def __init__(self):
+        self.procs, self.groups = {}, {}
+
+    def group(self, cg):
+        name, at = self.groups.get(cg, ("", 0))
+        if time.time() - at > 10:
+            pids = usage.read(f"{usage.ROOT}/{cg}/cgroup.procs").split()
+            name = usage.describe(cg, pids)[0]
+            name = "" if name == "app" else name   # a scope with no name of its own
+            self.groups[cg] = (name, time.time())
+        return name
+
+    def fill(self, procs):
+        """Adds "plain" and "part" to each of procs ({pid: dict})."""
+        kept = {}
+        for pid, p in procs.items():
+            key = (pid, p["start"], p["cmd"])   # the command too: a shell execs into something else
+            plain, cg = kept[key] = self.procs.get(key) or (usage.plain_name(pid, p["name"], p["cmd"]), usage.cgroup_of(pid))
+            p["plain"], p["part"] = plain, self.group(cg) if cg else ""
+        self.procs = kept
+        self.groups = {cg: self.groups[cg] for _, cg in kept.values() if cg}
 
 
 def drives():
@@ -277,7 +305,7 @@ class Sampler:
         self.cpu, self.mem, self.gpu = (deque(maxlen=HISTORY) for _ in range(3))
         self.want_procs = False   # only read every process while the Processes tab is shown
         self.want_apps = False    # and the cgroups, while Apps is shown
-        self.usage = None
+        self.usage, self.names = None, Names()
         self.docker, self.docker_at = {}, 0
         self.t0, self.i0 = sysmon.cpu_ticks()
         self.c0 = core_ticks()
@@ -297,6 +325,7 @@ class Sampler:
         procs = []
         if self.want_procs:
             p1 = processes()
+            self.names.fill(p1)
             for pid, p in p1.items():
                 prev = self.p0.get(pid)
                 p["pid"] = pid
@@ -428,20 +457,21 @@ class Proc(GObject.Object):
 
 
 # (title, key, text of a row, sort key, width in chars or 0 = expand, right-aligned, dim)
-def short(cmd):
-    """A command without its program's folder: /opt/google/chrome/chrome --type=… said the same in every row."""
-    prog, _, rest = cmd.partition(" ")
-    return f"{os.path.basename(prog) or prog} {rest}".strip()
+ME = pwd.getpwuid(os.getuid()).pw_name
 
 
-COLUMNS = [("Name", "name", lambda d: d["name"] + (" · " + " ".join(f":{p}" for p in d["ports"]) if d.get("ports") else ""),
-            lambda d: d["name"].lower(), 0, False, False),
-           ("PID", "pid", lambda d: str(d["pid"]), lambda d: d["pid"], 7, True, True),
-           ("User", "user", lambda d: d["user"], lambda d: d["user"], 9, False, True),
-           ("CPU", "cpu", lambda d: f"{d['cpu']:.1f}%", lambda d: d["cpu"], 7, True, False),
-           ("Memory", "rss", lambda d: sysmon.size(d["rss"]), lambda d: d["rss"], 9, True, False),
-           ("Threads", "threads", lambda d: str(d["threads"]), lambda d: d["threads"], 7, True, True),
-           ("Command", "cmd", lambda d: short(d["cmd"]), lambda d: short(d["cmd"]), 0, False, True)]
+def part_of(d):
+    """What a process belongs to; whose it is only when it isn't yours."""
+    return " · ".join(x for x in (d["part"], d["user"] if d["user"] != ME else "") if x)
+
+
+# the rest of a process (its user, threads, whole command) is in the bar under the list once it's selected
+COLUMNS = [("Name", "name", lambda d: d["plain"] + (" · " + " ".join(f":{p}" for p in d["ports"]) if d.get("ports") else ""),
+            lambda d: d["plain"].lower(), 0, False, False),
+           ("Part of", "part", part_of, lambda d: part_of(d).lower() or "~", 0, False, True),
+           ("CPU", "cpu", lambda d: f"{d['cpu']:.1f}%", lambda d: d["cpu"], 9, True, False),
+           ("Memory", "rss", lambda d: sysmon.size(d["rss"]), lambda d: d["rss"], 10, True, False),
+           ("PID", "pid", lambda d: str(d["pid"]), lambda d: d["pid"], 9, True, True)]
 
 
 # the Apps table: (title, text of a row, css class of a row or None, sort key, width in chars or 0, right-aligned)
@@ -789,7 +819,7 @@ class System(View):
         align_titles(self.table, [c[5] for c in COLUMNS])
         self.table.connect("activate", lambda *_: self.show_ports_of(self.selected_pid()))   # Enter / double click
 
-        self.search = Gtk.Entry(placeholder_text="Search name, user, command…", hexpand=True)
+        self.search = Gtk.Entry(placeholder_text="Search name, app, user, command…", hexpand=True)
         self.search.connect("changed", lambda *_: self.filter.changed(Gtk.FilterChange.DIFFERENT))
         esc = Gtk.EventControllerKey()   # Esc in the search: clear it, then give the keyboard back to the list
         esc.connect("key-pressed", self.search_key)
@@ -814,7 +844,8 @@ class System(View):
         self.picked.set_visible(bool(item))
         if item:
             d = item.d
-            self.picked_name.set_text(f"{d['name']} · PID {d['pid']} · {d['user']}")
+            self.picked_name.set_text(" · ".join(x for x in (d["plain"], d["part"], f"PID {d['pid']}", d["user"],
+                                                          f"{d['threads']} thread{'s' * (d['threads'] != 1)}") if x))
             self.picked_cmd.set_text(d["cmd"])
             self.ports_btn.set_visible(bool(d.get("ports")))
 
@@ -982,7 +1013,7 @@ class System(View):
 
     def matches(self, item):
         words = self.search.get_text().lower().split()
-        hay = f"{item.d['name']} {item.d['user']} {item.d['pid']} {item.d['cmd']}".lower()
+        hay = f"{item.d['plain']} {item.d['part']} {item.d['name']} {item.d['user']} {item.d['pid']} {item.d['cmd']}".lower()
         return all(w in hay for w in words)
 
     def mark_sort(self):
