@@ -1,6 +1,6 @@
 /* The launcher (launchergui.py) in Modern */
 .launch-search { margin: 12px 16px 8px 16px; font-size: 16px; min-height: 40px; border-radius: 10px; }
-.launch-list > row { padding: 7px 10px; margin: 0 8px; border-radius: 10px; }
+.launch-list > row { padding: 7px 10px; margin: 0 8px 3px 8px; border-radius: 10px; }
 .launch-name { color: var(--text); font-weight: 500; }
 .launch-what { color: var(--quiet); }
 .launch-glyph { color: var(--accent-text); font-size: 20px; }

@@ -305,7 +305,7 @@ class Docker(View):
         # details take what they need (fit_split); scrolled, so dragged up they still show, scrolling
         self.top = top
         right = self.split = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=False,
-                                       start_child=Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=top),
+                                       start_child=scrolled(top, vexpand=False),
                                        end_child=box(True, 0, pane_bar, lower), resize_start_child=False,
                                        shrink_start_child=True, shrink_end_child=False)
         right.set_hexpand(True)

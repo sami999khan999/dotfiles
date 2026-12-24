@@ -111,7 +111,9 @@ window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); 
 .side { border-right: 1px solid var(--hairline); padding: 0 8px; }
 .hairline { border-top: 1px solid var(--hairline); }
 list { background: transparent; color: var(--text); }
-list > row { padding: 6px 10px; border-radius: var(--r); }
+/* rows never touch: the one pointed at beside the selected one were one block */
+list > row { padding: 6px 10px; margin-bottom: 3px; border-radius: var(--r); }
+viewport > list:not(.nav):not(.cards) > row { margin-right: 8px; }   /* the scrollbar's place: not over the row */
 list > row.activatable:hover { background: var(--hover); }
 list > row:selected { background: var(--selected); color: var(--text); }
 .side-group { font-size: 12px; font-weight: 500; margin-top: 10px; }
@@ -243,6 +245,7 @@ dropdown popover .dropdown-searchbar entry, dropdown popover .dropdown-searchbar
 dropdown popover listview { background: transparent; color: var(--text); padding: 4px; }
 dropdown popover listview > row { background: transparent; color: var(--text); padding: 0 8px; min-height: 30px;
                                   border-radius: var(--r-small); margin-bottom: 1px; }
+dropdown popover listview > row { margin-bottom: 2px; }
 dropdown popover listview > row:hover { background: var(--hover); }
 dropdown popover listview > row:selected { background: var(--selected); }
 dropdown popover listview > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -273,7 +276,7 @@ scale:disabled highlight { background: var(--muted); }
 .setting-sub.above { margin-bottom: 8px; }
 .page-title + .group.card { margin-top: 14px; }
 /* carded_rows(): the rows of a list under each heading, drawn as one card */
-list.cards > row { background: transparent; }
+list.cards > row { background: transparent; margin-bottom: 0; }   /* one card: its rows do touch */
 list.cards > row.in { background: var(--card); border: 1px solid var(--hairline); border-bottom-width: 0; border-radius: 0; padding: 10px 14px; }
 list.cards > row.in.activatable:hover { background: mix(var(--card), var(--text), .04); }
 list.cards > row.in:selected { background: var(--raised); }
@@ -306,7 +309,8 @@ window.panel columnview > header { border-bottom: 1px solid var(--hairline); }
 window.panel columnview > header > button { background: transparent; border: none; box-shadow: none; border-radius: 0; color: var(--quiet);
                                             font-size: 12px; font-weight: 500; padding: 0 10px; min-height: 30px; transform: none; }
 window.panel columnview > header > button:hover { color: var(--text); background: transparent; }
-window.panel columnview listview > row { border-radius: var(--r-small); }
+window.panel columnview listview { padding-top: 4px; }   /* the first row off the titles' line */
+window.panel columnview listview > row { border-radius: var(--r-small); margin-bottom: 2px; }
 window.panel columnview listview > row:hover { background: var(--hover); }
 window.panel columnview listview > row:selected { background: var(--selected); color: var(--text); }
 window.panel columnview listview > row > cell { padding: 5px 10px; }

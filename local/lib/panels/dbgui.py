@@ -78,7 +78,8 @@ paned > separator { background: alpha(#3b4261, .7); background-image: none; min-
                     border: none; box-shadow: none; }   /* the table / row view divider (drag it) */
 columnview, columnview listview { background: transparent; color: #c0caf5; }
 columnview > header > button { background: transparent; border: none; box-shadow: none; color: #565f89; padding: 4px 8px; }
-columnview listview > row { padding: 0; }
+columnview listview { padding-top: 3px; }
+columnview listview > row { padding: 0; margin-bottom: 2px; }
 columnview listview > row:hover { background: alpha(#292e42, .35); }
 columnview listview > row:selected { background: alpha(#292e42, .75); color: #c0caf5; }
 columnview listview > row > cell { padding: 3px 8px; }

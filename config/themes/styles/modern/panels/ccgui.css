@@ -8,7 +8,7 @@
 .card-foot { font-size: 12px; margin-top: 4px; color: var(--quiet); }
 .card-foot.keys { opacity: 0; }
 .focused .card-foot.keys { opacity: 1; }
-.cc-card list > row { padding: 3px 8px; border-radius: var(--r-small); }
+.cc-card list > row { margin-bottom: 1px; padding: 3px 8px; border-radius: var(--r-small); }
 .cc-card list > row:selected { background: var(--hover); }
 /* a reading in a card: one step lighter, no edge */
 .hub-tile { background: var(--field); border-radius: 10px; padding: 9px 12px 10px 12px; }

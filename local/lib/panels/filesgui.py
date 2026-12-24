@@ -42,7 +42,8 @@ CSS = """
 .files columnview, .files columnview listview { background: transparent; color: #c0caf5; }
 .files columnview > header > button { background: transparent; border: none; box-shadow: none; color: #565f89; padding: 4px 8px; }
 .files columnview > header > button:hover { color: #c0caf5; }
-.files columnview listview > row { padding: 0; }
+.files columnview listview { padding-top: 3px; }
+.files columnview listview > row { padding: 0; margin-bottom: 2px; }
 .files columnview listview > row:hover { background: alpha(#292e42, .45); }
 .files columnview listview > row:selected { background: #292e42; color: #c0caf5; }
 .files columnview listview > row > cell { padding: 3px 8px; }

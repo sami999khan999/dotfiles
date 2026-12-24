@@ -9,7 +9,7 @@
 # amber keys / classes, green-amber-red levels, key hints) on translucent #16161e. That is the Terminal style,
 # CSS below; another style (config/themes/styles/<id>/, `theme style`) has its own gtk.css in its place, a
 # panels/<module>.css for a panel that needs more, and a view's build_modern() for one laid out differently.
-import gc, os, subprocess
+import gc, math, os, subprocess
 # GTK's default Vulkan renderer runs on Mesa's hasvk here (Haswell iGPU), which drew flickering white
 # dots over re-filled text (the shortcut search). The GL renderer draws it cleanly. Must be set
 # before GTK starts; an explicit GSK_RENDERER in the environment still wins.
@@ -92,7 +92,7 @@ window.panel.over-backdrop { backdrop-filter: none; }
 .side { border-right: 1px solid alpha(#c0caf5, .07); }
 .hairline { border-top: 1px solid alpha(#c0caf5, .07); }
 list { background: transparent; color: #c0caf5; }
-list > row { padding: 4px 12px; }
+list > row { padding: 4px 12px; margin-bottom: 2px; }   /* the selected row and the one pointed at don't touch */
 list > row:hover { background: alpha(#292e42, .45); }
 list > row:selected { background: #292e42; color: #c0caf5; }
 list > row:focus { outline: none; }
@@ -697,8 +697,9 @@ class FadeViewport(Gtk.Viewport):
         snapshot_fading(self, snap, lambda s: self.snapshot_child(child, s), above, below)
 
 
-def snapshot_fading(widget, snap, draw, above, below, edge=24):
-    """draw(snapshot), faded at the widget's top and bottom edge where that many pixels are out of view."""
+def snapshot_fading(widget, snap, draw, above, below, edge=24, head=0):
+    """draw(snapshot), faded at the widget's top and bottom edge where that many pixels are out of view.
+    The first head pixels (a table's titles) stay as they are: the top fade starts under them."""
     w, h = widget.get_width(), widget.get_height()
     # the first pixels scrolled bring the fade in little by little
     top, bottom = (int(min(edge, max(more, 0), h / 3)) for more in (above, below))
@@ -711,10 +712,15 @@ def snapshot_fading(widget, snap, draw, above, below, edge=24):
     if node is None:
         return
     rect = lambda y, tall: Graphene.Rect().init(0, y, w, tall)
-    snap.push_clip(rect(top, h - top - bottom))
+    if head and top:
+        snap.push_clip(rect(0, head))
+        snap.append_node(node)
+        snap.pop()
+    start = head + top if top else 0
+    snap.push_clip(rect(start, h - start - bottom))
     snap.append_node(node)
     snap.pop()
-    for tall, y, shown, gone in ((top, 0, top, 0), (bottom, h - bottom, h - bottom, h)):
+    for tall, y, shown, gone in ((top, head, head + top, head), (bottom, h - bottom, h - bottom, h)):
         if tall:
             push_fade(snap, rect(y, tall), (0, shown), (0, gone))
             snap.append_node(node)
@@ -723,13 +729,19 @@ def snapshot_fading(widget, snap, draw, above, below, edge=24):
 
 
 class FadeTable(Gtk.ScrolledWindow):
-    """A table scrolls itself, under titles that stay: only its foot fades."""
+    """A table scrolls itself, under titles that stay sharp: its rows fade below them and at its foot."""
     __gtype_name__ = "FadeTable"
 
     def do_snapshot(self, snap):
         adj = self.get_vadjustment()
         below = adj.get_upper() - adj.get_page_size() - adj.get_value()
-        snapshot_fading(self, snap, lambda s: Gtk.ScrolledWindow.do_snapshot(self, s), 0, below)
+        above = adj.get_value() - adj.get_lower()
+        titles = self.get_child().get_first_child()   # the column view's header
+        head = 0
+        if titles and titles.get_visible():
+            ok, area = titles.compute_bounds(self)   # with its line: get_height() leaves the border out
+            head = math.ceil(area.get_y() + area.get_height()) if ok else 0
+        snapshot_fading(self, snap, lambda s: Gtk.ScrolledWindow.do_snapshot(self, s), above, below, head=head)
 
 
 def scrolled(child, vexpand=True):
