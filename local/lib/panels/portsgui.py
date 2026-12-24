@@ -235,9 +235,12 @@ class Ports(View):
                             where=rel or (group if group and group != prog else
                                           {"service": "user service", "system": "system"}.get(what, cwd.replace(HOME, "~"))),
                             up=ago(t) if t is not None else "", age=t,
-                            tip=f"PID {pid}\n{usage.read(f'/proc/{pid}/cmdline').replace(chr(0), ' ').strip()[:400]}")
+                            tip=f"PID {pid}\n{' '.join(usage.read(f'/proc/{pid}/cmdline').replace(chr(0), ' ').split())[:400]}")
             else:
                 item.update(kind="system", name=KNOWN.get(port, "system service"), where="root", up="")
+            # what a person calls it first: a dev server's project, then the program that serves it
+            dev = item["kind"] == "dev" and item["where"]
+            item["title"], item["sub"] = (item["where"], item["name"]) if dev else (item["name"], item["where"])
             items.append(item)
         order = {"dev": 0, "docker": 1, "app": 2, "system": 3}
         items.sort(key=lambda i: (order[i["kind"]], i["port"]))
@@ -282,7 +285,7 @@ class Ports(View):
         return all(w in hay for w in self.query.casefold().split())
 
     def ordered(self, rows):
-        key = {"port": lambda i: i["port"], "name": lambda i: (i["name"].casefold(), i["port"]),
+        key = {"port": lambda i: i["port"], "name": lambda i: (i["title"].casefold(), i["port"]),
                "new": lambda i: (i["age"] is None, i["age"] or 0)}.get(self.sort)
         return sorted(rows, key=key) if key else rows   # by kind: as gather() has them
 
@@ -330,11 +333,11 @@ class Ports(View):
             reach = label("network" if i["wide"] else "this PC", "port-wide" if i["wide"] else "port-where")
             reach.set_tooltip_text("reachable from other machines on the network" if i["wide"]
                                    else "only from this PC (localhost)")
-            name = label(i["name"], "port-name", ellipsize=True)
+            name = label(i["title"], "port-name", ellipsize=True)
             name.set_width_chars(20)   # a column: the projects line up under each other
             name.set_max_width_chars(20)
             name.set_hexpand(False)
-            where = label(i["where"], "port-where", ellipsize=True)
+            where = label(i["sub"], "port-where", ellipsize=True)
             where.set_hexpand(True)
             up = label(i["up"], "dim", xalign=1.0)
             up.set_width_chars(4)
@@ -385,13 +388,13 @@ class Ports(View):
         pic = Gtk.CenterBox(center_widget=icon(glyph), css_classes=["fact", "port-kind", i["kind"]],
                             valign=Gtk.Align.CENTER)
         port = label(f"{i['port']}" + ("" if i["proto"] == "tcp" else "/udp"), "port-num")
-        names = box(True, 1, label(i["name"], "port-name", ellipsize=True),
-                    label(i["where"], "setting-sub", ellipsize=True))
+        names = box(True, 1, label(i["title"], "port-name", ellipsize=True),
+                    label(i["sub"], "setting-sub", ellipsize=True))
         names.set_hexpand(True)
         names.set_valign(Gtk.Align.CENTER)
         line = box(False, 14, pic, port, names)
         if i["wide"]:
-            reach = uiframe.pill("network", "amber")
+            reach = uiframe.pill("open to the network", "amber")
             reach.set_tooltip_text("reachable from other machines on the network")
             line.append(reach)
         up = label(i["up"], "setting-sub", xalign=1.0)

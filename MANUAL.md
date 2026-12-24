@@ -993,7 +993,7 @@ pasted (`Ctrl+V`) or typed at the top is downloaded too (`downloads add <url>…
 
 `Super + Ctrl + O` (`panels/portsgui.py`): everything listening on this PC, one row a port: who can reach
 it (**this PC** only, or the **network**, amber), what it is and how long it's been up. A dev server shows
-its program (`next-server`, `vite`, `http.server`) and its project in `~/code` (the folder it runs in); an
+its project in `~/code` (the folder it runs in), then its program (`next-server`, `vite`, `http.server`); an
 app or service its name (its cgroup, as the System panel's Apps tab names it); a Docker container its name
 and compose project; root's services (DNS, mDNS…) are named by their port. The chips (`f` cycles) show
 **All**, **Dev** (your processes in `~/code` and agentmux terminals), **Docker** or **System**; `/` searches; the
