@@ -2,8 +2,8 @@
 # audiogui.py — the audio panel as a GTK window (Tokyo Night): outputs, inputs and what's playing.
 # Running it again closes it. Also a section of the Control Center.
 #
-#   each row   name, volume slider, percentage, Mute, Make default (outputs and inputs)
-#   keys       ↑↓ select   ←→ volume   m mute   Enter make default   w wiremix (everything else)
+#   each row   name, volume slider, percentage, Mute, Use (outputs and inputs: the one in use says so)
+#   keys       ↑↓ select   ←→ volume   m mute   Enter use it   w wiremix (everything else)
 #
 # Reading and changing the volumes is audiopanel.py's (pactl); this only draws it.
 import os, subprocess, sys, threading, time
@@ -23,6 +23,7 @@ CSS = """
 .audio-tile scale:disabled trough { background: #292e42; }
 .audio-tile scale:disabled highlight { background: transparent; }
 .red { color: #f7768e; }
+.in-use { color: #9ece6a; }
 """
 WHAT = {"sink": "sink", "source": "source", "input": "sink-input"}   # pactl's word for each kind
 TUI = os.path.expanduser("~/.config/hypr/scripts/tui.sh")
@@ -36,7 +37,7 @@ G_KIND = {"sink": "\U000f04c3", "source": "\U000f036c", "input": "\U000f0387"}
 class Audio(View):
     title = "Audio"
     interval = 0   # no timer: follow() reloads when PipeWire reports a change
-    hints = [("↑↓", "select"), ("←→", "volume"), ("m", "mute"), ("Enter", "default"), ("w", "wiremix"),
+    hints = [("↑↓", "select"), ("←→", "volume"), ("m", "mute"), ("Enter", "use it"), ("w", "wiremix"),
              ("Esc", "close")]
     css = CSS
     icon = "\U000f057e"   # as the terminal card
@@ -131,7 +132,7 @@ class Audio(View):
                 row = Gtk.ListBoxRow(selectable=False, activatable=False, child=head)
                 row.key = None
             elif kind == "none":
-                row = Gtk.ListBoxRow(selectable=False, activatable=False, child=label("nothing playing", "dim"))
+                row = Gtk.ListBoxRow(selectable=False, activatable=False, child=label("nothing playing" if self.compact else "Nothing is playing", "dim"))
                 row.key = None
             elif kind:
                 row = self.device_row(kind, d)
@@ -154,6 +155,8 @@ class Audio(View):
         name = label(d["name"], ellipsize=True)
         name.set_hexpand(False)   # the slider takes the spare width
         name.set_size_request(150 if self.compact else 220, -1)
+        if not self.compact:   # a long one is cut: every slider starts in the same place
+            name.set_max_width_chars(1)
         scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, audiopanel.STEP)
         scale.set_draw_value(False)
         scale.set_hexpand(True)
@@ -165,7 +168,7 @@ class Audio(View):
         pct = label("", xalign=1.0)
         pct.set_size_request(48 if self.compact else 56, -1)
         mute = button("Mute", lambda k=key: self.act("m", k))
-        mute.set_size_request(70 if self.compact else 92, -1)
+        mute.set_size_request(70 if self.compact else 84, -1)
         if look:
             mute = button("", lambda k=key: self.act("m", k), "flat", tooltip="Mute (m)", icon=G_LOUD)
         # a dot for the default device (hollow for the others), as on the Control Center card
@@ -182,20 +185,20 @@ class Audio(View):
             line = box(False, 12, mark, name, scale, pct, mute)
         default = None
         if kind != "input" and not self.compact:   # compact (a Control Center tile): Enter / double-click
-            default = button("Make default", lambda k=key: self.act("ENTER", k))
-            default.set_size_request(140, -1)
-            if look:
-                default.add_css_class("flat")
-                default.add_css_class("make-default")
-            line.append(default)
+            default = button("Use", lambda k=key: self.act("ENTER", k), tooltip="Play through this one (Enter)" if kind == "sink"
+                             else "Record with this one (Enter)")
+            in_use = label("In use", "in-use", xalign=0.5)
+            for w in (default, in_use):   # one or the other, in the same place
+                w.set_size_request(76, -1)
+                line.append(w)
         elif not self.compact:   # a playing app has no default: keep the space so every slider lines up
             gap = Gtk.Box()
-            gap.set_size_request(140, -1)
+            gap.set_size_request(76, -1)
             line.append(gap)
         row = Gtk.ListBoxRow(child=line)
         row.key = key
         self.widgets[key] = {"row": row, "name": name, "scale": scale, "pct": pct, "mute": mute, "default": default,
-                             "mark": mark}
+                             "mark": mark, "in_use": in_use if default else None}
         return row
 
     def update(self):
@@ -221,8 +224,8 @@ class Audio(View):
             (w["name"].add_css_class if d["default"] else w["name"].remove_css_class)("bold")
             (w["row"].add_css_class if d["default"] else w["row"].remove_css_class)("default")
             if w["default"]:
-                w["default"].set_label("Default" if d["default"] else "Make default")
-                w["default"].set_sensitive(not d["default"])
+                w["default"].set_visible(not d["default"])
+                w["in_use"].set_visible(d["default"])
         self.updating = False
 
     def devices(self):
@@ -242,7 +245,7 @@ class Audio(View):
             return
         audiopanel.act(key[0], d, k)
         if k == "ENTER" and key[0] != "input":
-            self.say(f"{d['name']} is now the default {'output' if key[0] == 'sink' else 'input'}")
+            self.say(f"{d['name']} is now the {'output' if key[0] == 'sink' else 'input'}")
         # no refresh() here: the change comes back as a PipeWire event, and follow() reloads then
 
     def wiremix(self):
@@ -271,7 +274,7 @@ def make():
 
 
 def main():
-    run(make(), "panels.audio", (900, 520))
+    run(make(), "panels.audio", (820, 630))
 
 
 if __name__ == "__main__":
