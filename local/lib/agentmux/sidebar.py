@@ -21,9 +21,10 @@ import os, subprocess, sys, textwrap, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
+import view as views   # search, filter, sort: which rows show, in what order
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "panels"))
 import usage   # a thread's CPU, from its pane's cgroup (each tmux pane is one): file reads only
-from term import CLOSE, LOG, PAD, App, Line, fit, header, is_close, is_fold, rule, width
+from term import CLOSE, LOG, PAD, App, Line, fit, header, is_close, is_fold, marked, rule, width
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tokens"))
 try:
     import tokenlib   # a thread's tokens so far, from the usage db its hook keeps (tokens)
@@ -38,6 +39,7 @@ SUB = ("#{S:" + FS.join(["#{session_name}", "#{@project}", "#{@harness}", "#{@ki
 # "0": lib.FIELDS' activity, not shown here; #{session_activity} changed on every redraw of an agent's
 # screen (an idle one's too), and each change rebuilt the sidebars. #{pane_pid} never changes (no
 # extra updates): its cgroup is where the thread's CPU is read
+EDGE_EVERY = 0.12   # s: a row dragged onto the list's edge moves a place this often
 LIMIT_BAR = 6   # columns of a thread's usage bar
 BUSY_CPU = 10   # % of one core: a thread using this much shows it, e.g. "· vitest 180%"
 CTX_WARN, CTX_FULL = 60, 80   # % of its context window: amber, then red with "compact?"
@@ -89,6 +91,8 @@ class Row:
         self.right, self.rfg, self.bold, self.kind = right, rfg, bold, kind
         # dim lines under the name: a list of lines, each [(text, colour)] (one line: just the list)
         self.detail = ([detail] if detail and isinstance(detail[0], tuple) else detail) or []
+        self.meta = {}       # what's known of the project / thread, for the search, filters and sorts (view.py)
+        self.hits, self.snip, self.lone = set(), "", False   # set by view.apply
 
 
 def wrap_name(text, room, room2):
@@ -117,6 +121,7 @@ class Sidebar(App):
     def __init__(self, role):
         super().__init__()
         self.role = role
+        self.kind = "threads" if role == "agents" else "projects"   # the list's name in view.py
         self.rows, self.sel, self.threads = [], 0, []
         self.scroll = 0   # the first laid-out line shown (render keeps the selection in view)
         self.free = False  # the wheel scrolled the view: it stays put until the selection moves
@@ -126,6 +131,9 @@ class Sidebar(App):
         self.close_ys = {}    # screen row -> the row whose × is drawn there (the selected and the hovered one)
         self.hover = None     # the row under the pointer
         self.drag = None      # (the item held, the pointer's last row on screen) while a row is dragged
+        self.edge = 0         # -1 / 1: the held row is on the list's top / bottom edge (it keeps moving)
+        self.list_top = self.list_end = 0   # the list's first / last line on screen (render)
+        self.more_up = self.more_down = False   # rows hidden above / below
         self.last_state = {}  # thread -> its state on the previous update (to see work finish)
         self.cpu = {}         # thread -> (pct, busiest command, (usec, time) of the reading)
         self.tokens = {}, 0   # session id -> work so far; the usage db's mtime they were read at
@@ -134,6 +142,17 @@ class Sidebar(App):
         self.oc_state = {}    # opencode thread -> its last state: its turns start on screen (no hooks)
         self.turn_at = {}     # thread -> when its current turn started (seen here; unknown after a reload)
         self.show_snoozed = False   # the snoozed threads' row opened (Enter on it)
+        self.show_shelved = False   # the shelved threads' row opened
+        # search, filter, sort (view.py): filter / sort / scope kept in state, the search text for now
+        kept = lib.read_state().get(f"view_{role}") or {}
+        self.view = {**views.EMPTY, **{k: kept[k] for k in ("filter", "sort", "scope") if k in kept}, "q": ""}
+        self.typing = False   # / was pressed: letters go to the search
+        self.to_first = False   # the search changed: the selection goes to the first match
+        self.metas = []       # every item's meta on the last build (the filters offered skip empty ones)
+        self.counts = (0, 0)  # (rows shown, rows in all) on the last build
+        self.bar_y, self.bar_parts = None, []   # the view bar's screen row and its clickable parts
+        self.proj_cost, self.cost_at = {}, None   # project -> today's API-price $; what it was read for
+        self.cost_busy, self.tok_names = False, None   # tok_names: tokenlib's project names (cached remotes)
         self.wake_at = None   # when the next snoozed thread wakes (a timer to unfold it then)
         self.ticks = usage.Sampler()   # its per-process ticks name what's busy
         self.ctl, self.buf, self.sub_value = None, "", None   # the subscription's last value
@@ -323,37 +342,74 @@ class Sidebar(App):
                     g = spin.get(key, g) if best == "working" else g
                     badges += [(f"{g} {SHORT.get(key, key)}" + (f"×{len(states)}" if len(states) > 1 else ""), fg), (" ", "muted")]
                 work = badges[:-1] or [("no agents", "muted")]
+                usd = self.proj_cost.get(p, 0)
+                if usd >= 0.01:   # today's spend on it at API prices (all its sessions, closed ones too)
+                    work += [("  ", "muted"), (f"${usd:.2f} today", "muted")]
                 # right of the name: "working" while any agent there is, else "done" if one finished
                 right, rfg = (("needs you", "red") if asks else ("error", "red") if errs else ("working", "green") if busy
                               else ("done", "amber") if done
                               else ("idle", "muted") if ts else ("", "muted"))
-                rows.append(Row(lib.project_name(p), ("project", p), glyph, gfg, "text" if cur else "sub",
-                                right, rfg, bold=cur, detail=[git, work]))
+                row = Row(lib.project_name(p), ("project", p), glyph, gfg, "text" if cur else "sub",
+                          right, rfg, bold=cur, detail=[git, work])
+                sessions = state.get("sessions", {})
+                names, notes = state.get("names", {}), state.get("notes", {})
+                row.meta = {"key": p, "name": row.text, "branch": branch or "",
+                            "fields": [where_is(p), branch or ""] + [x for t in ts for x in (
+                                lib.clean_title(t["title"]), names.get(t["name"], ""), notes.get(t["name"], ""))],
+                            "rank": min([RANK[look(t)] for t in ts] or [9]), "busy": busy, "done": done,
+                            "threads": len(ts), "changes": st.get("changes", 0) if branch else 0,
+                            "ahead": st.get("ahead", 0) if branch else 0, "behind": st.get("behind", 0) if branch else 0,
+                            "vscode": lib.in_vscode(p), "repo": bool(branch), "cost": usd,
+                            "active": max([lib.last_active(t, sessions.get(t["name"])) for t in ts] or [0])}
+                rows.append(row)
             self.git_refresh(repos)
-            if not rows:
+            self.cost_refresh(listed)
+            self.metas = [r.meta for r in rows]
+            shown, _ = views.apply(self.view, rows, "projects")
+            self.counts = (len(shown), len(rows))
+            rows = shown
+            if not listed:
                 rows += [Row("Nothing open yet", kind="note"), Row("", kind="gap")]
+            elif not shown:
+                rows += [Row("Nothing matches", kind="note"), Row("Esc clears the search" if self.view["q"]
+                                                                   else "f: another filter", kind="note")]
             rows.append(Row("Open project", ("open",), "+", "accent", "accent"))
         else:
-            if not project:
+            every = self.view.get("scope") == "all"   # a: every project's threads in one list
+            if not project and not every:
                 rows += [Row("Pick a project", kind="note"), Row("on the left", kind="note")]
             else:
                 shown = state.get("threads", {}).get(project, "")
                 sessions = state.get("sessions", {})
-                mine = lib.ordered([t for t in self.threads if t["project"] == project and lib.runs_agent(t)], state)
+                notes = state.get("notes", {})
+                mine = lib.ordered([t for t in self.threads if (every or t["project"] == project)
+                                    and lib.runs_agent(t)], state)
+                if every:   # by project (in the Projects list's order), each project's in its own order
+                    at = {p: i for i, p in enumerate(lib.projects(self.threads))}
+                    mine.sort(key=lambda t: at.get(t["project"], len(at)))
                 self.cpu = {k: v for k, v in self.cpu.items() if k in {t["name"] for t in mine}}
                 self.working = any(look(t) == "working" for t in mine)
                 self.cold_at, now = None, time.time()
-                snoozed, self.wake_at = 0, None
+                self.wake_at = None
                 names = {t["name"] for t in mine}
+                items = []
                 for t in mine:
                     st = look(t)
-                    grp = lib.group(t, state)   # 0 pinned, 1, 2 settled, 3 snoozed
+                    grp = lib.group(t, state)   # 0 pinned, 1, 2 settled, 3 snoozed, 4 shelved
                     until = lib.snooze_until(t["name"], state, t) if grp == 3 else 0
+                    rec = sessions.get(t["name"])
+                    active = lib.last_active(t, rec)
+                    fold = "snoozed" if until else "shelved" if lib.shelved(t, state, active, st) else None
                     if until:
-                        snoozed += 1
                         self.wake_at = min(self.wake_at or until, until)
-                        if not self.show_snoozed:
-                            continue
+                    parent = lib.parent_of(t["name"], state)
+                    meta = {"key": t["name"], "state": st, "rank": RANK[st], "created": t["created"], "active": active,
+                            "harness": t["harness"] or "", "pinned": grp == 0, "fold": fold, "ctx": None,
+                            "cold": False, "cost": 0, "tokens": 0, "note": notes.get(t["name"], ""),
+                            "branch": (rec or {}).get("branch", "").removeprefix("am/"), "parent": parent in names and parent,
+                            "kids": bool(lib.subthreads_of(t["name"], state, mine)), "project": t["project"],
+                            "unfolded": (fold == "snoozed" and self.show_snoozed) or (fold == "shelved" and self.show_shelved),
+                            "prompts": lambda h=t["harness"], r=rec: lib.thread_prompts(h, r)}
                     glyph, gfg = STATE_GLYPH[st]
                     if st == "working" and t["title"][:1] in lib.WORKING:
                         glyph = t["title"][:1]   # its spinner: it turns while it works
@@ -372,6 +428,9 @@ class Sidebar(App):
                     # which agent, unless the title already says it: once the agent names the thread
                     # after the task nothing else would
                     info = [] if title == label or st == "shell" else [(short, "sub"), (" · ", "line")]
+                    if every:   # whose it is, first: the list mixes projects
+                        info = [(lib.project_name(t["project"]), "accent" if t["project"] == project else "sub"),
+                                (" · ", "line")] + info
                     if t["harness"] in lib.ACCOUNT_AGENTS:   # which login it's on
                         info += [(lib.account_label(t["harness"], t["account"]), "accent"), (" · ", "line")]
                     branch = (sessions.get(t["name"]) or {}).get("branch")
@@ -404,8 +463,9 @@ class Sidebar(App):
                         if sum(width(x) for x, _ in info) + 3 + width(extra) <= room:
                             info += [(" · ", "line"), (extra, "muted")]
                     detail = [info]
+                    if meta["note"]:   # your note on it, first under the name
+                        detail.insert(0, [("\u270e " + meta["note"], "amber")])
                     if t["harness"] and st != "shell":
-                        rec = sessions.get(t["name"])
                         model = lib.thread_model(t["harness"], rec) or lib.configured_model(t["harness"]) or short
                         line = []
                         limit = lib.thread_limit(t["harness"], t["account"] or "main", model) \
@@ -426,11 +486,13 @@ class Sidebar(App):
                             if st != "working" and ctx["ended"] and not cold:
                                 self.cold_at = min(self.cold_at or expires, expires)
                             pct = ctx["used"] * 100 / ctx["window"] if ctx["window"] else None
+                            meta["ctx"], meta["cold"] = pct, bool(cold)
                             fg = "muted" if pct is None or pct < CTX_WARN else "amber" if pct < CTX_FULL else "red"
                             text = f"ctx {pct:.0f}%" if pct is not None else f"ctx {tokenlib.human(ctx['used']) if tokenlib else ctx['used']}"
                             line += ([(COLD + " ", "accent")] if cold else []) + [(text, fg)] + \
                                 ([(" compact?", "red")] if pct is not None and pct >= CTX_FULL else []) + [(" · ", "line")]
-                        tok, usd = self.thread_tokens(rec)
+                        tok, usd, meta["tokens"] = self.thread_tokens(rec)
+                        meta["cost"] = usd
                         # its tokens before the model: a narrow sidebar cuts the model's name, already known;
                         # its API-price equivalent after them, only when it all fits
                         line += [(f"{tok} tok", "muted"), (" · ", "line")] if tok else []
@@ -441,16 +503,33 @@ class Sidebar(App):
                     num = "#" + t["name"].rsplit(lib.SEP, 1)[-1]
                     right = (f"zz {time.strftime('%H:%M', time.localtime(until))} " if until else
                              PIN + " " if grp == 0 else "") + num
-                    settled = grp == 2 and not cur   # done for now: dimmed, at the bottom
-                    rows.append(Row(title, ("show", t["name"]), glyph, "muted" if settled else gfg,
-                                    "muted" if settled else "text" if cur else "sub", right, bold=cur,
-                                    detail=[[(x, "line" if settled else fg) for x, fg in line] for line in detail]
-                                    if settled else detail, sub=lib.parent_of(t["name"], state) in names))
-                if snoozed:   # folded into one row: Enter (or a click) opens it
-                    rows.append(Row(f"{snoozed} snoozed", ("snoozed",), "▸" if not self.show_snoozed else "▾",
-                                    "muted", "muted", "hide" if self.show_snoozed else "show"))
+                    settled = (grp == 2 or fold == "shelved") and not cur   # done for now: dimmed, at the bottom
+                    row = Row(title, ("show", t["name"]), glyph, "muted" if settled else gfg,
+                              "muted" if settled else "text" if cur else "sub", right, bold=cur,
+                              detail=[[(x, "line" if settled else fg) for x, fg in line] for line in detail]
+                              if settled else detail, sub=bool(meta["parent"]))
+                    meta["name"] = title
+                    meta["fields"] = [lib.clean_title(t["title"]), meta["note"], short, label, num, meta["branch"],
+                                      lib.account_label(t["harness"], t["account"]) if t["harness"] in lib.ACCOUNT_AGENTS else "",
+                                      lib.project_name(t["project"]) if every else ""] + \
+                        ([model] if t["harness"] and st != "shell" else [])
+                    row.meta = meta
+                    items.append(row)
+                self.metas = [r.meta for r in items]
+                shown_rows, folded = views.apply(self.view, items, "threads")
+                self.counts = (len(shown_rows), len(items))
+                rows += shown_rows
+                # snoozed / shelved threads folded into a row each: Enter (or a click) opens it
+                for fold, opened in (("snoozed", self.show_snoozed), ("shelved", self.show_shelved)):
+                    n = folded.get(fold, 0) + (sum(1 for r in shown_rows if r.meta["fold"] == fold) if opened else 0)
+                    if n and not self.view["q"] and self.view["filter"] != fold:
+                        rows.append(Row(f"{n} {fold}", (fold,), "▸" if not opened else "▾",
+                                        "muted", "muted", "hide" if opened else "show"))
                 if not mine:
                     rows.append(Row("No threads yet", kind="note"))
+                elif not shown_rows and not folded:
+                    rows += [Row("Nothing matches", kind="note"), Row("Esc clears the search" if self.view["q"]
+                                                                       else "f: another filter", kind="note")]
                 if self.unshared:
                     rows.append(Row("", kind="gap"))
                     rows.append(Row("In VS Code · not shared", kind="rule"))
@@ -468,10 +547,16 @@ class Sidebar(App):
         self.rows = rows
         if jump:   # another project / thread: the view goes back to it
             self.free = False
-        if (jump or not self.focused) and current in actions:
+        first = next((n for n, r in enumerate(rows) if r.meta), None)
+        if self.to_first and first is not None:   # the search changed: its best match
+            self.sel, self.free = first, False
+        elif (jump or not self.focused) and current in actions and not self.typing:
             self.sel = actions.index(current)
         elif held in actions:
             self.sel = actions.index(held)
+        elif first is not None and held and held[0] in ("project", "show"):   # filtered away: the first one shown
+            self.sel = first
+        self.to_first = False
         self.sel = max(0, min(self.sel, len(rows) - 1))
         if rows and not rows[self.sel].action:
             self.move(1)
@@ -492,6 +577,34 @@ class Sidebar(App):
             finally:
                 self.git_busy = False
                 os.write(self.git_w, b"g")
+        threading.Thread(target=work, daemon=True).start()
+
+    def cost_refresh(self, paths):
+        """Each project's spend today at API prices (every session of it, closed ones too), from the usage
+        db, matched to it as the Tokens panel names projects. Read again in a thread once the db changed
+        (the hook writes it as each turn ends) or the day did."""
+        if not tokenlib or self.cost_busy:
+            return
+        try:
+            key = (os.stat(tokenlib.DB).st_mtime, tokenlib.day_start(), tuple(paths))
+        except OSError:
+            return
+        if key == self.cost_at:
+            return
+        self.cost_at, self.cost_busy = key, True
+
+        def work():
+            try:
+                self.tok_names = self.tok_names or tokenlib.Projects()   # its git remotes asked once per project
+                spent = {}
+                for r in tokenlib.rows(since=key[1]):
+                    spent[r["project"]] = spent.get(r["project"], 0) + (tokenlib.cost(r) or 0)
+                self.proj_cost = {p: spent.get(self.tok_names.name(p), 0) for p in paths}
+            except Exception:   # an unreadable db: no costs, the list as before
+                self.proj_cost = {}
+            finally:
+                self.cost_busy = False
+                os.write(self.git_w, b"c")
         threading.Thread(target=work, daemon=True).start()
 
     def git_done(self):
@@ -515,13 +628,19 @@ class Sidebar(App):
         self.build()
         if w < STRIP:
             return self.render_strip(w, h)
+        if not self.focused:
+            self.typing = False   # the keyboard went elsewhere: the search stays, its cursor goes
+        shown, total = self.counts
+        count = (f"{shown}/{total}" if shown != total else str(total)) if total else ""
         if self.role == "projects":
-            n = sum(1 for r in self.rows if r.action and r.action[0] == "project")
-            lines = header("", "Projects", str(n) if n else "", w, closable=True, fold=FOLD)
+            lines = header("", "Projects", count, w, closable=True, fold=FOLD)
         else:
-            lines = header("\U000f06a9", "Threads", fit(lib.project_name(self.project), w - 20) if self.project else "", w,
-                           closable=True, fold=FOLD)
-        lines.append(Line())
+            every = self.view.get("scope") == "all"   # the bar says so: the header gives the count
+            where = fit(lib.project_name(self.project), w - 20) if self.project and not every else ""
+            lines = header("\U000f06a9", "Threads", where + ("  " if where and shown != total else "") +
+                           (count if every or shown != total else ""), w, closable=True, fold=FOLD)
+        self.bar_y = len(lines)
+        lines.append(self.view_bar(w))
         # every row laid out first (owner: the row each line belongs to), then the part that fits is
         # shown, scrolled so the selected row is always in view; "↑ more" / "↓ more" where it's cut
         self.ys = {}
@@ -554,7 +673,8 @@ class Sidebar(App):
             room = w - (PAD + 2) - PAD - ind - (width(right) + 1 if right else 0)
             # a long name wraps to a second line (a narrow sidebar), rather than ending in … at a few letters
             names = [r.text] if r.action in (("open",), ("new",)) else wrap_name(r.text, room, w - (PAD + 2) - PAD - ind)
-            l.add(fit(names[0], room), r.fg if not sel else "text", bold=r.bold)
+            first = fit(names[0], room)
+            marked(l, first, {n for n in r.hits if n < len(first)}, r.fg if not sel else "text", bold=r.bold)
             if right:
                 l.right(right, rfg, w)
             if r.action in (("open",), ("new",)):
@@ -565,6 +685,9 @@ class Sidebar(App):
             body.append(l); owner.append(i)
             for more in names[1:]:   # under the first, where the name starts
                 body.append(Line(bg).add(*bar).pad(PAD + 1 + ind).add(more, r.fg if not sel else "text", bold=r.bold))
+                owner.append(i)
+            if r.snip:   # the prompt of yours a `>` search found
+                body.append(Line(bg).add(*bar).pad(PAD + 1 + ind).add(fit("\u203a " + r.snip, w - (PAD + 1 + ind) - 1), "accent"))
                 owner.append(i)
             for detail in r.detail:   # the dim lines under the name
                 d = Line(bg).add(*bar).pad(PAD + 1 + ind)
@@ -605,10 +728,12 @@ class Sidebar(App):
             if n == self.buttons_at:
                 self.button_y = len(lines)
             lines.append(body[n])
-        if self.scroll > 0:
+        self.list_top, self.list_end = top, len(lines) - 1   # the list's first and last line on screen
+        self.more_up, self.more_down = self.scroll > 0, self.scroll + room < len(body)
+        if self.more_up:
             lines[top] = Line().pad(PAD + 2).add("↑ more", "muted")
             self.ys.pop(top, None)
-        if self.scroll + room < len(body):
+        if self.more_down:
             lines[-1] = Line().pad(PAD + 2).add("↓ more", "muted")
             self.ys.pop(len(lines) - 1, None)
         while len(lines) < h - foot:
@@ -621,6 +746,75 @@ class Sidebar(App):
             self.ys[len(lines)] = i
             lines.append(l)
         return lines
+
+    def view_bar(self, w):
+        """The line under the header: the search, filter, sort and scope while any is set (a part clicked:
+        changed; × clears them all), the search with its cursor while typing, else the keys while the sidebar
+        has the keyboard; blank otherwise. Its parts' columns go in bar_parts for clicks."""
+        self.bar_parts = []
+        v, role, l = self.view, self.kind, Line().pad(PAD)
+        parts = []
+        if self.typing or v["q"]:
+            parts.append(("/ " + v["q"], "text" if self.typing else "accent", "q"))
+        set_ = views.is_set(v) or self.typing
+        if set_:
+            if v["filter"] != "all":
+                parts.append((views.label(role, "filter", v["filter"], self.metas), "amber", "filter"))
+            if v["sort"] != "manual":
+                parts.append(("\u2193 " + views.label(role, "sort", v["sort"]), "green", "sort"))
+            if v.get("scope") == "all":
+                parts.append(("all projects", "accent", "scope"))
+        elif self.focused:   # what the keys do, dim
+            parts = [("/ search", "muted", "q"), ("f filter", "muted", "filter"), ("S sort", "muted", "sort")] + \
+                ([("a all", "muted", "scope")] if role == "threads" else [])
+        else:
+            return l
+        room = w - 2 * PAD - (3 if set_ else 0)
+        for n, (text, fg, what) in enumerate(parts):
+            sep = " \u00b7 " if n else ""
+            if l.w - PAD + width(sep) + width(text) + (1 if what == "q" else 0) > room:
+                text = fit(text, max(room - (l.w - PAD) - width(sep) - 1, 0))
+                if width(text) < 2:
+                    break
+            if sep:
+                l.add(sep, "line")
+            x = l.w
+            l.add(text, fg, bold=what == "q" and self.typing)
+            if what == "q" and self.typing:
+                l.add("\u258f", "accent")   # the cursor
+            self.bar_parts.append((x, l.w, what))
+        if set_ and not self.typing:
+            l.pad(max(w - PAD - 1 - l.w, 1))
+            self.bar_parts.append((l.w, l.w + 1, "clear"))
+            l.add(CLOSE, "muted")
+        return l
+
+    def set_query(self, q, typing=None):
+        self.view["q"] = q
+        self.to_first, self.free = True, False
+        if typing is not None:
+            self.typing = typing
+
+    def change_view(self, what, step=1):
+        """f / F: the next filter (those no row passes skipped); S: the next sort; a: this project or all;
+        clear: back to none of them."""
+        v = self.view
+        if what == "filter":
+            v["filter"] = views.cycle(self.kind, "filter", v["filter"], step, self.metas)
+        elif what == "sort":
+            v["sort"] = views.cycle(self.kind, "sort", v["sort"], step, self.metas)
+        elif what == "scope" and self.role == "agents":
+            v["scope"] = "project" if v.get("scope") == "all" else "all"
+        elif what == "clear":
+            self.view = {**views.EMPTY}
+            self.typing = False
+        self.to_first, self.free = what != "clear", False
+        kept = {k: self.view[k] for k in ("filter", "sort", "scope")}
+        lib.edit_state(lambda s: s.__setitem__(f"view_{self.role}", kept))
+
+    def manual(self):
+        """Rows are moved by hand only in their own order (no sort, no search reordering them)."""
+        return self.view["sort"] == "manual" and not self.view["q"]
 
     def render_strip(self, w, h):
         """Collapsed: › (opens it again) over a strip with a row per project / thread, its state glyph
@@ -674,6 +868,8 @@ class Sidebar(App):
             spawn("new-thread")
         elif kind == "snoozed":
             self.show_snoozed = not self.show_snoozed
+        elif kind == "shelved":
+            self.show_shelved = not self.show_shelved
         elif kind == "adopt":
             _, sock, wid, title, harness = action
             detail = "It restarts in tmux, in the same kitty, with the same conversation."
@@ -703,7 +899,53 @@ class Sidebar(App):
             return
         self.msg = ""
         sel = self.rows[self.sel].action if self.rows else None
-        if k in ("down", "j"):
+        meta = self.rows[self.sel].meta if self.rows and 0 <= self.sel < len(self.rows) else {}
+        q = self.view["q"]
+        if self.typing and isinstance(k, str):   # the search has the letters
+            if k == "esc":
+                return self.set_query("", typing=False)
+            if k == "enter":   # its selected match opened; the search stays until Esc or ×
+                self.typing = False
+                return self.act(sel)
+            if k == "backspace":
+                return self.set_query(q[:-1]) if q else setattr(self, "typing", False)
+            if k == "ctrl-u":
+                return self.set_query("")
+            if k == "ctrl-w":
+                return self.set_query(q.rstrip().rsplit(" ", 1)[0] if " " in q.rstrip() else "")
+            if len(k) == 1 and k.isprintable():
+                return self.set_query(q + k)
+        if isinstance(k, tuple) and k[0] == "click" and k[2] == self.bar_y and self.width >= STRIP:
+            what = next((p[2] for p in self.bar_parts if p[0] <= k[1] < p[1]), None)
+            if what == "q":
+                self.typing = True
+            elif what:
+                self.change_view(what)
+            else:
+                self.still = True
+            return
+        if k == "/":
+            self.typing = True
+        elif k == "esc":
+            if q:
+                self.set_query("")
+            elif views.is_set(self.view):
+                self.change_view("clear")
+            else:
+                self.still = True
+        elif k in ("f", "F"):
+            self.change_view("filter", 1 if k == "f" else -1)
+        elif k == "S":
+            self.change_view("sort")
+        elif self.role == "agents" and k == "a":
+            self.change_view("scope")
+        elif self.role == "agents" and k in ("i", "I") and sel and sel[0] == "show":   # its details
+            spawn("details", sel[1], *([] if k == "i" else ["--term" if not self.terminal_style() else "--gtk"]))
+        elif self.role == "agents" and k == "N" and sel and sel[0] == "show":   # your note on it
+            spawn("note", sel[1])
+        elif self.role == "agents" and k == "A" and sel and sel[0] == "show":   # shelve / unshelve
+            spawn("mark", "shelve", sel[1], *(["aged"] if meta.get("fold") == "shelved" else []))
+        elif k in ("down", "j"):
             self.move(1)
         elif k in ("up", "k"):
             self.move(-1)
@@ -730,12 +972,12 @@ class Sidebar(App):
             if i is not None:
                 self.sel = i
                 if self.movable(self.rows[i].action):   # held and moved: a drag (drag_to)
-                    self.drag = (self.rows[i].action, k[2])
+                    self.drag = (self.rows[i].action if self.manual() else "sorted", k[2])
                 self.act(self.rows[i].action)
         elif isinstance(k, tuple) and k[0] == "drag":
             self.drag_to(k[2])
         elif isinstance(k, tuple) and k[0] == "release":
-            self.still, self.drag = self.drag is None, None
+            self.still, self.drag, self.edge = self.drag is None, None, 0
         elif k in ("shift-up", "shift-down", "K", "J"):
             self.shift(sel, -1 if k in ("shift-up", "K") else 1)
         elif isinstance(k, tuple) and k[0] == "wheel":   # scrolls the view; the highlight stays put
@@ -770,6 +1012,9 @@ class Sidebar(App):
         """Shift+↑↓: the selected project / thread one place up or down."""
         if not self.movable(action):
             return
+        if not self.manual():
+            self.msg = "Moving needs Sort: Manual (S), no search"
+            return
         among = [r.action for r in self.rows if r.action and r.action[0] == action[0]]
         to = among.index(action) + d
         if 0 <= to < len(among):
@@ -777,12 +1022,21 @@ class Sidebar(App):
 
     def drag_to(self, y):
         """The held row follows the pointer: over another of its kind, it takes that one's place. Only
-        toward where the pointer is going (rows of different heights swapped back and forth otherwise)."""
+        toward where the pointer is going (rows of different heights swapped back and forth otherwise).
+        Held on the list's edge (↑ more / ↓ more, or past it) while more is hidden that way: it keeps
+        moving a place at a time and the list scrolls with it (edge_step, every EDGE_EVERY s)."""
         if not self.drag:
             self.still = True
             return
         action, last = self.drag
+        if action == "sorted":   # the list is in another order: where it lands would mean nothing
+            if y != last:
+                self.msg = "Dragging needs Sort: Manual (S), no search"
+            return
         self.drag = (action, y)
+        self.edge = -1 if y <= self.list_top and self.more_up else 1 if y >= self.list_end and self.more_down else 0
+        if self.edge:
+            return self.edge_step()
         i = self.ys.get(y)
         among = [r.action for r in self.rows if r.action and r.action[0] == action[0]]
         target = self.rows[i].action if i is not None else None
@@ -794,6 +1048,31 @@ class Sidebar(App):
             self.place(action, to, among)
         else:
             self.still = True
+
+    def edge_step(self):
+        """The held row one place further toward the edge it's held on; the list follows it (place() puts
+        the selection on it and render keeps that in view). Repeated by tick() while it's held there."""
+        action = self.drag[0] if self.drag else None
+        among = [r.action for r in self.rows if r.action and action and r.action[0] == action[0]]
+        if not self.edge or action not in among:
+            self.edge = 0
+            return
+        to = among.index(action) + self.edge
+        if 0 <= to < len(among):
+            self.place(action, to, among)
+        else:
+            self.edge = 0
+
+    def tick(self):
+        if self.edge and self.drag:
+            self.edge_step()
+
+    def terminal_style(self):
+        try:
+            import themelib
+            return themelib.style() == themelib.TERMINAL
+        except ImportError:
+            return True
 
     def place(self, action, to, among):
         """Saves the list with action moved to place `to`; the home screen's thread list follows."""
@@ -901,14 +1180,14 @@ class Sidebar(App):
 
     def thread_tokens(self, rec):
         """(a thread's work so far (input + cache writes + output, as the Tokens panel counts it), "" if
-        none; its API-price equivalent in $): read again only once the usage db changed (the hook writes it
-        as each turn ends)."""
+        none; its API-price equivalent in $; the work as a number): read again only once the usage db
+        changed (the hook writes it as each turn ends)."""
         if not tokenlib or not rec or not rec.get("id"):
-            return "", 0
+            return "", 0, 0
         try:
             mtime = os.stat(tokenlib.DB).st_mtime
         except OSError:
-            return "", 0
+            return "", 0, 0
         cache, at = self.tokens
         if mtime != at:
             cache, at = {}, mtime
@@ -916,7 +1195,7 @@ class Sidebar(App):
         if rec["id"] not in cache:
             cache[rec["id"]] = tokenlib.session_work(rec["id"]), tokenlib.session_cost(rec["id"])
         work, usd = cache[rec["id"]]
-        return (tokenlib.human(work) if work else ""), usd
+        return (tokenlib.human(work) if work else ""), usd, work
 
     def thread_cpu(self, t):
         """(% of one core, what's busiest) of a thread since its last reading, at most every 2 s (a
@@ -935,6 +1214,8 @@ class Sidebar(App):
         return new, busy
 
     def timeout(self):
+        if self.edge and self.drag:   # a row held on the list's edge: it keeps going (edge_step)
+            return EDGE_EVERY
         # threads: every 5 s while one works or shows its CPU, so the number comes, follows it and goes
         # once the thread is quiet (a look at /proc and its cgroup: tmux isn't asked), else no timer.
         # projects: once a minute, so the git numbers (asked in a thread) don't go stale

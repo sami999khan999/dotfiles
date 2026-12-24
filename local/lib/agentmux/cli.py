@@ -54,15 +54,20 @@
   agentmux close-done          close the project's settled and finished threads (asks first)
   agentmux rename [thread] [name]
                                the thread's own name (none: the naming popup; empty: the agent's title again)
+  agentmux note [thread] [text]
+                               your note on the thread, under its name (none: the note popup; empty: no note)
+  agentmux details [thread] [--term|--gtk]
+                               the thread in numbers: prompts, context, tokens, cost, time, files, commits
   agentmux spawn <claude|codex|agy|opencode> <prompt file | -> [--worktree]
                                (from inside a thread) hand a task to another agent: it opens as this thread's
                                subthread, and its reply is typed back here once, when it finishes
   agentmux tell <n> <prompt file | ->
                                more work for subthread #n (when it's at its prompt), reported back the same way
   agentmux result <n>          where subthread #n's last reply was saved
-  agentmux mark pin|settle|snooze|wake [thread]
-                               pin a thread (listed first), settle it (done for now: dimmed, last), snooze it
-                               (30 min, 2 h, tomorrow 9:00: folded away; it wakes early if it needs you)
+  agentmux mark pin|settle|shelve|snooze|wake [thread]
+                               pin a thread (listed first), settle it (done for now: dimmed, last), shelve it
+                               (folded at the bottom until it works again), snooze it (30 min, 2 h,
+                               tomorrow 9:00: folded away; it wakes early if it needs you)
   agentmux reopen <conversation id>
                                an archived (closed) thread's conversation back as a thread
   agentmux checkpoints on|off [dir] | [thread]
@@ -524,8 +529,20 @@ def new_thread(harness=None, prompt_file=None, account=None, worktree=False):
         folder, branch, err = lib.new_worktree(project)
         if err:
             return msg(f"No worktree: {err}")
-    name = lib.new_thread(project, harness, prompt_file, account=account, cwd=folder or None, branch=branch)
+    text = None
+    if prompt_file and lib.PROMPT_ARGS.get(harness, '"$p"') is None:   # no prompt flag (agy): typed in once it's up
+        try:
+            text = open(prompt_file).read()
+            os.remove(prompt_file)
+        except OSError:
+            pass
+    name = lib.new_thread(project, harness, prompt_file if text is None else None, account=account,
+                          cwd=folder or None, branch=branch)
     lib.wait_started(name, harness)   # show it running, not half-started
+    if text:
+        time.sleep(2.5)
+        if not lib.type_message(name, text):   # a dialog first (a login…): typed in once it's answered
+            lib.set_queue(name, [text])
     show(name)
     if folder:   # not in the VS Code kitty: that's the project's own folder
         msg(f"{name} started in a worktree · {branch}")
@@ -1515,8 +1532,8 @@ def notify(args):
         start_checkpoint(name)
         if lib.agents("display-message", "-p", "-t", f"={name}:", "#{@agent_state}")[1] != "working":
             lib.agents("set-option", "-t", f"={name}:", "@turn_at", str(int(time.time())))   # its turn's start
-        if lib.marks(name).get("settle"):   # a settled thread working again isn't settled any more
-            lib.set_mark(name, settle=None)
+        if lib.marks(name).get("settle") or lib.marks(name).get("shelve"):   # working again: back in the list
+            lib.set_mark(name, settle=None, shelve=None)
     lib.agents("set-option", "-t", f"={name}:", "@agent_state", state)
     if state in ("working", "done", "background"):   # it moved on: "needs your input" / an error is old news
         clear_notices(name)
@@ -1746,6 +1763,40 @@ def rename(args):
     poke()
 
 
+def note(args):
+    """agentmux note [thread] [text…]: your note on the thread, under its name in Threads (no text: the note
+    popup; an empty one: no note)."""
+    s = lib.read_state()
+    name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
+    if not name:
+        return msg("No thread shown: open one first")
+    if len(args) < 2:
+        return popup("note", name)
+    lib.set_note(name, " ".join(args[1:]))
+    poke()
+
+
+def details(args):
+    """agentmux details [thread] [--term|--gtk]: the thread in numbers (prompts, context, tokens, cost, time,
+    files, commits): a window in the Modern style, a page over agentmux in the Terminal one."""
+    s = lib.read_state()
+    rest = [a for a in args if not a.startswith("--")]
+    name = rest[0] if rest else s.get("threads", {}).get(s.get("project", ""), "")
+    if not name:
+        return msg("No thread shown: open one first")
+    try:
+        import themelib
+        terminal = themelib.style() == themelib.TERMINAL
+    except ImportError:
+        terminal = True
+    term_view = "--term" in args or ("--gtk" not in args and terminal)
+    if not term_view:
+        return subprocess.Popen([os.path.join(PANELS, "threadgui.py"), name], start_new_session=True,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    lib.app("display-popup", "-E", "-w", "80%", "-h", "85%", "-b", "rounded", "-T", " Thread ",
+            "-e", f"AGENTMUX_NS={lib.NS}", f"{sys.executable} {os.path.join(HERE, 'details.py')} {shlex.quote(name)}")
+
+
 def copy_reply(args):
     """agentmux copy-reply [thread] (the shown one): its agent's last answer to the clipboard (y in Threads)."""
     s = lib.read_state()
@@ -1796,13 +1847,13 @@ def close_done(args):
 
 
 def mark(args):
-    """agentmux mark pin|settle|snooze|wake [thread] (the shown one): pin / settle flip; snooze steps through
-    30 min, 2 h, tomorrow 9:00, awake."""
+    """agentmux mark pin|settle|shelve|snooze|wake [thread] (the shown one): pin / settle / shelve flip; snooze
+    steps through 30 min, 2 h, tomorrow 9:00, awake."""
     what = args[0] if args else ""
     s = lib.load_state()
     name = args[1] if len(args) > 1 else s.get("threads", {}).get(s.get("project", ""), "")
     m = lib.marks(name, s)
-    if not name or what not in ("pin", "settle", "snooze", "wake"):
+    if not name or what not in ("pin", "settle", "shelve", "snooze", "wake"):
         return print(__doc__)
     if what == "pin":
         lib.set_mark(name, pin=not m.get("pin"), settle=None)
@@ -1810,6 +1861,14 @@ def mark(args):
     elif what == "settle":
         lib.set_mark(name, settle=not m.get("settle"), pin=None)
         say = "settled: done for now" if not m.get("settle") else "back in the list"
+    elif what == "shelve":   # shelved by hand, or by age (auto-shelve): A unshelves either
+        aged = len(args) > 2 and args[2] == "aged"   # the sidebar saw it shelved by its age
+        if m.get("shelve") or aged:   # back in the list; one shelved by age counts its days again from now
+            lib.set_mark(name, shelve=None, unshelved=int(time.time()))
+            say = "back in the list"
+        else:
+            lib.set_mark(name, shelve=True, pin=None, unshelved=None)
+            say = "shelved: folded at the bottom"
     else:
         step = -1 if what == "wake" or not lib.snooze_until(name, s) else m.get("zstep", -1)
         step = 3 if what == "wake" else (step + 1) % 4
@@ -2429,6 +2488,8 @@ def main(argv):
         "close-done": lambda: close_done(args),   # a popup changed what the views show (a thread's name)
         "restart": lambda: restart(args),
         "rename": lambda: rename(args),
+        "note": lambda: note(args),
+        "details": lambda: details(args),
         "hint": lambda: __import__("hint").main(argv),
         "tell": lambda: tell_cmd(args),
         "result": lambda: result_cmd(args),

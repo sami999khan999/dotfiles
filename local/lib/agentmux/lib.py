@@ -285,7 +285,8 @@ def ordered(ts, state=None):
     return [x for t in out if up[t["name"]] not in here for x in [t] + kids.get(t["name"], [])]
 
 
-# ---- marks: pinned, snoozed, settled (state "marks": thread -> {"pin": 1, "snooze": until, "settle": 1}) ----
+# ---- marks: pinned, snoozed, settled, shelved (state "marks": thread -> {"pin": 1, "snooze": until, "settle": 1,
+# "shelve": 1}) ----
 # Pinned threads list first; settled ones (done for now) at the bottom, dimmed, until their next turn;
 # snoozed ones fold into one row until their time comes, or sooner when they need you or fail.
 def marks(name, state=None):
@@ -314,13 +315,28 @@ def snooze_until(name, state=None, t=None):
 
 
 def group(t, state):
-    """0 pinned, 1 the rest, 2 settled, 3 snoozed (an awake one as it was)."""
+    """0 pinned, 1 the rest, 2 settled, 3 snoozed (an awake one as it was), 4 shelved."""
     m = (state.get("marks", {}) or {}).get(t["name"]) or {}
     if not m:
         return 1
     if snooze_until(t["name"], state, t):
         return 3
-    return 0 if m.get("pin") else 2 if m.get("settle") else 1
+    return 0 if m.get("pin") else 2 if m.get("settle") else 4 if m.get("shelve") else 1
+
+
+SHELVE_DAYS = 3   # an open thread left waiting this long is shelved (folded at the bottom), if the option's on
+
+
+def shelved(t, state, active, st):
+    """Folded into the Threads list's Shelved row: shelved by hand (A), or (option auto-shelve) waiting or
+    exited, not pinned, nothing done for SHELVE_DAYS. Working, needing you or just finished: never."""
+    if st in ("working", "needs", "error", "done"):
+        return False
+    m = (state.get("marks", {}) or {}).get(t["name"]) or {}
+    if m.get("shelve"):
+        return True
+    active = max(active or 0, m.get("unshelved") or 0)   # unshelved by hand: its days count from then
+    return not m.get("pin") and active and time.time() - active > SHELVE_DAYS * 86400 and option("auto-shelve")
 
 
 def next_snooze(now=None):
@@ -491,6 +507,7 @@ OPTIONS = [
     ("notify-done-quick", "Notifications", "Also when a turn took under a minute (off: only longer ones)", True),
     ("resume-on-open", "Projects", "Opening a project resumes its agents' last sessions", True),
     ("subthread-hint", "Threads", "Tell an agent how to hand a task to another (one line, only on messages naming one)", True),
+    ("auto-shelve", "Threads", f"Shelve threads left waiting {SHELVE_DAYS} days (folded at the bottom of Threads)", True),
     ("thread-numbers", "Threads", "Ctrl+1 … Ctrl+9 show the project's 1st … 9th thread (Projects focused: project)", True),
 ]
 
@@ -1379,6 +1396,201 @@ def last_reply(harness, rec):
         return ""
     return ""
 
+# ---- a thread's whole conversation (its details, the sidebars' `>` prompt search) -----------------------
+# Read from the agent's own files, again only once they change; lines are picked out by a byte search
+# before any JSON is parsed (a long thread's file is tens of MB, mostly tool output).
+NOT_PROMPTS = ("<command-", "<local-command", "# AGENTS.md", "<environment_context", "<user_instructions",
+               "<permissions", "<turn_aborted", "Caveat:", "<system-reminder>", "[Request interrupted")
+
+
+def agy_transcript(sid):
+    import glob
+    return next(iter(glob.glob(f"{HOME}/.gemini/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl")
+                     + glob.glob(f"{ACCOUNTS}/agy/*/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl")), None)
+
+
+def _prompt(text):
+    """Your words, or "" for what the agent adds as a user message (a command's output, its instructions file)."""
+    text = (text or "").strip()
+    return "" if not text or text.startswith(NOT_PROMPTS) else text
+
+
+def _lines(path, needles):
+    """The JSON lines of path that contain one of needles (bytes)."""
+    with open(path, "rb") as f:
+        for raw in f:
+            if any(n in raw for n in needles):
+                try:
+                    yield json.loads(raw)
+                except ValueError:
+                    continue
+
+
+def thread_log(harness, rec):
+    """A thread's conversation in numbers: {"prompts": [(epoch, your text)], "turns": [(epoch it ended,
+    context tokens then, seconds it worked)], "compactions": n, "models": [ids, first used first], "tools":
+    tool calls, "first": epoch}. {} when unknown."""
+    if not rec or not rec.get("id"):
+        return {}
+    sid = rec["id"]
+    out = {"prompts": [], "turns": [], "compactions": 0, "models": [], "tools": 0, "first": 0}
+
+    def model(m):
+        if m and m != "<synthetic>" and m not in out["models"]:
+            out["models"].append(m)
+    try:
+        if harness == "claude":
+            path = conversation_file(harness, rec_dir(rec), sid)
+
+            def read():
+                used = 0
+                for d in _lines(path, (b'"type":"user"', b'"usage"', b'"turn_duration"', b'"compact_boundary"')):
+                    if d.get("isSidechain"):
+                        continue
+                    at = _iso(d.get("timestamp"))
+                    out["first"] = out["first"] or at
+                    kind = d.get("type")
+                    m = d.get("message") if isinstance(d.get("message"), dict) else {}
+                    if kind == "user":
+                        if d.get("toolUseResult") is not None or d.get("isMeta") or d.get("isCompactSummary"):
+                            out["tools"] += d.get("toolUseResult") is not None
+                            continue
+                        c = m.get("content")
+                        if isinstance(c, list):
+                            if any(isinstance(x, dict) and x.get("type") == "tool_result" for x in c):
+                                out["tools"] += 1
+                                continue
+                            c = "\n".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
+                        text = _prompt(c)
+                        if text:
+                            out["prompts"].append((at, text))
+                    elif kind == "assistant" and isinstance(m.get("usage"), dict):
+                        u = m["usage"]
+                        used = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens",
+                                                                 "cache_creation_input_tokens", "output_tokens"))
+                        model(m.get("model"))
+                    elif d.get("subtype") == "turn_duration":
+                        out["turns"].append((at, used, (d.get("durationMs") or 0) / 1000))
+                    elif d.get("subtype") == "compact_boundary":
+                        out["compactions"] += 1
+                if not out["turns"] and used:   # an older Claude Code: no turn lengths, the last context only
+                    out["turns"].append((at, used, 0))
+                return out
+        elif harness == "codex":
+            path = conversation_file(harness, rec_dir(rec), sid)
+            if not path:
+                return {}
+
+            def read():
+                used, started = 0, 0
+                for d in _lines(path, (b'"role":"user"', b'"token_count"', b'"task_started"', b'"task_complete"',
+                                       b'"compacted"', b'"turn_context"', b'_call"')):
+                    p = d.get("payload") or {}
+                    at = _iso(d.get("timestamp"))
+                    out["first"] = out["first"] or at
+                    kind = p.get("type")
+                    if d.get("type") == "response_item" and kind == "message" and p.get("role") == "user":
+                        text = _prompt("\n".join(c.get("text", "") for c in p.get("content") or []
+                                                 if isinstance(c, dict) and c.get("type") == "input_text"))
+                        if text:
+                            out["prompts"].append((at, text))
+                    elif kind == "token_count":
+                        u = (p.get("info") or {}).get("last_token_usage") or {}
+                        used = int(u.get("input_tokens") or 0) + int(u.get("output_tokens") or 0) or used
+                    elif kind == "task_started":
+                        started = at
+                    elif kind == "task_complete":
+                        out["turns"].append((at, used, at - started if started else 0))
+                        started = 0
+                    elif d.get("type") == "compacted" or kind == "compacted":
+                        out["compactions"] += 1
+                    elif d.get("type") == "turn_context":
+                        model(p.get("model"))
+                    elif kind and kind.endswith("_call"):
+                        out["tools"] += 1
+                return out
+        elif harness == "agy":
+            path = agy_transcript(sid)
+            if not path:
+                return {}
+
+            def read():
+                used = last = 0
+                for d in _lines(path, (b'"USER_INPUT"', b'"input_tokens"', b'"PLANNER_RESPONSE"')):
+                    at = _iso(d.get("created_at"))
+                    out["first"] = out["first"] or at
+                    if d.get("type") == "USER_INPUT" and d.get("source") == "USER_EXPLICIT":
+                        c = str(d.get("content") or "")
+                        m = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", c, re.S)
+                        text = _prompt(m[1] if m else c)
+                        if text:
+                            if out["prompts"] and used:   # a turn is from one prompt to the next (a response per step)
+                                out["turns"].append((last, used, last - out["prompts"][-1][0]))
+                            out["prompts"].append((at, text))
+                    if d.get("input_tokens"):
+                        used = sum(int(d.get(k) or 0) for k in ("input_tokens", "cache_read_tokens", "output_tokens"))
+                    last = at
+                if out["prompts"] and used:
+                    out["turns"].append((last, used, last - out["prompts"][-1][0]))
+                return out
+        elif harness == "opencode":
+            path = f"{HOME}/.local/share/opencode/opencode.db"
+
+            def read():
+                import sqlite3
+                db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.5)
+                rows = db.execute("SELECT type, data FROM session_message WHERE session_id = ? ORDER BY rowid", (sid,)).fetchall()
+                db.close()
+                used = 0
+                for kind, data in rows:
+                    d = json.loads(data)
+                    at = ((d.get("time") or {}).get("created") or 0) / 1000
+                    out["first"] = out["first"] or at
+                    if kind == "user":
+                        text = _prompt(d.get("text") or "\n".join(c.get("text", "") for c in d.get("content") or []
+                                                                  if isinstance(c, dict) and c.get("type") == "text"))
+                        if text:
+                            if used:   # the previous turn ended before this prompt
+                                out["turns"].append((at, used, 0))
+                            out["prompts"].append((at, text))
+                    elif kind == "assistant":
+                        t = d.get("tokens")
+                        if isinstance(t, dict):
+                            cache = t.get("cache") or {}
+                            used = sum(int(x or 0) for x in (t.get("input"), t.get("output"), cache.get("read"), cache.get("write")))
+                        model((d.get("model") or {}).get("id"))
+                        out["tools"] += sum(1 for c in d.get("content") or [] if isinstance(c, dict) and c.get("type") == "tool")
+                if used:
+                    out["turns"].append((0, used, 0))
+                return out
+            return memoized(("log", sid), [path, path + "-wal"], read)
+        else:
+            return {}
+        return memoized(("log", path), [path], read) if path and os.path.exists(path) else {}
+    except Exception:   # an odd or newer file: unknown, never a broken redraw
+        return {}
+
+
+def thread_prompts(harness, rec):
+    """The texts you sent the thread, oldest first."""
+    return [text for _, text in thread_log(harness, rec).get("prompts", [])]
+
+
+def last_active(t, rec):
+    """When the thread last did anything: its conversation file's last change, else when it started."""
+    path = None
+    if rec and rec.get("id"):
+        h = t.get("harness")
+        path = agy_transcript(rec["id"]) if h == "agy" else \
+            f"{HOME}/.local/share/opencode/opencode.db" if h == "opencode" else conversation_file(h, rec_dir(rec), rec["id"])
+    try:
+        if path and t.get("harness") != "opencode":   # opencode's one db changes with every thread
+            return max(os.stat(path).st_mtime, t.get("created") or 0)
+    except OSError:
+        pass
+    ctx = thread_context(t.get("harness"), rec) if rec else {}
+    return max(ctx.get("ended") or 0, t.get("created") or 0)
+
 
 CONFIGURED_MODEL = {"claude": f"{HOME}/.claude/settings.json", "agy": f"{HOME}/.gemini/antigravity-cli/settings.json"}
 
@@ -1545,6 +1757,19 @@ def set_thread_name(name, text):
     edit_state(change)
 
 
+def set_note(name, text):
+    """Your note on a thread (state "notes"), shown under its name in Threads; "" takes it away."""
+    text = " ".join(text.split())[:120]
+
+    def change(s):
+        notes = s.setdefault("notes", {})
+        if text:
+            notes[name] = text
+        else:
+            notes.pop(name, None)
+    edit_state(change)
+
+
 def reply_snippet(name, size=160):
     """The start of thread name's last answer, on one line, for a notification ("" if unknown)."""
     rec = read_state().get("sessions", {}).get(name)
@@ -1601,7 +1826,9 @@ def forget_thread(name):
     if queued(name):   # what was queued for it goes with it
         set_queue(name, [])
     if marks(name):
-        set_mark(name, pin=None, snooze=None, settle=None, zstep=None)
+        set_mark(name, pin=None, snooze=None, settle=None, zstep=None, shelve=None, unshelved=None)
+    if read_state().get("notes", {}).get(name):
+        set_note(name, "")
     drop_subthread(name)
     archive(name)   # with your name for it, which then goes
     if read_state().get("names", {}).get(name):
@@ -1661,7 +1888,9 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
         if queued(name):
             set_queue(name, [])
         if marks(name):
-            set_mark(name, pin=None, snooze=None, settle=None, zstep=None)
+            set_mark(name, pin=None, snooze=None, settle=None, zstep=None, shelve=None, unshelved=None)
+    if read_state().get("notes", {}).get(name):
+        set_note(name, "")
         if read_state().get("names", {}).get(name):
             set_thread_name(name, "")
     if account not in accounts(harness):
