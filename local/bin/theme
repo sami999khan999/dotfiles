@@ -266,8 +266,8 @@ def starting_apps():
 
 def restart_panels():
     """The workspace apps (sami.*: Control Center, Docker, Projects) are long-running GTK windows:
-    restart them (a popup panel takes the theme the next time it opens). One busy with git (a restore
-    cloning) is left alone: it takes the theme when it next starts."""
+    restart them (a popup panel takes the theme the next time it opens). One busy with git (a clone, a
+    fetch) is restarted once its git is done, by a child left waiting for it: cut short, a clone breaks."""
     try:
         clients = json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True).stdout)
     except (ValueError, OSError):
@@ -275,8 +275,26 @@ def restart_panels():
     apps = {**starting_apps(), **{c["pid"]: str(c["workspace"]["id"]) for c in clients
                                   if str(c.get("class", "")).startswith("sami.") and c.get("pid")}}
     stopped = {}   # pid -> its workspace: all asked to stop at once, then one wait for all of them
+    busy = {pid: ws for pid, ws in apps.items() if busy_with_git(pid)}
+    if busy and os.fork() == 0:   # Projects mid-fetch was left in the old theme for good
+        os.setsid()
+        for _ in range(600):   # up to 10 minutes: a clone
+            if not any(busy_with_git(pid) for pid in busy):
+                break
+            time.sleep(1)
+        else:
+            os._exit(0)
+        for pid in busy:
+            try:
+                os.kill(pid, 15)
+            except OSError:
+                pass
+        time.sleep(1.5)
+        for ws in dict.fromkeys(busy.values()):
+            sh(os.path.expanduser("~/.local/bin/wsgroups"), "launch", ws, "--background", "-f", detach=True)
+        os._exit(0)
     for pid, ws in apps.items():
-        if not busy_with_git(pid):
+        if pid not in busy:
             try:
                 os.kill(pid, 15)
                 stopped[pid] = ws

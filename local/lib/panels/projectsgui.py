@@ -1065,7 +1065,13 @@ class Projects(View):
             name = text = label(p.name, *(("dim",) if p.kind == "missing" else ()), ellipsize=True)
         name.set_max_width_chars(10)   # the column keeps its width: long names ellipsize instead
         text.set_hexpand(True)
-        line = box(False, 8, label(glyph, gclass, "pj-glyph"), text)
+        if MODERN and p.kind != "local":   # as Overview's sidebar: the project's letters in its colour, not a git icon
+            lead = mark(p.rel, *(("pj-mark", "faded") if p.kind == "missing" else ("pj-mark",)))
+            if match == "pinned":
+                lead.set_tooltip_text("pinned")
+        else:
+            lead = label(glyph, gclass, "pj-glyph")
+        line = box(False, 10 if MODERN else 8, lead, text)
         if right:
             branch = label(right, rclass, ellipsize=True)
             branch.set_max_width_chars(14)   # a long branch name doesn't squeeze the project's
@@ -1076,16 +1082,18 @@ class Projects(View):
             line.append(branch)
         if p.rel in self.running:
             run = self.running[p.rel]
-            mark = label(G_RUNNING, "green")
-            mark.set_tooltip_text("running: " + ", ".join(run["commands"] + (["its docker services"] if run["compose"] else [])))
-            line.append(mark)
+            going = label(G_RUNNING, "green")
+            going.set_tooltip_text("running: " + ", ".join(run["commands"] + (["its docker services"] if run["compose"] else [])))
+            line.append(going)
         # its status at the right end, lined up down the list (by status, its section says it)
         if p.rel in self.marks and self.marks[p.rel] in STATUS and self.sort != BY_STATUS:
             name, colour = STATUS[self.marks[p.rel]]
-            if MODERN:   # the colour on a dot, the word quiet: a list of coloured words is hard to read
-                line.append(label(name, "pj-status", "dim"))
-                name = "\u25cf"
-            line.append(label(f"<span foreground='{recolor(colour)}'>{name.lower()}</span>", "pj-status", markup=True))
+            if MODERN:   # the colour on a dot, its word in the dot's tooltip: a column of words was noise
+                dot = label(f"<span foreground='{recolor(colour)}'>\u25cf</span>", "pj-status", "pj-dot", markup=True)
+                dot.set_tooltip_text(name)
+                line.append(dot)
+            else:
+                line.append(label(f"<span foreground='{recolor(colour)}'>{name.lower()}</span>", "pj-status", markup=True))
         s = lambda n, one, many: f"{n} {one if n == 1 else many}"
         parts, tips = [], []
         for show, words, colour, tip in (
@@ -1106,7 +1114,7 @@ class Projects(View):
         status = label(f"<span foreground='{recolor('#3b4261')}'> \u00b7 </span>".join(parts), "pj-status",
                        markup=True, ellipsize=True)
         status.set_tooltip_text("\n".join(tips))
-        status.set_margin_start(INDENT)   # under the name, past the icon
+        status.set_margin_start(INDENT + 12 if MODERN else INDENT)   # under the name, past the icon (Modern: its mark)
         return box(True, 2, line, status)
 
     def tree_clicked(self, gesture, _n, x, y):
