@@ -91,7 +91,7 @@ any other file: `dotsync` on the other PC applies it there).
 | Onyx | near black, neutral greys and one soft blue (`#7c9ce0`); the window's frame, its page and the cards are three close shades, so they can be told apart |
 
 **How it works.** Every file in this repo is written in Tokyo Night's colours, by hand, as before.
-A theme is `config/themes/<id>/theme.json`: one colour for each of Tokyo Night's 33 roles (base,
+A theme is `config/themes/<id>/theme.json`: one colour for each of Tokyo Night's 34 roles (base,
 overlay, line, muted, text, accent, alert, green…; the reference is `tokyo-night/theme.json`) and a
 `preview.png` (a screenshot of the Control Center in it). `theme apply <id>` (`local/bin/theme`) makes
 each app's file by swapping every Tokyo Night colour for the theme's colour of the same role, into
@@ -120,7 +120,7 @@ Tokyo Night; `hyprland.lua` runs `theme restore` first thing, which makes the fi
 missing or out of date: only when one of the files they're made from (listed in `current/.sources`) is
 newer than `current/.stamp`, a quick `find` on every other config reload.
 
-**A new theme:** copy `config/themes/crimson/` to `config/themes/<id>/`, change the name and the 33
+**A new theme:** copy `config/themes/crimson/` to `config/themes/<id>/`, change the name and the 34
 colours, `theme apply <id>`, then take its preview: `grim config/themes/<id>/preview.png` on the
 Control Center's workspace. (It's for the README; the picker draws its own from the colours.) **A new colour
 in a file:** use one of the roles (any Tokyo Night colour in `tokyo-night/theme.json`); a colour that
