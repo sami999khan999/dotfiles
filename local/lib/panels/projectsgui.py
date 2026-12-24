@@ -1275,6 +1275,10 @@ class Projects(View):
                 self.actions.append(self.push_btn)
         if p.kind != "local" and web_url(p.entry["url"]):
             self.actions.append(button("GitHub", self.open_web, "flat", tooltip="g", icon=styled("\uf08e")))
+            if MODERN:   # one main button; the rest quiet, as Overview's (a row of outlined ones was noise)
+                for b in children(self.actions):
+                    if not b.has_css_class("primary"):
+                        b.add_css_class("flat")
         if p.kind == "missing":   # nothing here: only the list entry (a repo that's gone, say)
             self.manage.append(button("Forget", self.ask_forget, "flat", "danger", tooltip="drop it from the list"))
         else:

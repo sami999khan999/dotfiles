@@ -312,6 +312,11 @@ class Docker(View):
         self.update()
         GLib.idle_add(lambda: self.list.grab_focus() and False)
         if MODERN:   # the tabs are the list's: over it, not over the details
+            lower_card = right.get_end_child()   # the containers, logs…: on a card, as Projects' tabs
+            lower_card.add_css_class("card")
+            lower_card.add_css_class("dock-lower")
+            for edge, px in (("start", 20), ("end", 20), ("bottom", 20), ("top", 4)):
+                getattr(lower_card, f"set_margin_{edge}")(px)
             left.prepend(bar)
             left.add_css_class("split-side")
             for w in ("win-card", "split-stage"):
@@ -864,8 +869,15 @@ class Docker(View):
         links, end = box(False, 2), box(False, 2)
         for b in make():
             b.set_focusable(False)   # Enter belongs to the list
-            (end if b.has_css_class("delete") else links if b.has_css_class("flat") else main).append(b)
-        if MODERN:   # one row: what to do, then the quieter links and Delete at its end
+            if MODERN and not b.has_css_class("primary") and not b.has_css_class("flat"):
+                b.add_css_class("flat")
+                if isinstance(b, Gtk.MenuButton):   # Run…: its button inside is what has the frame
+                    b.set_has_frame(False)
+                b.add_css_class("quiet-act")   # still with the main ones, not the links
+            (end if b.has_css_class("delete") else links if b.has_css_class("flat") and not b.has_css_class("quiet-act")
+             else main).append(b)
+        if MODERN:   # one row: what to do, then the quieter links and Delete at its end; one main button, the
+            # others quiet, as Overview's (made so as they're sorted, above)
             main.set_hexpand(True)
             self.actions.append(box(False, 6, main, links, end))
             return

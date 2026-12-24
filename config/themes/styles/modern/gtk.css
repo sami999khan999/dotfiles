@@ -47,8 +47,9 @@ window.panel.over-backdrop { backdrop-filter: none; }
 /* a floating window (gtkkit's ViewHost.windowed), after DevFlow's: a lighter frame with the title bar, the content on a
    darker card in it. The one behind has a quieter title. Its corners are Hyprland's. */
 /* two tones, as dark as the Terminal style: the frame and the cards are the Terminal's background, the page one step
-   deeper (three greys, a lighter frame and lighter cards on a dark page, looked cheap). uiframe.Frame draws the same */
-window.panel.windowed { --card: var(--bg); --stage: mix(var(--bg), black, .38); background: var(--bg); backdrop-filter: none; }
+   deeper (three greys, a lighter frame and lighter cards on a dark page, looked cheap). uiframe.Frame draws the same.
+   What's selected is a quiet grey lifted from the background, not a blue-grey block */
+window.panel.windowed { --card: var(--bg); --stage: mix(var(--bg), black, .38); --selected: mix(var(--bg), var(--text), .09); background: var(--bg); backdrop-filter: none; }
 .win-bar { min-height: 44px; padding: 0 8px 0 16px; }
 .win-title { font-weight: 600; }
 window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); }
@@ -95,6 +96,7 @@ window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); 
 .rule-title, .section { color: var(--text); font-weight: 600; font-size: 14px; }
 .rule { min-height: 0; background: none; }
 .heading { font-weight: 600; font-size: 16px; }
+.heading.display { font-size: 18px; }   /* a page's title (Projects, Docker, Databases): as Overview's */
 .section { margin: 20px 0 6px 0; }
 .section.flush { margin: 0; }
 .rule-head.spaced { margin: 20px 0 6px 0; }

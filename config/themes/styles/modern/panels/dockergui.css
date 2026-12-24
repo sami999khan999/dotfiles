@@ -36,3 +36,4 @@ list.ctable > row.activatable:hover { background: var(--hover); }
 .cname { color: var(--text); }
 .quiet { color: var(--quiet); }
 .cempty { padding: 14px 10px; }
+.card.dock-lower { padding: 2px 4px 4px 4px; }   /* the containers, logs…: a card under the details */

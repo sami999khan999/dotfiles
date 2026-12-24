@@ -80,7 +80,7 @@ class ControlCenter(View):
                        classes=("stage-head", "cc-head"))
             for w in list(head)[1:]:
                 w.set_valign(Gtk.Align.CENTER)
-            return box(True, 0, head, grid)
+            return box(True, 0, head, grid, classes=("cc-dash",))
         return grid
 
     def greet(self):

@@ -48,3 +48,6 @@ levelbar.red block.filled, levelbar.hot block.filled { background: var(--danger)
 .cc-card .card-pic { min-width: 32px; min-height: 32px; border-radius: 9px; }
 .cc-card.focused .card-pic { color: var(--accent-text); background: alpha(var(--accent), .14); }
 .cc-card .card-title { font-size: 14px; }
+/* the same two tones as the framed windows (gtk.css window.panel.windowed): the cards the Terminal style's
+   background, on a page a step deeper, solid (the desktop showing through made them grey) */
+.cc-dash { --card: var(--bg); --selected: mix(var(--bg), var(--text), .09); background: mix(var(--bg), black, .38); }
