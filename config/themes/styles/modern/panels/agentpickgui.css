@@ -1,6 +1,14 @@
 /* agentmux's pickers and Accounts (agentpickgui.py) in Modern */
 .pick-list > row { padding: 8px 12px; }
 .pick-glyph { color: var(--muted); }
+/* Open project: the search in a quiet box, a project by its picture */
+.pick-find { background: var(--field); border: 1px solid var(--hairline); border-radius: 10px; padding: 0 12px; }
+.pick-find:focus-within { border-color: alpha(var(--text), .2); }
+.pick-find entry, .pick-find entry:focus-within { border: none; background: none; box-shadow: none; outline: none; padding: 0; min-height: 36px; }
+.pick-slot .mark { min-width: 22px; min-height: 22px; border-radius: 5px; } .pick-folder { color: var(--muted); }
+.pick-name { font-size: 14px; font-weight: 500; } .pick-end { color: var(--quiet); font-size: 12.5px; }
+.pick-tag { color: var(--text-2); background: alpha(var(--text), .07); border-radius: 99px; padding: 1px 8px; font-size: 12px; }
+button.pick-here { min-height: 28px; padding: 0 12px; }
 .crumbs button { min-height: 26px; padding: 0 7px; }
 .acct-side > row { border-left: none; padding: 9px 12px; margin-bottom: 6px; }
 .acct-side > row:selected { background: var(--selected); }

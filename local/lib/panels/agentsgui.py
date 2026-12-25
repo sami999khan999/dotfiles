@@ -178,10 +178,14 @@ textview.chat-edit, textview.chat-edit text { background: none; color: #c0caf5; 
 .chat-divider { color: #a9b1d6; font-size: 12px; }
 .button-content > label:first-child { min-width: 16px; }
 .chat-divider-error { color: #f7768e; }
-.ask-card { background: #1a1b26; border: 1px solid #e0af68; padding: 12px 14px; margin: 0 24px 10px 24px; }
+.ask-card { background: #1a1b26; border: 1px solid #3b4261; border-bottom: none; padding: 0 0 6px 0; margin: 0 24px; }
 .ask-icon { color: #e0af68; }
 .ask-title { font-size: 14px; font-weight: bold; color: #c0caf5; }
-.ask-card.ask-question { border-color: #3b4261; border-bottom: none; padding: 0 0 6px 0; margin-bottom: 0; }
+.ask-bar.ask-wants { padding: 6px 6px 0 12px; min-height: 28px; } .ask-body.ask-given { padding: 4px 12px 4px 12px; } .ask-wants .ask-icon { margin-right: 4px; }
+.ask-frame { border: 1px solid alpha(#3b4261, .7); } .ask-code { padding: 8px 10px; } .ask-frame .chat-diff { border: none; padding: 8px 10px; background: none; }
+.ask-frame .md-block { margin: 0; }
+.ask-frame-head { padding: 5px 10px; border-bottom: 1px solid alpha(#3b4261, .7); } .ask-file { color: #c0caf5; font-size: 12px; }
+.ask-field { color: alpha(#a9b1d6, .7); font-size: 12px; } .ask-value { color: #a9b1d6; font-size: 12px; } .ask-frame .ask-fields { padding: 8px 10px; }
 .ask-bar { padding: 4px 6px 0 6px; }
 button.ask-top { padding: 0 6px; min-height: 26px; background: none; font-weight: normal; }
 .ask-head, .ask-count { color: #a9b1d6; font-size: 12px; } .ask-head-more { color: alpha(#a9b1d6, .7); font-size: 12px; }
@@ -196,7 +200,7 @@ button.ask-option:hover { background: #292e42; }
 .ask-option-sub { color: alpha(#a9b1d6, .7); font-size: 12px; }
 .ask-option .ask-key { background: alpha(#3b4261, .6); padding: 1px 5px; font-size: 11px; }
 .ask-tick { color: #1a1b26; font-size: 9px; min-width: 12px; opacity: 0; } .ask-option.on .ask-tick { opacity: 1; }
-.ask-preview { margin: 0 6px 6px 28px; } .ask-foot { padding: 4px 12px 4px 0; }
+.ask-preview { margin: 0 6px 6px 28px; } .ask-foot { padding: 4px 12px 4px 12px; }
 .composer { margin: 0 24px 0 24px; border: 1px solid #3b4261; background: #1a1b26; padding: 12px 10px 10px 12px; }
 .composer textview { min-height: 44px; }
 .composer.focused { border-color: #565f89; }
@@ -293,7 +297,7 @@ button.am-model.chosen { background: #292e42; }
 .am-family.small { min-width: 22px; min-height: 20px; margin: 0 4px; }
 .am-gauge { color: #6b8fe0; }
 .am-accounts .am-meter label { font-size: 12px; }
-popover.am-accounts > contents { min-width: 330px; } button.am-account { padding: 6px 8px; } .am-accounts button { font-weight: normal; } .am-limits { margin-right: 1px; }
+popover.am-accounts > contents { min-width: 420px; } button.am-account:disabled { opacity: .7; filter: none; } .am-resets { color: alpha(#a9b1d6, .6); margin-left: 6px; } button.am-account { padding: 6px 8px; } .am-accounts button { font-weight: normal; } .am-limits { margin-right: 1px; }
 .am-account .am-meter.none .am-pct { color: alpha(#a9b1d6, .75); } .am-account.out .am-model-name { color: alpha(#a9b1d6, .75); }
 button.am-model.chosen levelbar.am-ctx block.empty { background: #3b4261; }
 .am-models-note { color: alpha(#a9b1d6, .6); font-size: 11px; padding: 6px 8px 2px 8px; }
@@ -1262,7 +1266,7 @@ class Agents(View):
         self.effort_asked = False   # its list was clicked open before the levels were known
         self.effort, self.efforts, self.effort_unread = "", [], False   # the thread's level; its model's; opencode: not read yet
         self.project_pick = Pick(self.menu, "The project", project_mark)
-        self.account_pick = Pick(lambda pick, _items: self.account_menu(pick), "The account", lambda _a: gtkkit.icon("\uf2bd", size=14))
+        self.account_pick = Pick(lambda pick, _items: self.account_menu(pick, self.home_agent, pick.value, pick.choose), "The account", lambda _a: gtkkit.icon("\uf2bd", size=14))
         self.home_account = self.account_chosen = None   # chosen: (agent, account) you picked; else the default
         self.tree_on = gtkkit.icon("\uf00c", size=12)
         self.tree_on.set_visible(False)
@@ -1279,8 +1283,9 @@ class Agents(View):
             return box(False, 6, gtkkit.icon(glyph, size=14), words), words
         inner, self.whose = chip("\uf2bd")
         self.whose_btn = Gtk.Button(child=inner, css_classes=["flat", "am-pick"], valign=Gtk.Align.CENTER,
-                                    tooltip_text="Its account: the accounts and their limits")
-        self.whose_btn.connect("clicked", lambda *_: self.accounts())
+                                    tooltip_text="Its account and its limits, and switching to another")
+        inner.append(gtkkit.icon("\uf078", "am-pick-caret", size=11))
+        self.whose_btn.connect("clicked", lambda b: self.thread_account(b))
         inner, self.on_branch = chip("\ue725")   # (while the card isn't shown: it says it)
         self.branch = Gtk.Button(child=inner, css_classes=["flat", "am-pick"], valign=Gtk.Align.CENTER)
         self.branch.connect("clicked", lambda b: agentcard.branch_menu(self, b))
@@ -1288,7 +1293,7 @@ class Agents(View):
         self.ctx, self.ctx_bar, self.ctx_label = self.meter("context")
         self.usage_box = box(False, 14)   # its limits: the 5-hour one and the weekly
         self.usage_label = Gtk.Button(child=self.usage_box, css_classes=["flat", "am-pick", "am-usage"], valign=Gtk.Align.CENTER)
-        self.usage_label.connect("clicked", lambda *_: self.accounts())
+        self.usage_label.connect("clicked", lambda b: self.thread_account(b))
         gap = box(False, 0)
         gap.set_hexpand(True)
         self.strip = box(False, 4, self.project_pick, self.tree_pick, self.whose_btn, self.branch, self.about, gap, self.account_pick, self.usage_label, self.ctx,
@@ -1434,14 +1439,33 @@ class Agents(View):
                                self.choose_account)
         self.account_pick.set_visible(not getattr(self, "current", None) and bool(names))
 
-    def account_menu(self, pick):
-        """The accounts, each with a bar per limit of its plan. What they all are of (agy: a week) is said once, at the top."""
-        harness = self.home_agent
+    def thread_account(self, anchor):
+        """The shown thread's account: the menu of them, a choice puts the thread on it (the same conversation, its agent
+        started again there; not in the middle of a turn)."""
+        t = self.thread()
+        if not t:
+            return
+        name = t["name"]
+        def move(account):
+            now = next((x for x in self.threads if x["name"] == name), None)   # (it may have started since the menu opened)
+            err = f"{name} is working: switch it once it stops" if now and now["state"] == "working" else lib.switch_refusal(name)
+            if err:
+                return self.say(err, "bad", 6)
+            subprocess.Popen([AGENTMUX, "account", "switch", name, account], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.say(f"Going on on {lib.account_label(t['harness'], account)}\u2026", "ok", 6)
+        self.account_menu(anchor, t["harness"], t["account"] or "main", move,
+                          "It's working: switch it once it stops" if t["state"] == "working" else "")
+
+    def account_menu(self, pick, harness, value, choose, busy=""):
+        """The accounts, each with a bar per limit of its plan. What they all are of (agy: a week) is said once, at the top.
+        busy: why none can be chosen now."""
         pop = Gtk.Popover(css_classes=["am-menu", "am-models", "am-accounts"], has_arrow=False)
         of = label("", "am-model-says")
         head = box(False, 8, label("Account", "am-models-head"), of, classes=("am-models-top",))
         head.get_first_child().set_hexpand(True)
         rows, limits, seen = box(True, 2, head), {}, {}
+        ends = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
         names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)   # (the bars of them all in one column)
         spans = {"weekly": "Week", "monthly": "Month"}
         order = ["5-hour", "Week"]
@@ -1462,15 +1486,18 @@ class Agents(View):
                     bar.set_hexpand(True)
                     words.set_width_chars(4)
                     (line.remove_css_class if w[1] >= .5 else line.add_css_class)("none")
-                    if w[2]:
-                        line.set_tooltip_text(f"Resets {agentpickgui.until(w[2])}")
+                    when = agentpickgui.until(w[2]) if w[2] else ""
+                    again = label("resets " + when.rpartition(" \u00b7 ")[2] if when else "", "am-resets", xalign=1.0)
+                    ends.add_widget(again)
+                    line.append(again)
+                    line.set_tooltip_text(f"Resets {when}" if when else None)
                     limits[a].append(line)
                 if not ws and not out[a]:
                     limits[a].append(label("Its limits show after its first use", "am-model-says"))
                 limits[a].set_visible(not out[a])
-        out = {a: harness == "agy" and a != "main" and not lib.agy_who(a) for a, _n in pick.options}
-        for account, name in pick.options:
-            chosen = account == pick.value
+        out = {a: harness == "agy" and a != "main" and not lib.agy_who(a) for a in lib.accounts(harness)}
+        for account in out:
+            name, chosen = lib.account_label(harness, account), account == value
             limits[account] = box(True, 2, classes=("am-limits",))
             first = box(False, 8, label(name, "am-model-name", ellipsize=True))
             first.get_first_child().set_hexpand(True)
@@ -1480,12 +1507,15 @@ class Agents(View):
                 first.append(gtkkit.icon("\uf00c", "am-tick", size=14))
             b = Gtk.Button(child=box(True, 3, first, limits[account]), css_classes=["flat", "am-menu-item", "am-model", "am-account",
                            *(["chosen"] if chosen else []), *(["out"] if out[account] else [])])
-            b.connect("clicked", lambda *_, a=account: (pop.popdown(), self.accounts() if out[a] else a != pick.value and pick.choose(a)))
+            b.connect("clicked", lambda *_, a=account: (pop.popdown(), self.accounts() if out[a] else a != value and choose(a)))
+            b.set_sensitive(not busy or chosen or out[account])
             rows.append(b)
         for account in limits:
             seen[account] = []
         for account in limits:
             paint(account)
+        if busy:
+            rows.append(label(busy, "am-models-note"))
         rows.append(box(False, 0, classes=("am-menu-line",)))
         b = Gtk.Button(child=box(False, 8, gtkkit.icon("\uf013", size=14), label("Manage accounts\u2026", "am-model-name")),
                        css_classes=["flat", "am-menu-item", "am-model"])
@@ -3071,12 +3101,13 @@ class Agents(View):
             self.ask_box.remove(self.ask_box.get_first_child())
         for aid in [i for i, card in self.ask_cards.items() if card.ask != self.asks.get(i)]:   # (agentmuxd started again counts from 1 again)
             self.ask_cards.pop(aid).stop_going()
-        for aid, a in sorted(self.asks.items()):
-            if a["thread"] == self.current:
-                if aid not in self.ask_cards:   # (kept: another question coming doesn't take back what's chosen in this one)
-                    card = self.ask_cards[aid] = agentchat.AskCard(a, lambda ans, aid=aid: self.answer(aid, ans))
-                    card.waits = bool(self.written())   # what was being written is a message, not its answer
-                self.ask_box.append(self.ask_cards[aid])
+        mine = sorted((i, a) for i, a in self.asks.items() if a["thread"] == self.current)
+        for aid, a in mine[:1]:   # one at a time, the first that asked; it says how many wait
+            if aid not in self.ask_cards:   # (kept: another question coming doesn't take back what's chosen in this one)
+                card = self.ask_cards[aid] = agentchat.AskCard(a, lambda ans, aid=aid: self.answer(aid, ans))
+                card.waits = bool(self.written())   # what was being written is a message, not its answer
+            self.ask_cards[aid].more(len(mine) - 1)
+            self.ask_box.append(self.ask_cards[aid])
         self.typed()
 
     def answering(self):

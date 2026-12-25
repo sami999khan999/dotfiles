@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "agentmux"))
-from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, box, button, clear, debounced, label, level, recolor, rule_heading, run,
+from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, box, button, clear, debounced, icon, label, level, recolor, rule_heading, run,
                     scrolled, setting_row, switch)
 try:   # the Accounts panel's Log in page is a terminal (vte4, setup/packages.txt); without it, a kitty
     import gi
@@ -39,7 +39,7 @@ from keys import fuzzy
 import themelib
 MODERN = themelib.style() != themelib.TERMINAL
 from keysgui import marked
-import lib
+import agentlogos, lib, uiframe, uikit
 
 AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 HIT = recolor("#7aa2f7")   # matched letters, as in the shortcut list
@@ -50,6 +50,10 @@ CSS = """
 .pick-list > row { padding: 7px 12px; }
 .pick-list > row.off { opacity: .45; }
 .pick-glyph { min-width: 18px; }
+.pick-find { border: 1px solid #3b4261; padding: 0 10px; } .pick-find:focus-within { border-color: #565f89; }
+.pick-find entry, .pick-find entry:focus-within { border: none; background: none; box-shadow: none; outline: none; padding: 0; min-height: 34px; }
+.pick-slot { min-width: 24px; } .pick-slot .mark { min-width: 22px; min-height: 22px; font-size: 9px; padding: 0; } .pick-folder { color: #a9b1d6; }
+.pick-name { color: #c0caf5; } .pick-end { color: alpha(#a9b1d6, .7); font-size: 12px; } .pick-age { min-width: 34px; } .pick-tag { color: #6b8fe0; font-size: 12px; }
 .crumbs button { padding: 2px 6px; min-height: 0; }
 /* Accounts: a card per account, roomy; the selected one lifted and edged in the accent */
 .pick-list.accounts > row { padding: 0; margin-bottom: 10px; }
@@ -132,12 +136,24 @@ def branch(path):
     return head[16:] if head.startswith("ref: refs/heads/") else head[:7]
 
 
+def touched(path):
+    """How long ago something was last done in a repo (a commit, a switch, a pull): "3d", "" when not known."""
+    for f in (".git/logs/HEAD", ".git/HEAD", ".git"):
+        try:
+            s = max(0, time.time() - os.stat(os.path.join(path, f)).st_mtime)
+        except OSError:
+            continue
+        return "now" if s < 3600 else f"{int(s // 3600)}h" if s < 86400 else f"{int(s // 86400)}d" if s < 60 * 86400 else f"{int(s // (30.4 * 86400))}mo"
+    return ""
+
+
 class Picker(View):
     """A search line over a list; subclasses fill rows() and say what a choice does."""
     floats = True   # Modern: a floating window as the other panels (a backdrop behind these alone looked out of place)
     css = CSS
     interval = 0
     placeholder = "type to filter"
+    find_box = False    # the search line in a box of its own look, with its icon
     above_first = False   # above() starts with a setting row (Modern: the page starts higher)
 
     def __init__(self):
@@ -156,7 +172,10 @@ class Picker(View):
         self.list.connect("row-activated", lambda _l, row: self.clicked(row.get_index()))
         self.scroll = scrolled(self.list)
         self.scroll.set_margin_top(10)
-        page = box(True, 0, *self.above(), self.search, self.scroll)
+        find = self.search
+        if self.find_box:
+            find = box(False, 8, icon("\uf002", "dim", size=15), self.search, classes=("pick-find",))
+        page = box(True, 0, *self.above(), find, self.scroll)
         page.set_hexpand(True)   # also with the search hidden
         for edge in ("start", "end", "top", "bottom"):
             getattr(page, f"set_margin_{edge}")(18)
@@ -1034,7 +1053,8 @@ class Account(Picker):
 class Project(Picker):
     title = "Open project"
     icon = ""
-    placeholder = "search, or type a path"
+    placeholder = "Search, or type a path"
+    find_box = True
 
     def __init__(self):
         super().__init__()
@@ -1046,17 +1066,23 @@ class Project(Picker):
         self.index = {}                           # folder -> every folder below it (for search), built lazily
         if self.setup:
             self.title = "Choose your projects folder"
-        self.subtitle = "" if self.setup else "root " + tilde(self.root)
+        self.marks, self.marking = [], 0          # rows still to get their project's own picture
         self.set_hints()
 
     def set_hints(self):
-        self.hints = [("Enter", "use as root" if self.setup else "open"), ("→ / click", "into"),
-                      ("←", "back"), *([] if self.setup else [("Ctrl+R", "make root")]), ("Esc", "close")]
+        self.hints = [("Enter", "open"), ("→", "look inside"), ("←", "back"), ("Ctrl+Enter", "use this folder" if self.setup else "open this folder"),
+                      *([] if self.setup else [("Ctrl+R", "start here")]), ("Esc", "close")]
+        if self.setup:
+            self.hints[0:2] = [("Enter / →", "look inside")]
 
     def above(self):
         self.crumbs = box(False, 2, classes=("crumbs",))
-        self.crumbs.set_margin_bottom(12)
-        return [self.crumbs]
+        self.crumbs.set_hexpand(True)
+        self.here = button("Use this folder" if self.setup else "Open this folder", lambda: self.use(self.cwd),
+                           *(["primary"] if self.setup else ["pick-here"]), tooltip="Ctrl+Enter")
+        line = box(False, 8, self.crumbs, self.here)
+        line.set_margin_bottom(12)
+        return [line]
 
     def build(self):
         page = super().build()
@@ -1073,9 +1099,9 @@ class Project(Picker):
         else:
             self.paint()
         i = next((n for n, it in enumerate(self.items) if it and it[1] == select), None)
-        if i is None:   # the first folder, not "open this folder"
-            i = 1 if self.children else 0
-        self.select(i)
+        self.select(i or 0)
+        repos = sum(is_repo(p) for p in self.children)
+        self.set_subtitle(f"{repos} project{'s' * (repos != 1)}" if repos else "")
 
     def up(self):
         parent = os.path.dirname(self.cwd)
@@ -1104,12 +1130,10 @@ class Project(Picker):
     # ---- the list ----
     def rows(self, q):
         if not q:
-            here = "Use this folder as the projects root" if self.setup else "Open this folder"
-            line = box(False, 12, label("", "green", "pick-glyph"), label(here, "green"),
-                       label(tilde(self.cwd), "dim", xalign=1.0, ellipsize=True))
-            yield ("here", self.cwd), line, True
             for p in self.children:
                 yield ("dir", p), self.folder(p, os.path.basename(p), ""), True
+            if not self.children:
+                yield None, uikit.empty("\uf07b", "No folders in here", "Open this folder itself, or go back."), False
             return
         if q[0] in "/~":   # a path: the typed folder's subfolders that start with what follows the last /
             base, _, prefix = os.path.expanduser(q).rpartition("/")
@@ -1127,21 +1151,53 @@ class Project(Picker):
                 found.append((m[0] - rel.count("/") * 5, p, m[1], m[2], rel))
         found.sort(key=lambda f: -f[0])
         for _, p, nh, dh, rel in found[:300]:
-            yield ("dir", p), self.folder(p, os.path.basename(p), rel, nh, dh), True
+            yield ("dir", p), self.folder(p, os.path.basename(p), rel if "/" in rel else "", nh, dh), True
+        if not found:
+            yield None, uikit.empty("\uf002", f"Nothing named \u201c{q}\u201d in here", "A path starting with / or ~ works too."), False
 
     def folder(self, path, name, where, nh=(), dh=()):
-        """A folder's row: ● if it's an open project, a branch glyph for a git repo; where it is
-        (search results) under the name; the branch at the right."""
-        b = branch(path)
-        if path in self.opened:
-            glyph = label("●", "accent", "pick-glyph")
-        else:
-            glyph = label("" if b else "", "amber" if b else "dim", "pick-glyph")
-        text = box(True, 2, label(marked(name, nh, HIT), *(("bold",) if b else ()), markup=True))
+        """A folder's row. A project (a git repo): its picture, its branch unless that's the usual one, and how long ago
+        something was last done in it. Another folder: what a click goes into."""
+        repo = is_repo(path)
+        slot = Gtk.CenterBox(center_widget=uiframe.mark(os.path.relpath(path, lib.HOME + "/code"), "pick-proj") if repo else icon("\uf07b", "pick-folder", size=18),
+                             css_classes=["pick-slot"], valign=Gtk.Align.CENTER)
+        if repo:
+            self.marks.append((slot, path))
+            self.marking = self.marking or GLib.idle_add(self.mark_next, priority=GLib.PRIORITY_LOW)
+        text = box(True, 1, label(marked(name, nh, HIT), "pick-name", markup=True, ellipsize=True))
         if where:
             text.append(label(marked(where, dh, HIT), "setting-sub", markup=True, ellipsize=True))
         text.set_hexpand(True)
-        return box(False, 12, glyph, text, label(b, "dim"))
+        text.set_valign(Gtk.Align.CENTER)
+        end = []
+        if repo:
+            b = branch(path)
+            if b not in ("", "main", "master"):
+                end.append(box(False, 5, icon("\ue725", "dim", size=12), label(b if len(b) < 28 else b[:27] + "\u2026", "pick-end")))
+            if path in self.opened:
+                end.append(label("Already open", "pick-tag"))
+            end.append(label(touched(path), "pick-end", "pick-age", xalign=1.0))
+        else:
+            end.append(icon("\uf054", "dim", size=11))
+        return box(False, 12, slot, text, *end)
+
+    def paint(self, select=0):
+        self.marks = []
+        super().paint(select)
+
+    def mark_next(self):
+        """The projects' own pictures, one between two frames (finding one takes a moment, and there are dozens)."""
+        if not self.marks:
+            self.marking = 0
+            return False
+        slot, path = self.marks.pop(0)
+        try:
+            logo = agentlogos.project(path, 22)
+        except Exception:
+            logo = None
+        if logo:
+            slot.set_center_widget(logo)
+        return True
 
     def search_index(self):
         """Every folder up to SEARCH_DEPTH below the shown one (cached per folder)."""
@@ -1158,26 +1214,37 @@ class Project(Picker):
 
     # ---- choosing ----
     def choose(self, item, into=False):
-        kind, path = item
-        typed_path = self.search.get_text().strip()[:1] in ("/", "~")
-        if kind == "dir" and (into or (typed_path and not self.setup)):
-            return self.go(path)   # a typed path: ↵ goes into the folder, so the path can be extended
+        path = item[1]
+        if into:
+            return self.go(path)
+        if self.setup or not is_repo(path):   # (choosing where the projects are is done with the button over the list)
+            return self.go(path)
+        self.done("project", path)
+
+    def use(self, path):
+        """The folder that's shown, whatever it is."""
         if self.setup:   # the root is set; now browse it and pick a project
             lib.set_projects_root(path)
             self.root, self.setup = path, False
             self.window.set_title(Project.title)
-            self.set_subtitle("root " + tilde(path))
+            self.here.set_label("Open this folder")
+            self.here.remove_css_class("primary")
+            self.here.add_css_class("pick-here")
             self.set_hints()
             self.host.show_hints()
             self.say(f"Projects folder: {tilde(path)}")
             return self.go(path)
         self.done("project", path)
 
-    def clicked(self, i):
-        self.choose(self.items[i], into=True)
+    def clicked(self, i):   # (a project opens, also one of a path being typed; a folder is gone into)
+        path = self.items[i][1]
+        self.go(path) if self.setup or not is_repo(path) else self.done("project", path)
 
     def key_early(self, keyval, state):
         text = self.search.get_text()
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and state & Gdk.ModifierType.CONTROL_MASK:
+            self.use(self.cwd)
+            return True
         if keyval == Gdk.KEY_Right and self.search.get_position() == len(text):   # the caret at the end
             i = self.selected()
             if i >= 0 and self.items[i]:
@@ -1190,11 +1257,13 @@ class Project(Picker):
 
     def key(self, keyval, state):
         ctrl = state & Gdk.ModifierType.CONTROL_MASK
+        if ctrl and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            self.use(self.cwd)
+            return True
         if ctrl and keyval in (Gdk.KEY_r, Gdk.KEY_R) and not self.setup:
             lib.set_projects_root(self.cwd)
             self.root = self.cwd
-            self.set_subtitle("root " + tilde(self.cwd))
-            self.say(f"Projects folder is now {tilde(self.cwd)}")
+            self.say(f"It starts at {tilde(self.cwd)} from now on")
             return True
         return super().key(keyval, state)
 

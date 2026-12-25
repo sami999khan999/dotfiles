@@ -1662,11 +1662,11 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   from the Tokens panel's usage db, which the agents' hook writes as each turn ends.
 - **Picking a project** (`Ctrl+Alt+O`, or `+ Open project`) is a folder browser. The first time (agentmux
   opens it by itself) it asks for your projects folder, the **root**, and remembers it
-  (`~/.local/state/agentmux/state.json`); after that it opens there. `→` or a click goes into a folder,
-  `←` goes up (also above the root, to open something anywhere), `↵` opens the selected folder (or
-  the shown one: "Open this folder"), `^R` makes the shown folder the root. Typing searches folders
+  (`~/.local/state/agentmux/state.json`); after that it opens there. A project (a git repo: its picture, its branch unless it's main, how long ago
+  something was done in it) opens with a click or `↵`; another folder is gone into. `→` looks inside any of them,
+  `←` goes up (also above the root, to open something anywhere), *Open this folder* (`Ctrl+↵`) opens the shown one,
+  `^R` makes it the root. Typing searches folders
   up to 3 levels below (fuzzy, like the shortcut list); a query starting with `/` or `~` is a path.
-  Git repos show a branch icon, open projects a `●`.
 - **Threads come back where you left them.** Each thread remembers its own conversation
   (`sessions` in `state.json`): Claude Code, Codex and agy report its id through their hooks;
   opencode has no hooks, so agentmux names its session itself when it starts the thread
@@ -1991,14 +1991,15 @@ what you send. Codex threads started here run on Codex's own app-server.
 | `Esc` | stop the agent (in the box, while it works; or the red **Stop**, in Send's place until you write) |
 
 - **Questions as cards.** Claude Code's permission prompts and questions come to the window while it's open
-  (`agentmux ask`, a hook `agentmux hooks` installs: run that once on each PC); *Answer on its screen* hands one back.
+  (`agentmux ask`, a hook `agentmux hooks` installs: run that once on each PC); the small terminal icon hands one back to its own screen.
+  A permission says what it is for in plain words, then all it was given (a command, a file's change, the other settings by name); several wait their turn.
   With no window open the agent shows its own dialog, as before. Nothing is ever answered for you.
   A question is T3 Code's: over the box, one at a time (*2/3*, *Back*); a click on a choice, or `Alt+1` … `Alt+9`, goes on to the next, and
   after the last one the answers go (several choices: tick them, then *Send*). Or write your own answer in the box and press `Enter`. What
   you were already writing when it came stays a message. Its header folds it away.
 - **The box** is T3 Code's: what you write, then the agent (a thread: its model) and Send. Under it, a new thread's
-  project, *New worktree* and account; a thread's account (its branch too while the card isn't shown), then a small meter each for its 5-hour limit, its week and its context (amber from 75%,
-  red from 90%; point at them for when they reset, click the account or the limits for Accounts). There, a card has one line on who it is and a
+  project, *New worktree* and account; a thread's account (a click: every account's limits, and moving this thread to another, once it isn't working; its branch too while the card isn't shown), then a small meter each for its 5-hour limit, its week and its context (amber from 75%,
+  red from 90%; point at them for when they reset, click the account or the limits for the list; *Manage accounts…* is the Accounts page). There, a card has one line on who it is and a
   meter per limit (today's share under the long one); *Use for this thread* and *Make default* show on the card you point at, the rest is in its ⋯. An image (pasted, dropped, picked, or its path typed) shows as
   a picture in the box, with a × to take it out, and in the message once it's sent; a click opens it.
 - **Its answers** are set for reading: lists with their marks in a column, tables as tables, quotes, code on a small

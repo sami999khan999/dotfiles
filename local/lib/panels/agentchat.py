@@ -1222,6 +1222,7 @@ def keyed(text, key, fn, *classes):
 
 # ---- an agent's question ----------------------------------------------------------------------------
 READ_MS = 500
+LONG_LINES, LONG_CHARS = 12, 900   # more than that of a command scrolls
 GO_ON_MS = 200   # a choice is seen lit before the next question comes
 
 
@@ -1234,11 +1235,32 @@ def reveal(text):
 
 def whole(w, lines, chars):
     """A question's text, all of it: past a dozen lines it scrolls, and says how long it is."""
-    if lines <= 12 and chars <= 900:
+    if lines <= LONG_LINES and chars <= LONG_CHARS:
         return w
     scroll = Gtk.ScrolledWindow(child=w, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
                                 max_content_height=260, overlay_scrolling=False)
     return box(True, 6, scroll, label(f"{lines:,} line{'s' * (lines != 1)}, {chars:,} characters: scroll to read all of it", "ask-long"))
+
+
+def framed(child, lines, chars, head=None):
+    """What it was given in one box (head: a line over it), scrolling inside it once it's long; and what to say then."""
+    long = lines > LONG_LINES or chars > LONG_CHARS
+    if long:
+        child = Gtk.ScrolledWindow(child=child, hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.ALWAYS,
+                                   propagate_natural_height=True, max_content_height=230, overlay_scrolling=False)
+    return box(True, 0, *(w for w in (head, child) if w), classes=("ask-frame",)), \
+        f"{lines:,} line{'s' * (lines != 1)}, {chars:,} characters: scroll to read it all" if long else ""
+
+
+def wants(name):
+    """What a tool is for, as the question; one that isn't known by its own name (an MCP server's: with whose it is)."""
+    known = {"Bash": "Run this command?", "Read": "Read this file?", "Write": "Write this file?", "Edit": "Change this file?", "MultiEdit": "Change this file?",
+             "Patch": "Change these files?", "WebFetch": "Open this page?", "WebSearch": "Search the web?", "NotebookEdit": "Change this notebook?",
+             "Agent": "Start an agent?", "Task": "Start an agent?", "Skill": "Use this skill?"}
+    if name in known:
+        return known[name]
+    whose, _, tool = name[5:].partition("__") if name.startswith("mcp__") else ("", "", name)
+    return f"Use {reveal(tool)} from {reveal(whose)}?" if whose and tool else f"Use {reveal(name)}?"
 
 
 def children_of(w):
@@ -1249,7 +1271,7 @@ def children_of(w):
 
 
 class AskCard(Gtk.Box):
-    """A permission (Allow / Deny / In the terminal) or the agent's own question.
+    """A permission (Deny / Allow / on its screen) or the agent's own question.
     on_answer(answer) with the answer for the daemon: {"allow": bool} / {"answers": {question: label}} / None."""
 
     def __init__(self, ask, on_answer):
@@ -1266,30 +1288,77 @@ class AskCard(Gtk.Box):
             self.permission()
 
     def permission(self):
+        """What it wants to do in plain words, all of what it was given, then Deny and Allow."""
+        self.set_spacing(0)
         item = {"name": self.ask.get("tool", ""), "input": self.ask.get("input") or {}}
         given, name = item["input"], item["name"]
-        self.append(box(False, 8, icon("\U000f0582" if themelib.style() != themelib.TERMINAL else "\uf132", "ask-icon", size=16), label({"Bash": "Run this command?", "Read": "Read this file?"}.get(name) or
-                    ("Change this file?" if name in ("Edit", "MultiEdit", "Write", "Patch") else f"Allow {reveal(name)}?"), "ask-title")))
-        why = given.get("description")
-        if isinstance(why, str) and why.strip() and why != summary(item):
-            self.append(label(reveal(why.strip()), "ask-why", wrap=True))
-        # all of what it may do, never a part: the file or command, then every other thing it was given
         edit = name in ("Edit", "MultiEdit", "Write", "Patch")
+        top = label(wants(name), "ask-title", wrap=True)
+        top.set_hexpand(True)
+        top.set_tooltip_text(reveal(name))
+        shield = icon("\U000f0582" if themelib.style() != themelib.TERMINAL else "\uf132", "ask-icon", size=16)
+        self.count = label("", "ask-count")
+        self.append(box(False, 8, shield, top, self.count, *self.screen_button(), classes=("ask-bar", "ask-wants")))
+        self.inner = box(True, 8, classes=("ask-body", "ask-given"))
+        why = given.get("description")
+        why = why.strip() if isinstance(why, str) and name == "Bash" else ""   # (another tool's is one of the things it was given)
+        if why:
+            self.inner.append(label(reveal(why), "ask-why", wrap=True))
+        # all of what it may do, never a part: the file or command, then every other thing it was given
         main = "file_path" if edit else next((k for k in ("command", "url", "file_path", "path") if isinstance(given.get(k), str)), None)
-        said = {main, "description", *(("old_string", "new_string", "content", "edits", "changes") if edit else ())}
-        rest = [f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}" for k, v in given.items()
-                if k not in said and v is not None and v != ""]
-        text = "\n".join(([str(given[main])] if given.get(main) else []) + rest)
-        if text:
-            self.append(whole(code_block(reveal(text)), text.count("\n") + 1, len(text)))
+        said = {main, *(("description",) if why else ()), *(("old_string", "new_string", "content", "edits", "changes") if edit else ())}
+        rest = [(k, v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)) for k, v in given.items()
+                if k not in said and v is not None and v != "" and not (edit and k == "replace_all" and v is False)]
+        first, long = reveal(str(given.get(main) or "")), ""
         if edit:
-            lines = [(s, reveal(t)) for s, t in edit_diff(item)]
-            self.append(whole(diff_widget(lines, len(lines)), len(lines), sum(len(t) for _, t in lines)))
+            diff = [(sign, reveal(t)) for sign, t in edit_diff(item)]
+            if diff[:1] == [("@", "\u2026")]:
+                diff = diff[1:]
+            head = None
+            if first:
+                home = GLib.get_home_dir() + "/"
+                path = label("~/" + first[len(home):] if first.startswith(home) else first, "ask-file", "mono", wrap=True)
+                path.set_wrap_mode(Pango.WrapMode.CHAR)
+                path.set_hexpand(True)
+                head = box(False, 8, path, *(label(f"{c}{n}", f"am-{k}") for c, k, n in
+                           (("+", "adds", sum(sign == "+" for sign, _ in diff)), ("\u2212", "dels", sum(sign == "-" for sign, _ in diff))) if n),
+                           classes=("ask-frame-head",))
+            frame, long = framed(diff_widget(diff, len(diff)) if diff else None, len(diff), sum(len(t) for _, t in diff), head)
+            self.inner.append(frame)
+        elif first:
+            words = label(first, "mono", "ask-code", wrap=True)
+            words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            words.set_attributes(Pango.AttrList.from_string("0 -1 insert-hyphens false"))
+            words.set_selectable(True)
+            words.set_valign(Gtk.Align.CENTER)
+            frame, long = framed(copied(words, str(given[main])), first.count("\n") + 1, len(first))
+            self.inner.append(frame)
+        if rest:   # beside their names, apart from the command: they aren't part of it
+            grid = Gtk.Grid(column_spacing=14, row_spacing=4, css_classes=["ask-fields"])
+            for y, (k, v) in enumerate(rest):
+                key, words = label(reveal(k).replace("_", " "), "ask-field"), label(reveal(v), "ask-value", wrap=True)
+                key.set_valign(Gtk.Align.START)
+                words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                words.set_hexpand(True)
+                words.set_selectable(True)
+                grid.attach(key, 0, y, 1, 1)
+                grid.attach(words, 1, y, 1, 1)
+            lines, chars = sum(v.count("\n") + 1 for _, v in rest), sum(len(v) for _, v in rest)
+            if lines > LONG_LINES or chars > LONG_CHARS:
+                grid, more = framed(grid, lines, chars)
+                long = long or more
+            self.inner.append(grid)
+        self.append(self.inner)
         self.keys = {"y": lambda: self.on_answer({"allow": True}), "n": lambda: self.on_answer({"allow": False})}
-        acts = box(False, 8, *self.terminal_button(), keyed("Deny", "Alt+N", self.keys["n"], "ask-deny"),
-                   keyed("Allow", "Alt+Y", self.keys["y"], "primary"))
-        acts.set_halign(Gtk.Align.END)
-        self.append(acts)
+        note = label(long, "ask-long")
+        note.set_hexpand(True)
+        self.append(box(False, 8, note, keyed("Deny", "Alt+N", self.keys["n"], "ask-deny"), keyed("Allow", "Alt+Y", self.keys["y"], "primary"),
+                        classes=("ask-foot",)))
+
+    def more(self, n):
+        """How many others wait behind this one."""
+        self.behind, said = n, getattr(self, "of", "")
+        self.count.set_text(" \u00b7 ".join(x for x in (said, f"{n} more waiting" if n else "") if x))
 
     def key(self, keyval):
         """Alt+Y / Alt+N, or Alt+1…9 for an option of the question shown: True if it was one."""
@@ -1298,15 +1367,16 @@ class AskCard(Gtk.Box):
             fn()
         return bool(fn)
 
-    def terminal_button(self):
+    def screen_button(self):
         """Answer it on the agent's own screen instead (not for an app thread: it has none)."""
         return [] if self.ask.get("terminal") is False else \
-            [button("Answer on its screen", lambda: self.on_answer(None), "flat")]
+            [button("", lambda: self.on_answer(None), "flat", "ask-screen", tooltip="Answer on its screen", icon="\uea85")]
 
     # ---- the agent's own question, as T3 Code's: one at a time over the box, a click on a choice goes on ----
     def question(self):
         self.set_spacing(0)
         self.qs = (self.ask.get("input") or {}).get("questions") or []
+        self.behind = 0
         self.at, self.given, self.own = 0, [[] for _ in self.qs], ["" for _ in self.qs]
         self.top_said, self.top_more = label("", "ask-head", ellipsize=True), label("", "ask-head-more", ellipsize=True)
         self.top_said.set_hexpand(False)
@@ -1314,9 +1384,7 @@ class AskCard(Gtk.Box):
         head = Gtk.Button(child=box(False, 8, self.top_said, self.top_more, self.count, icon("\uf078", "ask-caret", size=12)),
                           css_classes=["flat", "ask-top"], hexpand=True, tooltip_text="Show or hide the question")
         head.connect("clicked", lambda *_: self.fold(self.body.get_visible()))
-        screen = [] if self.ask.get("terminal") is False else \
-            [button("", lambda: self.on_answer(None), "flat", "ask-screen", tooltip="Answer on its screen", icon="\uea85")]
-        self.append(box(False, 2, head, *screen, classes=("ask-bar",)))
+        self.append(box(False, 2, head, *self.screen_button(), classes=("ask-bar",)))
         self.inner = box(True, 0, classes=("ask-body",))
         self.scroll = Gtk.ScrolledWindow(child=self.inner, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=340)
         self.back = button("Back", lambda: self.show_question(self.at - 1), "flat")
@@ -1340,7 +1408,8 @@ class AskCard(Gtk.Box):
         self.keys, self.choices = {}, []
         q = self.qs[at] if self.qs else {}
         self.top_said.set_text(q.get("header") or "Question")
-        self.count.set_text(f"{at + 1}/{len(self.qs)}" if len(self.qs) > 1 else "")
+        self.of = f"{at + 1}/{len(self.qs)}" if len(self.qs) > 1 else ""
+        self.more(self.behind)
         asked = label(inline(q.get("question", "")), "ask-asked", wrap=True, markup=True)
         opts = box(True, 0, classes=("ask-options",))
         self.inner.append(asked)
