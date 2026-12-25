@@ -370,12 +370,14 @@ Code lives on the SSD in `~/code` (fast); `codesync` copies every change to the 
 **Waybar:** the sync icon next to the logo shows the state: grey (up to date), white (changes waiting),
 blue (syncing or restoring), amber (paused, or restore needed), red (problem). Hover for a summary
 (the last sync's time);
-click opens the Code Sync panel (a window, `panels/syncgui.py`: backed-up files/folders/size, what the ignore list skips, free space,
-old versions, per-folder breakdown, today's activity, recent changed files, the two folders and the
-timing settings: ↑↓ pick, ←→ change a setting). Right-click syncs now, middle-click pauses/resumes.
+click opens the Code Sync panel (a window, `panels/syncgui.py`). At the left what it's doing, the two drives' free
+space and the backup in numbers; at the right one of three (`Tab`): *Recent changes* by sync and project (git's own
+files only counted), *Folders* by size with what the ignore list leaves out, and *Settings*: the two folders, when to
+copy, how long old versions stay (↑↓ pick, ←→ change), the ignore list and the log. Right-click syncs now, middle-click
+pauses/resumes.
 Timing is stored in `config/codesync/settings.json`.
 
-**Changing the folders:** in the panel, pick *Code folder* (where you work) or *Backup* (where copies
+**Changing the folders:** in the panel's *Settings*, pick *Code folder* (where you work) or *Backup* (where copies
 go) and press Enter (or click it). A folder dialog opens; after you choose, the panel shows what the
 switch would do to the backup (+ new, ~ changed, − moved to old versions) and applies it on `y`.
 
@@ -1254,10 +1256,11 @@ change it; keys: `← →` width,
 | `wsgroups tidy` | move already-open windows to their workspaces |
 | `wsgroups list` | show groups and numbered windows |
 
-The manager is a real window (GTK, `local/lib/panels/wsgui.py`): the ten workspaces on the left,
-the selected one's settings, actions and open windows on the right. Edit a field and press Enter
-(or Save); "Use an open app" puts a running app on the workspace; Remove asks for a second click;
-click an open window to jump to it. Keys when no field is focused: `1`–`0` select, `l` launch,
+The manager is a real window (GTK, `local/lib/panels/wsgui.py`): the ten workspaces on the left (icon, windows, apps),
+the selected one on the right: *Go there*, *Open its apps*, its open windows, its setup. Click an open window to jump to
+it, drag it to reorder. Edit a field and press Enter (or *Save*, which shows once something is changed; *Undo* takes it
+back); *Add* beside Apps puts a running app on the workspace; *Remove* asks for a second click.
+Keys when no field is focused: `1`–`0` select, `l` launch,
 `g` go, `t` tidy, `Delete` remove, `Esc` close. `wsgroups tui` is the old terminal version.
 
 Several launch commands are separated with `;` and open in that order.

@@ -3,23 +3,25 @@
 # backup. Opened by the sync icon in waybar; running it again closes it. Reads codesync's state;
 # edits its settings.json and, through codesync, this PC's two folders (machine.json).
 #
-#   left   status in words, the last sync, what the backup holds, today, each top-level folder
-#   right  the two folders (Change… opens a folder dialog), the timing settings, and recent
-#          changes — only that list scrolls
+#   left   always there: what it's doing in words, the two drives with their free space, the backup in five lines
+#   right  one of three (Tab): the recent changes by sync and project (git's own files only counted), the folders in the
+#          code folder by size, and the settings: the two folders (Change… opens a folder dialog), when to copy, what's kept
 #
 #   s  sync now     p  pause / resume     r  restore the backup into an empty code folder
-#   i  ignore list     l  log     t  old versions     ↑↓  select     ←→ / - +  change a setting
-#   Enter  change the selected folder     y / n  apply / cancel a folder change
+#   i  ignore list     l  log     t  old versions     Tab  changes, folders, settings
+#   In the settings: ↑↓  select     ←→ / - +  change one     Enter  change the folder, open the file
+#      y / n  apply / cancel a folder change
 # The data helpers (tree_size, the settings table…) are syncpanel.py's, the terminal version.
-import datetime, json, os, signal, subprocess, sys, threading, time
+import datetime, json, os, shutil, signal, subprocess, sys, threading, time
 from fnmatch import fnmatch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, clear, label, rule_heading, run, scrolled
 import uiframe
+from uikit import carded_rows, empty, pages, segments
 from gtkkit import themelib
 import syncpanel
-from syncpanel import CODESYNC, FOLDERPICK, FOLDERS, SETTINGS, load_codesync, secs, tilde, tree_size
+from syncpanel import CODESYNC, FOLDERPICK, SETTINGS, load_codesync, secs, tilde, tree_size
 
 cs = syncpanel.cs
 MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
@@ -44,7 +46,7 @@ def path_label(text, *classes):
 
 def kv(grid, row, key, value, *classes):
     k = label(key, "dim")
-    k.set_size_request(120, -1)
+    k.set_size_request(104, -1)
     k.set_valign(Gtk.Align.START)
     v = label(value, *classes, wrap=True)   # a long value wraps instead of losing its end
     v.set_hexpand(True)
@@ -54,7 +56,7 @@ def kv(grid, row, key, value, *classes):
 
 def table(rows):
     """Labelled rows (name, value) in two aligned columns."""
-    grid = Gtk.Grid(column_spacing=16, row_spacing=5)
+    grid = Gtk.Grid(column_spacing=12, row_spacing=7)
     for i, (k, v) in enumerate(rows):
         kv(grid, i, k, v)
     return grid
@@ -64,7 +66,42 @@ def plural(n, word):
     return f"{n:,} {word}{'' if n == 1 else 's'}"
 
 
+def took(n):
+    return f"{n:.0f} s" if n < 100 else f"{n / 60:.0f} min"
+
+
+def block(title, *children):
+    """A part of the left side: a card in Modern, under a ruled heading in Terminal (title "": only its lines)."""
+    if MODERN:
+        return uiframe.card(*([label(title, "bold")] if title else []), *children, spacing=10)
+    return box(True, 8, *([rule_heading(title)] if title else []), *children)
+
+
+def by_sync(recent):
+    """The recent changes as [(when, [(project, counts by op, its files, how many of git's own)])], newest first. A
+    folder made or removed isn't told: its files say it."""
+    syncs = {}
+    for at, op, path in recent:
+        if path.endswith("/"):
+            continue
+        project, _, rest = path.partition("/")
+        ops, files, git = syncs.setdefault(at, {}).setdefault(project if rest else "", ({}, [], []))
+        ops[op] = ops.get(op, 0) + 1
+        (git if rest.startswith(".git/") or "/.git/" in rest else files).append((op, rest or path))
+    return [(at, [(name, *v) for name, v in projects.items()]) for at, projects in syncs.items()]
+
+
 REASON = {"change": "after your edits", "periodic": "full check", "manual": "sync now", "start": "at startup"}
+OPS = {"+": "new", "~": "changed", "-": "removed"}
+PAGES = [("changes", "Recent changes"), ("folders", "Folders"), ("settings", "Settings")]
+FILES = 3   # a project's files shown before "more"
+# the settings in words (their choices are syncpanel's): title, what it means
+WORDS = {"src": ("Code folder", "Where you work"), "dst": ("Backup", "Where the copies go"),
+         "quiet": ("Copy after a break of", "Once nothing has changed for this long"),
+         "max_wait": ("Never wait longer than", "Even when you keep editing"),
+         "full_every": ("Check every file every", "Finds anything that was missed"),
+         "trash_days": ("Keep old versions for", "Files you changed or deleted"),
+         "i": ("Ignore list", "What isn't backed up"), "l": ("Log", "Everything it did")}
 
 
 class CodeSync(View):
@@ -73,12 +110,20 @@ class CodeSync(View):
     icon = "\U000f04e6"   # as the waybar sync icon
     interval = 1.0
     css = """
-    .sync-col { margin: 18px 20px; }
-    .sync-opts > row { padding: 5px 10px; }
+    .sync-side { margin: 16px 18px; }
+    .sync-bar { padding: 14px 18px 10px 18px; }
+    .sync-page { padding: 0 18px 16px 18px; }
+    .sync-page > row { padding: 7px 10px; }
     .sync-step { padding: 0 9px; min-width: 0; }
-    .sync-num { margin-left: 18px; }
+    .sync-file { font-size: 9pt; }
+    button.sync-more { padding: 0; min-height: 0; color: #6b8fe0; font-size: 9pt; font-weight: normal; background: none; }
     .red { color: #f7768e; }
     separator { background: alpha(#3b4261, .7); min-width: 1px; }
+    levelbar trough { background: #292e42; border: none; padding: 0; min-height: 5px; }
+    levelbar block { min-height: 5px; border: none; background: #6b8fe0; }
+    levelbar block.empty { background: transparent; }
+    levelbar.yellow block.filled { background: #e0af68; }
+    levelbar.red block.filled { background: #f7768e; }
     """
 
     def __init__(self):
@@ -87,6 +132,8 @@ class CodeSync(View):
         self.busy = None        # what a background step is doing ("waiting for the folder dialog…")
         self.proposal = None    # a picked folder waiting for apply / cancel: dict(src, dst, which, warning, preview, restore)
         self.remeasure = threading.Event()
+        self.page, self.unfolded = "changes", set()   # what the right side shows; the projects whose every file shows
+        self.drawn = {}         # page -> what it was drawn from: made again only when that changes
         self.load()
         threading.Thread(target=self.measure, daemon=True).start()
 
@@ -98,8 +145,10 @@ class CodeSync(View):
     def hints(self):
         if self.proposal:
             return [("y", "apply"), ("n", "cancel")]
-        pairs = [("s", "sync now"), ("p", "resume" if self.paused else "pause"), ("↑↓", "select"),
-                 ("Enter", "folder"), ("←→", "setting"), ("i", "ignore list"), ("l", "log"), ("t", "old versions")]
+        pairs = [("s", "sync now"), ("p", "resume" if self.paused else "pause"), ("Tab", "page")]
+        if self.page == "settings":
+            pairs += [("↑↓", "select"), ("←→", "change"), ("Enter", "open")]
+        pairs += [("i", "ignore list"), ("l", "log"), ("t", "old versions"), ("Esc", "close")]
         return ([("r", "restore")] if self.status_key() == "restore" else []) + pairs
 
     # ---- data ------------------------------------------------------------------------------------
@@ -145,61 +194,80 @@ class CodeSync(View):
         return [button("Sync now", lambda: self.act("s"), "flat", tooltip="s"), self.pause_btn]
 
     def build(self):
-        self.left = box(True, 0, classes=("sync-col",))
-        self.left.set_hexpand(True)
+        self.left = box(True, 12 if MODERN else 20, classes=("sync-side",))
+        side = scrolled(self.left)
+        side.set_size_request(390, -1)
+        side.set_hexpand(False)
 
-        # right: the folders and settings are one selectable list (↑↓, Enter, ←→), kept across refreshes
-        self.opts = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
-        self.opts.add_css_class("sync-opts")
-        if MODERN:
-            self.opts.add_css_class("card")
-        self.opts.connect("row-activated", lambda _l, row: row.index < len(FOLDERS) and self.choose(FOLDERS[row.index][0]))
-        self.opt_values = []
-        for i, (key, title, role) in enumerate(FOLDERS):
-            value = path_label("")
-            value.set_hexpand(True)
-            change = button("Change…", lambda k=key: self.choose(k), tooltip="Pick another folder (Enter)")
-            self.add_opt(i, box(False, 12, label(title), label(role, "dim"), value, change), value)
-        for j, (key, title, _, fmt) in enumerate(SETTINGS):
-            i = len(FOLDERS) + j
-            value = label("", "bold", xalign=0.5)
-            value.set_size_request(80, -1)
-            name = label(title, ellipsize=True)
-            minus = button("−", lambda i=i: self.change(-1, i), "sync-step", tooltip="← or -")
-            plus = button("+", lambda i=i: self.change(+1, i), "sync-step", tooltip="→ or +")
-            self.add_opt(i, box(False, 8, name, minus, value, plus), value)
-        self.opts.select_row(self.opts.get_row_at_index(0))
-
+        self.picks = segments(PAGES, self.page, self.show_page)
+        self.note = label("", "dim", xalign=1.0, ellipsize=True)
+        self.note.set_hexpand(True)
+        self.stack = pages()
+        self.stack.set_vexpand(True)
+        self.changes = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["sync-page"])
+        self.sizes = box(True, 0, classes=("sync-page",))
         self.confirm = box(True, 0)        # the folder-change question, when there is one
-        self.busy_label = label("", "accent")
-        self.next_full = label("", "dim")
-        self.recent = box(True, 2)
-        top = rule_heading("Folders and settings")   # first heading: no gap above, level with the left side
-        top.set_margin_bottom(6)
-        fixed = box(True, 0, self.confirm, top, self.opts, self.busy_label, self.next_full,
-                    rule_heading("Recent changes", spaced=True), classes=("sync-col",))
-        fixed.set_margin_bottom(0)
-        recent = scrolled(self.recent)          # only this part scrolls; folders and settings stay put
-        self.recent.set_margin_start(20)
-        self.recent.set_margin_end(20)
-        self.recent.set_margin_bottom(12)
-        right = box(True, 0, fixed, recent)
-        right.set_size_request(520, -1)
+        self.confirm.set_margin_start(18)
+        self.confirm.set_margin_end(18)
+        self.build_settings()
+        for name, page in (("changes", scrolled(self.changes)), ("folders", scrolled(self.sizes)),
+                           ("settings", scrolled(box(True, 0, self.confirm, self.opts)))):
+            self.stack.add_named(page, name)
+        right = box(True, 0, box(False, 12, self.picks, self.note, classes=("sync-bar",)), self.stack)
+        right.set_hexpand(True)
         self.paint()
-        GLib.idle_add(lambda: self.opts.get_row_at_index(0).grab_focus() and False)
-        if MODERN:   # what it's doing on the frame; the folders and settings, which are used, on the card
-            side = scrolled(self.left)
-            side.set_size_request(480, -1)
-            side.set_hexpand(False)
-            right.set_hexpand(True)
+        if MODERN:   # what it's doing on the frame; what's read and used on the card
             return uiframe.split(side, right)
-        return box(False, 0, scrolled(self.left), Gtk.Separator(), right)
+        return box(False, 0, side, Gtk.Separator(), right)
 
-    def add_opt(self, i, child, value):
-        row = Gtk.ListBoxRow(child=child)
-        row.index = i
-        self.opts.append(row)
-        self.opt_values.append(value)
+    def build_settings(self):
+        """The folders and settings as one selectable list (↑↓, Enter, ←→), kept across refreshes."""
+        self.opts = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["sync-page", "sync-opts"])
+        self.opts.connect("row-activated", lambda _l, row: self.enter(row.key))
+        self.opt_rows, self.opt_values, self.opt_subs = {}, {}, {}
+        settings = {key: n for n, (key, *_rest) in enumerate(SETTINGS)}
+        for title, keys in (("Folders", ("src", "dst")), ("When to copy", ("quiet", "max_wait", "full_every")),
+                            ("What's kept", ("trash_days", "i", "l"))):
+            head = Gtk.ListBoxRow(child=rule_heading(title), selectable=False, activatable=False)
+            head.get_child().set_margin_top(12 if self.opt_rows else 0)
+            head.key = None
+            self.opts.append(head)
+            for key in keys:
+                if key in ("src", "dst"):
+                    value = path_label("")
+                    value.set_xalign(1.0)
+                    value.set_hexpand(True)
+                    controls = [value, button("Change…", lambda k=key: self.choose(k), tooltip="Pick another folder (Enter)")]
+                elif key in settings:
+                    value = label("", "bold", xalign=0.5)
+                    value.set_size_request(72, -1)
+                    step = lambda text, by, tip, k=key: button(text, lambda: self.change(by, k), "sync-step", tooltip=tip)
+                    controls = [step("−", -1, "← or -"), value, step("+", +1, "→ or +")]
+                    if key == "trash_days":
+                        controls.insert(0, button("Open", lambda: self.act("t"), "flat", tooltip="Show them in the file manager (t)"))
+                else:
+                    value = None
+                    controls = [button("Edit" if key == "i" else "Open", lambda k=key: self.act(k), tooltip=key)]
+                sub = label(WORDS[key][1], "setting-sub", ellipsize=True)
+                words = box(True, 1, label(WORDS[key][0], "setting-title"), sub)
+                words.set_hexpand(key not in ("src", "dst"))
+                for w in controls:
+                    w.set_valign(Gtk.Align.CENTER)
+                row = Gtk.ListBoxRow(child=box(False, 10, words, *controls))
+                row.key = key
+                self.opts.append(row)
+                self.opt_rows[key], self.opt_values[key], self.opt_subs[key] = row, value, sub
+        carded_rows(self.opts)
+        self.opts.select_row(self.opt_rows["src"])
+
+    def show_page(self, page):
+        self.page = page
+        self.stack.set_visible_child_name(page)
+        self.paint_right()
+        if self.host and not getattr(self.host, "status_timer", 0):
+            self.host.show_hints()
+        if page == "settings":   # the keys work on the selected one at once
+            GLib.idle_add(lambda: (self.opts.get_selected_row() or self.opt_rows["src"]).grab_focus() and False)
 
     def paint(self):
         self.paint_left()
@@ -223,115 +291,15 @@ class CodeSync(View):
         }.get(st, "")
 
     def paint_left(self):
-        if MODERN:
-            return self.paint_left_modern()
-        clear(self.left)
-        s, st = self.state, self.status_key()
-        words, bad = STATUS.get(st, STATUS["ok"])
-        self.left.append(label(words, "heading", *(["red"] if bad else [])))
-        if st in ("error", "restore") and s.get("detail"):
-            self.left.append(label(s["detail"], "red", wrap=True))
-        sentence = self.explain(st)
-        if sentence:
-            self.left.append(label(sentence, "dim", wrap=True))
-        if st == "restore":
-            self.left.append(label("The code folder is empty but the backup isn't. Restore copies the backup "
-                                   "into it; nothing is deleted, and syncing resumes when it's done.", "dim", wrap=True))
-            restore = button("Restore", self.restore, "primary", tooltip="r")
-            restore.set_halign(Gtk.Align.START)
-            restore.set_margin_top(8)
-            self.left.append(restore)
-
-        # -- the last sync --
-        last = s.get("last")
-        if last and st not in ("restore", "restoring"):
-            self.left.append(rule_heading("Last sync", spaced=True))
-            what = []
-            for key, word in (("added", "new"), ("updated", "changed"), ("deleted", "removed")):
-                if last.get(key):
-                    what.append(f"{last[key]:,} {word}")
-            self.left.append(table([
-                ("When", f"{cs.ago(last['at'])} · {REASON.get(last['reason'], last['reason'])}"),
-                ("Copied", f"{plural(last['changes'], 'file')} · {cs.human(last.get('bytes', 0))} · "
-                           f"took {last['took']:.1f} s"),
-                ("Files", " · ".join(what) or "nothing changed")]))
-
-        # -- what the backup holds --
-        tot = s.get("totals") or {}
-        skipped = sum(v[3] for v in self.folders.values())
-        try:
-            ssd_free = cs.human(os.statvfs(cs.SRC).f_bavail * os.statvfs(cs.SRC).f_frsize) + " free"
-        except OSError:
-            ssd_free = "?"
-        try:
-            hdd_free = cs.human(os.statvfs(cs.MOUNT).f_bavail * os.statvfs(cs.MOUNT).f_frsize) + " free" \
-                if os.path.ismount(cs.MOUNT) else "not mounted"
-        except OSError:
-            hdd_free = "?"
-        self.left.append(rule_heading("Backup", spaced=True))
-        self.left.append(table([
-            ("Holds", f"{plural(tot.get('files', 0), 'file')} in {plural(tot.get('dirs', 0), 'folder')} · "
-                      f"{cs.human(tot.get('size', 0))}"),
-            ("Left out", f"{cs.human(skipped)} matched by the ignore list" if self.measured else "measuring…"),
-            ("Old versions", f"{cs.human(self.trash[0])} from {plural(self.trash[1], 'day')}, "
-                             f"each kept {self.cfg['trash_days']} days" if self.measured else "measuring…"),
-            ("Code drive", ssd_free),
-            ("Backup drive", hdd_free),
-            ("Watching", f"{plural(s.get('watched', 0), 'folder')} for changes")]))
-
-        # -- today --
-        t = s.get("today", {})
-        if t.get("date") != datetime.date.today().isoformat():
-            t = {}
-        self.left.append(rule_heading("Today", spaced=True))
-        self.left.append(table([
-            ("Syncs", f"{t.get('syncs', 0):,}"),
-            ("Copied", f"{t.get('added', 0):,} new · {t.get('updated', 0):,} changed · {cs.human(t.get('bytes', 0))}"),
-            ("Removed", f"{t.get('deleted', 0):,} (kept as old versions)")]))
-
-        # -- each top-level folder --
-        self.left.append(rule_heading("Folders in the code folder", spaced=True))
-        if self.folders:
-            grid = Gtk.Grid(column_spacing=18, row_spacing=4)
-            for c, text in enumerate(["folder", "files", "size", "left out"]):
-                grid.attach(label(text, "dim", xalign=0.0 if c == 0 else 1.0), c, 0, 1, 1)
-            for r, (name, (f, d, size, skip)) in enumerate(self.folders.items(), 1):
-                name_label = label(name, ellipsize=True)
-                name_label.set_size_request(150, -1)
-                grid.attach(name_label, 0, r, 1, 1)
-                grid.attach(label(f"{f:,}", xalign=1.0), 1, r, 1, 1)
-                grid.attach(label(cs.human(size), xalign=1.0), 2, r, 1, 1)
-                grid.attach(label(cs.human(skip), "dim", xalign=1.0), 3, r, 1, 1)
-            self.left.append(grid)
-        else:
-            self.left.append(label("measuring…" if not self.measured else "the code folder is empty", "dim"))
-
-    def backup_facts(self):
-        """(holds, left out, old versions, code drive free, backup drive free or None if not mounted)."""
-        tot = self.state.get("totals") or {}
-        skipped = sum(v[3] for v in self.folders.values())
-
-        def free(path):
-            try:
-                v = os.statvfs(path)
-                return cs.human(v.f_bavail * v.f_frsize)
-            except OSError:
-                return "?"
-        return tot, skipped, free(cs.SRC), free(cs.MOUNT) if os.path.ismount(cs.MOUNT) else None
-
-    def paint_left_modern(self):
-        """Modern: the state on a card with its icon, the numbers as tiles, the last sync and today on cards,
-        the folders as a table (Terminal: key / value lines under headings)."""
         clear(self.left)
         s, st = self.state, self.status_key()
         words, bad = STATUS.get(st, STATUS["ok"])
         glyph, tone = {"ok": ("\uf00c", "green"), "pending": ("\uf017", "amber"), "syncing": ("\uf021", "accent"),
                        "paused": ("\uf04c", "amber"), "restoring": ("\uf021", "accent")}.get(st, ("\uf071", "red"))
-        head = box(False, 14, uiframe.tile(glyph, "big", "sync-" + tone),
-                   box(True, 3, label(words, "heading", *(["red"] if bad else [])),
-                       *([label(self.explain(st), "setting-sub", wrap=True)] if self.explain(st) else [])))
-        head.get_last_child().set_hexpand(True)
-        state = uiframe.card(head)
+        text = box(True, 3, label(words, "heading", *(["red"] if bad else [])),
+                   *([label(self.explain(st), "setting-sub", wrap=True)] if self.explain(st) else []))
+        text.set_hexpand(True)
+        state = block("", box(False, 14, uiframe.tile(glyph, "big", "sync-" + tone), text) if MODERN else text)
         if st in ("error", "restore") and s.get("detail"):
             state.append(label(s["detail"], "red", wrap=True))
         if st == "restore":
@@ -340,80 +308,129 @@ class CodeSync(View):
             restore = button("Restore", self.restore, "primary", tooltip="r")
             restore.set_halign(Gtk.Align.START)
             state.append(restore)
+        last = s.get("last")
+        if last and st not in ("restore", "restoring"):
+            what = [f"{last[k]:,} {w}" for k, w in (("added", "new"), ("updated", "changed"), ("deleted", "removed")) if last.get(k)]
+            state.append(table([("Last copy", f"{cs.ago(last['at'])}, {REASON.get(last['reason'], last['reason'])}"),
+                                ("Copied", " · ".join([*what, cs.human(last.get("bytes", 0))]) if what else "Nothing had changed"),
+                                ("Took", took(last["took"]))]))
         self.left.append(state)
 
-        tot, skipped, ssd, hdd = self.backup_facts()
-        t = s.get("today", {})
+        self.left.append(block("Drives", self.drive("Code", cs.SRC, cs.SRC),
+                               self.drive("Backup", cs.DST, cs.MOUNT if os.path.ismount(cs.MOUNT) else None)))
+
+        tot, t = s.get("totals") or {}, s.get("today", {})
         if t.get("date") != datetime.date.today().isoformat():
             t = {}
-        for pair in ((("Backup holds", cs.human(tot.get("size", 0)), plural(tot.get("files", 0), "file")),
-                      ("Synced today", f"{t.get('syncs', 0):,}", f"{t.get('added', 0):,} new · {t.get('updated', 0):,} changed")),
-                     (("Code drive", ssd, "free"),
-                      ("Backup drive", hdd or "—", "free" if hdd else "not mounted", *(() if hdd else ("red",))))):
-            row = uiframe.stats(pair)
-            row.set_margin_top(12)
-            self.left.append(row)
+        full = s.get("last_full")
+        rows = [("In the backup", f"{cs.human(tot.get('size', 0))} · {plural(tot.get('files', 0), 'file')}"),
+                ("Today", f"{plural(t.get('syncs', 0), 'sync')} · {cs.human(t.get('bytes', 0))}"),
+                ("Old versions", f"{cs.human(self.trash[0])} from {plural(self.trash[1], 'day')}" if self.measured else "Measuring…")]
+        if full and not self.paused:
+            left = int(full + self.cfg["full_every"] - time.time())
+            rows.append(("Full check", f"in {secs(left)}" if left > 0 else "Now"))
+        self.left.append(block("Backup", table(rows)))
 
-        last = s.get("last")
-        facts = [("Left out", f"{cs.human(skipped)} by the ignore list" if self.measured else "measuring…"),
-                 ("Old versions", f"{cs.human(self.trash[0])} from {plural(self.trash[1], 'day')}, kept "
-                                  f"{self.cfg['trash_days']} days" if self.measured else "measuring…"),
-                 ("Watching", plural(s.get("watched", 0), "folder")),
-                 ("Removed today", f"{t.get('deleted', 0):,}, kept as old versions")]
-        if last and st not in ("restore", "restoring"):
-            what = [f"{last[k]:,} {w}" for k, w in (("added", "new"), ("updated", "changed"), ("deleted", "removed"))
-                    if last.get(k)]
-            facts = [("Last sync", f"{cs.ago(last['at'])} · {REASON.get(last['reason'], last['reason'])}"),
-                     ("Copied", f"{plural(last['changes'], 'file')} · {cs.human(last.get('bytes', 0))} · "
-                                f"{last['took']:.1f} s" + (f" ({', '.join(what)})" if what else ""))] + facts
-        details = uiframe.card(uiframe.titled("Details", ""), table(facts), spacing=10)
-        details.set_margin_top(12)
-        self.left.append(details)
-
-        if self.folders:
-            body = uiframe.table([("Folder", None, 0.0), ("Files", 70, 1.0), ("Size", 80, 1.0), ("Left out", 80, 1.0)],
-                                 [(name, [name, f"{f:,}", cs.human(size), cs.human(skip)])
-                                  for name, (f, d, size, skip) in self.folders.items()])
-        else:
-            body = label("measuring…" if not self.measured else "the code folder is empty", "setting-sub")
-        folders = uiframe.card(uiframe.titled("Folders in the code folder", tilde(cs.SRC)), body, spacing=10)
-        folders.set_margin_top(12)
-        self.left.append(folders)
+    def drive(self, name, path, disk):
+        """A drive: which, the folder on it, a bar of how full it is and what's free (disk None: it isn't there)."""
+        try:
+            total, used, free = shutil.disk_usage(disk) if disk else (0, 0, 0)
+        except OSError:
+            total = 0
+        folder = path_label(tilde(path), "setting-sub")
+        folder.set_hexpand(True)
+        line = box(False, 8, label(name), folder,
+                   label(f"{cs.human(free)} free", "setting-sub") if total else label("Not connected", "red"))
+        if not total:
+            return line
+        pct = 100 * used / total
+        bar = Gtk.LevelBar(min_value=0, max_value=100, value=pct, hexpand=True, css_classes=["red"] if pct >= 92 else ["yellow"] if pct >= 80 else [],
+                           tooltip_text=f"{cs.human(used)} of {cs.human(total)} used")
+        return box(True, 6, line, bar)
 
     def paint_right(self):
         clear(self.confirm)
         if self.proposal:
             self.paint_confirm()
-        for i, value in enumerate(self.opt_values):
-            if i < len(FOLDERS):
-                value.set_text(tilde(cs.SRC if FOLDERS[i][0] == "src" else cs.DST))
-            else:
-                key, _, _, fmt = SETTINGS[i - len(FOLDERS)]
-                value.set_text(fmt(self.cfg[key]))
-        self.busy_label.set_text(self.busy or "")
-        self.busy_label.set_visible(bool(self.busy))
-        full = self.state.get("last_full")
-        self.next_full.set_visible(bool(full and not self.paused))
-        if full:
-            self.next_full.set_text(f"next full check in {secs(max(int(full + self.cfg['full_every'] - time.time()), 0))}")
-        self.next_full.set_margin_top(6)
+        for key, value in self.opt_values.items():
+            if key in ("src", "dst"):
+                value.set_text(tilde(cs.SRC if key == "src" else cs.DST))
+            elif value:
+                value.set_text(next(fmt for k, _t, _c, fmt in SETTINGS if k == key)(self.cfg[key]))
+        if self.measured:
+            self.opt_subs["i"].set_text(f"What isn't backed up · {cs.human(sum(v[3] for v in self.folders.values()))} now")
+        self.note.set_text(self.busy or {"folders": f"{tilde(cs.SRC)}, biggest first", "settings": "Saved as you change them"}.get(self.page, ""))
 
-        clear(self.recent)
-        recent = self.state.get("recent", [])
-        for t, op, path in recent[:40]:
-            stamp = time.strftime("%H:%M:%S", time.localtime(t))
-            self.recent.append(box(False, 10, label(stamp, "dim"), label(op, "red" if op == "-" else "accent"),
-                                   label(path, ellipsize=True)))
-        if not recent:
-            self.recent.append(label("Nothing copied yet", "dim"))
+        if self.page == "changes":
+            self.redraw("changes", (self.state.get("recent", []), sorted(self.unfolded)), self.paint_changes)
+        elif self.page == "folders":
+            self.redraw("folders", (self.folders, bool(self.measured)), self.paint_folders)
+
+    def redraw(self, page, seen, paint):
+        seen = repr(seen)
+        if self.drawn.get(page) != seen:
+            self.drawn[page] = seen
+            paint()
+
+    def paint_changes(self):
+        """By sync, a row per project: what happened to how many files, the first ones by name, git's own as one line."""
+        clear(self.changes)
+        syncs = by_sync(self.state.get("recent", []))
+        if not syncs:
+            self.changes.append(Gtk.ListBoxRow(child=empty("\uf021", "Nothing copied yet", "What each sync copies shows here."), activatable=False))
+        for n, (at, projects) in enumerate(syncs):
+            day = datetime.date.fromtimestamp(at)
+            clock = time.strftime("%H:%M", time.localtime(at))
+            head = rule_heading(f"Today {clock}" if day == datetime.date.today() else f"{day.strftime('%a %d %b')} {clock}")
+            head.set_margin_top(12 if n else 0)
+            self.changes.append(Gtk.ListBoxRow(child=head, activatable=False))
+            for name, ops, files, git in projects:
+                counts = " · ".join(f"{ops[o]:,} {w}" for o, w in OPS.items() if ops.get(o))
+                title = label(name or "Code folder", "bold", ellipsize=True)
+                title.set_hexpand(True)
+                lines = box(True, 2, box(False, 12, title, label(counts, "setting-sub")))
+                key = (at, name)
+                for op, path in files if key in self.unfolded else files[:FILES]:
+                    lines.append(box(False, 8, self.op_mark(op), path_label(path, "sub", "sync-file")))
+                if len(files) > FILES:
+                    more = button("Show less" if key in self.unfolded else f"{len(files) - FILES} more", lambda k=key: self.unfold(k), "flat", "sync-more")
+                    more.set_halign(Gtk.Align.START)
+                    lines.append(more)
+                if git:
+                    lines.append(label(f"{plural(len(git), 'file')} of git's history", "setting-sub"))
+                self.changes.append(Gtk.ListBoxRow(child=lines, activatable=False))
+        carded_rows(self.changes)
+
+    def op_mark(self, op):
+        w = label("−" if op == "-" else op, {"+": "green", "-": "red"}.get(op, "accent"), "sync-file", xalign=0.5)
+        w.set_size_request(10, -1)
+        w.set_tooltip_text(OPS.get(op, op).capitalize())
+        return w
+
+    def unfold(self, key):
+        self.unfolded ^= {key}
+        self.paint_right()
+
+    def paint_folders(self):
+        clear(self.sizes)
+        if not self.folders:
+            self.sizes.append(empty("\uf07b", "The code folder is empty") if self.measured else label("Measuring…", "dim"))
+            return
+        ordered = sorted(self.folders.items(), key=lambda kv: -kv[1][2])
+        most = max(ordered[0][1][2], 1)
+
+        def share(size):
+            return Gtk.LevelBar(min_value=0, max_value=1, value=size / most, valign=Gtk.Align.CENTER)
+        body = uiframe.table([("Folder", None, 0.0), ("", 90, 0.0), ("Size", 78, 1.0), ("Files", 66, 1.0), ("Left out", 78, 1.0)],
+                             [(name, [label(name, ellipsize=True), share(size), cs.human(size), label(f"{f:,}", "dim", xalign=1.0),
+                                      label(cs.human(skip) if skip else "—", "dim", xalign=1.0)])
+                              for name, (f, _d, size, skip) in ordered])
+        self.sizes.append(body)
 
     def paint_confirm(self):
         p, pv = self.proposal, self.proposal["preview"]
         new = p["src"] if p["which"] == "src" else p["dst"]
         what = "code folder" if p["which"] == "src" else "backup"
-        head = label("Change folder", "dim")   # at the top of the column: no gap above
-        head.set_margin_bottom(6)
-        self.confirm.append(head)
         self.confirm.append(label(f"Use {tilde(new)} as the {what}?", "bold", wrap=True))
         lines = []
         if p["restore"]:
@@ -457,14 +474,22 @@ class CodeSync(View):
 
     def selected(self):
         row = self.opts.get_selected_row()
-        return row.index if row else 0
+        return row.key if row else "src"
 
-    def change(self, step, index=None):
-        i = self.selected() if index is None else index
-        if i < len(FOLDERS):
+    def enter(self, key):
+        """Enter, or a click, on a setting's row."""
+        if key in ("src", "dst"):
+            self.choose(key)
+        elif key in ("i", "l"):
+            self.act(key)
+
+    def change(self, step, key=None):
+        key = key or self.selected()
+        found = next((s for s in SETTINGS if s[0] == key), None)
+        if not found:
             return
-        self.opts.select_row(self.opts.get_row_at_index(i))
-        key, title, choices, fmt = SETTINGS[i - len(FOLDERS)]
+        self.opts.select_row(self.opt_rows[key])
+        _key, _title, choices, fmt = found
         cur = self.cfg[key]
         idx = min(range(len(choices)), key=lambda n: abs(choices[n] - cur))
         new = choices[max(0, min(len(choices) - 1, idx + step))]
@@ -475,7 +500,7 @@ class CodeSync(View):
         if self.pid:
             os.kill(self.pid, signal.SIGUSR2)
         self.refresh()
-        self.say(f"{title.rstrip('…').strip()}: {fmt(new)}")
+        self.say(f"{WORDS[key][0]}: {fmt(new)}")
 
     def choose(self, which):
         """Folder dialog, checks and a dry-run preview, in the background; ends in self.proposal."""
@@ -601,9 +626,12 @@ class CodeSync(View):
             else:
                 return False
             return True
-        if name in ("Left", "minus", "KP_Subtract"):
+        if name == "Tab":
+            names = [k for k, _ in PAGES]
+            list(self.picks)[(names.index(self.page) + 1) % len(names)].set_active(True)   # → show_page
+        elif self.page == "settings" and name in ("Left", "minus", "KP_Subtract"):
             self.change(-1)
-        elif name in ("Right", "plus", "equal", "KP_Add"):
+        elif self.page == "settings" and name in ("Right", "plus", "equal", "KP_Add"):
             self.change(+1)
         elif name in ("r", "s", "p", "i", "l", "t"):
             self.act(name)
@@ -618,7 +646,7 @@ def make():
 
 
 def main():
-    run(make(), "panels.codesync", (1180, 640))
+    run(make(), "panels.codesync", (1040, 640))
 
 
 if __name__ == "__main__":

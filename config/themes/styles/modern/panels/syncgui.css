@@ -1,11 +1,18 @@
 /* Code Sync (syncgui.py) in Modern */
-.sync-col { margin: 18px 22px; }
-.sync-opts > row { padding: 6px 10px; }
+.sync-side { margin: 12px 14px; }
+.sync-bar { padding: 14px 20px 10px 20px; }
+.sync-page { padding: 2px 20px 18px 20px; }
+.sync-page > row { padding: 0; }
+.sync-page.cards > row.in { padding: 10px 14px; }
 .sync-step { min-width: 26px; padding: 0; }
+.sync-file { font-size: 12.5px; }
+button.sync-more { color: var(--accent-text); font-size: 12px; font-weight: 500; }
+button.sync-more:hover { background: none; color: var(--text); }
 separator { background: var(--hairline); }
 .red { color: var(--danger); }
-.sync-opts.card { padding: 4px; }
-.split-side .sync-col { margin: 12px 18px; }
+levelbar block.filled { background: var(--text-2); min-height: 5px; } levelbar trough { min-height: 5px; }
+levelbar.yellow block.filled { background: var(--warning); }
+levelbar.red block.filled { background: var(--danger); }
 /* the state's icon in its colour */
 .fact.sync-green { color: var(--success); background: alpha(var(--success), .12); }
 .fact.sync-amber { color: var(--warning); background: alpha(var(--warning), .12); }

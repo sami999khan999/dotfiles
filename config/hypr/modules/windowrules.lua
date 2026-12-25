@@ -127,7 +127,7 @@ hl.window_rule({ match = { tag = "floating-window", title = "^(syncpanel\\.py)$"
 -- ~1 s slow; none at all just blinked it in. From 95 % the zoom is small enough to be done at a glance,
 -- and the fade (fadeIn, 173 ms) goes with the backdrop's
 hl.window_rule({ match = { class = "^(panels\\..*)$", title = "negative:^(panels-backdrop)$" }, animation = "popin 95%" })
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.workspaces)$" }, size = { 900, 560 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.workspaces)$" }, size = { 940, 680 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.system)$" }, size = { 980, 700 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.audio)$" }, size = { 820, 630 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.network)$" }, size = { 680, 620 } })
@@ -144,7 +144,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.theme)$"
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.gallery)$" }, size = { 900, 660 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.overview)$" }, size = { 1200, 690 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.shortcuts)$" }, size = { 760, 600 } })
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.codesync)$" }, size = { 1180, 640 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.codesync)$" }, size = { 1040, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.settings)$" }, size = { 1000, 680 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.pair)$" }, size = { 680, 670 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.mirror)$" }, size = { 760, 690 } })
