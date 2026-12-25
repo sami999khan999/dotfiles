@@ -306,7 +306,10 @@ class Notifications(View):
         elif tex:
             pic = Gtk.Picture(paintable=tex, content_fit=Gtk.ContentFit.COVER, can_shrink=True)
             pic.set_size_request(76, 46)
-            holder.set_child(pic)
+            frame = Gtk.ScrolledWindow(child=pic, hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vscrollbar_policy=Gtk.PolicyType.EXTERNAL,
+                                       can_target=False)   # (a tall picture asks for more height than its place)
+            frame.set_size_request(76, 46)
+            holder.set_child(frame)
         return True
 
     def load(self, what):
