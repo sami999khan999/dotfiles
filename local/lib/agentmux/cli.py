@@ -96,7 +96,6 @@
                                the name it's shown by ("" : its own again)
   agentmux account default <name> [h]
                                the account new threads start on
-  agentmux owner-copy <thread>  pick "Copy to <account> and continue" if its Claude asks whose session it is
   agentmux usage <h> [account] an account's usage asked live (a thread's turn ended), the sidebars redrawn
   agentmux usage all           every account's, asked live (agentmux-usage.timer, as each account's day
                                begins, at its weekly reset's time of day: where the Accounts panel's
@@ -529,20 +528,9 @@ def new_thread(harness=None, prompt_file=None, account=None, worktree=False):
         folder, branch, err = lib.new_worktree(project)
         if err:
             return msg(f"No worktree: {err}")
-    text = None
-    if prompt_file and lib.PROMPT_ARGS.get(harness, '"$p"') is None:   # no prompt flag (agy): typed in once it's up
-        try:
-            text = open(prompt_file).read()
-            os.remove(prompt_file)
-        except OSError:
-            pass
-    name = lib.new_thread(project, harness, prompt_file if text is None else None, account=account,
+    name = lib.new_thread(project, harness, prompt_file, account=account,
                           cwd=folder or None, branch=branch)
     lib.wait_started(name, harness)   # show it running, not half-started
-    if text:
-        time.sleep(2.5)
-        if not lib.type_message(name, text):   # a dialog first (a login…): typed in once it's answered
-            lib.set_queue(name, [text])
     show(name)
     if folder:   # not in the VS Code kitty: that's the project's own folder
         msg(f"{name} started in a worktree · {branch}")
@@ -555,6 +543,10 @@ def new_thread(harness=None, prompt_file=None, account=None, worktree=False):
 def refresh_usage(harness, account):
     """An account's usage asked live (after a thread's turn), at most once a minute, then the sidebars
     redraw their bars."""
+    if harness == "claude":   # nothing to ask: its status line command wrote it, up to a moment after the turn's end
+        time.sleep(1)
+        lib.account_usage(harness, account)
+        return poke()
     if time.time() - lib.account_usage(harness, account).get("at", 0) < (lib.AGY_USAGE_EVERY if harness == "agy" else 60):
         return
     lib.account_usage(harness, account, live=True)
@@ -609,43 +601,6 @@ def usage_units():
     return changed
 
 
-def owner_copy(name):
-    """agentmux owner-copy <thread>: if the thread's Claude opens on "This session belongs to another
-    account", pick "Copy to <account> and continue", then "Continue" in the "Copy this session to …?"
-    that follows (its default is Go Back, which brings the first question back: lib.answer_owner_prompt).
-    Only while it starts: up to 60 s (a long conversation resumes slowly), then it leaves the thread
-    alone. Each dialog ignores keys for its first second ("↓ after a second"), so it waits that out, and
-    moves one key at a time, reading the screen after each, so a lost key never lands on Exit."""
-    dialogs = (("Copy this session to ", "Continue"), ("This session belongs to another", "Copy to "))
-    end, seen, acted = time.time() + 60, {}, False
-    while time.time() < end:
-        time.sleep(0.5)
-        rc, text = lib.agents("capture-pane", "-p", "-t", f"={name}:")
-        if rc != 0:
-            return
-        title, want = next(((t, w) for t, w in dialogs if t in text), (None, None))
-        if not title:
-            if acted:   # answered: the conversation is up
-                return
-            continue
-        if time.time() - seen.setdefault(title, time.time()) < 1.5:
-            continue
-        below = text[text.index(title):].splitlines()
-        options = [l.strip() for l in below if l.strip().lstrip("\u276f ")
-                   in ("Exit Claude Code", "Change login", "Continue", "Go Back")
-                   or l.strip().lstrip("\u276f ").startswith("Copy to ")]
-        target = next((i for i, l in enumerate(options) if l.lstrip("\u276f ").startswith(want)), None)
-        cur = next((i for i, l in enumerate(options) if l.startswith("\u276f")), None)
-        if target is None or cur is None:   # not drawn in full yet
-            continue
-        if cur != target:   # one step, then read the screen again
-            lib.agents("send-keys", "-t", f"={name}:", "Down" if target > cur else "Up")
-            continue
-        lib.agents("send-keys", "-t", f"={name}:", "Enter")
-        acted = True
-        seen.clear()
-        time.sleep(0.5)
-
 
 def usage(args):
     """agentmux usage <h> [account] | all | enable."""
@@ -682,7 +637,7 @@ def account(args):
         a, err = lib.new_account(h, rest[0])
         say(err or f"{rest[0]} added (as {a}): agentmux account default {a} {h}, then a new thread: log in there")
     elif sub == "login" and rest:   # in a terminal: the Accounts panel's Log in page
-        import signal   # closed early (Back): exit through the finally blocks, so agy's own home goes
+        import signal   # closed early (Back): the login goes with it
         for sig in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, lambda *_: sys.exit(1))
         wait = "--no-wait" not in rest   # the panel says how it went itself
@@ -692,15 +647,12 @@ def account(args):
             sys.exit(f"No account {rest[0]} for {h}")
         lib.ensure_account(h, rest[0])
         print(f"\n  Logging in {lib.HARNESSES[h][0]} account {lib.account_label(h, rest[0])}\n")
+        argv, env = lib.login_command(h, rest[0])
+        ok = subprocess.run(argv, env=dict(os.environ, **env)).returncode == 0
         if h == "agy":
-            print("  Pick Google OAuth, sign in in the browser; agy closes by itself once you're in.\n")
-            who = lib.agy_login(rest[0])
-            done = f"Logged in as {who}" if who else "Not logged in (agy closed before the sign-in finished)"
-        else:
-            argv, env = lib.login_command(h, rest[0])
-            ok = subprocess.run(argv, env=dict(os.environ, **env)).returncode == 0
-            who = lib.account_login(h, rest[0]).get("email")
-            done = f"Logged in as {who}" if ok and who else "Not logged in"
+            lib.agy_who(rest[0], ask=True)
+        who = lib.account_login(h, rest[0]).get("email")
+        done = f"Logged in as {who}" if ok and who else "Not logged in"
         poke()
         if wait:
             input(f"\n  {done}. Enter closes this window. ")
@@ -1077,7 +1029,7 @@ def close_thread():
             return msg("No thread to close")
         if pane("agents") is None:
             lib.app("confirm-before", "-p", f"Close thread {name}? Its agent is ended. (y/n)",
-                    f"run-shell -b {shlex.quote(f'{SELF} kill-thread {name}')}")
+                    f"run-shell -b {shlex.quote(f'{SELF} kill-thread {shlex.quote(name)}')}")
             return
         role, ask = "agents", {"role": "agents", "thread": name}
     lib.update_state(ask=ask)
@@ -1946,7 +1898,7 @@ def diff_panel(args):
     name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
     if not name:
         return msg("No thread shown: open one first")
-    subprocess.Popen([os.path.join(PANELS, "agentdiffgui.py"), name], start_new_session=True,
+    subprocess.Popen([os.path.join(PANELS, "agentdiffgui.py"), name, *args[1:2]], start_new_session=True,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -2019,6 +1971,8 @@ def notify_screen(name, kind):
 # ---- installing the hooks ------------------------------------------------------------------------
 # an absolute path: agy runs hook commands without a shell, so a ~ would never be expanded
 HOOK_CMD = os.path.expanduser("~/.local/bin/agentmux") + " notify --from {}"
+ASK_CMD = os.path.expanduser("~/.local/bin/agentmux") + " ask"   # the agentmux app's cards: client.py
+LIMITS_CMD = os.path.expanduser("~/.local/bin/agentmux") + " limits"   # Claude Code's status line: limits.py
 HINT_CMD = os.path.expanduser("~/.local/bin/agentmux") + " hint --from {}"   # subthreads: hint.py
 
 
@@ -2029,15 +1983,25 @@ def _write_json(path, data):
         f.write("\n")
 
 
-def _merge_hook_events(hooks, events, command, extra, marker="agentmux notify"):
+def _merge_hook_events(hooks, events, command, extra, marker="agentmux notify", matcher=""):
     """Claude / Codex style {"Event": [{"hooks": [{"type": "command", ...}]}]}: one entry per event that
-    runs command, older agentmux entries (marker) replaced, everything else kept."""
+    runs command (for the tools matcher names, if any), older agentmux entries (marker) replaced, everything
+    else kept."""
     for event in events:
         entries = [e for e in hooks.get(event, [])
                    if not any(marker in (h.get("command") or "") for h in e.get("hooks", []))]
-        entries.append({"hooks": [{"type": "command", "command": command, **extra}]})
+        entries.append({**({"matcher": matcher} if matcher else {}),
+                        "hooks": [{"type": "command", "command": command, **extra}]})
         hooks[event] = entries
     return hooks
+
+
+def _ask_hooks(hooks, command):
+    """Claude Code's questions to the agentmux app (`agentmux ask`): waited for, as its answer is what they
+    print. With no window open it returns at once and Claude Code shows its own dialog."""
+    wait = {"timeout": 600}   # client.ASK_WAIT is a little less
+    _merge_hook_events(hooks, ("PermissionRequest",), command, wait, marker="agentmux ask")
+    return _merge_hook_events(hooks, ("PreToolUse",), command, wait, marker="agentmux ask", matcher="AskUserQuestion")
 
 
 def install_hooks():
@@ -2059,6 +2023,9 @@ def install_hooks():
     # the subthread hint: its own entry, not async (only a waited-for hook's output reaches the agent)
     s["hooks"] = _merge_hook_events(s["hooks"], ("UserPromptSubmit",), HINT_CMD.format("claude"), {"timeout": 5},
                                     marker="agentmux hint")
+    s["hooks"] = _ask_hooks(s["hooks"], ASK_CMD)
+    if not s.get("statusLine"):   # one of your own is left alone (its limits then aren't read)
+        s["statusLine"] = {"type": "command", "command": LIMITS_CMD}
     _write_json(claude, s)
     done.append("Claude Code")
 
@@ -2517,7 +2484,7 @@ def main(argv):
         "clear-notices": lambda: clear_notices(args[0]),
         "hooks": install_hooks, "apply-keys": apply_keys, "focus-next": focus_next, "settings": settings,
         "speak": lambda: speak(args[0]), "paste": lambda: paste(args[0]), "account": lambda: account(args),
-        "usage": lambda: usage(args), "owner-copy": lambda: owner_copy(args[0]),
+        "usage": lambda: usage(args),
         "run": lambda: run_command(args[0], args[1], " ".join(args[2:])),
         "stop-run": lambda: stop_command(args[0], args[1] if len(args) > 1 else None),
         "checkpoint": lambda: lib.checkpoint(args[0], lib.wants_checkpoints(args[0])) if lib.wants_checkpoints(args[0]) else None,

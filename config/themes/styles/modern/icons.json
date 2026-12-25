@@ -241,5 +241,15 @@
  "f308": "cube-fill",
  "f401": "git-branch-bold",
  "f417": "git-commit-bold",
- "f489": "terminal-window-fill"
+ "f489": "terminal-window-fill",
+ "f0c6": "paperclip-bold",
+ "f04d": "stop-fill",
+ "f0b0": "funnel-simple-bold",
+ "f440": "plus-minus-bold",
+ "f2bd": "user-circle-fill",
+ "f14b": "note-pencil-bold",
+ "f0257": "folder-plus-bold",
+ "ea7a": "monitor-bold",
+ "ea85": "terminal-bold",
+ "ea74": "info-bold"
 }

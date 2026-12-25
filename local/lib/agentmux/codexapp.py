@@ -8,7 +8,7 @@ the window. Codex keeps the conversations itself (its own session files), so a t
 
 Server(account, on_event) — the process; Thread — one conversation's chat items (chat.py's kinds), built from
 Codex's items (userMessage, agentMessage, reasoning, commandExecution, fileChange, mcpToolCall, webSearch…)."""
-import json, os, re, shlex, subprocess
+import json, os, re, shlex, subprocess, time
 
 from gi.repository import GLib
 
@@ -23,6 +23,7 @@ class Thread:
     def __init__(self, tid):
         self.tid, self.items, self.by_codex = tid, [], {}   # Codex item id -> our item
         self.state, self.turn, self.context, self.model = "idle", None, 0, ""
+        self.effort, self.next_effort = "", None   # how hard it thinks; the level you chose for the next turn
         self.window, self.next_model = 0, None   # its context window (Codex says); a model you chose for the next turn
 
     def add(self, item):
@@ -118,8 +119,10 @@ class Server:
         if account != "main":
             env["CODEX_HOME"] = lib.account_dir("codex", account)
         os.makedirs(lib.CACHE, exist_ok=True)
+        log = os.path.join(lib.CACHE, "codex-app-server.log")
+        big = os.path.exists(log) and os.path.getsize(log) > 1_000_000   # started over once it's big
         self.proc = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=open(os.path.join(lib.CACHE, "codex-app-server.log"), "ab"), env=env,
+                                     stderr=open(log, "wb" if big else "ab"), env=env,
                                      cwd=lib.HOME, start_new_session=True)
         GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, self.proc.stdout.fileno(), GLib.IOCondition.IN | GLib.IOCondition.HUP,
                               self.readable)
@@ -180,6 +183,7 @@ class Server:
             tid = ((r or {}).get("thread") or {}).get("id")
             if tid:
                 self.thread(tid).model = (r or {}).get("model") or ((r or {}).get("thread") or {}).get("model") or ""
+                self.thread(tid).effort = (r or {}).get("reasoningEffort") or ""
             if not tid:
                 return on_started(None, (r or {}).get("error"))
             self.thread(tid).joined = True
@@ -190,9 +194,13 @@ class Server:
     def read(self, tid, again=False):
         """An existing conversation, only read (thread/read): shown without joining it. Read again (its
         file changed: the Codex in a terminal wrote to it), what changed goes out as ops."""
+        asked = time.monotonic()
+
         def got(r):
             th = self.thread(tid)
             th.model = ((r or {}).get("thread") or {}).get("model") or th.model
+            if not th.next_effort:
+                th.effort = ((r or {}).get("thread") or {}).get("reasoningEffort") or th.effort
             ops = []
             for turn in ((r or {}).get("thread") or {}).get("turns") or []:
                 for it in turn.get("items") or []:
@@ -205,6 +213,7 @@ class Server:
                 self.on_event("ops", (tid, ops))
             else:
                 self.on_event("reset", tid)
+            th.took = time.monotonic() - asked   # (the whole conversation, every time: CodexFollow asks less often for a long one)
         self.request("thread/read", {"threadId": tid, "includeTurns": True}, got)
 
     def send(self, tid, text):
@@ -214,6 +223,8 @@ class Server:
         params = {"threadId": tid, "input": [{"type": "text", "text": text}]}
         if th.next_model:   # the model you chose: from this turn on (Codex keeps it for the next ones)
             params["model"], th.model, th.next_model = th.next_model, th.next_model, None
+        if th.next_effort:
+            params["effort"], th.next_effort = th.next_effort, None
         turn = lambda *_: self.request("turn/start", params)
         if getattr(th, "joined", False):
             return turn()
@@ -226,6 +237,17 @@ class Server:
             data = (r or {}).get("data") or (r or {}).get("models") or []
             done([(m.get("id") or m.get("model"), m.get("displayName") or m.get("id") or m.get("model")) for m in data
                   if isinstance(m, dict) and (m.get("id") or m.get("model"))])
+        self.request("model/list", {}, got)
+
+    def efforts(self, model, done):
+        """done(levels, the model's own default) of that model (Codex's model/list)."""
+        def got(r):
+            data = [m for m in (r or {}).get("data") or [] if isinstance(m, dict)]
+            m = next((m for m in data if model and model.lower() in [str(m.get(k)).lower() for k in ("model", "id", "displayName")]),
+                     None) \
+                or next((m for m in data if not model and m.get("isDefault")), {})
+            done([o.get("reasoningEffort") for o in m.get("supportedReasoningEfforts") or [] if o.get("reasoningEffort")],
+                 m.get("defaultReasoningEffort") or "")
         self.request("model/list", {}, got)
 
     def interrupt(self, tid):

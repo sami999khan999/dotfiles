@@ -49,7 +49,10 @@ if still_working():
 if stdin_text is not None:   # read above: cli.notify reads it again
     import io
     sys.stdin = io.StringIO(stdin_text)
-if sys.argv[1:2] == ["hint"]:   # the message hook: kept light, the agent waits for it (hint.py)
+if sys.argv[1:2] == ["limits"]:   # Claude Code's status line command, run at every change (limits.py)
+    import limits
+    limits.main()
+elif sys.argv[1:2] == ["hint"]:   # the message hook: kept light, the agent waits for it (hint.py)
     import hint
     hint.main(sys.argv)
 else:

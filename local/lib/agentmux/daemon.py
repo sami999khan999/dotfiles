@@ -14,6 +14,7 @@ Protocol: one JSON object per line, both ways.
             {"op": "watch" | "unwatch", "thread"}
             {"op": "earlier", "thread", "before": id, "count"}   older items, for "Show earlier"
             {"op": "send", "thread", "text"}    {"op": "stop", "thread"}
+            {"op": "edit", "thread", "id", "text"}   Claude Code goes back to before that message of yours and gets this
             {"op": "new", "harness", "project", "text", "account"?}   a thread, its first message yours
             {"op": "close", "thread"}           an app thread (Codex) leaves the list; its conversation stays Codex's
             {"op": "answer", "id", "answer"}    answer: {"allow": bool, "message"?, "answers"?} or null (in the terminal)
@@ -25,7 +26,7 @@ Protocol: one JSON object per line, both ways.
             {"ev": "reset", "thread", "items" (the newest SHOWN), "first" (the first one's id), "context", "model"}
             {"ev": "earlier", "thread", "items", "first"}   {"ev": "items", "thread", "ops"}
             {"ev": "ask", "id", "thread", "kind", "tool", "input"}   {"ev": "asked", "id"} (answered or gone)
-            {"ev": "sent", "thread", "ok"}"""
+            {"ev": "sent", "thread", "ok"}   {"ev": "edited", "thread", "id", "why"} (why: null, or what stopped it)"""
 import json, os, signal, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -35,6 +36,7 @@ from gi.repository import Gio, GLib
 
 import chat
 import codexapp
+import effort
 import lib
 
 SOCK = f"{lib.RUN}/app.sock"
@@ -42,8 +44,10 @@ FS, RS = "\x1f", "\x1e"
 # every thread, one subscription: tmux re-checks it once a second and says so only when it changed (as the
 # sidebars do; nothing polls). The fields are lib.FIELDS'.
 SUB = "#{S:" + FS.join(lib.FORMAT.split("\t")) + RS + "}"
-SENDS = f"{lib.CACHE}/sends.log"
-SHOWN = 160   # items a window gets on opening a thread (a long thread has thousands); more on "earlier"   # every message sent: when, to which thread, how long (never its text)
+SENDS = f"{lib.CACHE}/sends.log"   # every message sent: when, to which thread, how long (never its text)
+SHOWN = 100   # items a window gets on opening a thread (a long thread has thousands); more on "earlier"
+BEHIND = 64 << 20   # bytes waiting for a window that doesn't read
+LONG = 4 << 20   # a transcript this long (bytes) is read beside the main loop: 200 MB take a second
 
 
 class Conn:
@@ -54,6 +58,7 @@ class Conn:
         self.out = conn.get_output_stream()
         self.inp = Gio.DataInputStream.new(conn.get_input_stream())
         self.watched, self.closed = set(), False
+        self.waiting, self.writing = [], False
         self.next_line()
 
     def next_line(self):
@@ -78,10 +83,25 @@ class Conn:
     def send(self, obj):
         if self.closed:
             return
-        try:
-            self.out.write_all((json.dumps(obj) + "\n").encode(), None)
-        except GLib.Error:
-            self.close()
+        self.waiting.append((json.dumps(obj) + "\n").encode())
+        if sum(map(len, self.waiting)) > BEHIND:   # it stopped reading long ago (hung): let go of
+            return self.close()
+        self.write()
+
+    def write(self):
+        """What waits for it, a piece at a time as it reads: a window that's busy or stuck never holds up the others."""
+        if self.writing or self.closed or not self.waiting:
+            return
+        self.writing, data = True, b"".join(self.waiting)
+        self.waiting = []
+        def wrote(out, res):
+            self.writing = False
+            try:
+                out.write_all_finish(res)
+            except GLib.Error:
+                return self.close()
+            self.write()
+        self.out.write_all_async(data, GLib.PRIORITY_DEFAULT, None, wrote)
 
     def close(self):
         if self.closed:
@@ -99,7 +119,7 @@ class Follow:
 
     def __init__(self, d, thread):
         self.d, self.thread, self.path, self.pos, self.reader, self.mon = d, thread, None, 0, None, None
-        self.watchers, self.due = set(), 0
+        self.watchers, self.due, self.loading = set(), 0, False
         self.open()
 
     def open(self):
@@ -112,19 +132,55 @@ class Follow:
             path, reader = chat.OPENCODE_DB + "-wal", chat.OpencodeReader(rec["id"]) if rec.get("id") else None
         else:
             path = None if not rec.get("id") else lib.agy_transcript(rec["id"]) if harness == "agy" \
-                else lib.conversation_file(harness, rec.get("project", ""), rec["id"])
+                else lib.conversation_file(harness, lib.rec_dir(rec), rec["id"])
             if path == self.path and self.reader:
                 return False
             reader = chat.AgyReader() if harness == "agy" else chat.Reader()
         if self.mon:
             self.mon.cancel()
         self.path, self.pos, self.reader, self.mon = path, 0, reader, None
+        self.loading = False
         if path:
+            if reader and not isinstance(reader, chat.OpencodeReader) and os.path.exists(path) \
+                    and os.path.getsize(path) > LONG:
+                self.loading = True
+                threading.Thread(target=self.read_long, args=(path, reader), daemon=True).start()
+                return True
             self.read()
+            if reader:
+                reader.branched = False   # (a window gets it whole)
+            self.follow(path)
+        return True
+
+    def read_long(self, path, reader):
+        """A long transcript's lines so far, in a thread of its own: questions and the other threads don't wait for it."""
+        pos = 0
+        try:
+            with open(path, "rb") as f:
+                for raw in f:
+                    if not raw.endswith(b"\n"):   # still being written
+                        break
+                    reader.feed(raw)
+                    pos += len(raw)
+        except OSError:
+            pass
+        GLib.idle_add(self.loaded, reader, pos)
+
+    def loaded(self, reader, pos):
+        if reader is not self.reader or not self.loading:   # another file since, or nobody watches any more
+            return False
+        self.pos, self.loading = pos, False
+        self.follow(self.path)
+        self.read()   # what was written meanwhile
+        reader.branched = False
+        self.d.tell(self.watchers, self.snapshot())
+        return False
+
+    def follow(self, path):
+        if path:
             folder = Gio.File.new_for_path(os.path.dirname(path))   # the folder: the file may not be there yet
             self.mon = folder.monitor_directory(Gio.FileMonitorFlags.NONE, None)
             self.mon.connect("changed", self.changed)
-        return True
 
     def changed(self, _m, f, _o, event):
         if f.get_path() == self.path and event in (Gio.FileMonitorEvent.CHANGED, Gio.FileMonitorEvent.CREATED):
@@ -133,16 +189,20 @@ class Follow:
                     self.due = GLib.timeout_add(200, self.settled)
                 return
             ops = self.read()
-            if ops:
+            self.tell_side(ops)
+            if getattr(self.reader, "branched", False):   # gone back to an earlier message: the chat anew
+                self.reader.branched = False
+                self.d.tell(self.watchers, self.snapshot())
+            elif ops:
                 self.d.tell(self.watchers, {"ev": "items", "thread": self.thread, "ops": ops,
-                                            "context": self.reader.context, "model": self.reader.model})
+                                            "context": self.reader.context, "model": self.reader.model, "effort": self.reader.effort})
 
     def settled(self):
         self.due = 0
         ops = self.read()
         if ops:
             self.d.tell(self.watchers, {"ev": "items", "thread": self.thread, "ops": ops,
-                                        "context": self.reader.context, "model": self.reader.model})
+                                        "context": self.reader.context, "model": self.reader.model, "effort": self.reader.effort})
         return False
 
     def read(self):
@@ -162,18 +222,45 @@ class Follow:
             ops += [[op, chat.slim(item)] for op, item in self.reader.feed(raw)]
         return ops
 
+    def tell_side(self, ops):
+        """An agent of its own started, or came back: the list under it shows that."""
+        if any(i.get("name") in ("Agent", "Task") for _o, i in ops):
+            self.d.list_soon()
+
     def snapshot(self):
         items = self.reader.items if self.reader else []
         first = max(0, len(items) - SHOWN)
         return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first,
-                "context": self.reader.context if self.reader else 0, "model": self.reader.model if self.reader else ""}
+                "context": self.reader.context if self.reader else 0, "model": self.reader.model if self.reader else "",
+                "effort": self.reader.effort if self.reader else ""}
 
     def stop(self):
+        self.loading = False
         if self.mon:
             self.mon.cancel()
         if self.due:
             GLib.source_remove(self.due)
             self.due = 0
+
+
+class SideFollow(Follow):
+    """An agent that Claude Code started by itself in a thread ("thread@agent id"): its own conversation."""
+
+    def open(self):
+        name, _, aid = self.thread.partition("@")
+        path = lib.side_agent_file(lib.load_state().get("sessions", {}).get(name) or {}, aid)
+        if path == self.path and self.reader:
+            return False
+        if self.mon:
+            self.mon.cancel()
+        self.path, self.pos, self.reader, self.mon = path, 0, chat.Reader(side=True), None
+        if path:
+            self.read()
+            self.follow(path)
+        return True
+
+    def tell_side(self, ops):
+        self.d.list_soon()
 
 
 class Threads:
@@ -244,7 +331,8 @@ class AppFollow:
         first = max(0, len(items) - SHOWN)
         th = self.server.threads.get(self.rec["sid"])
         return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first,
-                "context": th.context if th else 0, "model": th.model if th else "", "window": th.window if th else 0}
+                "context": th.context if th else 0, "model": th.model if th else "", "window": th.window if th else 0,
+                "effort": th.effort if th else ""}
 
     def open(self):
         return False
@@ -266,7 +354,8 @@ class CodexFollow(AppFollow):
 
     def changed(self, *_):
         if not self.due:   # written in bursts: read once it settles
-            self.due = GLib.timeout_add(400, self.settled)
+            took = getattr(self.server.threads.get(self.rec["sid"]), "took", 0)   # s: a long one is read less often
+            self.due = GLib.timeout_add(int(min(10, max(.4, 8 * took)) * 1000), self.settled)
 
     def settled(self):
         self.due = 0
@@ -285,8 +374,14 @@ class Daemon:
     def __init__(self):
         self.conns, self.follows, self.asks, self.next_id = set(), {}, {}, 1
         self.codex = {}   # account -> codexapp.Server, started when a thread needs it
-        self.listed = {"ev": "threads", "threads": [], "projects": []}
-        os.makedirs(lib.RUN, exist_ok=True)
+        self.menus = {}   # (agy or opencode, account) -> its models, once known
+        self.model_names = {}   # Codex: a model's id -> the name its /model lists
+        self.variants = {}   # opencode: model -> its effort levels, once read from its list
+        self.listing = 0      # list_soon's timer
+        self.listed = None   # not known until tmux has answered: an empty list would close the thread a window shows
+        os.makedirs(lib.RUN, mode=0o700, exist_ok=True)
+        lib.tidy()
+        GLib.timeout_add_seconds(6 * 3600, lambda: lib.tidy() or True)
         try:
             os.unlink(SOCK)
         except FileNotFoundError:
@@ -328,7 +423,7 @@ class Daemon:
                 th = fl.server.threads.get(tid)
                 self.tell(fl.watchers, {"ev": "items", "thread": name, "ops": [[o, chat.slim(i)] for o, i in ops],
                                         "context": th.context if th else 0, "model": th.model if th else "",
-                                        "window": th.window if th else 0})
+                                        "window": th.window if th else 0, "effort": th.effort if th else ""})
         elif kind == "reset":
             name = self.by_sid(data)
             if name in self.follows:
@@ -412,6 +507,27 @@ class Daemon:
             n += 1
         return f"{base}{lib.SEP}{n}"
 
+    def to_agent(self, c, name, text):
+        """Your words to an agent Claude Code started by itself, or (None) a stop, through its own /tasks."""
+        of, _, aid = name.partition("@")
+        t = next((t for t in (self.listed or {}).get("threads", []) if t["name"] == of), {})
+        a = next((a for a in t.get("agents", []) if a["id"] == aid), None)
+        if not a or text == "":
+            return
+        def run():
+            try:
+                why = lib.message_agent(of, a["title"], text)
+            except Exception as e:   # (whatever it is, the window is told: your words are given back)
+                why = f"It didn't reach the agent ({e})"
+            if text:
+                self.log_send(name, text)
+            def done():
+                c.send({"ev": "sent", "thread": name, "ok": not why, "why": why, "text": text})
+                self.list_soon()
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=run, daemon=True).start()
+
     def log_send(self, what, text):
         try:
             os.makedirs(os.path.dirname(SENDS), exist_ok=True)
@@ -451,8 +567,19 @@ class Daemon:
         except Exception:   # no notification daemon: nothing to close
             pass
 
+    def list_soon(self):
+        """The list again in a second: Claude Code's own files on its agents are written a little later."""
+        if not self.listing:
+            def now():
+                self.listing = 0
+                self.list_threads()
+                return False
+            self.listing = GLib.timeout_add(1000, now)
+
     def list_threads(self):
         """What the windows list: each thread with its state and name (yours, else its agent's title)."""
+        if self.threads.value is None:
+            return
         st = lib.read_state()
         finished = set(st.get("finished", []))
         out = []
@@ -467,6 +594,11 @@ class Daemon:
                         "created": t["created"], "sid": rec.get("id", ""), "group": grp,
                         "note": st.get("notes", {}).get(t["name"], ""), "parent": lib.parent_of(t["name"], st),
                         "worktree": bool(rec.get("worktree")), "queue": lib.queued(t["name"], st)})
+            if t["harness"] == "claude" and not out[-1]["parent"]:   # (one level: not those of a subthread)
+                hidden = st.get("hidden_agents", {}).get(t["name"], ())
+                out[-1]["agents"] = [{**a, "said": st.get("names", {}).get(f"{t['name']}@{a['id']}") or a["title"]}
+                                     for a in lib.side_agents({"project": t["project"], **rec}, t["created"], hidden)]
+                out[-1]["hidden"] = len(hidden)
         asked = {a["ev"]["thread"] for a in self.asks.values() if "codex" in a}
         for name, rec in self.app_threads(st).items():   # the app's own (Codex): their state from the server
             server = self.codex.get(rec.get("account") or "main")
@@ -494,8 +626,15 @@ class Daemon:
     def state_changed(self, _m, f, _o, event):
         # written by os.replace (lib._write_state): seen as the file created
         if f.get_path() == lib.STATE and event in (Gio.FileMonitorEvent.CREATED, Gio.FileMonitorEvent.CHANGES_DONE_HINT):
-            for fl in self.follows.values():
-                if fl.open():
+            for t, fl in list(self.follows.items()):
+                ses = lib.load_state().get("sessions", {}).get(t) or {}
+                if type(fl) is Follow and ses.get("harness") == "codex" and ses.get("id"):
+                    fl.stop()   # Codex in a terminal has its conversation now: read through the app-server
+                    new = self.follows[t] = CodexFollow(self, t, {"sid": ses["id"], "account": ses.get("account") or "main",
+                                                                  "project": ses.get("project", "")})
+                    new.watchers = fl.watchers
+                    continue
+                if fl.open() and not getattr(fl, "loading", False):
                     self.tell(fl.watchers, fl.snapshot())
             self.list_threads()   # a name, a finish mark
 
@@ -504,7 +643,8 @@ class Daemon:
         if op == "hello":
             c.role = m.get("role", "")
             if c.role == "app":   # the threads, and questions already waiting
-                c.send(self.listed)
+                if self.listed:
+                    c.send(self.listed)
                 for a in self.asks.values():
                     c.send(a["ev"])
         elif op == "watch" and m.get("thread"):
@@ -512,7 +652,9 @@ class Daemon:
             rec = self.app_threads().get(t)
             ses = lib.load_state().get("sessions", {}).get(t) or {}
             if t not in self.follows:
-                if rec:
+                if "@" in t:
+                    self.follows[t] = SideFollow(self, t)
+                elif rec:
                     self.follows[t] = AppFollow(self, t, rec)
                 elif ses.get("harness") == "codex" and ses.get("id"):
                     self.follows[t] = CodexFollow(self, t, {"sid": ses["id"], "account": ses.get("account") or "main",
@@ -520,20 +662,23 @@ class Daemon:
                 else:
                     self.follows[t] = Follow(self, t)
             fl = self.follows[t]
-            if c.role == "app":   # shown in a window: looked at (as when a sidebar shows it)
+            if c.role == "app" and "@" not in t:   # shown in a window: looked at (as when a sidebar shows it)
                 self.seen(t)
             fl.watchers.add(c)
             c.watched.add(t)
-            c.send(fl.snapshot())
+            if not getattr(fl, "loading", False):   # (it's sent once it has been read)
+                c.send(fl.snapshot())
         elif op == "earlier" and m.get("thread") in self.follows:
             fl = self.follows[m["thread"]]
-            items = fl.items() if isinstance(fl, AppFollow) else fl.reader.items
+            items = fl.items() if isinstance(fl, AppFollow) else fl.reader.items if fl.reader and not fl.loading else []
             before = max(0, min(int(m.get("before") or 0), len(items)))
             first = max(0, before - int(m.get("count") or SHOWN))
             c.send({"ev": "earlier", "thread": m["thread"], "items": [chat.slim(i) for i in items[first:before]],
                     "first": first})
         elif op == "unwatch":
             self.unwatch(c, m.get("thread"))
+        elif op in ("send", "stop") and "@" in (m.get("thread") or ""):
+            self.to_agent(c, m["thread"], (m.get("text") or "").strip() if op == "send" else None)
         elif op == "send" and m.get("thread") and (m.get("text") or "").strip():
             rec = self.app_threads().get(m["thread"])
             if rec:
@@ -549,6 +694,8 @@ class Daemon:
                     c.send({"ev": "sent", "thread": m["thread"], "ok": True})
             else:
                 self.send_text(c, m["thread"], m["text"])
+        elif op == "edit" and m.get("thread") and (m.get("text") or "").strip():
+            self.edit(c, m)
         elif op == "stop" and m.get("thread"):
             rec = self.app_threads().get(m["thread"])
             if rec:
@@ -564,6 +711,14 @@ class Daemon:
         elif op == "model" and m.get("thread") in self.app_threads() and m.get("model"):
             rec = self.app_threads()[m["thread"]]
             self.codex_server(rec.get("account") or "main").thread(rec["sid"]).next_model = m["model"]
+        elif op == "models" and m.get("thread"):
+            self.models(c, m["thread"], bool(m.get("ask")))
+        elif op == "model" and m.get("thread") and m.get("model"):
+            self.set_model(c, m["thread"], m["model"])
+        elif op == "efforts" and m.get("thread"):
+            self.efforts(c, m["thread"], bool(m.get("ask")))
+        elif op == "effort" and m.get("thread") and m.get("level"):
+            self.set_effort(c, m["thread"], m["level"])
         elif op == "close" and m.get("thread") in self.app_threads():
             name = m["thread"]
             lib.edit_state(lambda s: s.get("app_threads", {}).pop(name, None))
@@ -596,6 +751,165 @@ class Daemon:
             except OSError:
                 pass
             GLib.idle_add(lambda: c.send({"ev": "sent", "thread": thread, "ok": ok}) and False)
+        threading.Thread(target=run, daemon=True).start()
+
+    def edit(self, c, m):
+        """A message of yours changed and sent again: Claude Code's own /rewind to before it, then the new words."""
+        name, mid = m["thread"], m.get("id")
+        fl = self.follows.get(name)
+        items = fl.reader.items if isinstance(fl, Follow) and type(fl.reader) is chat.Reader and not fl.loading else []
+        item = items[mid] if isinstance(mid, int) and 0 <= mid < len(items) else {}
+        done = lambda why: GLib.idle_add(lambda: c.send({"ev": "edited", "thread": name, "id": mid, "why": why}) and False)
+        t = next((t for t in lib.threads() if t["name"] == name), {})
+        if item.get("kind") != "user" or t.get("harness") != "claude":
+            return done("Only a message to Claude Code can be edited")
+        if t.get("state") in ("working", "busy", "needs"):
+            return done("It's still working: stop it first")
+        later = [i["text"] for i in items[mid + 1:] if i["kind"] == "user"]
+        def run():
+            why = lib.rewind_chat(name, item["text"], later)
+            if not why:
+                why = None if lib.type_message(name, m["text"]) else "It went back, but a dialog is open: send it from the box"
+                self.log_send(name, m["text"])
+            done(why)
+        threading.Thread(target=run, daemon=True).start()
+
+    def efforts(self, c, name, ask):
+        """The levels the thread's model has, and the one it's at. ask: opencode only has them in a list of its own,
+        opened for a moment when you ask for it (once per model)."""
+        fl = self.follows.get(name)
+        said = lambda levels, now="", **more: GLib.idle_add(lambda: c.send(
+            {"ev": "efforts", "thread": name, "levels": effort.ordered(levels), "now": now, **more}) and False)
+        if type(fl) is AppFollow:
+            th = fl.server.thread(fl.rec["sid"])
+            return fl.server.efforts(th.model, lambda levels, default: said(levels, th.effort or default))
+        t = next((t for t in lib.threads() if t["name"] == name), None)
+        if t and t["harness"] == "codex":   # in a terminal: what its own line says it's on
+            def asked(on, now):
+                self.codex_server(t["account"] or "main").efforts(
+                    on, lambda levels, default: said(levels, default if now in ("", "default") else now))
+            return threading.Thread(target=lambda: GLib.idle_add(lambda got=effort.codex_now(name): asked(*got) and False),
+                                    daemon=True).start()
+        if not t or not isinstance(fl, Follow):
+            return
+        reader, account = fl.reader, t["account"] or "main"
+        model = reader.model if reader else ""
+        def run():
+            now = reader.effort if reader else ""
+            if t["harness"] == "claude":
+                said(effort.CLAUDE, now or effort.claude_default(account, model))
+            elif t["harness"] == "agy":
+                on, now = effort.agy_now(name)
+                said(effort.agy_levels(on, account) if on else [], now)
+            elif t["harness"] == "opencode":
+                on = effort.model_now(name, "opencode") or model   # (its own words: before it has answered, too)
+                if on in self.variants or not ask:
+                    return said(self.variants.get(on, []), now, unread=on not in self.variants)
+                if t.get("state") in ("working", "busy", "needs"):
+                    return said([], now, unread=True, why="It's still working: change it when it has finished")
+                levels, at, why = effort.opencode_levels(name)
+                if not why and on:
+                    self.variants[on] = levels
+                said(levels, at or now, unread=bool(why), why=why or ("" if levels else "This model has no effort levels"))
+            else:
+                said([])
+        threading.Thread(target=run, daemon=True).start()
+
+    def models(self, c, name, ask, why=None, changed=False):
+        """The models the thread's agent can use, and the one it's on. opencode: only its own list has them, opened
+        for a moment when you ask for it (once)."""
+        t = next((t for t in lib.threads() if t["name"] == name), {})
+        harness, account = t.get("harness"), t.get("account") or "main"
+        if harness == "codex":
+            return self.codex_models(name)
+        if harness not in effort.MODEL_MENU:
+            return
+        def run():
+            known, no = self.menus.get((harness, account), []), why
+            if harness == "agy":
+                known = self.menus[(harness, account)] = effort.agy_models(account)
+                if not known and ask:
+                    no = "agy didn't say which models your plan has: try again in a moment"
+            elif not known and ask:
+                if t.get("state") in ("working", "busy", "needs"):
+                    no = "It's still working: change it when it has finished"
+                else:
+                    known, no = effort.models(name, harness)
+                    if known:
+                        self.menus[(harness, account)] = known
+            on = effort.model_now(name, harness)
+            now = max((m for m in known if on.startswith(m)), key=len, default=on)
+            GLib.idle_add(lambda: c.send({"ev": "models", "thread": name, "models": [[m, m] for m in known], "now": now,
+                                          "unread": not known, "why": no, "named": True, "changed": changed}) and False)
+        threading.Thread(target=run, daemon=True).start()
+
+    def set_model(self, c, name, model):
+        t = next((t for t in lib.threads() if t["name"] == name), {})
+        harness = t.get("harness")
+        if harness == "codex":
+            return self.codex_model(name, model)
+        if model not in self.menus.get((harness, t.get("account") or "main"), []):   # only what its list had
+            return
+        if t.get("state") in ("working", "busy", "needs"):
+            return self.models(c, name, False, "It's still working: change it when it has finished")
+        def run():
+            why = effort.set_model(name, harness, model)
+            GLib.idle_add(lambda: self.models(c, name, False, why, True) and False)
+        threading.Thread(target=run, daemon=True).start()
+
+    def codex_models(self, name, why=None):
+        """A terminal Codex's models (its app-server's list) and the one it's on, for the windows showing it."""
+        t = next((t for t in lib.threads() if t["name"] == name and t["harness"] == "codex"), None)
+        if not t:
+            return
+        def told(on):
+            def got(models):
+                now = next((i for i, n in models if on and on.lower() in (n.lower(), i.lower())), "")
+                self.model_names.update(models)
+                fl = self.follows.get(name)
+                if now and isinstance(fl, AppFollow):
+                    fl.server.thread(fl.rec["sid"]).model = now
+                if fl:
+                    self.tell(fl.watchers, {"ev": "models", "thread": name, "models": models, "now": now, "why": why})
+            self.codex_server(t["account"] or "main").models(got)
+        threading.Thread(target=lambda: GLib.idle_add(lambda on=effort.codex_now(name)[0]: told(on) and False),
+                         daemon=True).start()
+
+    def codex_model(self, name, model):
+        """Another model for a terminal Codex, through its /model, at the level it's on if that model has it."""
+        t = next((t for t in lib.threads() if t["name"] == name and t["harness"] == "codex"), None)
+        if not t:
+            return
+        if t.get("state") in ("working", "busy", "needs"):
+            return self.codex_models(name, "It's still working: change it when it has finished")
+        def run():
+            now = effort.codex_now(name)[1]
+            why = effort.set_codex(name, now if now in effort.CODEX_ROWS else "", self.model_names.get(model, model))
+            time.sleep(0.3)   # (its line under the box is drawn anew)
+            GLib.idle_add(lambda: self.codex_models(name, why) and False)
+        threading.Thread(target=run, daemon=True).start()
+
+    def set_effort(self, c, name, level):
+        fl = self.follows.get(name)
+        def done(why):
+            if not why:   # what its next answer says takes its place
+                if isinstance(fl, AppFollow):
+                    fl.server.thread(fl.rec["sid"]).effort = level
+                elif fl and fl.reader:
+                    fl.reader.effort = level
+            c.send({"ev": "effort", "thread": name, "level": level, "why": why})
+            return False
+        if name in self.app_threads():
+            rec = self.app_threads()[name]
+            self.codex_server(rec.get("account") or "main").thread(rec["sid"]).next_effort = level
+            return done(None)
+        t = next((t for t in lib.threads() if t["name"] == name), {})
+        # (Claude Code takes the command while it works, too: the others only have it in a list)
+        if t.get("state") == "needs" or t.get("state") in ("working", "busy") and t.get("harness") != "claude":
+            return done("It's still working: change it when it has finished")
+        def run():
+            why = effort.change(name, t.get("harness"), level)
+            GLib.idle_add(done, why)
         threading.Thread(target=run, daemon=True).start()
 
     def ask(self, hook, m):

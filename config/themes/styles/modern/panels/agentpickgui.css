@@ -2,7 +2,7 @@
 .pick-list > row { padding: 8px 12px; }
 .pick-glyph { color: var(--muted); }
 .crumbs button { min-height: 26px; padding: 0 7px; }
-.acct-side > row { border-left: none; padding: 9px 12px; }
+.acct-side > row { border-left: none; padding: 9px 12px; margin-bottom: 6px; }
 .acct-side > row:selected { background: var(--selected); }
 /* an account on a card, as a floating window's content (Projects, Overview): the selected one an accent edge, no fill */
 .acct-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card);
@@ -26,3 +26,12 @@
 /* New thread: an agent's letters on a square of its colour, as a project's in Projects */
 .pick-list .mark.pick-mark { min-width: 30px; min-height: 30px; border-radius: 8px; font-size: 11px; }
 .pick-list .mark.faded { opacity: .45; }
+/* the app's page */
+.acct-card.app { padding: 14px 14px 16px 18px; }
+.acct-tag { font-size: 12px; font-weight: 500; border: none; border-radius: 99px; padding: 2px 9px; color: var(--text-2); background: alpha(currentColor, .12); }
+.acct-tag.accent { color: var(--accent-text); } .acct-tag.green { color: var(--success); }
+.usage.app { border: none; }
+.usage .acct-pct { font-feature-settings: "tnum"; } .usage .acct-pct.green { color: var(--text); }
+.usage .acct-pct.yellow, .usage.app .setting-sub.yellow { color: var(--warning); } .usage .acct-pct.red { color: var(--danger); }
+.pick-list.accounts.app { margin-top: 0; }
+.usage.app levelbar.green block.filled { background: var(--accent); }

@@ -158,11 +158,12 @@ class Completer:
             self.list.remove(self.list.get_first_child())
         self.rows = rows
         for name, what, _ in rows:
-            line = box(False, 12, label(name, "am-complete-name", ellipsize=True), label(what, "am-complete-what"))
-            line.get_first_child().set_hexpand(True)
+            line = box(False, 8, label(name, "am-complete-name", ellipsize=True), label(what, "am-complete-what"))
+            line.get_first_child().set_hexpand(not what)   # what it does right after its name
             self.list.append(Gtk.ListBoxRow(child=line))
         self.list.select_row(self.list.get_row_at_index(0))
         if not self.pop.get_visible():
+            self.list.set_size_request(max(280, self.pop.get_parent().get_width() - 60), -1)   # nearly the box's width
             self.pop.popup()
 
     def close(self):

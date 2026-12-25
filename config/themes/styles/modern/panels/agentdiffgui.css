@@ -3,3 +3,9 @@
 .diff-files > row { padding: 6px 8px; }
 .diff-files > row:selected { background: var(--selected); }
 button.small { min-height: 26px; padding: 0 9px; }
+.diff-name { color: var(--text); }
+.diff-dir { color: var(--muted); font-size: 12.5px; }
+.diff-head { min-height: 32px; }
+.diff-head .diff-name { font-weight: 600; font-size: 15px; }
+.diff-note { padding: 6px 6px 6px 12px; border: none; border-radius: var(--r); background: var(--raised); }
+.adds, .dels { font-feature-settings: "tnum"; }
