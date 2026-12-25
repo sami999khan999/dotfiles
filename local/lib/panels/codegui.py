@@ -13,6 +13,7 @@ from gi.repository import GObject
 from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, label, main_loop_gc, scrolled,
                     themelib)
 import diffview
+import fileicons
 import uikit
 
 MODERN = themelib.style() != themelib.TERMINAL
@@ -22,14 +23,16 @@ BIG = 3 << 20           # bytes of a file shown
 SKIP = {".git", "node_modules", "__pycache__", ".venv", "target", "dist", ".next", ".cache"}   # where there's no .gitignore
 CSS = diffview.CSS + """
 .code-tree { background: transparent; }
-.code-tree > row { padding: 0 6px; min-height: 24px; border: none; }
+.code-tree > row { padding: 0 8px 0 4px; min-height: 22px; border: none; }
 .code-tree > row:hover { background: alpha(#292e42, .5); }
 .code-tree > row:selected { background: #292e42; }
 .code-side { border-left: 1px solid alpha(#3b4261, .7); padding-left: 12px; }
 .code-name { color: #a9b1d6; }
 .code-name.st-mod { color: #e0af68; font-weight: normal; } .code-name.st-new { color: #9ece6a; font-weight: normal; }
 .code-name.st-del { color: #f7768e; font-weight: normal; text-decoration: line-through; } .code-name.st-ren { color: #7aa2f7; font-weight: normal; }
-.code-where { color: #565f89; font-size: 9pt; } .code-caret { color: #737aa2; font-size: 11pt; min-width: 12px; }
+.code-where { color: #565f89; font-size: 9pt; } .code-caret { color: #a9b1d6; font-size: 12px; min-width: 16px; }
+.code-guide { min-width: 7px; margin-left: 8px; border-left: 1px solid alpha(#3b4261, .9); }
+textview.commit-diff { font-size: 14px; }
 .code-dot { color: #e0af68; font-size: 7pt; }
 .code-head { min-height: 30px; }
 .code-folder { color: #737aa2; }
@@ -117,7 +120,8 @@ class Code(View):
         self.modes = box(False, 0)
         self.up = button("", lambda: self.hop(-1), "flat", tooltip="Previous change (p)", icon="\uf062")
         self.down = button("", lambda: self.hop(1), "flat", tooltip="Next change (n)", icon="\uf063")
-        head = box(False, 8, box(False, 0, self.where, self.name), self.counts, gap, self.modes, box(False, 0, self.up, self.down),
+        self.picture = Gtk.Image(pixel_size=16, visible=False)
+        head = box(False, 8, self.picture, box(False, 0, self.where, self.name), self.counts, gap, self.modes, box(False, 0, self.up, self.down),
                    button("", self.copy_path, "flat", tooltip="Copy its path", icon="\uf0c5"),
                    button("VS Code", self.vscode, "flat", tooltip="Open this file there (v)"), classes=("code-head",))
         for w in (self.modes, self.up.get_parent()):
@@ -167,15 +171,21 @@ class Code(View):
             label("\u25cf", "code-dot"), label("", "st", xalign=.5)
         where.set_ellipsize(Pango.EllipsizeMode.START)
         where.set_hexpand(True)
-        row = box(False, 6, caret, name, where, dot, st)
-        row.parts = caret, name, where, dot, st
+        guides, picture = box(False, 0), Gtk.Image(pixel_size=16, margin_end=6)
+        name.set_hexpand(False)
+        row = box(False, 0, guides, caret, picture, name, where, dot, st)
+        where.set_margin_start(8)
+        row.parts = guides, caret, picture, name, where, dot, st
         item.set_child(row)
 
     def row_filled(self, _f, item):
         node, row = item.get_item(), item.get_child()
-        caret, name, where, dot, st = row.parts
-        row.set_margin_start(4 + 14 * node.deep)
-        caret.set_text(("\u25be" if node.path in self.open_dirs else "\u25b8") if node.folder else " ")
+        guides, caret, picture, name, where, dot, st = row.parts
+        clear(guides)
+        for _ in range(node.deep):   # a line down from each folder it's in
+            guides.append(Gtk.Box(css_classes=["code-guide"]))
+        self.pictured(picture, node.path)
+        caret.set_text(("\ueab4" if node.path in self.open_dirs else "\ueab6") if node.folder else " ")
         caret.set_visible(not node.flat)
         letter, cls = diffview.kind(self.state[node.path]) if node.path in self.state else ("", "")
         name.set_css_classes(["code-name", *([cls] if cls else [])])
@@ -186,6 +196,13 @@ class Code(View):
         st.set_css_classes(["st", *([cls] if cls else [])])
         st.set_visible(bool(letter))
         row.set_tooltip_text(f"{self.was[node.path]} \u2192 {node.path}" if node.path in self.was else node.path if node.flat else None)
+
+    def pictured(self, image, path):
+        """VS Code's icon of a file or folder, or a plain glyph's place."""
+        drawn = fileicons.gicon(path, path in self.open_dirs)
+        image.set_visible(drawn is not None)
+        if drawn:
+            image.set_from_gicon(drawn)
 
     # ---- the folders ----------------------------------------------------------------------------------
     def load(self):
@@ -321,6 +338,7 @@ class Code(View):
         folder, name = os.path.split(path)
         self.where.set_text(folder.replace("/", " / ") + " / " if folder else "")
         self.name.set_text(name)
+        self.pictured(self.picture, path)
         clear(self.modes)
         if changed and not gone:
             self.modes.append(uikit.segments([("diff", "Changes"), ("file", "Whole file")], mode, self.pick_mode))

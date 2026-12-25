@@ -14,14 +14,15 @@ import gi
 gi.require_version("GtkSource", "5")
 from gi.repository import GObject, GtkSource
 
-from gtkkit import Gdk, GLib, Gtk, recolor
+from gtkkit import Gdk, GLib, Graphene, Gtk, recolor
 
 DIFF_MAX = 4000         # lines of a diff shown at most
 FILE_MAX = 40000        # and of a file
+LEAD = 2                # px over and under a line: an editor's, not a terminal's
 LINE_MAX = 1000         # characters of a line shown at most: wrapping a bundle's one-line source map (MBs) froze it
 CSS = """
 textview.commit-diff, textview.commit-diff text, textview.commit-diff gutter { background: #16161e; color: #a9b1d6; }
-textview.commit-diff { font-family: "JetBrainsMono Nerd Font"; font-size: 9.5pt; padding: 6px 0; }
+textview.commit-diff { font-family: "JetBrainsMono Nerd Font"; font-size: 13px; padding: 4px 0; }
 .diff-box { border: 1px solid alpha(#3b4261, .7); }
 .st { min-width: 18px; font-weight: 700; }
 .st-mod { color: #e0af68; }
@@ -83,8 +84,8 @@ class Numbers(GtkSource.GutterRendererText):
     __gtype_name__ = "DotCodeNumbers"
 
     def __init__(self):
-        super().__init__(xpad=0, xalign=0, alignment_mode=GtkSource.GutterRendererAlignmentMode.FIRST)
-        self.lines, self.wide = [], 3
+        super().__init__(xpad=0, xalign=0, ypad=LEAD, alignment_mode=GtkSource.GutterRendererAlignmentMode.FIRST)
+        self.lines, self.wide, self.tints = [], 3, {}   # tints: {sign: colour}
         self.quiet, self.colours = recolor("#565f89"), {"+": recolor(GREEN), "\u2212": recolor(RED), "\u258e": recolor(AMBER)}
 
     def fill(self, lines):
@@ -92,6 +93,13 @@ class Numbers(GtkSource.GutterRendererText):
         self.lines = lines
         self.wide = max(3, len(str(max((n for n, _ in lines if n), default=0))))
         self.queue_resize()
+
+    def do_snapshot_line(self, snap, lines, line):   # the line's tint runs on under its number, as in VS Code
+        tint = self.tints.get(self.lines[line][1]) if line < len(self.lines) else None
+        if tint:
+            y, high = lines.get_line_yrange(line, GtkSource.GutterRendererAlignmentMode.CELL)
+            snap.append_color(tint, Graphene.Rect().init(0, y, self.get_width(), high))
+        GtkSource.GutterRendererText.do_snapshot_line(self, snap, lines, line)
 
     def do_measure(self, way, _for):   # (in the view's own font, which its CSS sets once it's shown)
         n = self.get_view().create_pango_layout("0" * (self.wide + 4)).get_pixel_size()[0] if way == Gtk.Orientation.HORIZONTAL and self.get_view() else 0
@@ -110,7 +118,8 @@ def make():
     buf = GtkSource.Buffer(highlight_matching_brackets=False, enable_undo=False)
     buf.set_style_scheme(scheme())
     view = GtkSource.View(buffer=buf, editable=False, cursor_visible=False, monospace=True, hexpand=True, vexpand=True,
-                          wrap_mode=Gtk.WrapMode.WORD_CHAR, tab_width=4, left_margin=2, right_margin=10)
+                          wrap_mode=Gtk.WrapMode.WORD_CHAR, tab_width=4, left_margin=0, right_margin=12,
+                          pixels_above_lines=LEAD, pixels_below_lines=LEAD, pixels_inside_wrap=2 * LEAD)
     view.add_css_class("commit-diff")
     view.numbers = Numbers()
     view.get_gutter(Gtk.TextWindowType.LEFT).insert(view.numbers, 0)
@@ -122,11 +131,13 @@ def make():
         rgba.alpha = alpha
         return rgba
     for name, colour in (("add", GREEN), ("del", RED)):
-        buf.create_tag(name, paragraph_background_rgba=tint(colour, .09))
+        buf.create_tag(name, paragraph_background_rgba=tint(colour, .1))
+        view.numbers.tints["+" if name == "add" else "\u2212"] = tint(colour, .16)
         buf.create_tag(f"{name}-word", background_rgba=tint(colour, .26))
-    own = [buf.create_tag("hunk", foreground=recolor("#737aa2"), paragraph_background_rgba=tint("#292e42", .45),
+    own = [buf.create_tag("hunk", foreground=recolor("#737aa2"), paragraph_background_rgba=tint("#292e42", .3),
                           pixels_above_lines=5, pixels_below_lines=5, weight=400),
            buf.create_tag("meta", foreground=recolor("#737aa2"))]
+    view.numbers.tints["\u22ef"] = tint("#292e42", .3)
     table = buf.get_tag_table()
     # the syntax's tags come as they're needed, each over the ones before: ours, which aren't code, stay on top
     table.connect("tag-added", lambda t, tag: tag not in own and [o.set_priority(t.get_size() - 1) for o in own] and None)
@@ -201,9 +212,10 @@ def _put(view, rows, path, empty):
             if not table.lookup(f"in{deep}"):
                 buf.create_tag(f"in{deep}", indent=-round(deep * wide))
             buf.apply_tag_by_name(f"in{deep}", start, end)
-        if sign and not before:
+        moved = sign and sign != "\u22ef"
+        if moved and not before:
             view.changes.append(i)
-        before = sign
+        before = moved
     if not rows:
         buf.apply_tag_by_name("meta", buf.get_start_iter(), buf.get_end_iter())
     buf.set_language(language)
@@ -211,8 +223,8 @@ def _put(view, rows, path, empty):
 
 
 def paint(view, text, empty="(no changes in the text: a mode change, or empty)", path=""):
-    """The diff, readable: no git header (a title above names the file), a quiet line per hunk saying where it
-    starts, then each line with its number (the new file's; the old one's for a removed line)."""
+    """The diff, readable: no git header (a title above names the file), a quiet line for what's
+    unchanged between, then each line with its number (the new file's; the old one's for a removed line)."""
     lines = text.splitlines()
     more, lines = len(lines) - DIFF_MAX, lines[:DIFF_MAX]
     old = new = 1
@@ -222,10 +234,14 @@ def paint(view, text, empty="(no changes in the text: a mode change, or empty)",
             continue
         hunk = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)", l)
         if hunk:
-            old, new = int(hunk[1]), int(hunk[2])
-            where = re.sub(r"[\"'`]|/\*|<!--", "", hunk[3]).strip()   # (a quote it opens would colour all that follows)
-            where = where[:43].rstrip() + "…" if len(where) > 44 else where
-            rows.append((None, "", f"Line {new}" + (f" · {where}" if where else ""), ("hunk",), ()))
+            hidden, old, new = int(hunk[2]) - new, int(hunk[1]), int(hunk[2])
+            where = re.sub(r"[\"'`]|/\*|<!--", "", hunk[3]).strip() if not path.endswith((".md", ".txt")) else ""   # (prose has no name for a place)
+            # (a quote it opens would colour all that follows)
+            where = where[:27].rstrip() + "…" if len(where) > 28 else where
+            if hidden > 0:
+                rows.append((None, "\u22ef", f"\u22ef  {hidden:,} unchanged line{'s' * (hidden != 1)}" + (f"  \u00b7  {where}" if where else ""), ("hunk",), ()))
+            elif rows:
+                rows.append((None, "\u22ef", "\u22ef", ("hunk",), ()))
             continue
         sign = l[:1]
         if sign not in ("+", "-", " "):   # new file mode, rename …, \ No newline at end of file

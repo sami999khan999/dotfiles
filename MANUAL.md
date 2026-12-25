@@ -569,7 +569,7 @@ the diff is sent, from an empty temporary folder, and the opencode session it ma
 free models may keep what they're sent, so don't use it on secrets.
 
 **Code** (`codegui.py <folder> [file]`, or the arrow above the code in Commit and in agentmux's Changes) shows a project's files to
-read, laid out as VS Code's: the open file at the left, the folders at the right. A changed file has its letter and colour, a folder
+read, laid out as VS Code's: the open file at the left, the folders at the right. The icons are VS Code's own (its Material Icon Theme, read from its extensions). A changed file has its letter and colour, a folder
 with changes in it a dot; *Changed* lists those files only. The file shows its changes or, with *Whole file*, all of it with the
 changed lines marked. `/` finds a file by its path, `n` / `p` go to the next / previous change, `w` turns wrapping off and on, `v`
 opens it in VS Code, `F5` reads it all again. It only reads: nothing is edited here. Opening another file goes to the same window.
