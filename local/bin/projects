@@ -345,10 +345,13 @@ def read_remotes(config):
 
 
 def current_branch(path):
-    """The checked-out branch ("" if detached or unreadable), from .git/HEAD."""
+    """The checked-out branch ("" if detached or unreadable), from .git/HEAD (a worktree's .git names its folder)."""
+    git = os.path.join(path, ".git")
     try:
-        head = open(os.path.join(path, ".git", "HEAD")).read().strip()
-    except OSError:
+        if os.path.isfile(git):
+            git = os.path.join(path, open(git).read().split(":", 1)[1].strip())
+        head = open(os.path.join(git, "HEAD")).read().strip()
+    except (OSError, IndexError):
         return ""
     return head[16:] if head.startswith("ref: refs/heads/") else ""
 

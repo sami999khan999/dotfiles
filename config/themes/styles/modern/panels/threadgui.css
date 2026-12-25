@@ -1,0 +1,17 @@
+/* A thread's details (threadgui.py) in Modern: one narrow column, a hairline between its parts */
+.td-body { padding: 16px 20px 18px 20px; }
+.td-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.td-sub, .td-state { font-size: 12.5px; color: var(--text-2); }
+.td-sub.amber, .td-state.amber { color: var(--warning); } .td-state.red { color: var(--danger); } .td-state.green { color: var(--success); }
+.td-state { font-weight: 500; border-radius: 99px; padding: 2px 9px; background: alpha(currentColor, .14); }
+.td-side button.small { margin: -2px 0; }   /* no taller than the logo at the other end */
+.td-name { color: var(--text-2); }
+.td-value { font-size: 19px; font-weight: 600; color: var(--text); font-feature-settings: "tnum"; }
+.td-head { font-weight: 600; color: var(--text); }
+.td-part { padding-top: 14px; border-top: 1px solid var(--hairline); }
+levelbar.td-bar trough { min-height: 6px; background: none; }
+levelbar.td-bar block.empty { background: alpha(var(--text), .12); border-radius: 99px; }
+levelbar.td-bar block.filled { background: var(--accent); border-radius: 99px; }
+levelbar.td-bar.amber block.filled { background: var(--warning); }
+levelbar.td-bar.red block.filled { background: var(--danger); }
+.td-row button.small { min-height: 22px; min-width: 24px; padding: 0; }

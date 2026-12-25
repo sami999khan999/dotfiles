@@ -1706,10 +1706,8 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   browser, agy's *Click here to authenticate* too, `Ctrl+C` copies a selection; `Ctrl+V`, the **Paste** button or a middle-click
   types the clipboard's text in, a sign-in code: as keys, since agy's code field ignores a terminal's paste), no thread, and the threads that
   run are left alone (`agentmux account login`; without vte4 it runs in a kitty and the panel comes back
-  after): Claude Code `claude auth login` and Codex `codex login` into the account's folder; agy, whose
-  login lives in one keyring entry, runs with the keyring out of reach and a home of its own, so it keeps
-  the new login in a file there, which agentmux moves into the account's keyring slot (and closes agy)
-  as soon as it appears: pick *Google OAuth* and sign in in the browser (it opens in your session).
+  after): Claude Code `claude auth login`, Codex `codex login`, Antigravity `agy login`, each into the account's own
+  folder, where the agent keeps it.
   A logged-in card has **Log in again**: the same login over the old one (highlighted when its login has expired).
   **Remove** (or `Delete`; a second click confirms) logs it out on this PC and drops it from every
   PC's list (not `main`, the agent's own login; not one a thread runs on; its conversations stay). **Rename** (or `F2`)
@@ -1721,25 +1719,22 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   names, *not logged in* until you log in there (logins never go in the repo; an account added on
   another PC gets its folder here the first time a thread runs on it). The default stays per PC.
   The usage first shows what was read last (Claude Code's own in each account's `.claude.json`,
-  agentmux's in `~/.cache/agentmux/usage.json`), then asks live with the account's own login (what
-  Claude Code's `/usage`, Codex's `/status` and Antigravity read, all undocumented; every account at
-  once, again every minute while the panel is open, and right away with **Update** in the header or `F5`).
-  A thread's turn shows at once: the panel follows the usage files. An account whose login token has expired (idle for hours) shows
-  its saved numbers, *as of …*: agentmux doesn't renew the token itself (it could log out a Claude
-  Code running on it); it renews when a thread next runs on that account, or **Log in again** now.
-  An account is a config folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`): `main` is `~/.claude` /
-  `~/.codex`, the others are `~/.local/share/agentmux/accounts/<agent>/<name>/` on each PC (logins
+  agentmux's in `~/.cache/agentmux/usage.json`), then what the agents have written since (every account at once,
+  again every minute while the panel is open, and right away with **Update** in the header or `F5`); only agy is
+  asked, with its own `agy usage`. A thread's turn shows at once: the panel follows the usage files. An account no
+  thread has run on for a while shows its saved numbers, *as of …*.
+  An account is a config folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, agy's `GEMINI_HOME`): `main` is `~/.claude` /
+  `~/.codex` / `~/.gemini`, the others are `~/.local/share/agentmux/accounts/<agent>/<name>/` on each PC (logins
   never go in the repo), linked to main's for everything but the login: settings and hooks, skills,
   plugins, history and the conversations (Claude's `projects/`, Codex's `sessions/`), which is why
   another account can resume one. Claude Code asks before it goes on with a conversation another account
-  started (*This session belongs to another account*); agentmux picks **Copy to … and continue** for it,
-  then **Continue** in the *Copy this session to …?* that follows (`agentmux owner-copy`, watching the
-  thread's first 60 s). **Antigravity** keeps its login in the keyring (one entry, whatever
-  folder it runs from), so agentmux keeps each account's token in a keyring slot of its own
-  (`agentmux-agy`) and swaps it into agy's entry: agy is on **one account at a time**. Switching an agy
-  thread restarts every agy thread on that account (each on its own conversation; not while any of
-  them works), and a new agy thread starts on the default only when no agy thread runs (else on the
-  one they're on). A new agy account starts logged out: agy shows a Google sign-in link in the thread. Its own `.claude.json`
+  started (*This session belongs to another account*): the thread shows *needs you*, and you answer on its
+  screen (**Copy to … and continue**, then **Continue**). agentmux never picks that for you. **Antigravity**'s accounts work
+  the same way since 2026-12-25: agy keeps an added account's login in that account's folder
+  (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), so its accounts run side by side. `main` is agy's own login, in the keyring as
+  always. Before that agentmux kept the others' logins in the keyring itself (`agentmux-agy`) and swapped them:
+  those accounts need **Log in** once more, and `secret-tool clear service agentmux-agy account <name>` removes an old one.
+  A new Claude Code account's own `.claude.json`
   starts with main's theme, MCP servers and folder trust. Add one in the panel (or `agentmux account
   add <name>`), make it the default, start a thread: Claude Code's first-run screens and `/login` (as
   that account). `agentmux account` lists them (`*` the default); `agentmux account default <name> [agent]`, `agentmux account add "<name>" [agent]` / `remove <account> [agent]`,
@@ -1812,11 +1807,12 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   (`notes` in `state.json`).
 - **Thread details** (`i` on a thread's row, `Ctrl+Alt+V` for the shown thread, `agentmux details [thread]`): the thread in numbers — prompts and turns,
   how full its context is (of its model's window) and how it grew turn by turn (the drops are compactions), its
-  tokens (in, out, cache) and their cost at API prices, by hour or by day, how long it worked and its longest turn,
+  tokens (in, out, cache) and their cost at API prices (in Terminal also by hour), how long it worked and its longest turn,
   the model, account and its limit, branch and folder, the commits made in its folder since it started (anyone's)
   with the files and lines, and every prompt you typed, newest first. Each prompt can be **copied** or started
   as a **new thread** of the same agent, in the same project, on the same account (for a thread whose context is
-  full): only your words, nothing added. Modern: a window with tiles and charts (`threadgui.py`); Terminal: a page
+  full): only your words, nothing added. The window (`threadgui.py`) is one narrow column as tall as what
+  there is to show: the newest three prompts and commits, the rest behind **Show all**; Terminal: a page
   over agentmux (`details.py`: `↑↓` a prompt, `y` copy, `n` new thread with it, `r` read again, `Esc` close);
   `I` opens the other one. All of it is read from the agent's own files, the usage db and git: no agent is asked.
 - **Archive:** a thread you close keeps its conversation in the archive (the last 40). The home screen lists the
@@ -1872,13 +1868,14 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   (`agentdiffgui.py`). The dropdown picks what to compare against: **Last turn** (the checkpoint made as its last
   turn began), **Since turn N**, **Uncommitted** (HEAD) or **Branch** (where it left the base branch: the remote's
   default, else main / master). The changed files are listed with their +/- lines, and the selected one's diff
-  is drawn as Commit draws it (`diffview.py`, shared). **Rewind** (on a turn; press twice, it turns red first)
+  is beside them (`diffview.py`, shared with Commit). **Rewind** (on a turn; press twice, it turns red first)
   puts the folder's files back to how they were as that turn began: changed and deleted ones restored, files made
   since deleted, ignored ones (`node_modules`…) untouched. A checkpoint of now is made first, so the rewind
   shows as the newest turn and can itself be rewound. It's refused while the thread works or another thread works in
   the same folder. The conversation isn't touched (Claude Code's `/rewind` does that). The index and branch aren't
   touched either: what was staged stays staged. **Commit…** opens Commit on the folder, wherever it is;
-  **VS Code** opens it; a worktree thread's has **Merge** too. With no checkpoints yet it shows what's uncommitted and offers **Turn on for this project**.
+  **VS Code** opens it; a worktree thread's has **Merge** too. With no checkpoints yet it shows what's uncommitted and offers **Turn on** (for this project).
+  Each file shows its name, then its folder; in the diff the words that changed within a line are marked.
 - **A browser for every agent**, to test the project it works on: ask it to "open localhost:3000 and
   check the sign-up form" and it opens pages, clicks and types, takes screenshots, reads the console
   and network requests, runs Lighthouse or a performance trace. It's the `browser` MCP server
@@ -1963,7 +1960,105 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   as "paste an image", agy not at all), an image on the clipboard still goes to Codex as its image
   paste; and `Ctrl+Backspace` in agy (which ignores it) is sent as `Ctrl+W`, delete the word.
 
-#### Rules agentmux keeps (the agents' terms, checked 2026-12-22)
+#### The agentmux app (`Super + Shift + A`)
+
+The same threads in a window of our own (in the making: `Super + A` still opens the tmux agentmux, and both can be
+open). Projects and threads at the left, the chosen thread's conversation, a box to write in. The agents run as
+they always do, in tmux; `agentmuxd` (`agentmux daemon`, started by the window) reads what they write and types in
+what you send. Codex threads started here run on Codex's own app-server.
+
+| Key | |
+|---|---|
+| `Enter` / `Shift+Enter` | send / a new line (`/` the agent's commands, `@` the project's files; `↑` in an empty box: your last message) |
+| `Ctrl+J` | the next thread that needs you (also *1 needs you*, over the list) |
+| `Alt+Y` / `Alt+N` · `Alt+1…9` | allow / deny · pick an answer to its question |
+| `F1` | all the keys (change them in its Settings → Shortcuts: click one, press the new key) |
+| `Ctrl+N` · `Ctrl+O` | new thread · open a project |
+| `Ctrl+K` · `Alt+↑↓` | search threads and projects (Enter opens the first) · previous / next |
+| `Ctrl+T` · `` Ctrl+` `` | the thread's real screen · the project's terminals |
+| `Ctrl+G` · `Ctrl+I` | its changes · its details |
+| `Ctrl+B` | the card at the right: shown or minimized |
+| `Esc` | stop the agent (in the box, while it works; or the red **Stop**, in Send's place until you write) |
+
+- **Questions as cards.** Claude Code's permission prompts and questions come to the window while it's open
+  (`agentmux ask`, a hook `agentmux hooks` installs: run that once on each PC); *Answer on its screen* hands one back.
+  With no window open the agent shows its own dialog, as before. Nothing is ever answered for you.
+- **The box** is T3 Code's: what you write, then the agent (a thread: its model) and Send. Under it, a new thread's
+  project, *New worktree* and account; a thread's account (its branch too while the card isn't shown), then a small meter each for its 5-hour limit, its week and its context (amber from 75%,
+  red from 90%; point at them for when they reset, click the account or the limits for Accounts). There, a card has one line on who it is and a
+  meter per limit (today's share under the long one); *Use for this thread* and *Make default* show on the card you point at, the rest is in its ⋯. An image (pasted, dropped, picked, or its path typed) shows as
+  a picture in the box, with a × to take it out, and in the message once it's sent; a click opens it.
+- **Its answers** are set for reading: lists with their marks in a column, tables as tables, quotes, code on a small
+  plate. Lines are at most 736 px (T3 Code's column). Point at a table or a block of code for its Copy. Under the last
+  answer of a turn, while you point at it, a Copy of the whole of it. The mouse wheel glides (not with Settings → Animations off); *Latest*, over the box, goes to the newest message.
+- **The card** at the chat's top right (T3 Code's): the thread's folder in VS Code, its branch, *Commit & push* (the Commit window)
+  and what isn't committed yet, in lines (a click: the Changes window). The chat moves over for it. The − on it, the button at the
+  top right or `Ctrl+B` minimizes it, and that's remembered; its numbers are in the header then. With less than 600 px left for the
+  chat (a narrow window, the terminals open) and on the agent's own screen it goes by itself, and the button opens it as a menu.
+  git is asked when a thread is opened, when its agent finishes a step, and after a commit or a switch made anywhere; never on a timer.
+- **Another branch**: click the card's branch. *New branch* starts one from where you are; type to find one. One that's only on GitHub
+  gets a copy here that follows it; one open in another worktree is grey. Threads in one folder share its branch, so the list says how many
+  others it changes, and none can be picked while an agent works there. What isn't committed comes along; if the other
+  branch would overwrite it, nothing is switched and you're told which files are in the way. The agent isn't told.
+- **The list** has a card per thread (T3 Code's): its project and what it's up to or its age; its title; its branch if it has a
+  worktree of its own, else its account, and its agent's mark. Pinned ones come first, then project by project in your order. Snoozed
+  and shelved ones wait behind a line at the end. *Filter and sort* shows one project only, and has each project's own menu (⋯: a new thread there,
+  its terminals, its place, its picture, close).
+  Until the agent has named a thread, its title is what you first asked there (*New thread* before that). The agents it started
+  hang under it on a branch.
+- **Long threads** cost no more than short ones: a thread opens with its newest 100 items, *Show earlier* puts 100 more over
+  them while what you read stays where it is, and following a thread for hours lets its oldest rows go (*Show earlier* has them).
+- **The dashes** at the chat's left edge (T3 Code's) are your messages, the ones in view lit. Point at one for what you asked
+  and how it was answered, click it to go there; the arrows over and under them go to the message before and the next one.
+- **Its steps** between two answers are one line in words (*Ran 2 commands, read 1 file*, then the newest one as the agent
+  describes it, and a failure); a click opens them, and a step opens to its command and what came back.
+- **Queued messages** (sent while it works) wait at the end of the chat in dashed bubbles; the × under one takes it back.
+- **Your messages** show Copy and Edit under them while you point at them. Edit makes the message a box to write in (`Enter` sends,
+  `Shift+Enter` a new line, `Esc` leaves it as it was); sent, Claude Code goes back to before it with its own `/rewind` and
+  gets the new words. Its pictures are in the box too, each with a × to take it out. What came after leaves the conversation; the files stay as they are (the Changes window puts those
+  back). Claude Code's threads only, and not while it works. 0 tokens besides your message.
+- **The model** of a thread is picked in the box, for every agent. Claude Code's: the four it lists first, ten older ones on a page of
+  their own (*More models*); it types `/model …`. Codex's are the ones your account has; a thread in a terminal changes in its own `/model`,
+  for that session. agy's are the ones your plan has (`agy models`); opencode's
+  are read from its own list, which opens for a moment the first time you click. All but Codex
+  also make it their default for new threads.
+- **The account** of a new thread is picked under the box, each with what's used of its limits: 5-hour and weekly, or the ones its plan
+  has (a free Codex: monthly; a free agy: weekly). Codex's and agy's are read anew when you open the list, at most every 5 minutes.
+- **A thread without an answer yet** shows what you sent and *Open its own screen*, where a question or an error would be.
+- **The effort** (how hard it thinks) is picked beside it, for every agent, with the levels its model has. It is the agent's own
+  setting, changed the way you would, and sends nothing to a model: Claude Code and agy get `/effort …` (also their default for new
+  threads; Claude's Max is this thread's only), opencode's is picked in its `/effort` list (it keeps it for that model), Codex's goes with
+  your next message, or through `/model` for a thread in a terminal (this session only). Claude Code takes it while it works, the others
+  when they've finished; a draft in the agent's own box stops it, so nothing is ever sent by mistake. `agentmux/effort.py`.
+- **Pictures:** each agent has its logo, each project the favicon or logo its repo ships (else its letters); another one:
+  *Choose its picture…* in the project's ⋯.
+- **The list:** the threads under their projects, a card each in Modern, a line in Terminal. A click on a project folds
+  it (it stays so; folded, it shows how many threads and the most pressing state; *Fold all projects* is in its ⋯; a filter
+  shows every project open first, and what you fold there is forgotten with it), its +
+  starts a thread in it. The search finds threads and projects. A mark for what's going on (working, needs you, failed, done; none while idle), names in bold for what's
+  new, the agent named only when it isn't your usual one. Filter and order are behind the funnel. What you write and
+  don't send stays with its thread.
+- **Screen** is the agent's own terminal; **Terminals** the project's shells, a column on the right like the list on the left (drag the line between, which lights up under the pointer, to make it wider or narrower: it stays so; double-click it for the usual width). Their tabs
+  scroll (the wheel) when there are many; the × on the one you point at closes it, asking first if something runs in it.
+- **It follows the theme and the style** (`Super + Shift + T`): the window starts again in place in the new look, on
+  its own workspace, with the thread and the text you had. While a question is on screen it waits for your answer.
+- **Trying another checkout:** with `AGENTMUX_NS` set it's a sandbox: its own threads, the desktop's look, and its
+  own question hook for the threads it starts (`lib.sandbox_hooks`).
+
+Code: `local/lib/panels/agentsgui.py` (the window), `agentchat.py`, `agentlogos.py` (the pictures; `logos/`), `agentcomplete.py`; `local/lib/agentmux/`
+`daemon.py`, `client.py`, `chat.py`, `codexapp.py`.
+- **The agents a thread started** hang on a line under it in the list; the count on its own row (*3 agents*) folds them
+  (open while one works, until you fold it): its subthreads, and the agents Claude Code runs by itself (its newest 8).
+  Claude Code's own are threads like the others: a click opens the conversation, you write to it in the same box, Esc
+  stops it, and its `⋯` renames it, stops it, goes to its thread or removes it from the list (the thread's own `⋯` brings
+  removed ones back). Claude Code takes such messages only on its own screen, so agentmux types them there, through its
+  `/tasks`: about 5 seconds, and what the agent answers is told to its thread too, which uses tokens. It can't reach an agent
+  from before the thread was last restarted, or one of two with the same name: the window says so and your words
+  stay in the box. Commands (`/…`) go to the thread, and its model is the one its thread chose. One level: a
+  subthread can't start subthreads, and agents of agents aren't listed. In the chat, such an agent's step shows what it
+  was asked and what it answered, and a line says when it finished; messages you send while Claude works show too.
+
+#### Rules agentmux keeps (the agents' terms, checked 2026-12-24)
 
 agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. Sources: Claude Code's
 [legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) page, Google's
@@ -1973,12 +2068,15 @@ agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. 
 - **0 tokens added.** agentmux never adds a system prompt or instructions, never registers MCP tools
   of its own (the `browser` server is the only one, used when the agent chooses to), and never calls a model
   by itself (no titles, commit or branch names written by a model). Everything it shows is read from the
-  agents' own files and hooks. The one exception is the **subthread hint**: about 50 tokens, added only to a
+  agents' own files and hooks. The one exception is the **subthread hint**: about 75 tokens, added only to a
   message of yours that names another agent, never to any other. Off: Ctrl+Alt+S, *Tell an agent how to hand
-  a task to another*.
+  a task to another*. (Checked by recording what Claude Code 2.1.358 sends with and without agentmux: the same,
+  but for that hint.)
 - **Nothing sent on your behalf.** What goes into an agent is what you wrote, or what you asked for: a queued
   message is typed in once, when that thread is idle; a subthread's task is the prompt the agent you asked
-  wrote; its reply goes back to that agent once per task. Never in a loop, never on a timer, never into a dialog.
+  wrote; its reply goes back to that agent once per task. Never in a loop, never on a timer, never into a dialog
+  an agent opened: permissions, questions and whose account a conversation is are yours to answer. Two of Claude Code's
+  own menus are worked for you, only when you click for it: `/rewind` (Edit on a message), `/tasks` (a message to an agent it started, or its Stop), `/model` and `/effort`.
 - **Subthreads are ordinary threads.** Each is the agent's own interactive CLI, visible in Threads, on your
   default account, using that agent's usage as if you had started it. agentmux never runs an agent headless
   (`claude -p`, `codex exec`, `agy -p`): Anthropic asks that scripted use go through API keys. Antigravity's
@@ -1987,14 +2085,25 @@ agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. 
   ordinary, individual use. So agentmux never switches an account by itself when a limit is hit, and it
   doesn't suggest a switch either. Switching stays something you choose in the Accounts panel.
 - **Antigravity:** wrapping the unmodified agy is allowed in so many words. Its OAuth tokens must not be
-  used outside the agy runtime, so agy's usage comes from `agy usage --json`, agy itself. Pooling an
+  used outside the agy runtime, so agy makes, keeps and renews every account's login itself (a folder per account, as T3
+  Code does it), and its usage comes from `agy usage --json`. Pooling an
   entitlement across several *people* is banned. Several accounts of your own are not addressed.
 - **Logins are never touched.** Logging in is always the agent's own (`claude auth login`, `codex login`, agy's
-  sign-in). agentmux reads only *whether* an account is logged in and who as; it never keeps, uses or sends a
-  login's token: Anthropic's page says apps "may not collect, store, or intermediate … session tokens".
+  sign-in). agentmux reads only *whether* an account is logged in and who as: from Claude Code's `.claude.json` (its login
+  file is never opened), from `agy login --status`, and from the id token in Codex's `auth.json`, the only place
+  Codex writes who. It never keeps, uses or sends a login's token: Anthropic's page says apps "may not collect,
+  store, or intermediate … session tokens".
   Usage limits come only from what the agents write themselves: Claude Code's `.claude.json`, the
   `rate_limits` in Codex's session logs, `agy usage --json`. (Before 2026-12-24 agentmux asked Claude's and
   Codex's usage servers with the stored login; that's gone.) Nothing pretends to be an official client.
+- **Names and logos** (`local/lib/panels/logos/`) are their owners': shown only to tell the agents apart. agentmux isn't made by,
+  endorsed by or connected to Anthropic, OpenAI, Google or opencode.
+
+**What an agent can't do to you through the window:** a permission card shows all of what it asks for (long ones scroll
+  and say how long they are; characters you couldn't see show as codes, `⟨U+202E⟩`), and takes no key or click for its
+  first half second. Links in answers open only `http(s)` and `mailto`, their address in the tooltip. What's typed into a
+  thread is stripped of control characters. agentmux's folders are yours alone (0700), its socket too; pasted pictures
+  go after a day.
 
 Code: `local/bin/agentmux`, `local/lib/agentmux/` (`lib.py`, `sidebar.py`, `home.py`, `termlist.py`), `local/lib/panels/agentmuxgui.py` (settings), `local/lib/panels/agentpickgui.py` (the pickers: new thread, open project, accounts),
 `config/agentmux/{agents,app}.conf`, `local/bin/kitty-pair`. Needs `tmux` (in `setup/packages.txt`).

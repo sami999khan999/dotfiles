@@ -71,6 +71,8 @@ def name_of(win):
 
 def group_command(cls):
     """The launch command of the workspace group this class belongs to (argv), or None."""
+    if cls == "agentmux.app":   # on agentmux's workspace, whose own command opens the tmux one
+        return [os.path.join(HOME, ".local/lib/panels/agentsgui.py")]
     for g in wsgroups.groups().values():
         if g["launch"] and wsgroups.matches({"class": cls}, g["cls"]):
             # a group of several apps has a command each, in the same order (Docker ; Dokploy)

@@ -78,8 +78,8 @@ def pressed_key(keyval, state):
 
 
 class Section:
-    def __init__(self, key, icon, title, words, build):
-        self.key, self.icon, self.title, self.words, self.build = key, icon, title, words, build
+    def __init__(self, key, icon, title, words, build, note=""):
+        self.key, self.icon, self.title, self.words, self.build, self.note = key, icon, title, words, build, note
 
 
 class AgentmuxSettings(View):
@@ -90,17 +90,25 @@ class AgentmuxSettings(View):
     hints = [("type", "search"), ("↑↓", "sections"), ("click a shortcut", "record a new one"), ("Esc", "close")]
     css = """
     .settings-side { min-width: 210px; border-right: 1px solid alpha(#c0caf5, .07); }
+    .am-page .settings-side { min-width: 210px; border-right: none; }   /* a page of the app */
     .settings-side list > row { padding: 4px 14px; }
     .settings-side .side-icon { color: #6b8fe0; min-width: 18px; }
     .settings-page { padding: 6px 26px 20px 22px; }
-    .page-title { font-size: 14pt; font-weight: 700; margin: 8px 0 2px 0; }
+    .page-title { font-size: 14pt; font-weight: 700; margin: 8px 0 10px 0; }
+    .am-page .settings-page { padding-top: 16px; }
+    .am-page .page-title { margin: 0 0 4px 0; }
+    .am-page .page-note { margin-bottom: 14px; }
+    .key-text { color: #e0af68; font-weight: 700; }
     button.keycap { color: #e0af68; min-width: 130px; font-weight: 700; }
     button.keycap.recording { background: #6b8fe0; color: #16161e; }
     .changed { color: #565f89; font-size: 9pt; }
     """
 
-    def __init__(self):
+    def __init__(self, app_keys=None):
+        """app_keys: the agentmux app's own (agentsgui.Keys): this is a page of it, and the terminal
+        workspace's shortcuts (below) aren't its."""
         super().__init__()
+        self.app_keys = app_keys
         self.settings = lib.load_settings()
         self.pages, self.keycaps, self.defaults, self.changed = {}, {}, {}, {}
         self.recording = None
@@ -111,6 +119,11 @@ class AgentmuxSettings(View):
                     "error exited quit desktop", self.page_notify),
             Section("projects", "\uf07b", "Projects", "resume session agents open project threads ctrl numbers", self.page_projects),
         ]
+        if app_keys:
+            self.sections = self.sections[1:] + [Section("keys", "\uf11c", "Shortcuts", "keys keyboard", self.page_app_keys,
+                                                        "Click a shortcut, then press the new keys. Esc cancels.")]
+            self.sections[0].note = "Never for the thread you're looking at. Clicking one opens its thread."
+            self.sections[1].note = "What happens when a project opens, and how its threads behave."
 
     # ---- frame (as in System Settings) ---------------------------------------------------------
     def build(self):
@@ -132,13 +145,16 @@ class AgentmuxSettings(View):
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE, hexpand=True, vexpand=True)
         left = box(True, 6, self.search, scrolled(self.side), classes=("settings-side",))
-        self.side.select_row(self.rows["keys"])
+        self.side.select_row(self.rows[self.sections[0].key])
 
         # recording a shortcut takes every key first, before Esc closes the window or a text field types
         grab = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         grab.connect("key-pressed", self.record)
         self.window.add_controller(grab)
         GLib.idle_add(lambda: self.search.grab_focus() and False)
+        if self.app_keys:   # on the app's own card, and three pages need no search
+            self.search.set_visible(False)
+            return box(False, 0, left, self.stack)
         if MODERN:
             return uiframe.split(left, self.stack)
         return box(False, 0, left, self.stack)
@@ -165,6 +181,8 @@ class AgentmuxSettings(View):
         s = row.section
         if s.key not in self.pages:
             content = box(True, 0, label(s.title, "page-title"), classes=("settings-page",))
+            if s.note:   # what the page is for, under its name
+                content.append(label(s.note, "setting-sub", "page-note", wrap=True))
             s.build(content)
             uikit.carded(content)
             self.pages[s.key] = scrolled(content)
@@ -210,15 +228,41 @@ class AgentmuxSettings(View):
         p.append(setting_row("Back to the defaults", "Every agentmux shortcut as it came",
                              button("Reset all", self.reset_all, "danger")))
 
+    def page_app_keys(self, p):
+        for aid, what, _ in self.app_keys.ACTIONS:
+            cap = button("", lambda a=aid: self.start_recording(a), "keycap", tooltip="Click, then press the new shortcut")
+            reset = button("Default", lambda a=aid: self.set_app_key(a, ""), "flat", tooltip="As it came")
+            self.keycaps[aid], self.defaults[aid] = cap, reset
+            row = setting_row(what[0].upper() + what[1:], "", reset, cap)
+            row.get_first_child().set_valign(Gtk.Align.CENTER)
+            p.append(row)
+            self.show_key(aid)
+        p.append(rule_heading("Always these", spaced=True))
+        for key, what in self.app_keys.FIXED:
+            p.append(setting_row(what[0].upper() + what[1:], "", label(key, "key-text")))
+
+    def set_app_key(self, aid, accel):
+        why = self.app_keys.set(aid, accel)
+        if why:
+            return self.say(why, "bad")
+        self.recording = None
+        self.show_key(aid)
+        self.say("Saved")
+
     def show_key(self, aid):
         cap = self.keycaps[aid]
         if self.recording == aid:
             cap.set_label("Press the keys…")
             cap.add_css_class("recording")
+        elif self.app_keys:
+            cap.set_label(self.app_keys.text(aid))
+            cap.remove_css_class("recording")
         else:
             key = self.settings["keys"].get(aid)
             cap.set_label(lib.key_label(key) if key else "—")
             cap.remove_css_class("recording")
+        if self.app_keys:
+            return self.defaults[aid].set_visible(self.app_keys.now[aid] != self.app_keys.default[aid])
         self.defaults[aid].set_visible(self.settings["keys"].get(aid) != DEFAULT_KEYS[aid])
 
     def start_recording(self, aid):
@@ -239,6 +283,9 @@ class AgentmuxSettings(View):
             self.recording = None
             self.show_key(aid)
             self.say("Not changed")
+            return True
+        if self.app_keys:
+            self.set_app_key(aid, Gtk.accelerator_name(Gdk.keyval_to_lower(keyval), state & self.app_keys.MODS))
             return True
         text, why = pressed_key(keyval, state)
         if why:
@@ -273,15 +320,17 @@ class AgentmuxSettings(View):
         return setting_row(title, sub, switch(self.settings["options"][oid], flipped))
 
     def page_notify(self, p):
-        p.append(rule_heading("Desktop notifications"))
+        if not self.app_keys:   # there the page's own name and note say it
+            p.append(rule_heading("Desktop notifications"))
         p.append(self.option_row("notify-needs", "Needs you",
                                  "Permission prompts, questions, plans to approve; stays until clicked"))
         p.append(self.option_row("notify-done", "Finished", "An agent's turn is over"))
         p.append(self.option_row("notify-done-quick", "Quick turns too", "Off: \"Finished\" only after a turn of a minute or more"))
         p.append(self.option_row("notify-error", "Error", "An agent stopped on an error (API, crash)"))
         p.append(self.option_row("notify-exited", "Agent quit", "The agent closed and its thread is a shell again"))
-        p.append(label("Never for the thread you're looking at. Clicking one opens its thread.", "setting-sub",
-                       wrap=True))
+        if not self.app_keys:
+            p.append(label("Never for the thread you're looking at. Clicking one opens its thread.", "setting-sub",
+                           wrap=True))
 
     def page_projects(self, p):
         p.append(rule_heading("Opening a project"))
@@ -289,7 +338,8 @@ class AgentmuxSettings(View):
                                  "Every agent the project used comes back in its last session "
                                  "(claude, codex, opencode, agy); off: an empty project"))
         p.append(rule_heading("Threads", spaced=True))
-        p.append(self.option_row("thread-numbers", "Ctrl + a number shows that thread",
+        if not self.app_keys:
+            p.append(self.option_row("thread-numbers", "Ctrl + a number shows that thread",
                                  "Ctrl+1 … Ctrl+9: the project's 1st … 9th thread, in the Threads list's order; with Projects "
                                  "focused, the 1st … 9th project (off: those keys go to the agent)"))
         p.append(self.option_row("auto-shelve", f"Shelve threads left waiting {lib.SHELVE_DAYS} days",

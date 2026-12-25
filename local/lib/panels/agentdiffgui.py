@@ -5,19 +5,20 @@
 #   left   what to compare, in the dropdown: Last turn (its folder now against the checkpoint made as the
 #          thread's last turn began), Since turn N (any earlier checkpoint), Uncommitted (against HEAD), Branch
 #          (against where it left the base branch); under it the files changed, each with its +/- lines
-#   right  the selected file's diff (diffview.py, as Commit draws it)
+#   right  the selected file's name, folder and counts, over its diff (diffview.py, calm: the words that changed
+#          picked out)
 #   bottom Rewind (on a turn: the folder's files back to how they were as it began; asks once, red; a
 #          checkpoint of now is made first, so it can be undone from the same list), Commit… (commitgui.py on
 #          the thread's folder), VS Code (opens the folder); a worktree thread also has Merge (its branch into
 #          the project's current branch, asks once; refused with uncommitted work on either side)
 # Checkpoints (lib.checkpoint) are made by agentmux as each turn starts, once on for the project: the button
-# at the left turns them on when there are none. Everything here is git on local files: the agent hears
+# under the files turns them on when there are none. Everything here is git on local files: the agent hears
 # nothing of it.
 import os, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
-from gtkkit import GLib, Gtk, Pango, View, box, button, clear, dropdown, label, run, scrolled
+from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, clear, dropdown, label, run, scrolled
 import diffview
 import lib
 
@@ -28,6 +29,11 @@ CSS = diffview.CSS + """
 .diff-files > row { padding: 3px 8px; }
 .diff-files > row:selected { background: #292e42; }
 button.small { padding: 2px 10px; min-height: 0; }
+.diff-name { color: #c0caf5; }
+.diff-dir { color: #565f89; font-size: 9pt; }
+.diff-head { min-height: 28px; }
+.diff-head .diff-name { font-weight: 700; }
+.diff-note { padding: 6px 6px 6px 10px; border: 1px solid alpha(#3b4261, .7); }
 """
 
 
@@ -49,19 +55,20 @@ class AgentDiff(View):
     css = CSS
     hints = [("↑↓", "files"), ("Esc", "close")]
 
-    def __init__(self, name):
+    def __init__(self, name, source="turn"):
         super().__init__()
         self.name = name
         self.path = lib.thread_dir(name) or ""
         self.title = "Changes"
         self.subtitle = f"{lib.project_name(self.path)} · thread #{name.rsplit(lib.SEP, 1)[-1]}" if self.path else name
-        self.source = "turn"
+        self.source = source   # what it opens on ("uncommitted": the app's card)
         self.cps = []          # the thread's checkpoints, oldest first
         self.base = ""         # the commit compared against, and the snapshot of now
         self.now = ""
         self.shown = None
         self.armed = None
-        self.worktree = (lib.load_state().get("sessions", {}).get(name) or {}).get("worktree", "")
+        st = lib.load_state()
+        self.worktree = (st.get("sessions", {}).get(name) or st.get("app_threads", {}).get(name) or {}).get("worktree", "")
 
     # ---- layout ---------------------------------------------------------------------------------------
     def build(self):
@@ -70,26 +77,28 @@ class AgentDiff(View):
         self.files.add_css_class("diff-files")
         self.files.connect("row-selected", lambda _l, row: row is not None and self.show_diff(row))
         self.summary = label("", "dim", ellipsize=True)
+        self.summary.set_hexpand(True)
+        self.total = box(False, 8)
+        self.note = box(False, 8, classes=("diff-note",))   # no checkpoints yet: what they'd give, and the switch
         self.rewind_btn = button("Rewind", self.ask_rewind, "flat", "danger",
                                  tooltip="this folder's files back to how they were as that turn began (asks once)")
         self.rewind_btn.set_sensitive(False)
         gap = box(False, 0)
         gap.set_hexpand(True)
-        actions = box(False, 6, self.rewind_btn, gap, button("Commit…", self.commit, "flat"),
-                      button("VS Code", self.vscode, "flat"))
+        actions = box(False, 6, self.rewind_btn, gap, button("VS Code", self.vscode, "flat", tooltip="Open this file there"),
+                      button("Commit…", self.commit, "primary"))
         if self.worktree:   # a worktree thread: its branch into the main checkout's (asks once)
             self.merge_btn = button("Merge", self.ask_merge, "flat",
                                     tooltip="this worktree's committed work into the project's current branch")
             actions.insert_child_after(self.merge_btn, gap)
         file_list = scrolled(self.files)
         file_list.add_css_class("files-frame")   # Modern's border: outside of what fades at the edges
-        left = box(True, 10, self.sources, self.summary, file_list, actions, classes=("side",))
+        left = box(True, 10, self.sources, box(False, 8, self.summary, self.total), file_list, self.note, actions, classes=("side",))
         left.set_size_request(340, -1)
         left.set_hexpand(False)   # set, so the file names' ellipsizing (hexpand) doesn't widen the column
         left.set_margin_end(4)
         self.diff = diffview.make()
-        self.diff_title = label("", "dim", ellipsize=True)
-        self.diff_title.set_ellipsize(Pango.EllipsizeMode.START)
+        self.diff_title = box(False, 8, classes=("diff-head",))
         right = box(True, 10, self.diff_title, box(True, 0, scrolled(self.diff), classes=("diff-box",)))
         right.set_hexpand(True)
         page = box(False, 18, left, right)
@@ -112,18 +121,42 @@ class AgentDiff(View):
         if self.source not in [v for v, _ in opts]:
             self.source = opts[0][0]
         self.sources.append(dropdown(opts, self.source, self.pick_source))
+        clear(self.note)
+        self.note.set_visible(not self.cps)
         if not self.cps:   # nothing per turn yet: say why, and offer it
             on = lib.checkpoints_on(self.path)
-            note = ("Checkpoints are on: the next turn makes one." if on else
-                    "No checkpoints: turn them on to see each turn's changes and rewind one.")
-            text = label(note, "dim", wrap=True)
-            text.set_max_width_chars(36)   # a wrapped label's natural width is its whole text: it widened the column
-            text.set_margin_top(8)
-            self.sources.append(text)
+            text = label("Turns show here from the next one on." if on else "See and rewind each turn's changes", "dim", wrap=True)
+            text.set_max_width_chars(28)   # a wrapped label's natural width is its whole text: it widened the column
+            text.set_hexpand(True)
+            self.note.append(text)
             if not on:
-                turn_on = button("Turn on for this project", self.turn_on, "flat")
-                turn_on.set_halign(Gtk.Align.START)
-                self.sources.append(turn_on)
+                turn_on = button("Turn on", self.turn_on, tooltip="A checkpoint of this project's files as each turn starts")
+                turn_on.set_valign(Gtk.Align.CENTER)
+                self.note.append(turn_on)
+
+    @staticmethod
+    def named(path):
+        """A file: its name, then its folder, quieter (a long folder loses its start)."""
+        folder, name = os.path.split(path)
+        name, folder = label(name, "diff-name", ellipsize=True), label(folder, "diff-dir", ellipsize=True)
+        name.set_hexpand(False)
+        name.set_width_chars(min(len(name.get_text()), 24))   # the folder gives way first
+        name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        folder.set_hexpand(True)
+        folder.set_ellipsize(Pango.EllipsizeMode.START)
+        return name, folder
+
+    @staticmethod
+    def counts(adds, dels, wide=(0, 0)):
+        """+ and - lines, each in a column of its own (wide: their characters)."""
+        out = []
+        for sign, n, cls, chars in (("+", adds, "adds", wide[0]), ("\u2212", dels, "dels", wide[1])):
+            some = str(n) not in ("", "-", "0")
+            if some or chars:
+                w = label(f"{sign}{n}" if some else "", cls, xalign=1.0)
+                w.set_width_chars(chars)
+                out.append(w)
+        return out
 
     # ---- reading ------------------------------------------------------------------------------------
     def load(self):
@@ -175,19 +208,17 @@ class AgentDiff(View):
         self.paint_sources()
         clear(self.files)
         self.shown = None
+        number = lambda n: int(n) if n.isdigit() else 0
+        wide = tuple(max([len(r[i]) + 1 for r in rows if number(r[i])], default=0) for i in (3, 4))
         for st, path, old, adds, dels in rows:
             letter, cls = diffview.kind(" " + st)
-            row = Gtk.ListBoxRow()
-            name = label(path, ellipsize=True)
-            name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-            line = box(False, 8, label(letter, "st", cls), name)
-            if adds not in ("", "-", "0"):
-                line.append(label(f"+{adds}", "adds"))
-            if dels not in ("", "-", "0"):
-                line.append(label(f"-{dels}", "dels"))
-            row.set_child(line)
-            row.path, row.old = path, old
+            row = Gtk.ListBoxRow(child=box(False, 8, label(letter, "st", cls), *self.named(path), *self.counts(adds, dels, wide)),
+                                 tooltip_text=f"{old} \u2192 {path}" if old else path)
+            row.path, row.old, row.adds, row.dels = path, old, adds, dels
             self.files.append(row)
+        clear(self.total)
+        for w in self.counts(sum(number(r[3]) for r in rows), sum(number(r[4]) for r in rows)):
+            self.total.append(w)
         what = {"turn": "since the last turn began", "uncommitted": "not committed",
                 "branch": "on this branch"}.get(source, f"since turn {source[3:]} began")
         self.summary.set_text(f"{len(rows)} file{'s' * (len(rows) != 1)} changed {what}" if base else
@@ -203,22 +234,33 @@ class AgentDiff(View):
             self.files.select_row(first)
             self.files.grab_focus()
         else:
-            self.diff_title.set_text("")
+            clear(self.diff_title)
             diffview.paint(self.diff, "", empty="(nothing changed)")
 
     def show_diff(self, row):
         if self.shown == row.path:
             return
         self.shown = row.path
-        self.diff_title.set_text(f"{row.old} → {row.path}" if row.old else row.path)
+        clear(self.diff_title)
+        copy = button("", lambda: self.copy_path(row.path), "flat", tooltip="Copy its path", icon="\uf0c5")
+        copy.set_valign(Gtk.Align.CENTER)
+        name, folder = self.named(row.path)
+        if row.old:
+            folder.set_text(f"was {row.old}")
+        for w in (name, folder, *self.counts(row.adds, row.dels), copy):
+            self.diff_title.append(w)
         base, now = self.base, self.now
 
         def go():
             rc, text = lib.git(self.path, "diff", "-M", "--no-color", "--no-ext-diff", base, now, "--",
                                *([row.old] if row.old else []), row.path)
             if row.path == self.shown:
-                GLib.idle_add(lambda: diffview.paint(self.diff, text if rc == 0 else "git diff failed") and False)
+                GLib.idle_add(lambda: diffview.paint(self.diff, text if rc == 0 else "git diff failed", calm=True) and False)
         threading.Thread(target=go, daemon=True).start()
+
+    def copy_path(self, path):
+        Gdk.Display.get_default().get_clipboard().set(path)
+        self.say("Path copied", "ok")
 
     def pick_source(self, value):
         if value != self.source:
@@ -294,14 +336,14 @@ def _hm(t):
     return time.strftime("%H:%M", time.localtime(t))
 
 
-def make(name):
-    return AgentDiff(name)
+def make(name, *source):
+    return AgentDiff(name, *source)
 
 
 def main():
     if len(sys.argv) < 2:
         sys.exit("agentdiffgui.py <thread>")
-    run(make(sys.argv[1]), "panels.agentdiff", (1100, 680))
+    run(make(*sys.argv[1:3]), "panels.agentdiff", (1100, 680))
 
 
 if __name__ == "__main__":

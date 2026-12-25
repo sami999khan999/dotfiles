@@ -5,6 +5,10 @@
 .settings-side list > row:selected .side-icon { color: var(--accent-text); }
 .settings-page { padding: 14px 24px 24px 24px; }
 .page-title { font-size: 18px; font-weight: 600; margin: 0 0 10px 0; }
+.am-page .settings-page { padding-top: 18px; }
+.am-page .page-title { margin: 0 0 4px 0; }
+.am-page .page-note { font-size: 13px; margin-bottom: 16px; }
+.key-text { color: var(--text-2); font-weight: 500; }
 button.keycap { color: var(--text); font-weight: 500; }
 button.keycap.recording { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .changed { color: var(--quiet); font-size: 12px; }

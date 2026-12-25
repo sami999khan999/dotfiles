@@ -242,5 +242,15 @@
  "f308": "box",
  "f401": "git-branch",
  "f417": "git-commit",
- "f489": "command"
+ "f489": "command",
+ "f0c6": "paperclip",
+ "f04d": "stop",
+ "f0b0": "filter",
+ "f440": "git-diff",
+ "f2bd": "user-circle",
+ "f14b": "pen-new-square",
+ "f0257": "add-folder",
+ "ea7a": "monitor",
+ "ea85": "command",
+ "ea74": "info-circle"
 }

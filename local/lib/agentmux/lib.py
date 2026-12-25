@@ -8,7 +8,9 @@
 #             agentmux attaches to the same one from its middle pane: two clients, one process.
 #   agentmux  (tmux -L agentmux)  the workspace itself: projects pane, agents pane, the nested client
 #             showing the thread, the terminals column. Only layout; nothing runs here for long.
-import contextlib, copy, fcntl, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import contextlib, copy, fcntl, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+
+import limits
 
 HOME = os.path.expanduser("~")
 HOSTNAME = os.uname().nodename   # socket.gethostname(), without importing socket
@@ -54,8 +56,8 @@ HARNESSES = {
     "agy": ("Antigravity (agy)", "agy"),
     "codex": ("Codex", "codex"),
 }
-# how each takes a first message on its command line ($p); None: typed in once it's up
-PROMPT_ARGS = {"claude": '"$p"', "codex": '"$p"', "opencode": '--prompt "$p"', "agy": None}
+# how each takes a first message on its command line ($p)
+PROMPT_ARGS = {"claude": '"$p"', "codex": '"$p"', "opencode": '--prompt "$p"', "agy": '--prompt-interactive "$p"'}
 # how each continues the latest session in the folder it starts in; None: it can't, start fresh
 CONTINUE_ARGS = {"claude": "--continue", "opencode": "--continue", "codex": "resume --last", "agy": "--continue"}
 # how each reopens one exact session ({} its id). Claude Code, Codex and agy tell us the id through their
@@ -197,6 +199,21 @@ def update_state(**changes):
     return s
 
 
+
+def tidy():
+    """agentmux's folders for you alone (0700: names of projects and threads, agents' replies, pasted pictures), and
+    what was only passing through gone after a day. agentmuxd runs it at its start and every few hours."""
+    import glob
+    for d in (RUN, os.path.dirname(STATE), CACHE, os.path.dirname(ACCOUNTS)):
+        with contextlib.suppress(OSError):
+            if os.stat(d).st_mode & 0o077:
+                os.chmod(d, 0o700)
+    for path in glob.glob(f"{RUN}/pasted/*") + glob.glob(f"{RUN}/prompt-*"):
+        with contextlib.suppress(OSError):
+            if time.time() - os.stat(path).st_mtime > 86400:
+                os.unlink(path)
+
+
 # ---- threads -----------------------------------------------------------------------------------
 # What the agent's screen says, read by tmux itself (no process, no polling of ours), as a fallback
 # and for what an agent's hooks don't report. near(): the pattern within the pane's last lines, so
@@ -234,8 +251,11 @@ ASKS = per_harness([("codex", "#{||:" + near("press a number to choose", 10) + "
                     ("opencode", near("permission required", 20)),
                     ("agy", anywhere("↑/↓ navigate")),
                     # Claude's "Trust this folder?" fills a new thread's screen from the top: not near the bottom
-                    ("claude", "#{||:" + near("esc to cancel", 6) + "," + "#{&&:" + anywhere("yes, i trust this") + ","
-                     + anywhere("enter to confirm") + "}" + "}")],
+                    # and its "This session belongs to another account" (whose conversation it is: yours to answer)
+                    ("claude", "#{||:#{||:#{&&:" + anywhere("session belongs to another") + "," + anywhere("exit claude code")
+                     + "},#{&&:" + anywhere("copy this session to") + "," + anywhere("go back") + "}},"
+                     + "#{||:" + near("esc to cancel", 6) + "," + "#{&&:" + anywhere("yes, i trust this") + ","
+                     + anywhere("enter to confirm") + "}" + "}" + "}")],
                    near("esc to cancel", 6))
 # reported: the state the agent's hooks last reported (agentmux notify sets @agent_state); subs: how
 # many of its subagents run (@subagents)
@@ -602,27 +622,24 @@ def parse_key(text):
 # goes on with the same conversation (--resume). state "account": harness -> the default one, which new
 # threads start on (agentmux account default); a thread keeps the one it started on (@account) until
 # it's switched (agentmux account switch), which leaves the default as it is.
-# agy keeps its login in one keyring entry, whatever folder it runs from (ACCOUNT_KEYRING): each
-# account's token waits in a keyring slot of its own and agentmux swaps it into agy's entry (agy_load),
-# so agy is on one account at a time: switching puts every agy thread on it (state "agy_loaded").
+# agy's folder is GEMINI_HOME, and AGY_CLI_FORCE_FILE_TOKEN_STORAGE has it keep that folder's login there, in a
+# file of its own (as Claude Code and Codex do), not in the one keyring entry all its folders share: that one
+# stays main's. Every login is made, kept and renewed by the agent itself; agentmux never touches one.
 ACCOUNTS = f"{os.environ.get('XDG_DATA_HOME', HOME + '/.local/share')}/agentmux/accounts"
 ACCOUNT_ENV = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
-ACCOUNT_HOME = {"claude": f"{HOME}/.claude", "codex": f"{HOME}/.codex"}
+ACCOUNT_HOME = {"claude": f"{HOME}/.claude", "codex": f"{HOME}/.codex", "agy": f"{HOME}/.gemini"}
 # a trailing / is a folder (made in main if it isn't there yet: a link to nothing can't be made into one)
 ACCOUNT_SHARED = {"claude": ["settings.json", "CLAUDE.md", "keybindings.json", "history.jsonl", "skills/",
                              "plugins/", "agents/", "commands/", "output-styles/", "projects/", "file-history/",
                              "todos/", "plans/", "session-env/", "paste-cache/", "ide/"],
                   "codex": ["config.toml", "hooks.json", "AGENTS.md", "history.jsonl", "session_index.jsonl",
-                            "sessions/", "rules/", "skills/", "plugins/", "prompts/"]}
+                            "sessions/", "rules/", "skills/", "plugins/", "prompts/"],
+                  "agy": ["config/"] + [f"antigravity-cli/{x}" for x in (   # (never antigravity-oauth-token*: the login)
+                      "settings.json", "history.jsonl", "conversations/", "brain/", "conversation_summaries.db",
+                      "annotations/", "implicit/", "media_cas/")]}
 # what an account's own ~/.claude.json starts with, from main's: no login or account ids (its own
 # /login fills those in), but the look, the MCP servers and each folder's trust and permissions
 ACCOUNT_SEED = {"claude": (f"{HOME}/.claude.json", ".claude.json", ["theme", "mcpServers", "projects", "editorMode"])}
-ACCOUNT_KEYRING = {"agy": ["service", "gemini", "username", "antigravity"]}   # agy's own entry
-# and its second: a login made with Google's newer sign-in ("unified": true in it) is kept apart, and
-# agy reads that one first, the plain one only when it's missing
-AGY_UNIFIED = ["service", "gemini", "username", "antigravity-unified"]
-# in the login keyring, where agy (go-keyring) reads it: secret-tool stores into the default one, and a
-# copy there was never seen by agy, which went on as the account it was last logged in as
 ACCOUNT_AGENTS = ["claude", "codex", "agy"]   # the agents that can have several accounts, in the panel's order
 
 
@@ -676,18 +693,14 @@ def name_from_email(harness, account):
 
 
 def remove_account(harness, account):
-    """Forget an account on every PC (its accounts.json entry) and its login on this one (its folder, or
-    agy's keyring slot): its conversations stay, they're main's. Not main (the agent's own login: log
+    """Forget an account on every PC (its accounts.json entry) and its login on this one (its folder,
+    its login with it): its conversations stay, they're main's. Not main (the agent's own login: log
     out in the agent), not one a thread runs on. Returns an error or None."""
     if account == "main":
         return "That's the agent's own login: log out in the agent instead"
     shown = account_label(harness, account)
     if any(t["harness"] == harness and (t["account"] or "main") == account for t in threads()):
         return f"{shown} has threads: close them or switch them to another account first"
-    if harness in ACCOUNT_KEYRING:
-        if load_state().get("agy_loaded", "main") == account:
-            agy_load("main")
-        keyring("clear", *agy_slot(account))
     folder = account_dir(harness, account)
     if os.path.isdir(folder):   # its own files and links into main's: the links go, not what they point at
         shutil.rmtree(folder)
@@ -699,84 +712,60 @@ def remove_account(harness, account):
     return None
 
 
-def login_command(harness, account):
-    """(argv, env changes) that log the account in, in a terminal, touching nothing that runs: Claude
-    Code and Codex log in into the account's own folder. agy: see agy_login."""
+def account_env(harness, account):
+    """What the agent runs with to be on that account: its folder ({} for main, the agent's own)."""
+    if account == "main" or harness not in ACCOUNT_AGENTS:
+        return {}
     folder = account_dir(harness, account)
-    if harness == "claude":
-        return ["claude", "auth", "login"], {"CLAUDE_CONFIG_DIR": folder} if account != "main" else {}
-    if harness == "codex":
-        return ["codex", "login"], {"CODEX_HOME": folder} if account != "main" else {}
-    return None, {}
+    if harness == "agy":
+        return {"GEMINI_HOME": f"{folder}/.gemini", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1"}
+    return {ACCOUNT_ENV[harness]: folder}
 
 
-def agy_token(j):
-    """A login agy saved, as its keyring entry holds it: {"token": {access_token, token_type,
-    refresh_token, expiry}, "auth_method", "id_token_email" (or before 1.6 "id_token")} (a flat token is put in that shape). None if it isn't one."""
-    if isinstance(j.get("token"), dict) and j["token"].get("refresh_token"):
-        return json.dumps(j)
-    if j.get("refresh_token") and j.get("access_token"):
-        token = {k: j[k] for k in ("access_token", "token_type", "refresh_token", "expiry") if k in j}
-        return json.dumps({"token": token, "auth_method": j.get("auth_method", "consumer"), "id_token": j.get("id_token", ""),
-                           "id_token_email": j.get("id_token_email", ""), "unified": bool(j.get("unified"))})
-    return None
+def login_command(harness, account):
+    """(argv, env changes) of the agent's own login, into the account's own folder, touching nothing that runs."""
+    argv = {"claude": ["claude", "auth", "login"], "codex": ["codex", "login"], "agy": ["agy", "login"]}.get(harness)
+    return argv, account_env(harness, account)
 
 
-def agy_login(account):
-    """Log an agy account in without touching agy's own keyring entry (so the agy threads keep running):
-    agy runs with the keyring out of reach and a home of its own, where it keeps the new login in a
-    file; once that file is there it goes into the account's slot (agy's entry, if it's the loaded one)
-    and agy is closed. The sign-in page opens in the real session (an xdg-open that puts its D-Bus
-    and home back). Returns the account's email, or None."""
-    import tempfile
-    home = tempfile.mkdtemp(prefix="agy-login-", dir=os.environ.get("XDG_RUNTIME_DIR"))
-    shim = f"{home}/bin"
-    os.makedirs(shim)
-    # agy finds its folders through the XDG_* variables before HOME (1.6 keeps its login file in
-    # $XDG_CONFIG_HOME/antigravity): they all point into the throwaway home too, and back for the browser
-    xdg = ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME")
-    real = {k: os.environ[k] for k in xdg if k in os.environ}
-    with open(f"{shim}/xdg-open", "w") as f:
-        f.write(f'#!/bin/sh\nDBUS_SESSION_BUS_ADDRESS={shlex.quote(os.environ.get("DBUS_SESSION_BUS_ADDRESS", ""))} '
-                f'HOME={shlex.quote(HOME)} ' + "".join(f"{k}={shlex.quote(v)} " for k, v in real.items())
-                + 'exec /usr/bin/xdg-open "$@"\n')
-    os.chmod(f"{shim}/xdg-open", 0o755)
-    env = dict(os.environ, HOME=home, DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent",
-               PATH=f"{shim}:{os.environ.get('PATH', '')}",
-               XDG_CONFIG_HOME=f"{home}/.config", XDG_DATA_HOME=f"{home}/.local/share",
-               XDG_STATE_HOME=f"{home}/.local/state", XDG_CACHE_HOME=f"{home}/.cache")
-    agy = subprocess.Popen([HARNESSES["agy"][1]], env=env, cwd=home)
-    secret = None
+def agy_who(account, ask=False):
+    """The email agy says that account is signed in as (`agy login --status`: half a second), "" signed out. The last
+    answer is kept (a day at most); ask: asked now."""
+    import glob
+    path = f"{CACHE}/agy-who.json"
     try:
-        while agy.poll() is None and not secret:
-            time.sleep(1)
-            for root, dirs, files in os.walk(home):   # wherever this version keeps it
-                dirs[:] = [d for d in dirs if d not in ("bin", "builtin", "crashes", "log")]
-                for name in files:
-                    try:
-                        raw = open(os.path.join(root, name), "rb").read(65536).decode()
-                        if "refresh_token" in raw:
-                            secret = agy_token(json.loads(raw))
-                    except (OSError, ValueError, UnicodeDecodeError, AttributeError):
-                        continue
-    finally:
-        if agy.poll() is None:
-            agy.terminate()
-            agy.wait(5)
-        shutil.rmtree(home, ignore_errors=True)
-    if not secret:
-        return None
-    if load_state().get("agy_loaded", "main") == account:
-        agy_entry_store(secret)
-    else:
-        keyring("store", f"--label=agentmux: agy account {account}", *agy_slot(account), secret=secret)
-    return account_login("agy", account).get("email", "logged in")
+        known = json.load(open(path))
+    except (OSError, ValueError):
+        known = {}
+    if account != "main" and not glob.glob(f"{account_dir('agy', account)}/.gemini/antigravity-cli/antigravity-oauth-token*"):
+        return ""   # never signed in (whether the file is there, never what's in it)
+    hit = known.get(account)
+    if hit and not ask and time.time() - hit[1] < 86400:
+        return hit[0]
+    try:
+        r = subprocess.run(["agy", "login", "--status"], capture_output=True, text=True, timeout=20,
+                           env=dict(os.environ, **account_env("agy", account)))
+    except (OSError, subprocess.SubprocessError):
+        return hit[0] if hit else ""
+    m = re.search(r"Signed in as (\S+@\S+)", r.stdout + r.stderr)
+    who = m.group(1) if m else "logged in" if r.returncode == 0 else ""
+    if not who and "not signed in" not in r.stdout + r.stderr and hit:   # no network: what it said last
+        return hit[0]
+    os.makedirs(CACHE, exist_ok=True)
+    known[account] = [who, time.time()]
+    with open(path, "w") as f:
+        json.dump(known, f)
+    return who
 
 
 def ensure_account(harness, account):
     """An account listed in accounts.json but new to this PC gets its folder before an agent runs on it."""
-    if account != "main" and not os.path.isdir(account_dir(harness, account)):
+    if account == "main":
+        return
+    if not os.path.isdir(account_dir(harness, account)):
         add_account(harness, account)
+    elif harness == "agy" and not os.path.isdir(f"{account_dir(harness, account)}/.gemini"):   # from before they had one
+        share_account(harness, account)
 
 
 def default_account(harness):
@@ -785,9 +774,21 @@ def default_account(harness):
 
 
 def account_dir(harness, account):
-    """The account's folder (for agy only a name tag: its login is in the keyring)."""
+    """The account's folder (agy's is a home: its files are in .gemini there)."""
     return ACCOUNT_HOME.get(harness, f"{ACCOUNTS}/{harness}/main") if account == "main" \
         else f"{ACCOUNTS}/{harness}/{account}"
+
+
+def share_account(harness, account):
+    """The links from an account's folder into main's, for everything but the login."""
+    home, folder = ACCOUNT_HOME.get(harness), account_dir(harness, account) + ("/.gemini" if harness == "agy" else "")
+    for item in ACCOUNT_SHARED.get(harness, []):
+        name = item.rstrip("/")
+        if item.endswith("/"):
+            os.makedirs(f"{home}/{name}", exist_ok=True)
+        os.makedirs(os.path.dirname(f"{folder}/{name}"), mode=0o700, exist_ok=True)
+        if not os.path.lexists(f"{folder}/{name}"):
+            os.symlink(f"{home}/{name}", f"{folder}/{name}")
 
 
 def add_account(harness, account):
@@ -804,12 +805,7 @@ def add_account(harness, account):
     if account not in names.get(harness, {}):   # listed on every PC from now on
         names.setdefault(harness, {})[account] = ""
         save_account_names(names)
-    home = ACCOUNT_HOME.get(harness)
-    for item in ACCOUNT_SHARED.get(harness, []):
-        name = item.rstrip("/")
-        if item.endswith("/"):
-            os.makedirs(f"{home}/{name}", exist_ok=True)
-        os.symlink(f"{home}/{name}", f"{folder}/{name}")
+    share_account(harness, account)
     if harness in ACCOUNT_SEED:
         src, dest, keys = ACCOUNT_SEED[harness]
         try:
@@ -878,91 +874,27 @@ def jwt_claims(token):
         return {}
 
 
-def keyring(*args, secret=None):
-    """secret-tool: lookup / store / clear (store reads the secret on stdin). Its output, "" if none."""
-    try:
-        r = subprocess.run(["secret-tool", *args], input=secret, capture_output=True, text=True, timeout=10)
-        return r.stdout if r.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError):
-        return ""
-
-
-def agy_slot(account):
-    return ["service", "agentmux-agy", "account", account]
-
-
-def agy_live():
-    """The login agy runs with: its unified entry if there is one, else its plain one."""
-    return keyring("lookup", *AGY_UNIFIED) or keyring("lookup", *ACCOUNT_KEYRING["agy"])
-
-
-def agy_entry_clear():
-    for entry in (AGY_UNIFIED, ACCOUNT_KEYRING["agy"]):   # every copy, so a lookup can't find a stale one
-        keyring("clear", *entry)
-
-
-def agy_entry_store(secret):
-    """A login into agy's own entries: the one copy, in the login keyring (ACCOUNT_KEYRING), in the entry
-    of its kind; the other emptied, or agy would go on with the unified one it reads first."""
-    try:
-        unified = bool(json.loads(secret).get("unified"))
-    except (ValueError, AttributeError):
-        unified = False
-    entry = AGY_UNIFIED if unified else ACCOUNT_KEYRING["agy"]
-    agy_entry_clear()
-    keyring("store", "--collection=/org/freedesktop/secrets/aliases/login",
-            f"--label=Password for '{entry[3]}' on 'gemini'", *entry, secret=secret)
-
-
-def agy_secret(account):
-    """The account's agy token as stored: in agy's own entries if it's the one loaded, else its slot."""
-    loaded = load_state().get("agy_loaded", "main")
-    return agy_live() if account == loaded else keyring("lookup", *agy_slot(account))
-
-
-def agy_load(account):
-    """Put agy on account: the loaded one's token (agy may have renewed it) back in its slot, the
-    account's into agy's entry, or agy's entry emptied for one never logged in (agy asks to log in)."""
-    loaded = load_state().get("agy_loaded", "main")
-    if account == loaded:
-        return
-    live = agy_live()
-    if live:
-        keyring("store", f"--label=agentmux: agy account {loaded}", *agy_slot(loaded), secret=live)
-    want = keyring("lookup", *agy_slot(account))
-    if want:
-        agy_entry_store(want)
-    else:
-        agy_entry_clear()
-    s = load_state()
-    s["agy_loaded"] = account
-    save_state(s)
-
-
 def account_login(harness, account):
-    """Who an account is logged in as: {"email", "org", "plan"}; {} when logged out. Claude Code:
-    .credentials.json, who in .claude.json; Codex: auth.json, who in its id token; agy: its keyring entry.
-    Only whether a login is there and who it is: its tokens are never kept, used or sent (the agents' terms:
-    "may not collect, store, or intermediate … session tokens"; MANUAL "Rules agentmux keeps")."""
+    """Who an account is logged in as: {"email", "org", "plan"}; {} when logged out. Claude Code: its .claude.json
+    says who, its login file only has to be there (never opened). agy: what `agy login --status` says. Codex: the id
+    token in its auth.json, the only place it writes who. A login's own tokens are never kept, used or sent (the agents'
+    terms: "may not collect, store, or intermediate … session tokens"; MANUAL "Rules agentmux keeps")."""
     folder = account_dir(harness, account)
     try:
         if harness == "agy":
-            j = json.loads(agy_secret(account) or "{}")
-            t = j.get("token") or {}
-            if not t.get("access_token"):
-                return {}
-            return {# agy 1.6 keeps the email itself (id_token_email), before only in the id token
-                    "email": j.get("id_token_email") or jwt_claims(j.get("id_token", "")).get("email", "logged in"), "org": "", "plan": "Google"}
+            who = agy_who(account)
+            return {"email": who, "org": "", "plan": "Google"} if who else {}
         if harness == "claude":
-            c = json.load(open(f"{folder}/.credentials.json")).get("claudeAiOauth") or {}
-            if not c.get("accessToken"):
+            if not os.path.exists(f"{folder}/.credentials.json"):
                 return {}
             try:
                 me = json.load(open(account_config(harness, account))).get("oauthAccount") or {}
             except (OSError, ValueError):
                 me = {}
+            if not me:   # logged out: Claude Code empties it
+                return {}
             return {"email": me.get("emailAddress", "logged in"), "org": me.get("organizationName", ""),
-                    "plan": c.get("subscriptionType", "")}
+                    "plan": (me.get("organizationType") or "").removeprefix("claude_")}
         if harness == "codex":
             a = json.load(open(f"{folder}/auth.json"))
             t = a.get("tokens") or {}
@@ -1007,10 +939,9 @@ def window_name(seconds):
 
 
 def account_usage(harness, account, live=False):
-    """{"windows": [(name, percent, reset time, what it covers)], "at": when it was read}, {} when not known. live: asked
-    now with the account's own login, unless its token has expired: the agent renews it when it next
-    runs, and renewing it here could race a running one and log it out. Otherwise what was read last:
-    Claude Code keeps its own in .claude.json, agentmux keeps every live answer (USAGE_CACHE). A window
+    """{"windows": [(name, percent, reset time, what it covers)], "at": when it was read}, {} when not known. live: agy
+    is asked (`agy usage`), Codex's session logs are read. Claude Code's are what it last gave its status line
+    command (limits.py) or keeps in .claude.json, whichever is newer. The last reading is kept (USAGE_CACHE). A window
     whose reset time has passed is back at 0. "today": {window: [percent, reset, read at, day began]} where
     each stood as its day began (day_start), {} before the first reading of that day."""
     from datetime import datetime
@@ -1028,10 +959,21 @@ def account_usage(harness, account, live=False):
         if saved.get("fetchedAtMs", 0) / 1000 > at:
             windows, at = None, saved["fetchedAtMs"] / 1000
             raw = saved.get("utilization") or {}
-    if live and harness == "agy" and load_state().get("agy_loaded", "main") == account:
         try:
-            out = subprocess.run([HARNESSES["agy"][1], "usage", "--json"], capture_output=True, text=True,
-                                 timeout=60).stdout
+            given = json.load(open(limits.FILE)).get(account) or {}
+        except (OSError, ValueError):
+            given = {}
+        if given.get("at", 0) > at:
+            windows, at = None, given["at"]
+            raw = {f: {"utilization": given[f][0],
+                       "resets_at": datetime.fromtimestamp(given[f][1]).astimezone().isoformat() if given[f][1] else ""}
+                   for f in limits.FIELDS if f in given}
+    if live and harness == "agy" and agy_who(account, ask=True):
+        # (usage looks in $HOME/.gemini whatever GEMINI_HOME says: the account's folder is laid out as a home)
+        home = {} if account == "main" else {"HOME": account_dir(harness, account)}
+        try:
+            out = subprocess.run([HARNESSES["agy"][1], "usage", "--json"], capture_output=True, text=True, timeout=60,
+                                 env=dict(os.environ, **account_env(harness, account), **home)).stdout
             data = (json.loads(out).get("command") or {}).get("data") or {}
             if isinstance(data.get("groups"), list):
                 windows, at, raw = None, time.time(), data
@@ -1199,6 +1141,70 @@ def conversation_file(harness, project, sid):
     if harness == "agy":
         return f"{HOME}/.gemini/antigravity-cli/conversations/{sid}.db"
     return None
+
+
+SIDE_AGENTS = 8   # as many of a thread's own agents are listed: the newest (and those at work)
+
+
+def side_agent_file(rec, aid):
+    """The conversation of an agent Claude Code started by itself in the session rec (its Agent tool)."""
+    if not rec.get("id") or not re.fullmatch(r"[A-Za-z0-9_-]+", aid):
+        return None
+    return conversation_file("claude", rec_dir(rec), rec["id"])[:-len(".jsonl")] + f"/subagents/agent-{aid}.jsonl"
+
+
+def side_agents(rec, since, hidden=()):
+    """The agents Claude Code started by itself in a thread's session, oldest first: [{"id", "title", "state", "at"}],
+    from the files it keeps on each. Only its own, not those of its agents. since: when the thread was opened (one that
+    never finished before that was cut off, and isn't at work)."""
+    path = side_agent_file(rec, "x")
+    out = []
+    try:
+        files = [e for e in os.scandir(os.path.dirname(path)) if e.name.endswith(".meta.json")] if path else []
+    except OSError:
+        return []
+    for e in files:
+        try:
+            key = ("sideagent", e.path)
+            at = e.stat().st_mtime
+            log = e.path[:-len(".meta.json")] + ".jsonl"
+            if _memo.get(key, (0,))[0] != at:
+                with open(e.path) as f:
+                    meta = json.load(f)
+                with open(log) as f:
+                    began = json.loads(f.readline()).get("timestamp", "")
+                _memo[key] = at, meta, began
+            _at, meta, began = _memo[key]
+            if meta.get("spawnDepth", 1) != 1 or e.name[len("agent-"):-len(".meta.json")] in hidden:
+                continue
+            on = not meta.get("finished") and not meta.get("stoppedByUser") and os.stat(log).st_mtime > since
+        except (OSError, ValueError, AttributeError):   # being written: listed the next time
+            continue
+        out.append({"id": e.name[len("agent-"):-len(".meta.json")], "title": meta.get("description") or "Agent",
+                    "state": "working" if on else "idle", "at": began})
+    out.sort(key=lambda a: a["at"])
+    return [a for n, a in enumerate(out) if n >= len(out) - SIDE_AGENTS or a["state"] == "working"]
+
+
+def hide_side_agent(name, aid, hide=True):
+    """One of a thread's own agents out of the list (its conversation stays Claude Code's); aid None: all of them back."""
+    def change(s):
+        gone = s.setdefault("hidden_agents", {})
+        gone[name] = [] if aid is None else [a for a in gone.get(name, []) if a != aid] + ([aid] if hide else [])
+        if not gone[name]:
+            del gone[name]
+    edit_state(change)
+
+
+def forget_side_agents(name):
+    """What was kept on a closed thread's agents: your names for them, which are hidden."""
+    s = read_state()
+    if name in s.get("hidden_agents", {}) or any(n.startswith(name + "@") for n in s.get("names", {})):
+        def change(s):
+            s.get("hidden_agents", {}).pop(name, None)
+            for n in [n for n in s.get("names", {}) if n.startswith(name + "@")]:
+                del s["names"][n]
+        edit_state(change)
 
 
 def pretty_model(m):
@@ -1413,7 +1419,8 @@ def last_reply(harness, rec):
 # Read from the agent's own files, again only once they change; lines are picked out by a byte search
 # before any JSON is parsed (a long thread's file is tens of MB, mostly tool output).
 NOT_PROMPTS = ("<command-", "<local-command", "# AGENTS.md", "<environment_context", "<user_instructions",
-               "<permissions", "<turn_aborted", "Caveat:", "<system-reminder>", "[Request interrupted")
+               "<permissions", "<turn_aborted", "Caveat:", "<system-reminder>", "[Request interrupted",
+               "<task-notification>", "<agent-message", "<artifact-content")
 
 
 def agy_transcript(sid):
@@ -1728,7 +1735,7 @@ def configured_model(harness):
 def thread_limit(harness, account, model=""):
     """(window, percent used) of the thread's account, or None: its shortest window (5-hour, else
     weekly, else monthly…); agy's the tightest of the model's group's (Gemini, or Claude and GPT)."""
-    paths = [USAGE_CACHE] + ([account_config(harness, account)] if harness == "claude" else [])
+    paths = [USAGE_CACHE] + ([account_config(harness, account), limits.FILE] if harness == "claude" else [])
     use = memoized(("usage", harness, account), paths, lambda: account_usage(harness, account))
     windows = use.get("windows") if use else None
     if not windows:
@@ -1745,20 +1752,13 @@ def thread_limit(harness, account, model=""):
 
 
 def switch_refusal(name, ts=None):
-    """Why thread name can't go onto another account now, or None: it's in a turn, or (agy: every agy
-    thread restarts with it, one account at a time) another agy thread is."""
+    """Why thread name can't go onto another account now, or None: it's in a turn."""
     ts = threads() if ts is None else ts
     t = next((t for t in ts if t["name"] == name), None)
     if not t or not t["harness"]:
         return "No agent thread to switch"
     if state_of(t) == "working":
         return f"{name} is working: switch it once it stops"
-    if t["harness"] in ACCOUNT_KEYRING:
-        busy = [o["name"] for o in ts if o["harness"] == t["harness"] and o["name"] != name
-                and o["command"] not in SHELLS and state_of(o) == "working"]
-        if busy:
-            return (f"{', '.join(busy)} {'is' if len(busy) == 1 else 'are'} working, and agy switches all its "
-                    f"threads at once: switch once {'it stops' if len(busy) == 1 else 'they stop'}")
     return None
 
 
@@ -1777,12 +1777,6 @@ def set_account(name, account):
     if err:
         return err
     ensure_account(harness, account)
-    if harness in ACCOUNT_KEYRING:   # one account at a time: every agy thread goes
-        mine = [o for o in ts if o["harness"] == harness and o["command"] not in SHELLS]
-        agy_load(account)
-        for o in mine:
-            if o["name"] != name:
-                restart_agent(o, account)
     restart_agent(t, account)
     return None
 
@@ -1804,16 +1798,6 @@ def restart_agent(t, account):
     agents("set-option", "-t", f"={name}:", "@agent_state", "")   # its usage-limit error is the old account's
     if rec:   # reopened on this account after a restart
         remember_session(name, rec["project"], harness, rec["id"], account)
-    if harness == "claude":
-        answer_owner_prompt(name)
-
-
-def answer_owner_prompt(name):
-    """Claude asks before going on with a conversation another account started (an account switch,
-    or a thread reopened on another default): "Copy to <account> and continue" is picked for it, by
-    agentmux owner-copy, which watches the thread's first seconds only."""
-    subprocess.Popen([BIN, "owner-copy", name], start_new_session=True,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 # ---- the agents a project uses ------------------------------------------------------------------
@@ -1946,6 +1930,7 @@ def forget_thread(name):
     archive(name)   # with your name for it, which then goes
     if read_state().get("names", {}).get(name):
         set_thread_name(name, "")
+    forget_side_agents(name)
     worktree = (load_state().get("sessions", {}).get(name) or {}).get("worktree")
     if worktree:   # once its agent is gone: the worktree goes if nothing would be lost (tidy_worktree)
         subprocess.Popen(["sh", "-c", 'sleep 2; exec "$0" worktree-tidy "$1"', BIN, worktree], start_new_session=True,
@@ -1964,6 +1949,15 @@ def forget_thread(name):
         save_state(s)
 
 
+def sandbox_hooks():
+    """A sandbox's Claude Code settings file: the app's question cards through its own launcher (cli._ask_hooks)."""
+    import cli
+    path = f"{RUN}/claude-hooks.json"
+    with open(path, "w") as f:
+        json.dump({"hooks": cli._ask_hooks({}, f"{shlex.quote(BIN)} ask")}, f)
+    return path
+
+
 def agent_script(harness, account, prompt_file=None, resume=False, session=None):
     """The thread's sh -c script: the agent on that account (its config folder exported, so an agent
     started again by hand in the shell after it quits is on the same one), then a shell."""
@@ -1973,16 +1967,18 @@ def agent_script(harness, account, prompt_file=None, resume=False, session=None)
         cmd = f"{cmd} {RESUME_ARGS[harness].format(session)}"
     elif resume and CONTINUE_ARGS.get(harness):
         cmd = f"{cmd} {CONTINUE_ARGS[harness]}"
+    if NS and harness == "claude":   # the installed hooks are the live agentmux's: a sandbox's own ask hook, for its threads
+        cmd += f" --settings {shlex.quote(sandbox_hooks())}"
     script = 'exec "${SHELL:-/bin/sh}"'
     if cmd:
         if prompt_file and how:
             script = f'p=$(cat "$1"); rm -f "$1"; {cmd} {how}; ' + script
         else:
             script = f"{cmd}; " + script
-    var = ACCOUNT_ENV.get(harness)
-    if var:
-        script = (f"unset {var}; " if account == "main" else
-                  f"export {var}={shlex.quote(account_dir(harness, account))}; ") + script
+    if harness in ACCOUNT_AGENTS:
+        env = account_env(harness, account)   # main: the names cleared, so a thread never inherits another's
+        script = "".join(f"export {k}={shlex.quote(v)}; " for k, v in env.items()) + script if env else \
+            f"unset {' '.join(account_env(harness, '-'))}; {script}"
     return script
 
 
@@ -2009,15 +2005,9 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
     if account not in accounts(harness):
         account = default_account(harness)
     ensure_account(harness, account)
-    if harness in ACCOUNT_KEYRING:   # agy is on one account at a time: the default only if no agy runs
-        loaded = load_state().get("agy_loaded", "main")
-        if account != loaded and any(t["harness"] == harness and t["command"] not in SHELLS for t in threads()):
-            account = loaded
-        agy_load(account)
     if not session and not resume and harness == "opencode":   # no hooks to tell its id: name it now
         session = opencode_id()
     cmd = HARNESSES.get(harness, ("", harness))[1]
-    how = PROMPT_ARGS.get(harness, '"$p"')
     script = agent_script(harness, account, prompt_file, resume, session)
     new_session(name, cwd or path, "agent", harness, ["sh", "-c", script, "agentmux", prompt_file or ""],
                 project=path, account=account)
@@ -2025,15 +2015,6 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
         remember_session(name, path, harness, session or "", account, worktree=cwd, branch=branch)
     elif session:   # its conversation, to reopen after a restart (the others report theirs: agentmux notify)
         remember_session(name, path, harness, session, account, **({"cwd": cwd} if cwd else {}))
-    if harness == "claude" and (session or resume):
-        answer_owner_prompt(name)
-    if prompt_file and cmd and how is None:   # no prompt flag: type it in once the agent is up
-        text = open(prompt_file).read()
-        os.remove(prompt_file)
-        subprocess.Popen(["sh", "-c", 'sleep 3; "$@"', "agentmux", *AGENTS, "send-keys", "-t", f"={name}:", "-l", text],
-                         start_new_session=True)
-        subprocess.Popen(["sh", "-c", 'sleep 3.2; "$@"', "agentmux", *AGENTS, "send-keys", "-t", f"={name}:", "Enter"],
-                         start_new_session=True)
     return name
 
 
@@ -2242,7 +2223,11 @@ def unarchive(sid):
 
 
 def thread_dir(name):
-    """The folder a thread runs in (its session's: the project, or its worktree)."""
+    """The folder a thread runs in (its session's: the project, or its worktree; an app thread's, which
+    has no session, from its record)."""
+    app = read_state().get("app_threads", {}).get(name)
+    if app:
+        return app.get("worktree") or app.get("project", "")
     rc, out = agents("display-message", "-p", "-t", f"={name}:", "#{session_path}")
     return out if rc == 0 else ""
 
@@ -2251,7 +2236,7 @@ def wants_checkpoints(name, state=None):
     """The folder to checkpoint as the thread starts a turn, "" if not: a worktree thread's own folder, or
     the project when checkpoints are on for it."""
     state = state or load_state()
-    rec = state.get("sessions", {}).get(name) or {}
+    rec = state.get("sessions", {}).get(name) or state.get("app_threads", {}).get(name) or {}
     if rec.get("worktree"):
         return rec["worktree"]
     folder = thread_dir(name)
@@ -2405,8 +2390,8 @@ def queue_pop(name):
 
 # any dialog of any agent, wherever it's drawn: a startup one (Claude's "Trust this folder?") sits at the top
 # of a tall pane, above the rows ASKS looks at
-DIALOG = re.compile(r"esc to cancel|enter to confirm|yes, i trust this|press a number to choose|"
-                    r"implement this plan|permission required|\u2191/\u2193 navigate", re.I)
+DIALOG = re.compile(r"esc to cancel|enter to confirm|enter confirm|yes, i trust this|press a number to choose|"
+                    r"implement this plan|permission required|session belongs to another|copy this session to|\u2191/\u2193 navigate", re.I)
 
 
 def shows_dialog(name):
@@ -2417,18 +2402,292 @@ def shows_dialog(name):
     return rc != 0 or bool(DIALOG.search("\n".join(rows)))
 
 
+def plain(text):
+    """text without control characters (new lines and tabs stay). An "end of paste" code hidden in something you copied
+    would end the bracketed paste early, and what follows it would be pressed as keys, Enter too."""
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", re.sub(r"\r\n?", "\n", text))
+
+
+@contextlib.contextmanager
+def typing(name, most=25):
+    """One at a time types into a thread (the window, a queue, a hook): a message to one of its agents takes a few
+    steps, and another's words in between would land in the wrong box."""
+    with open(f"{RUN}/typing-{re.sub(r'[^A-Za-z0-9]', '-', name)}-{hashlib.sha1(name.encode()).hexdigest()[:8]}", "w") as f:
+        end = time.time() + most
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() > end:   # (whoever holds it is stuck: better typed than lost)
+                    break
+                time.sleep(0.05)
+        yield
+
+
 def type_message(name, text):
     """text into the thread's agent as you'd type it: pasted (bracketed, so its new lines don't send it
     early), then Enter. Not while a dialog is on its screen (False)."""
-    if shows_dialog(name):
-        return False
+    with typing(name):
+        if shows_dialog(name) or not Tasks(name).to_main():
+            return False
+        return paste_message(name, text)
+
+
+def paste_message(name, text):
     try:
-        subprocess.run(AGENTS + ["load-buffer", "-b", "agentmux-queue", "-"], input=text.encode(), timeout=5)
+        subprocess.run(AGENTS + ["load-buffer", "-b", "agentmux-queue", "-"], input=plain(text).encode(), timeout=5)
     except (OSError, subprocess.SubprocessError):
         return False
     agents("paste-buffer", "-p", "-d", "-b", "agentmux-queue", "-t", f"={name}:")
     time.sleep(0.3)   # the agent takes the paste in before the Enter that sends it
     return agents("send-keys", "-t", f"={name}:", "Enter")[0] == 0
+
+
+class Tasks:
+    """Claude Code's own /tasks on a thread's screen: where you open one of the agents it started, to write to it or
+    to stop it. Each screen is checked before the next key."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def rows(self):
+        return agents("capture-pane", "-p", "-J", "-t", f"={self.name}:")[1].rstrip().splitlines()
+
+    def press(self, *keys):
+        agents("send-keys", "-t", f"={self.name}:", *keys)
+
+    @staticmethod
+    def until(test, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            got = test()
+            if got:
+                return got
+            time.sleep(0.05)
+        return None
+
+    # what it shows: an agent's conversation has a "main" to go back to, above the agents, under its box
+    def away(self):
+        return any(re.match(r"^\s*(❯ )?◯ main\b", r) for r in self.rows()[-14:])
+
+    def shown(self):
+        """The agent whose conversation is open: "its kind  its title  …"."""
+        return next((r.split("●", 1)[1].strip() for r in self.rows()[-14:] if re.match(r"^\s*(❯ )?● (?!main\b)", r)), "") if self.away() else ""
+
+    def to_main(self):
+        """Back to the thread's own conversation, through the list under the box (Esc would stop an agent at work)."""
+        if not self.away():
+            return True
+        on = lambda: any(re.match(r"^\s*❯ ◯ main\b", r) for r in self.rows()[-14:])
+        for _ in range(4):
+            if on():
+                break
+            self.press("Down")
+            self.until(on, 0.7)
+        if not on():
+            return False
+        self.press("Enter")
+        return bool(self.until(lambda: not self.away(), 4))
+
+    def panel(self):
+        """The rows of /tasks (or of the one task it opened at once), [] when it isn't up."""
+        rows = self.rows()
+        if not rows or "esc to close" not in rows[-1]:
+            return []
+        at = max((i for i, r in enumerate(rows) if r.startswith("▔")), default=None)
+        return [r for r in rows[at + 1:] if r.strip()] if at is not None else []
+
+    def details(self):
+        """The one agent whose details /tasks shows ("" if it's a list, or not up). Read once: it can go in between."""
+        rows = self.panel()
+        return rows[0].strip() if rows and "to go back" in rows[-1] else ""
+
+    def listed(self):
+        rows = self.panel()
+        return bool(rows) and "to go back" not in rows[-1]
+
+    def leave(self, why):
+        for _ in range(3):   # only while it's up: a further Esc would stop the thread
+            if not self.panel():
+                break
+            self.press("Escape")
+            self.until(lambda: not self.panel(), 0.6)
+        return why
+
+    @staticmethod
+    def called(row, title):
+        """A row of the list is that agent's (its name may be cut)."""
+        said = re.split(r"\s{2,}", re.sub(r"^\s*(❯)?\s*([^\w\s\"'(\[]\s+)?", "", row).strip())[0]
+        return said == title or said.endswith("…") and len(said) > 8 and title.startswith(said[:-1])
+
+    def open(self, title):
+        """title's conversation on the screen: None, or why not."""
+        gone = f"Claude Code no longer lists \u201c{title}\u201d (it lists those of this run of the thread)"
+        title = " ".join(title.split())
+        boxes = [r for r in self.rows() if r.startswith("❯")]
+        if boxes and boxes[-1][1:].strip():   # a draft in its own box would get /tasks added to it
+            self.press("C-c")
+            time.sleep(0.2)
+            self.until(lambda: not any("again to exit" in r for r in self.rows()), 3)
+        self.press("-l", "/tasks")
+        if not self.until(lambda: any(r.startswith("❯") and r[1:].strip() == "/tasks" for r in self.rows()), 5):
+            return "Claude Code didn't answer: try again in a moment"
+        time.sleep(0.4)   # (its list of commands)
+        self.press("Enter")
+        if not self.until(self.panel, 8):
+            return "Claude Code didn't open its /tasks"
+        time.sleep(0.2)
+        one = self.details()
+        if one:   # only one runs: it's opened at once
+            if one == title:
+                return self.foreground(title)
+            self.press("Left")
+            if not self.until(self.listed, 3):
+                return self.leave("Claude Code's /tasks looked different than expected")
+        chosen = lambda: next((r for r in self.panel() if r.lstrip().startswith("❯")), "")
+        if not any(self.called(r, title) for r in self.panel()):   # among the earlier ones, folded away
+            if not self.choose(chosen, lambda r: "Earlier in this session" in r):
+                return self.leave(gone)
+            self.press("Enter")
+            if not self.until(lambda: any(self.called(r, title) for r in self.panel()), 2) \
+                    and not self.choose(chosen, lambda r: self.called(r, title)):
+                return self.leave(gone)
+        if sum(self.called(r, title) for r in self.panel()) > 1:
+            return self.leave(f"Two agents are called \u201c{title}\u201d: open the right one on the thread's own screen (/tasks)")
+        if not self.choose(chosen, lambda r: self.called(r, title)):
+            return self.leave(gone)
+        self.press("Enter")
+        if not self.until(lambda: self.away() or self.details(), 4):
+            return self.leave("Claude Code didn't open that agent")
+        return self.foreground(title)
+
+    def choose(self, chosen, wanted):
+        for key in ("Down", "Up"):
+            for _ in range(80):
+                was = chosen()
+                if wanted(was):
+                    return True
+                self.press(key)
+                if not self.until(lambda: chosen() != was, 0.4):
+                    break   # its end
+        return False
+
+    def foreground(self, title):
+        """From an agent at work, its details, into its conversation; checked to be the one meant."""
+        if not self.away():
+            self.press("f")
+            if not self.until(self.away, 4):
+                return self.leave("Claude Code didn't open that agent")
+        if not self.until(lambda: title[:30] in " ".join(self.shown().split()), 2):
+            self.to_main()
+            return "Claude Code opened another agent: nothing was sent"
+        return None
+
+
+def message_agent(name, title, text):
+    """text to one of the agents Claude Code started in the thread, in that agent's own conversation (text None: it's
+    stopped). None, or what stopped it. Claude Code then tells the thread what the agent answers, as after its task."""
+    if text and re.match(r"/[\w:-]+(\s|$)", text):   # (/clear, /model…: they'd act on the whole thread)
+        return "Commands go to its thread: an agent takes messages only"
+    with typing(name):
+        if shows_dialog(name):
+            return "A dialog is open in its thread: answer that first"
+        on = Tasks(name)
+        if not on.to_main():
+            return "The thread's own screen is busy with something else: look at it (Ctrl+T)"
+        why = on.open(title)
+        if why:
+            return why
+        if text is None:
+            if any("esc to stop" in r for r in on.rows()[-14:]):
+                on.press("Escape")
+                on.until(lambda: not any("esc to stop" in r for r in on.rows()[-14:]), 3)
+        elif not paste_message(name, text):
+            why = "It couldn't be typed in"
+        else:
+            on.until(lambda: any(r.startswith("❯ Message @") for r in on.rows()[-14:]), 3)   # taken: its box is empty again
+        if not on.to_main():
+            return why or "Sent, but the thread's own screen still shows the agent: go back to main there"
+        return why
+
+
+def rewind_chat(name, text, later):
+    """Claude Code taken back to before your message `text` with its own /rewind (the conversation only: the files stay
+    as they are), its box left empty. later: your messages after it, to tell it from others that begin the same. Each
+    screen is checked before the next key; None, or what stopped it (then nothing was changed)."""
+    squeeze = lambda s: " ".join(s.split())
+    first = lambda s: squeeze((s.strip().split("\n") or [""])[0])
+    screen = lambda: agents("capture-pane", "-p", "-J", "-t", f"={name}:")[1].splitlines()
+    press = lambda *keys: agents("send-keys", "-t", f"={name}:", *keys)
+    def menu():
+        """The dialog's rows, under its title (the chat above it can say anything)."""
+        rows = screen()
+        at = max((i for i, r in enumerate(rows) if r.strip() == "Rewind"), default=None)
+        return rows[at + 1:] if at is not None else []
+    def until(test, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            got = test()
+            if got:
+                return got
+            time.sleep(0.05)
+        return None
+    def leave(why):
+        for _ in range(3):   # back a screen, then out; never one more: Esc twice opens it again
+            if not menu():
+                break
+            press("Escape")
+            time.sleep(0.4)
+        return why
+    chosen = lambda: next((r.split("❯", 1)[1].strip() for r in menu() if r.lstrip().startswith("❯")), None)
+    if shows_dialog(name):
+        return "A dialog is open in it: answer that first"
+    boxes = [r for r in screen() if r.startswith("❯")]
+    if boxes and boxes[-1][1:].strip():   # a draft in its own box would get /rewind added to it
+        press("C-c")
+        time.sleep(0.2)
+        until(lambda: not any("again to exit" in r for r in screen()), 3)
+    press("-l", "/rewind")
+    if not until(lambda: any(r.startswith("\u276f") and r[1:].strip() == "/rewind" for r in screen()), 5):
+        return "Claude Code didn't answer: try again in a moment"
+    time.sleep(0.4)   # (its list of commands)
+    press("Enter")
+    if not until(lambda: any("to the point before" in r for r in menu()) and chosen(), 10):
+        return leave("Claude Code didn't open its /rewind")
+    skip = None
+    for _ in range(300):
+        was = menu()
+        press("Up")
+        if not until(lambda: menu() != was, 1):
+            return leave("Claude Code's /rewind doesn't list that message (compacted since?)")
+        row = squeeze(chosen() or "").rstrip("…").strip()
+        if not row or not first(text).startswith(row):
+            continue
+        if skip is None:
+            skip = sum(first(l).startswith(row) for l in later)
+        if skip:
+            skip -= 1
+            continue
+        break
+    else:
+        return leave("That message is too far back")
+    press("Enter")
+    if not until(lambda: any("before you sent this message" in r for r in menu()), 3):
+        return leave("Claude Code's /rewind looked different than expected")
+    quoted = squeeze(" ".join(r.split("│", 1)[1] for r in menu() if r.lstrip().startswith("│")))
+    if first(text)[:40] not in quoted:
+        return leave("Claude Code's /rewind showed another message")
+    pick = next((m.group(1) for r in menu() if (m := re.search(r"(\d)\. Restore conversation\s*$", r))), None)
+    if not pick:
+        return leave("Claude Code can't go back to that message")
+    press("-l", pick)
+    if not until(lambda: not menu(), 5):
+        return leave("Claude Code didn't go back")
+    time.sleep(0.4)   # it puts the old words in its box: out again
+    press("C-c")
+    time.sleep(0.3)
+    return None
 
 
 # ---- subthreads: one agent hands a task to another (agentmux spawn), listed under it --------------
@@ -2491,22 +2750,13 @@ def spawn(parent, harness, text, worktree=False):
         cwd, branch, err = new_worktree(project)
         if err:
             return None, f"no worktree: {err}"
-    prompt_file = None
-    if PROMPT_ARGS.get(harness, '"$p"') is not None:   # given on its command line (new_thread removes the file)
-        os.makedirs(RUN, exist_ok=True)
-        fd, prompt_file = tempfile.mkstemp(prefix="prompt-", dir=RUN)
-        with os.fdopen(fd, "w") as f:
-            f.write(text)
+    os.makedirs(RUN, exist_ok=True)   # given on its command line (the thread's script removes the file)
+    fd, prompt_file = tempfile.mkstemp(prefix="prompt-", dir=RUN)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
     name = new_thread(project, harness, prompt_file, cwd=None if cwd == project else cwd, branch=branch)
     agents("set-option", "-t", f"={name}:", "@parent", parent)
     owe_reply(parent, name)
-    if prompt_file is None:   # no prompt flag (agy): pasted in once it's up, so new lines don't send it early
-        wait_started(name, harness, 5)
-        time.sleep(2.5)
-        if not type_message(name, text):   # a dialog first (a login…): typed in once it's answered
-            set_queue(name, [text] + queued(name))
-            subprocess.Popen([BIN, "queue", "wait", name], start_new_session=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return name, None
 
 
@@ -2567,8 +2817,8 @@ def drop_checkpoints(name, path):
         git(path, "update-ref", "-d", f"{ckpt_base(name)}{n:05d}")
 
 
-def git_branch(path):
-    """The checked-out branch (or short commit), read from .git/HEAD: no process."""
+def git_branch(path, whole=False):
+    """The checked-out branch (or short commit), read from .git/HEAD: no process. whole: with what's before its last /."""
     git = os.path.join(path, ".git")
     try:
         if os.path.isfile(git):   # a worktree / submodule: "gitdir: <path>"
@@ -2577,7 +2827,7 @@ def git_branch(path):
         head = open(os.path.join(git, "HEAD")).read().strip()
     except (OSError, IndexError):
         return ""
-    return head.rsplit("/", 1)[-1] if head.startswith("ref:") else head[:7]
+    return (head[16:] if whole else head.rsplit("/", 1)[-1]) if head.startswith("ref: refs/heads/") else head[:7]
 
 
 def git_status(path, max_age=30, wait=True):
