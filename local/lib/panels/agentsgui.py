@@ -326,6 +326,11 @@ row.am-under-row:hover .am-card { background: alpha(#292e42, .5); } row.am-under
 .mark.am-mark.small { min-width: 16px; min-height: 16px; font-size: 8px; padding: 0; }
 .am-list > row.am-fold-row { padding: 0 8px; margin-top: 8px; min-height: 30px; border-top: 1px solid alpha(#3b4261, .7); }
 .am-list > row.am-project-row { padding: 0 8px; margin: 0; }
+.am-list > row.am-head-row { padding: 0 8px; margin: 6px 0 1px 0; min-height: 30px; }
+.am-list > row.am-head-row:first-child { margin-top: 0; }
+.am-head-row .am-kids-caret { transition: none; } .am-head-row.open .am-kids-caret { transform: rotate(90deg); }
+.am-head-row .am-kids-caret { color: alpha(#a9b1d6, .6); } .am-head-row.holds { background: alpha(#292e42, .6); }
+.am-head-said { font-size: 12px; } .am-head-row:hover .am-head-said { opacity: 0; }
 .am-branch-line { margin-left: 15px; min-width: 12px; opacity: .3; }
 .am-rail { border-left: 1px solid #a9b1d6; }
 .am-elbow { min-height: 17px; border-left: 1px solid #a9b1d6; border-bottom: 1px solid #a9b1d6; }
@@ -747,12 +752,15 @@ class Agents(View):
         self.drafts = {}   # what's written and not sent, per thread
         self.only = view.get("project") or ""   # the one project whose threads are listed
         self.popular = 4   # how many of the models are shown before "More models"
-        self.side_sign, self.cards = None, []   # what the list shows; its threads' rows
+        self.starting = False   # the thread of last time is being opened: a folded project stays so
+        self.side_sign, self.cards, self.heads = None, [], {}   # what the list shows; its threads' rows; its projects' (path -> row)
         self.card_on = lib.read_state().get("app_card", True)   # the card at the chat's right, or minimized
         self.facts, self.facts_for, self.card_state, self.look_tick, self.looking, self.look_again = {}, None, None, 0, False, False
         self.git_log, self.stale, self.small_card = None, False, None
         self.kids_quiet = set() # the threads whose agents are folded away because none worked, not by you
         self.kids_open = {}     # thread -> whether the agents under it show (not said: while one of them works)
+        self.folded = set(lib.read_state().get("app_folded") or [])   # the projects folded in the list, kept for next time
+        self.folded_now = set() # those folded while a search or a filter narrows it: all are open then at first
         self.unfolded = False   # the snoozed and shelved threads are shown, at the list's end
 
     # ---- the desktop's look ----------------------------------------------------------------------
@@ -806,7 +814,9 @@ class Agents(View):
 
         def back():   # once the threads are in (agentmuxd's first event)
             if self.find(was.get("thread")):
+                self.starting = True
                 self.open_thread(was["thread"])
+                self.starting = False
             if was.get("page") in ("accounts", "settings"):
                 getattr(self, was["page"])()
             self.text.get_buffer().set_text(was.get("text") or "")
@@ -1522,12 +1532,14 @@ class Agents(View):
     # ---- the left: projects and threads ----------------------------------------------------------
     def searched(self, text):
         self.query = text.strip().lower()
+        self.folded_now.clear()
         self.paint_side()
 
     def set_view(self, **kw):
         """The filter or the sort, kept for next time (state "app_view")."""
         for k, v in kw.items():
             setattr(self, {"project": "only"}.get(k, k), v)
+        self.folded_now.clear()
         lib.update_state(app_view={"filter": self.filter, "sort": self.sort, "project": self.only})
         self.paint_view()
         self.paint_side()
@@ -1565,6 +1577,10 @@ class Agents(View):
             first.append(label(head, "am-menu-head"))
             for v, text in options:
                 first.append(line(tick(v == now), text, lambda v=v, key=key: choose(**{key: v})))
+        if self.sort == "manual" and len(self.heads) > 1:
+            first.append(label("Projects", "am-menu-head"))
+            shut = not all(h.shut for h in self.heads.values())
+            first.append(line("", "Fold them all" if shut else "Unfold them all", lambda: (pop.popdown(), self.fold_projects(shut))))
         there = box(True, 2, line(gtkkit.icon("\uf060", "am-caret", size=12), "Projects", lambda: pages.set_visible_child_name("first")),
                     line(tick(not self.only), "All projects", lambda: choose(project="")))
         for p in self.projects:
@@ -1682,7 +1698,7 @@ class Agents(View):
         if self.only and self.projects and self.only not in self.projects:   # closed since
             self.only = ""
             self.paint_view()
-        narrowed = bool(self.query) or self.filter != "all"
+        narrowed = self.narrowed()
         self.side_late = lst.held   # a row is being dragged: not made again under it (drag_over)
         if lst.held:
             return
@@ -1691,14 +1707,14 @@ class Agents(View):
             return self.typed()
         self.side_sign = sign
         gtkkit.clear(lst)
-        self.rows, self.cards = {}, []
+        self.rows, self.cards, self.heads = {}, [], {}
         place = {p: i for i, p in enumerate(self.projects)}
         ts = [t for t in self.threads if t["project"] in place and t["kind"] == "agent" and self.matches(t)]
         # yours: the pinned ones first, then project by project in your order, each one's threads in theirs
         ts = self.sorted_threads(sorted(ts, key=lambda t: (t.get("group") != 0, place[t["project"]])))
         # snoozed and shelved ones are put away at the end (the shown one never), unless you're looking for them
         away = [] if narrowed else [t for t in ts if t.get("group", 1) >= 3 and t["name"] != self.current]
-        self.list_threads([t for t in ts if t not in away], ts, asked, narrowed)
+        self.list_threads([t for t in ts if t not in away], ts, asked, narrowed, headed=self.sort == "manual")
         for p in self.projects:   # what you search for is a project with nothing to list: a way to it all the same
             if self.query and self.named(p) and not any(t["project"] == p for t in ts):
                 r = Gtk.ListBoxRow(child=box(False, 8, project_mark(p), label(lib.project_name(p), "am-project", ellipsize=True)),
@@ -1720,16 +1736,28 @@ class Agents(View):
                          "No threads yet. Write below to start one." if self.projects else "Your projects and their threads show here.")
         self.typed()
 
-    def list_threads(self, some, ts, asked, narrowed):
+    def narrowed(self):
+        return bool(self.query) or self.filter != "all"
+
+    def list_threads(self, some, ts, asked, narrowed, headed=False):
+        """headed: under a heading per project, that folds (the pinned ones stay over them; in another order the projects
+        are mixed, and each card says its own)."""
+        head = None
         ends = {k["parent"]: k["name"] for k in some if k.get("depth")}.values()   # each thread's last subthread
         for t in some:
+            if headed and not t.get("depth"):
+                head = t["project"] if t.get("group") != 0 else None
+                if head and head not in self.heads:
+                    self.head_row(head, [k for k in some if k["project"] == head and k.get("group") != 0], asked)
             mine = [] if t.get("depth") else self.kids_of(t, ts, narrowed)
-            r = self.card_row(t, t["name"] in asked, mine, t["name"] in ends)
+            r = self.card_row(t, t["name"] in asked, mine, t["name"] in ends, head)
+            r.head = head
             r.project, r.thread, r.fold = t["project"], t["name"], None
             r.depth, r.group, r.of = t.get("depth", 0), t.get("group", 1), t["parent"] if t.get("depth") else None
             self.kid(r)
             for a in (a for a in mine if a.get("side")):   # as any thread's row
                 r = self.card_row(a, False, (), a is mine[-1] and not any(not k.get("side") for k in mine))
+                r.head = head
                 r.project, r.thread, r.fold, r.depth, r.group, r.of = t["project"], a["name"], None, 1, None, t["name"]
                 self.kid(r)
 
@@ -1737,7 +1765,7 @@ class Agents(View):
         """All that the list shows, as text."""
         ts = [{**t, "depth": 0, "ago": ago(t["created"])} for t in self.threads]
         return repr((self.projects, ts, sorted((a["thread"], a["kind"]) for a in self.asks.values()), self.query, self.filter, self.sort, self.only,
-                     self.unfolded, sorted(self.kids_open.items()), self.current, self.project, lib.read_state().get("app_logos"),
+                     self.unfolded, sorted(self.folded), sorted(self.folded_now), sorted(self.kids_open.items()), self.current, self.project, lib.read_state().get("app_logos"),
                      [self.own_branch(t) for t in ts]))
 
     def own_branch(self, t):
@@ -1746,7 +1774,7 @@ class Agents(View):
 
     def kid(self, row):
         """A thread's row, its contents in a revealer: folded under the thread that started it, it slides away."""
-        shut = bool(row.of) and not self.kids_open.get(row.of, True)
+        shut = self.hidden(row)
         inner = row.get_child()
         row.set_child(None)
         row.slide = Gtk.Revealer(child=inner, transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
@@ -1759,6 +1787,64 @@ class Agents(View):
         self.side_list.append(row)
         if row.thread and not shut:
             self.rows[row.thread] = row
+
+    def hidden(self, row):
+        """Folded away, with its project or under the thread that started it."""
+        return row.head in self.shut_projects() or bool(row.of) and not self.kids_open.get(row.of, True)
+
+    # ---- a project's heading: a click folds its threads ----
+    def shut_projects(self):
+        return self.folded_now if self.narrowed() else self.folded
+
+    def head_row(self, project, ts, asked):
+        """Its picture, name and how many threads; folded, also what they're up to. Pointed at: New thread there, and its menu."""
+        states = ["needs" if t["name"] in asked else t["state"] for t in ts]
+        state = min(states, key=lambda s: STATE_RANK.get(s, 9), default="idle")
+        said = {"needs": "Needs you", "error": "Failed", "working": "Working", "done": "Done"}.get(state)
+        name = label(lib.project_name(project), "am-project", ellipsize=True)
+        name.set_hexpand(False)
+        up_to = box(False, 5, *([gtkkit.icon(STATE_GLYPH[state][0], "am-state", size=14), label(said)] if said else []), classes=("am-head-said", f"am-said-{state}"))
+        more = button("", lambda: self.project_menu(project, more), "flat", "am-more", tooltip="More", icon="\uf141")
+        add = button("", lambda: self.new_in(project), "flat", "am-more", tooltip="New thread here", icon="\uf067")
+        tools = box(False, 0, add, more)
+        tools.set_halign(Gtk.Align.END)
+        tools.set_valign(Gtk.Align.CENTER)
+        says = box(False, 8, up_to, label(str(len(ts)), "am-count"))
+        says.set_halign(Gtk.Align.END)
+        end = Gtk.Overlay(child=says, hexpand=True)   # (the buttons over the words, not beside them: the name needs the room)
+        end.set_size_request(50, -1)
+        end.add_overlay(tools)
+        r = Gtk.ListBoxRow(child=box(False, 6, project_mark(project, 18), name, gtkkit.icon("\uf054", "am-kids-caret", size=10), end),
+                           css_classes=["am-head-row"], selectable=False, tooltip_text=os.path.relpath(project, lib.HOME))
+        r.project, r.thread, r.fold, r.of, r.head, r.said, r.up_to = project, None, None, None, None, said, up_to
+        click = Gtk.GestureClick(button=3)
+        click.connect("pressed", lambda *_: self.project_menu(project, more))
+        r.add_controller(click)
+        self.heads[project] = r
+        self.head_shut(r, project in self.shut_projects())
+        self.side_list.append(r)
+
+    @staticmethod
+    def head_shut(row, shut):
+        row.shut = shut
+        (row.remove_css_class if shut else row.add_css_class)("open")
+        row.up_to.set_visible(bool(shut and row.said))   # (open, its threads say it themselves)
+
+    def fold_projects(self, shut, *projects):
+        """Those projects (none given: all) folded or opened."""
+        them = projects or self.projects
+        folded = self.shut_projects()
+        (folded.update if shut else folded.difference_update)(them)
+        if folded is self.folded:
+            self.folded &= set(self.projects) | set(them)   # (a closed project's is forgotten)
+            lib.update_state(app_folded=sorted(self.folded))
+        for p in them:
+            if p in self.heads:
+                self.head_shut(self.heads[p], shut)
+        for r in self.cards:
+            if r.head in them and r.shut != self.hidden(r):
+                self.slide_row(r, not r.shut)
+        self.fill_rows()
 
     # ---- the agents a thread started: its subthreads, and those Claude Code runs by itself ----
     def kids_of(self, t, ts, narrowed):
@@ -1842,6 +1928,8 @@ class Agents(View):
             self.side_list.select_row(row)
         else:
             self.side_list.unselect_all()
+        for p, r in self.heads.items():   # folded with the thread that's shown in it: its heading is lit
+            (r.add_css_class if r.shut and t and any(c.head == p and c.thread == self.current for c in self.cards) else r.remove_css_class)("holds")
 
     def named(self, project):
         """The search is for this project itself (by its name or its folder)."""
@@ -1856,9 +1944,9 @@ class Agents(View):
         if row and self.query and getattr(row, "project", None):
             self.picked(row)
 
-    def card_row(self, t, asked, mine=(), last=False):
+    def card_row(self, t, asked, mine=(), last=False, headed=False):
         """A thread as T3 Code's card: its project and what it's up to (else its age); its title; its branch or its account,
-        and its agent. One handed out by another hangs under it, without the project."""
+        and its agent. Under its project's heading (headed), or the thread that handed it out, without the project."""
         state = "needs" if asked else t["state"]
         title = said_title(t) or f"#{t['name'].rsplit(lib.SEP, 1)[-1]} {harness_name(t['harness'])}"
         said = {"needs": "Needs you", "error": "Failed", "working": "Working", "done": "Done"}.get(state)
@@ -1878,7 +1966,7 @@ class Agents(View):
         what = label(title, "am-thread-title", *(("am-new",) if state in ("done", "needs", "allow", "error") else ()), ellipsize=True)
         what.set_hexpand(True)
         under = bool(t.get("depth"))
-        if under:
+        if under or headed:
             lines = [box(False, 8, what, end, classes=("am-card-top",))]
         else:
             whose = label(lib.project_name(t["project"]), "am-card-project", ellipsize=True)
@@ -2011,6 +2099,9 @@ class Agents(View):
         if len(projects) > 1:
             items.append(("\uf0b0", "Show all projects" if self.only == path else "Show only this project",
                           lambda: self.set_view(project="" if self.only == path else path)))
+        if len(self.heads) > 1:
+            shut = not all(h.shut for h in self.heads.values())
+            items.append(("\uf0c9", "Fold all projects" if shut else "Unfold all projects", lambda: self.fold_projects(shut)))
         items.append(("", None, None))
         items.append(("\uf03e", "Choose its picture…", lambda: self.pick_logo(path)))
         if path in (lib.read_state().get("app_logos") or {}):
@@ -2138,6 +2229,8 @@ class Agents(View):
         d.choose(self.main.get_root(), None, done)
 
     def picked(self, row):
+        if row in self.heads.values():
+            return self.fold_projects(not row.shut, row.project)
         if row.fold:
             self.unfolded = not self.unfolded
             return self.paint_side()
@@ -2174,6 +2267,9 @@ class Agents(View):
         t = self.find(name)
         if t and t.get("side"):
             self.kids_open[t["parent"]] = True
+        at = next((c.head for c in self.cards if c.thread == name), None)
+        if at in self.shut_projects() and not self.starting:   # opened from elsewhere (a key, the search, a link): its project shows it
+            self.fold_projects(False, at)
         if t and t["project"] != self.project:   # its project is the window's (the terminals, New thread)
             self.project = t["project"]
             if self.terms.get_visible():

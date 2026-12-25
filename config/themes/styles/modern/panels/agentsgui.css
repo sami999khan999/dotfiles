@@ -18,7 +18,7 @@
 /* a project is a heading: bolder, more room, never the dark card of the thread that's open; its threads are set in under it */
 .am-project { color: var(--text); font-size: 14px; font-weight: 600; }
 .am-caret { color: var(--text-2); } .am-count { color: var(--text-2); font-size: 12px; margin-right: 6px; }
-.am-list row:hover .am-count { opacity: 1; }
+.am-list row:hover .am-count { opacity: 1; } .am-list row.am-head-row:hover .am-count { opacity: 0; }
 .am-dot { min-width: 6px; min-height: 6px; border-radius: 999px; }
 .am-dot-needs { background: mix(var(--accent-text), var(--special), .4); } .am-dot-error { background: var(--danger); }
 .am-dot-working { background: var(--accent-text); } .am-dot-done { background: var(--success); }
@@ -249,6 +249,10 @@ row.am-under-row:hover .am-card { background: var(--hover); } row.am-under-row:s
 .mark.am-mark.small { min-width: 16px; min-height: 16px; border-radius: 4px; font-size: 8px; }
 .am-list > row.am-fold-row { padding: 0 10px; margin-top: 10px; min-height: 32px; border: none; border-radius: 8px; }
 .am-list > row.am-project-row { padding: 0 10px; margin: 0; min-height: 40px; border-radius: 8px; }
+.am-list > row.am-head-row { padding: 0 6px 0 10px; margin: 8px 0 3px 0; min-height: 34px; border-radius: 8px; }
+.am-list > row.am-head-row:first-child { margin-top: 0; }
+.am-head-row .am-kids-caret { color: var(--muted); transition: transform 150ms ease-out; } .am-head-row.holds { background: var(--selected); }
+.am-head-said { font-size: 12px; font-weight: 500; }
 .am-fold { color: var(--text-2); font-size: 12px; font-weight: 500; }
 /* the card at the chat's right */
 .am-info { background: var(--card); border: 1px solid var(--hairline); border-radius: 16px; padding: 6px; margin: 14px 14px 0 12px; box-shadow: 0 4px 16px alpha(black, .18); }

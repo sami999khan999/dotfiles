@@ -2010,10 +2010,13 @@ what you send. Codex threads started here run on Codex's own app-server.
   gets a copy here that follows it; those open in another worktree can't be switched to, and wait behind the last line. Threads in one folder share its branch, so the list says how many
   others it changes, and none can be picked while an agent works there. What isn't committed comes along; if the other
   branch would overwrite it, nothing is switched and you're told which files are in the way. The agent isn't told.
-- **The list** has a card per thread (T3 Code's): its project and what it's up to or its age; its title; its branch if it has a
-  worktree of its own, else its account, and its agent's mark. Pinned ones come first, then project by project in your order. Snoozed
-  and shelved ones wait behind a line at the end. *Filter and sort* shows one project only, and has each project's own menu (⋯: a new thread there,
-  its terminals, its place, its picture, close).
+- **The list** is grouped by project, in your order: a click on a project's heading folds its threads (kept for next time), and
+  folded it says how many there are and the most pressing of what they're up to. Point at it for a new thread there and its
+  menu (⋯, or a right click: its terminals, its place, its picture, close, *Fold all projects*). While you search or filter, all are
+  open at first. Opening a thread by a key or the search opens its project. Pinned threads stay over the projects; snoozed and shelved
+  ones wait behind a line at the end. Any *Order* but *Your order* (*Filter and sort*) mixes the projects, each card then naming its own.
+- **A thread's card** (T3 Code's): its title and what it's up to or its age; its branch if it has a worktree of its own, else its
+  account, and its agent's mark.
   Until the agent has named a thread, its title is what you first asked there (*New thread* before that). The agents it started
   hang under it on a branch.
 - **Long threads** cost no more than short ones: a thread opens with its newest 100 items, *Show earlier* puts 100 more over
@@ -2042,10 +2045,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   when they've finished; a draft in the agent's own box stops it, so nothing is ever sent by mistake. `agentmux/effort.py`.
 - **Pictures:** each agent has its logo, each project the favicon or logo its repo ships (else its letters); another one:
   *Choose its picture…* in the project's ⋯.
-- **The list:** the threads under their projects, a card each in Modern, a line in Terminal. A click on a project folds
-  it (it stays so; folded, it shows how many threads and the most pressing state; *Fold all projects* is in its ⋯; a filter
-  shows every project open first, and what you fold there is forgotten with it), its +
-  starts a thread in it. The search finds threads and projects. A mark for what's going on (working, needs you, failed, done; none while idle), names in bold for what's
+- **In the list**, the search finds threads and projects. A mark for what's going on (working, needs you, failed, done; none while idle), names in bold for what's
   new, the agent named only when it isn't your usual one. Filter and order are behind the funnel. What you write and
   don't send stays with its thread.
 - **Screen** is the agent's own terminal; **Terminals** the project's shells, a column on the right like the list on the left (drag the line between, which lights up under the pointer, to make it wider or narrower: it stays so; double-click it for the usual width). Their tabs
