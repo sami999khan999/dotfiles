@@ -1085,20 +1085,31 @@ def same_day(start, reset, now):
     return len(start) > 3 and abs(start[3] - day_begin(reset, now)) < 3600
 
 
+def given_back(before, now):
+    """Whether a limit was reset before its time: less of it used than before, by more than a rounding."""
+    return before - now > 2
+
+
 def day_start(old, windows, at):
     """Where each window stood as its day began (day_begin): {"start": {name: [percent, reset, read at,
     day began]}}. The reading nearest that: the last one before it or the day's first (the usage timer
     reads every account then, so usually that one; a PC that was off or asleep reads when it's back). A
-    window that has reset since the last reading stood at 0 when it did. The Accounts panel's daily
+    window that has reset since the last reading, at its time or before it (Anthropic sometimes gives
+    everyone their limits back), stood at 0 when it did. The Accounts panel's daily
     budget counts from it, and says "since" when the nearest reading is far from the day's start."""
     now, before = time.time(), {w[0]: w for w in old.get("windows", [])}
     kept = (old.get("day") or {}).get("start", {})
     start = {}
     for name, pct, reset, *_ in windows:
-        if name in kept and same_day(kept[name], reset, now):
-            start[name] = kept[name]
-            continue
         began, prev = day_begin(reset, now), before.get(name)
+        high = prev and prev[2] and given_back(prev[1], pct)   # (what's kept may have missed it: read by an older version)
+        if name in kept and same_day(kept[name], reset, now):
+            back = high or given_back(kept[name][0], pct)
+            start[name] = [0.0, reset, old.get("at", 0) if high else kept[name][2], began] if back else kept[name]
+            continue
+        if high and prev[2] > now:
+            start[name] = [0.0, reset, max(old.get("at", 0), began), began]
+            continue
         if prev and prev[2] and prev[2] < now:   # it reset after that reading: 0 from then
             then = [0.0, reset, prev[2]]
         else:

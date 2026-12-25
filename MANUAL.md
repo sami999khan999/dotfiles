@@ -1695,21 +1695,22 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   it. **`Ctrl+Alt+K`** opens the **Accounts** panel: the agents down the left (each with its number of
   accounts and its default; a click or `Tab` picks one, the shown thread's agent first), the picked
   agent's accounts at the right, a card each: who's logged in (or *not logged in*), the plan, and each
-  usage window as a bar (green, amber from 60 %, red from 85 %) with what's left and when it resets (`38% left ·
-  resets Mon 01:49 · in 2h 54m`): Claude Code's **5-hour** and **weekly**, Codex's (a Free plan has one **monthly**),
+  usage window as a bar (amber from 75 %, red from 90 %) with when it resets (*Resets in 2h 54m*; the time itself in its tooltip):
+  Claude Code's **5-hour** and **weekly**, Codex's (a Free plan has one **monthly**),
   Antigravity's per group of models, as agy itself shows them (*Gemini Models*: Flash, Pro; *Claude and
   GPT models*: Opus, Sonnet, GPT-OSS; each a weekly limit). Percentages are *used* (agy's own screen
-  says what's *left*). Under them, the **daily budget** shows how much of the weekly (or monthly) limit you can use per day
+  says what's *left*). Beside them, the **daily budget** shows how much of the weekly (or monthly) limit you can use per day
 to make it last. Its days run from the limit's reset time to the same time the next day (a week that
 resets Sunday 19:00 has days from 19:00 to 19:00, the last one ending as it resets): what was left as
 the day began, divided by the days from then to the reset (`36% left`, 4 days → `9.0% a day`), so what
 you use today doesn't shrink today's share. On the last day, all of what's left is the day's. Its bar
-shows what the day has used against that share, amber and then red as it fills: *used since 19:00* at the
-left, what's left today at the right. The day's start comes from `agentmux-usage.timer`, which reads
+shows what the day has used against that share (*4% of 33%*, *29% left today*), amber from three quarters of it, red once
+it's over. A limit given back before its time starts the budget again: all of it over the days left.
+The day's start comes from `agentmux-usage.timer`, which reads
 every account at each account's reset time of day (after a PC was off or asleep, as soon as it's back;
 kept in `~/.cache/agentmux/usage.json`, also read after every turn; `agentmux usage all` moves the timer
-when a reset time moves). If the nearest reading is more than an hour from the day's start, the line
-counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this thread* marks the shown thread's account, the green dot and *default* the
+when a reset time moves). If the nearest reading is more than an hour from the day's start, the budget
+counts from that reading instead (its tooltip says since when). *this thread* marks the shown thread's account, *default* the
   default. `Enter` restarts the shown thread's agent in place on the selected account, on the same
   conversation (`claude --resume <id>`: for when its account runs out of usage); the default doesn't
   change. `Ctrl+D` or a row's **Make default** makes it the default (with no thread shown, `Enter` does).
@@ -1718,7 +1719,7 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   Not while the agent is working. Any number of accounts per agent: **+ Add account** (under the cards)
   goes straight to its login (below); once logged in it's named after its email (before the @, Rename
   changes it), and one that doesn't get logged in, or turns out to be an account already there (the
-  same email), isn't kept. Or type a name that isn't an account yet in the search line (any text,
+  same email), isn't kept. With more than six accounts there's a search line; type a name that isn't an account yet in it (any text,
   `Client: Acme`; its folder's name is made from it): the same, under that name. A card that isn't logged in has **Log in**: the agent's
   own login on a page of the panel that's a terminal (vte4; `Ctrl+W` or **‹ Back** returns to the cards,
   and so does the login ending, the panel then saying who's logged in; a click on a link opens it in the
@@ -1727,7 +1728,7 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
   run are left alone (`agentmux account login`; without vte4 it runs in a kitty and the panel comes back
   after): Claude Code `claude auth login`, Codex `codex login`, Antigravity `agy login`, each into the account's own
   folder, where the agent keeps it.
-  A logged-in card has **Log in again**: the same login over the old one (highlighted when its login has expired).
+  A logged-in card's **⋯** has **Log in again**: the same login over the old one (highlighted when its login has expired).
   **Remove** (or `Delete`; a second click confirms) logs it out on this PC and drops it from every
   PC's list (not `main`, the agent's own login; not one a thread runs on; its conversations stay). **Rename** (or `F2`)
   gives an account the name it's shown by everywhere (the panel, the threads, the status bar, the
@@ -2014,9 +2015,9 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **`/` and `@`**: `/` at the start lists the agent's commands, then yours (skills and commands, with what each is for);
   `@` the project's files. `↑↓` or the pointer choose, `↵`, `Tab` or a click puts it in the box, `Esc` closes the list.
 - **The box** is T3 Code's: what you write, then the agent (a thread: its model) and Send. Under it, a new thread's
-  project, *New worktree* and account; a thread's account (a click: every account's limits, and moving this thread to another, once it isn't working; its branch too while the card isn't shown), then a small meter each for its 5-hour limit, its week and its context (amber from 75%,
+  project, *New worktree* and account; a thread's account (a click: every account's limits and today's part of the week, and moving this thread to another, once it isn't working; its branch too while the card isn't shown), then a small meter each for its 5-hour limit, its week and its context (amber from 75%,
   red from 90%; point at them for when they reset, click the account or the limits for the list; *Manage accounts…* is the Accounts page). There, a card has one line on who it is and a
-  meter per limit (today's share under the long one); *Use for this thread* and *Make default* show on the card you point at, the rest is in its ⋯. An image (pasted, dropped, picked, or its path typed) shows as
+  meter per limit and one for the daily budget; *Use for this thread* and *Make default* show on the card you point at, the rest is in its ⋯. An image (pasted, dropped, picked, or its path typed) shows as
   a picture in the box, with a × to take it out, and in the message once it's sent; a click opens it.
 - **Its answers** are set for reading: lists with their marks in a column, tables as tables, quotes, code on a small
   plate. Lines are at most 736 px (T3 Code's column). Point at a table or a block of code for its Copy. Under the last

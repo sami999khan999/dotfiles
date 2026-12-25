@@ -24,9 +24,7 @@ button.pick-here { min-height: 28px; padding: 0 12px; }
 .acct-rename { font-weight: 600; min-height: 26px; }
 .login-term { background: var(--card); border: 1px solid var(--field-line); border-radius: var(--r); }
 .acct-card button { min-height: 24px; padding: 0 9px; }
-.usage .green { color: var(--text-2); }
 .pick-list .pick-glyph { font-size: 15px; }
-.usage.today { border-top: 1px solid var(--hairline); }
 .usage levelbar trough, .usage levelbar block { min-height: 6px; }
 .usage levelbar.green block.filled { background: var(--accent); }
 .usage levelbar.yellow block.filled { background: var(--warning); }
@@ -34,12 +32,10 @@ button.pick-here { min-height: 28px; padding: 0 12px; }
 /* New thread: an agent's letters on a square of its colour, as a project's in Projects */
 .pick-list .mark.pick-mark { min-width: 30px; min-height: 30px; border-radius: 8px; font-size: 11px; }
 .pick-list .mark.faded { opacity: .45; }
-/* the app's page */
-.acct-card.app { padding: 14px 14px 16px 18px; }
+.acct-card { padding: 14px 14px 16px 18px; }
+.acct-menu button { font-weight: 400; padding: 5px 10px; min-height: 26px; }
 .acct-tag { font-size: 12px; font-weight: 500; border: none; border-radius: 99px; padding: 2px 9px; color: var(--text-2); background: alpha(currentColor, .12); }
 .acct-tag.accent { color: var(--accent-text); } .acct-tag.green { color: var(--success); }
-.usage.app { border: none; }
 .usage .acct-pct { font-feature-settings: "tnum"; } .usage .acct-pct.green { color: var(--text); }
-.usage .acct-pct.yellow, .usage.app .setting-sub.yellow { color: var(--warning); } .usage .acct-pct.red { color: var(--danger); }
+.usage .acct-pct.yellow { color: var(--warning); } .usage .acct-pct.red { color: var(--danger); }
 .pick-list.accounts.app { margin-top: 0; }
-.usage.app levelbar.green block.filled { background: var(--accent); }

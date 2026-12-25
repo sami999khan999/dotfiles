@@ -1509,6 +1509,19 @@ class Agents(View):
         names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)   # (the bars of them all in one column)
         spans = {"weekly": "Week", "monthly": "Month"}
         order = ["5-hour", "Week"]
+        def today(w, start):
+            """The day's part of that limit, to make it last to its reset, and how much of it is used."""
+            share, used, _then = agentpickgui.budget(w[1], w[2], start)
+            line, bar, words = self.meter("Today")
+            names.add_widget(line.get_first_child())
+            self.fill_meter(bar, words, 100 * used / share)
+            bar.set_hexpand(True)
+            words.set_text(agentpickgui.points(used))
+            words.set_width_chars(4)
+            of = label(f"of {agentpickgui.points(share)} a day", "am-resets", xalign=1.0)
+            ends.add_widget(of)
+            line.append(of)
+            return line
         def paint(account):
             """That account's limits read; every bar drawn (the words over them depend on them all)."""
             seen[account] = self.limits_of(harness, account)
@@ -1532,6 +1545,8 @@ class Agents(View):
                     line.append(again)
                     line.set_tooltip_text(f"Resets {when}" if when else None)
                     limits[a].append(line)
+                    if not one and w[0] in ("weekly", "monthly") and w[2] and w[1] < 99.95:   # (agy's, by model: on its page)
+                        limits[a].append(today(w, self.today_of(harness, a).get(w[0])))
                 if not ws and not out[a]:
                     limits[a].append(label("Its limits show after its first use", "am-model-says"))
                 limits[a].set_visible(not out[a])
@@ -1590,6 +1605,14 @@ class Agents(View):
             return [w for w in lib.account_usage(harness, account).get("windows") or [] if w[1] is not None]
         except Exception:
             return []
+
+    @staticmethod
+    def today_of(harness, account):
+        """Where its limits stood as today began (lib.day_start)."""
+        try:
+            return lib.account_usage(harness, account).get("today") or {}
+        except Exception:
+            return {}
 
     def choose_account(self, account):
         self.home_account, self.account_chosen = account, (self.home_agent, account)

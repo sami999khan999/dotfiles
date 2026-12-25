@@ -16,6 +16,8 @@ def merge(rec, data, now):
     further along than what's known (a later window, or more used in the same one). True if it's news."""
     seen, sid = rec.setdefault("seen", {}), data.get("session_id", "")
     spent = (data.get("cost") or {}).get("total_api_duration_ms") or 0
+    if seen.get(sid) == spent:   # nothing new since it last said so (a limit given back early would go up again)
+        return False
     answered = sid in seen and spent > seen[sid]
     seen.pop(sid, None)
     seen[sid] = spent   # the newest last: the oldest go

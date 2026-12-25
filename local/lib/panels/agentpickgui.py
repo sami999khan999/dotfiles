@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "agentmux"))
-from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, box, button, clear, debounced, icon, label, level, recolor, rule_heading, run,
+from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, box, button, clear, debounced, icon, label, recolor, run,
                     scrolled, setting_row, switch)
 try:   # the Accounts panel's Log in page is a terminal (vte4, setup/packages.txt); without it, a kitty
     import gi
@@ -58,39 +58,27 @@ CSS = """
 /* Accounts: a card per account, roomy; the selected one lifted and edged in the accent */
 .pick-list.accounts > row { padding: 0; margin-bottom: 10px; }
 .pick-list.accounts > row, .pick-list.accounts > row:hover, .pick-list.accounts > row:selected { background: transparent; }
-.pick-list.accounts > row:not(:first-child) .rule-head { margin-top: 10px; }
-.pick-list.accounts > row:first-child .rule-head { margin-top: 4px; }
 .acct-side { min-width: 230px; margin: 18px 0 18px 18px; background: transparent; }
 .acct-side > row { margin-bottom: 4px; padding: 10px 14px; border-left: 2px solid transparent; }
 .acct-side > row:selected { background: #292e42; border-left-color: #6b8fe0; }
-.acct-card { padding: 14px 18px 16px 18px; border: 1px solid alpha(#3b4261, .7); }
+.acct-card { padding: 12px 14px 14px 16px; border: 1px solid alpha(#3b4261, .7); }
 .pick-list.accounts > row:hover .acct-card { background: alpha(#292e42, .45); }
 .pick-list.accounts > row:selected .acct-card { background: alpha(#292e42, .35); border-color: #6b8fe0; }
 .acct-name { font-size: 11pt; }
 .acct-rename { min-height: 0; padding: 1px 6px; font-weight: 700; }
 .login-term { border: 1px solid alpha(#3b4261, .7); padding: 8px; background: #1a1b26; }
 .acct-card button { padding: 0 8px; min-height: 0; }   /* as tall as the tags beside it */
-.acct-who { margin-left: 28px; margin-bottom: 6px; }
-.acct-note { margin-left: 28px; margin-top: 8px; }
 .acct-add { padding: 6px 18px; }
-.acct-card.app { padding: 12px 14px 14px 16px; }
 .acct-tag { font-size: 9pt; color: #a9b1d6; border: 1px solid alpha(#3b4261, .7); padding: 0 6px; }
 .acct-tag.accent { color: #7aa2f7; } .acct-tag.green { color: #9ece6a; }
-.acct-card.app button.acct-do { opacity: 0; transition: opacity 120ms; }
-.accounts > row:hover .acct-card.app button.acct-do, .accounts > row:selected .acct-card.app button.acct-do,
-.acct-card.app button.acct-do:focus-visible { opacity: 1; }
-.usage.app { margin: 0; padding: 0; }
-.usage.app levelbar.green block.filled { background: #6b8fe0; } .usage.app .acct-pct.green { color: #c0caf5; }
-.usage.app levelbar trough, .usage.app levelbar block { min-height: 6px; }
-.usage.app .setting-sub.yellow { color: #e0af68; }
-.usage { margin-left: 28px; margin-top: 6px; }
-.usage.agy-group { margin-top: 12px; }   /* a group of agy's models, its windows under it */
-.usage.agy-group + .usage { margin-top: 4px; }
-.usage.today { margin-top: 12px; padding-top: 10px; border-top: 1px solid alpha(#3b4261, .7); }
-.usage levelbar trough { background: #292e42; border: none; padding: 0; min-height: 8px; }
-.usage levelbar block { min-height: 8px; border: none; }
+.acct-card button.acct-do { opacity: 0; transition: opacity 120ms; }
+.accounts > row:hover .acct-card button.acct-do, .accounts > row:selected .acct-card button.acct-do,
+.acct-card button.acct-do:focus-visible { opacity: 1; }
+.usage levelbar.green block.filled { background: #6b8fe0; } .usage .acct-pct.green { color: #c0caf5; }
+.acct-menu button { font-weight: normal; padding: 5px 10px; }
+.usage levelbar trough { background: #292e42; border: none; padding: 0; min-height: 6px; }
+.usage levelbar block { min-height: 6px; border: none; }
 .usage levelbar block.empty { background: transparent; }
-.usage levelbar.green block.filled { background: #9ece6a; }
 .usage levelbar.yellow block.filled { background: #e0af68; }
 .usage levelbar.red block.filled { background: #f7768e; }
 """
@@ -182,8 +170,11 @@ class Picker(View):
         if MODERN and self.above_first:   # a setting row up top has padding of its own: no gap under the title
             page.set_margin_top(2)
         self.paint()
-        GLib.idle_add(lambda: self.search.grab_focus() and False)   # once the window is up
+        GLib.idle_add(lambda: self.focus_list() and False)   # once the window is up
         return page
+
+    def focus_list(self):
+        self.search.grab_focus()
 
     def above(self):
         """Widgets over the search line."""
@@ -415,9 +406,16 @@ def budget(pct, reset, start):
     # the same window (its reset time wobbles by moments between answers), else it reset today
     same = start and abs(start[1] - reset) < 3600
     begun = (start[0] if same else 0.0) if start else pct
+    if lib.given_back(begun, pct):   # the limit was reset early, and nothing read since
+        begun = 0.0
     share = (100 - begun) / max(round((reset - began) / 86400), 1)
     at = start[2] if same else began
     return share, max(pct - begun, 0.0), at if abs(at - began) > 3600 else began
+
+
+def points(n):
+    """Percent of a limit, short: "33%", "8.7%", "0%"."""
+    return f"{n:.0f}%" if n >= 9.95 or n < 0.05 else f"{n:.1f}".removesuffix(".0") + "%"
 
 
 def since(ts):
@@ -493,19 +491,17 @@ class Account(Picker):
 
     def paint_side(self):
         """An entry per agent: its name, how many accounts, the default one."""
-        if self.embedded:   # a filter over three cards is only in the way
-            self.search.set_visible(len(lib.accounts(self.h)) > 6)
+        self.search.set_visible(len(lib.accounts(self.h)) > 6)   # a filter over three cards is only in the way
         clear(self.side)
         for h in self.harnesses:
             names = lib.accounts(h)
             n = f"{len(names)} account{'s' * (len(names) > 1)}"
             first = lib.account_label(h, lib.default_account(h))
-            sub = label(f"{first} · {n}" if self.embedded else f"{n} · ● {first}", "setting-sub", ellipsize=True)
+            sub = label(f"{first} · {n}", "setting-sub", ellipsize=True)
             sub.set_max_width_chars(28)   # a long account name doesn't widen the column
             words = box(True, 3, label(lib.HARNESSES[h][0], "bold"), sub)
-            if self.embedded:   # the app's page: with its logo
-                import agentlogos
-                words = box(False, 12, agentlogos.agent(h, 22) or label(""), words)
+            import agentlogos
+            words = box(False, 12, agentlogos.agent(h, 22) or label(""), words)
             row = Gtk.ListBoxRow(child=words)
             self.side.append(row)
             if h == self.h:
@@ -520,7 +516,7 @@ class Account(Picker):
         self.focus_list()
 
     def focus_list(self):
-        """The keyboard to the search, or (no search: the app with few accounts) to the cards."""
+        """The keyboard to the search, or (no search: few accounts) to the cards."""
         if self.search.get_visible():
             self.search.grab_focus()
         elif self.list.get_selected_row():
@@ -591,39 +587,6 @@ class Account(Picker):
         bar.add_css_class(colour)
         return bar
 
-    def window(self, name, pct, reset, covers=""):
-        """One usage window: its name and percent, what it covers (agy's groups), a bar, what's left and
-        when it resets."""
-        top = box(False, 8, label(name, "sub", ellipsize=True), label(f"{pct:.0f}% used", level(pct), "bold"))
-        top.get_first_child().set_hexpand(True)
-        when = ("used up · back " if pct >= 99.95 else f"{100 - pct:.0f}% left · resets ") + until(reset) if reset \
-            else "full · starts counting with the next use"
-        col = box(True, 6, top, *([label(covers, "setting-sub", ellipsize=True)] if covers else []),
-                  self.bar(pct, 100, level(pct)), label(when, "setting-sub", ellipsize=True))
-        col.set_hexpand(True)
-        return col
-
-    def windows_rows(self, card, ws):
-        """Usage windows in two columns, lined up card to card."""
-        for i in range(0, len(ws), 2):
-            cols = [self.window(*w) for w in ws[i:i + 2]]
-            row = box(False, 28, *cols, *([Gtk.Box()] if len(cols) == 1 else []), classes=("usage",))
-            row.set_homogeneous(True)
-            card.append(row)
-
-    def today(self, name, pct, reset, start):
-        """A day's share of a long window, to make it last to the reset, and how much today (from the
-        reset's time of day) has used."""
-        share, used, then = budget(pct, reset, start)
-        rest = share - used
-        colour = level(used / share * 100 if share else 100)
-        head = box(False, 8, label("daily budget", "sub"), label(f"{share:.1f}% a day", "bold"))
-        head.get_first_child().set_hexpand(True)
-        state = f"{rest:.1f}% left today" if rest >= 0.05 else f"{-rest:.1f}% over today" if rest < -0.05 else "used up today"
-        foot = box(False, 8, label(f"{used:.1f}% used since {since(then)}", colour), label(state, colour if rest < 0.05 else "setting-sub"))
-        foot.get_first_child().set_hexpand(True)
-        return box(True, 6, head, self.bar(used, share, colour), foot, classes=("usage", "today"))
-
     def more(self, head, h, a, email):
         """What's done to an account once in a while, behind a ⋯; Remove asked again on the card itself."""
         if self.removing == (h, a):
@@ -634,80 +597,27 @@ class Account(Picker):
         dots = button("", lambda: self.menu(dots, items), "flat", tooltip="Log in again, rename, remove", icon="\uf141")
         head.append(dots)
 
-    def card(self, h, a, default, q):
-        """An account's card, or None if the search leaves it out."""
-        me = lib.account_login(h, a)
-        email, shown = me.get("email"), lib.account_label(h, a)
-        m = fuzzy(q, shown, email or "") if q else (0, set(), set())
-        if not m:
-            return None
-        plan = label(me.get("plan", "").capitalize(), "accent", "acct-plan")
-        plan.set_hexpand(True)   # the tags and the buttons at the right end
-        dot = label("●" if a == default else "○", "green" if a == default else "dim", "pick-glyph")
-        if self.renaming == (h, a):   # its name, being typed: Enter keeps it, Esc doesn't
-            name = Gtk.Entry(text=shown, placeholder_text=a, width_chars=18, max_length=lib.NAME_MAX,
-                             css_classes=["acct-rename"])
-            name.connect("activate", lambda e: self.rename(h, a, e.get_text()))
-            GLib.idle_add(lambda e=name: e.grab_focus() and False)
-        else:
-            name = label(marked(shown, m[1], HIT), "bold", "acct-name", markup=True)   # at most NAME_MAX long
-        head = box(False, 10, dot, name, plan)
-        here = self.current == (h, a)
-        if here:
-            head.append(label("this thread", "accent"))
-        if here and a == default:
-            head.append(label("·", "dim"))
-        if a == default:   # the green dot: the one new threads start on
-            head.append(label("default", "green"))
-        elif email:
-            head.append(button("Make default", lambda: self.make_default(h, a), "flat"))
-        if email:   # a new login over the old one (expired, or another account wanted)
-            head.append(button("Log in again", lambda: self.login(h, a), "flat"))
-        head.append(button("Rename", lambda: self.start_rename(h, a), "flat"))
-        if a != "main":   # a second click removes it (Delete twice): it logs the account out
-            sure = self.removing == (h, a)
-            head.append(button("Click again to remove" if sure else "Remove", lambda: self.remove(h, a),
-                               "danger" if sure else "flat"))
-        if email:
-            org = me.get("org", "")
-            who = marked(email, m[2], HIT) + (f"  ·  {GLib.markup_escape_text(org)}"
-                                              if org and org != f"{email}'s Organization" else "")
-        else:
-            who = "not logged in · Log in opens a terminal for the agent's own login"
-            head.append(button("Log in", lambda: self.login(h, a), "accent"))
-        card = box(True, 4, head, label(who, "setting-sub", "acct-who", markup=True, ellipsize=True),
-                   classes=("acct-card",))
-        use = self.usage.get((h, a), {})
-        if email and use:
-            ws = use["windows"]
-            if h == "agy":   # a block per group of models (Gemini; Claude and GPT on a paid plan): what it
-                # covers, then its windows (a weekly one; 5-hour and weekly on a paid plan) and the weekly's budget
-                groups = {}
-                for w in ws:
-                    groups.setdefault(w[0].partition(" · ")[0], []).append(w)
-                for group, gws in groups.items():
-                    top = box(False, 10, label(group, "bold"), label(gws[0][3], "setting-sub", ellipsize=True),
-                              classes=("usage", "agy-group"))
-                    card.append(top)
-                    self.windows_rows(card, [(lib.window_span(n), p, r, "") for n, p, r, _ in gws])
-                    for name, pct, reset, _ in gws:
-                        if lib.window_span(name) == "weekly" and reset and pct < 99.95:
-                            card.append(self.today(name, pct, reset, use.get("today", {}).get(name)))
-            else:
-                self.windows_rows(card, ws)
-                for name, pct, reset, _ in ws:   # the weekly (or monthly) limit, spread to its reset
-                    if name in ("weekly", "monthly") and reset:
-                        card.append(self.today(name, pct, reset, use.get("today", {}).get(name)))
-                        break
-            if time.time() - use["at"] > 600:   # what the agent wrote last: it writes again after a turn
-                why = "updates after a thread's next turn on it"
-                card.append(label(f"as of {ago(use['at'])} · {why}", "dim", "acct-note"))
-        elif email:
-            card.append(label("usage not known yet · shows once a thread has run on it", "dim", "acct-note"))
-        return card
+    def menu(self, anchor, items):
+        """A small menu under anchor, as the app's own (which gives its page that one)."""
+        pop = Gtk.Popover(has_arrow=False, css_classes=["acct-menu"])
+        rows = box(True, 2)
+        for glyph, text, fn in items:
+            if fn is None:
+                rows.append(Gtk.Separator())
+                continue
+            line = Gtk.Button(child=box(False, 10, icon(glyph), label(text)), css_classes=["flat"])
+            if text.startswith("Remove"):
+                line.add_css_class("danger")
+            line.connect("clicked", lambda _b, fn=fn: (pop.popdown(), fn()))
+            rows.append(line)
+        pop.set_child(rows)
+        pop.set_parent(anchor)
+        pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
+        pop.popup()
 
-    # ---- a card on the app's page: a line on who, then a meter per limit
-    def app_card(self, h, a, default, q):
+    def card(self, h, a, default, q):
+        """An account's card, or None if the search leaves it out: a line on who, then a meter per limit and one for
+        today's budget."""
         me, use = lib.account_login(h, a), self.usage.get((h, a), {})
         email, org, shown = me.get("email"), me.get("org", ""), lib.account_label(h, a)
         m = fuzzy(q, shown, email or "") if q else (0, set(), set())
@@ -743,16 +653,12 @@ class Account(Picker):
         self.more(head, h, a, email)
         for w in list(head):
             w.set_valign(Gtk.Align.CENTER)
-        card = box(True, 12, head, classes=("acct-card", "app"))
+        card = box(True, 12, head, classes=("acct-card",))
         if not email:
             return card
         if not use.get("windows"):
             card.append(label("Its limits show once a thread has run on it.", "setting-sub"))
             return card
-        stale = ""
-        if time.time() - use["at"] > 600:   # what the agent wrote last: it writes again after a turn
-            stale = f"as of {ago(use['at'])}"
-        why = "Updates after a thread's next turn on it"
         groups = {}
         for w in use["windows"]:   # agy: a block per group of models; the others: one
             groups.setdefault(w[0].partition(" · ")[0] if h == "agy" else "", []).append(w)
@@ -762,56 +668,49 @@ class Account(Picker):
             cells = []
             for name, pct, reset, _ in ws:
                 span = lib.window_span(name) if h == "agy" else name
-                share = self.share(pct, reset, use.get("today", {}).get(name)) \
-                    if span in ("weekly", "monthly") and reset and pct < 99.95 else None
-                foot = share
-                if stale and not share:
-                    foot, stale = (stale, "", why), ""
-                cells.append(self.meter(span, pct, reset, foot))
-            for i in range(0, len(cells), 2):
-                pair = cells[i:i + 2]
-                row = box(False, 32, *pair, *([Gtk.Box()] if len(pair) == 1 else []), classes=("usage", "app"))
-                row.set_homogeneous(True)
-                card.append(row)
-        if stale:   # no place under a meter
-            card.append(label(stale, "setting-sub"))
-            card.get_last_child().set_tooltip_text(why)
+                cells.append(self.meter(span, pct, reset))
+                if span in ("weekly", "monthly") and reset and pct < 99.95:
+                    cells.append(self.today(pct, reset, use.get("today", {}).get(name)))
+            row = box(False, 28, *cells, *(Gtk.Box() for _ in range(3 - len(cells))), classes=("usage",))
+            row.set_homogeneous(True)   # (lined up from card to card)
+            card.append(row)
+        if time.time() - use["at"] > 600:   # what the agent wrote last: it writes again after a turn
+            card.append(label(f"Read {ago(use['at'])}. It updates after a thread's next turn on it.", "setting-sub", ellipsize=True))
         return card
 
-    def meter(self, name, pct, reset, foot):
-        """A limit: its name, when it's back, how much is used, a bar; under it foot (words, colour, tooltip)."""
-        colour = "red" if pct >= 90 else "yellow" if pct >= 75 else "green"   # as under the app's message box
+    def meter(self, name, pct, reset):
+        """A limit: how much of it is used, a bar, when it's back."""
         left = until(reset).rpartition(" · ")[2] if reset else ""
-        when = label(("back " if pct >= 99.95 else "resets ") + left if reset else "starts with the next use", "setting-sub", ellipsize=True)
-        when.set_hexpand(True)
-        top = box(False, 8, label(name[:1].upper() + name[1:], "sub"), when, label(f"{pct:.0f}%", "bold", "acct-pct", colour))
-        col = box(True, 6, top, self.bar(pct, 100, colour))
+        col = self.gauge(name[:1].upper() + name[1:], f"{pct:.0f}%", pct, 100,
+                         "red" if pct >= 90 else "yellow" if pct >= 75 else "green",   # as under the app's message box
+                         ("Back " if pct >= 99.95 else "Resets ") + left if reset else "Starts with the next use")
         if reset:
             col.set_tooltip_text(f"{pct:.0f}% used, resets {until(reset)}")
-        if foot:
-            words = label(foot[0], "setting-sub", *([foot[1]] if foot[1] else []), ellipsize=True)
-            words.set_tooltip_text(foot[2])
-            col.append(words)
         return col
 
-    @staticmethod
-    def share(pct, reset, start):
-        """Today's part of a long limit, to make it last to its reset, in a few words."""
+    def today(self, pct, reset, start):
+        """Today's budget: the day's part of a long limit, to make it last to its reset, and how much of it is used."""
         share, used, then = budget(pct, reset, start)
         rest = share - used
-        words = f"{rest:.1f}% left for today" if rest >= 0.05 else f"{-rest:.1f}% over today's share" if rest < -0.05 else \
-            "today's share is used up"
-        return words, "yellow" if rest < 0.05 else "", \
-            f"{share:.1f}% a day makes it last to the reset; {used:.1f}% used since {since(then)}"
+        words = f"{points(rest)} left today" if rest >= 0.05 else f"{points(-rest)} over for today" if rest < -0.05 else "Used up for today"
+        col = self.gauge("Daily budget", f"{points(used)} of {points(share)}", used, share,
+                         "red" if rest < -0.05 else "yellow" if used >= .75 * share else "green", words)
+        col.set_tooltip_text(f"{points(share)} of the limit a day makes it last to its reset; {points(used)} used since {since(then)}")
+        return col
+
+    def gauge(self, name, value, at, top, colour, foot):
+        head = box(False, 8, label(name, "sub", ellipsize=True), label(value, "bold", "acct-pct", colour))
+        head.get_first_child().set_hexpand(True)
+        return box(True, 6, head, self.bar(at, top, colour), label(foot, "setting-sub", ellipsize=True))
 
     def rows(self, q):
         h = self.h
         default, names = lib.default_account(h), lib.accounts(h)
         note = {"agy": "one account at a time"}.get(h, "")
-        if note or not self.embedded:   # (the app: its name is on the left already)
-            yield None, label(note.capitalize(), "setting-sub") if self.embedded else rule_heading(lib.HARNESSES[h][0], note), False
+        if note:   # (its name is on the left already)
+            yield None, label(note.capitalize(), "setting-sub"), False
         for a in names:
-            c = (self.app_card if self.embedded else self.card)(h, a, default, q)
+            c = self.card(h, a, default, q)
             if c:
                 yield ("use", h, a), c, True
         if q and all(lib.account_label(h, a).lower() != q.lower() for a in names):   # a new one by that name
@@ -936,7 +835,7 @@ class Account(Picker):
                 pass
         self.stack.set_visible_child_name("cards")
         self.set_hints()
-        self.search.grab_focus()
+        self.focus_list()
 
     def login_done(self, h, a):
         """The login ended: a new account is named after its email, or goes again if it isn't logged in
@@ -985,7 +884,7 @@ class Account(Picker):
                          stdout=subprocess.DEVNULL)   # agentmux's status bar and sidebars show it
         self.paint_side()
         self.paint(self.selected())
-        self.search.grab_focus()
+        self.focus_list()
         self.say(f"Shown as {lib.account_label(h, a)}")
 
     def clicked(self, i):
@@ -1026,7 +925,7 @@ class Account(Picker):
         if (self.renaming or self.removing) and keyval == Gdk.KEY_Escape:   # not after all
             self.renaming = self.removing = None
             self.paint(self.selected())
-            self.search.grab_focus()
+            self.focus_list()
             return True
         if keyval == Gdk.KEY_Delete and not self.search.get_text():
             i = self.selected()
