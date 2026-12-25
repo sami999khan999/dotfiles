@@ -41,6 +41,9 @@ def ask(payload, wait=ASK_WAIT):
 def hook_reply(event, thread):
     """What the hook prints for Claude Code's event (stdin's JSON), or "" to leave it to its own dialog."""
     name, tool = event.get("hook_event_name"), event.get("tool_name", "")
+    if name == "PermissionRequest" or tool == "AskUserQuestion":   # what the notification says it waits for
+        import notices
+        notices.asking(thread, tool, event.get("tool_input"))
     if name == "PermissionRequest" and tool != "AskUserQuestion":   # (a question: asked as one, below)
         answer = ask({"thread": thread, "kind": "permission", "tool": tool, "input": event.get("tool_input") or {}})
         if not isinstance(answer, dict):

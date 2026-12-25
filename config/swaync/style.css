@@ -5,7 +5,8 @@
    scripts/notifications.py), and critical ones stay until you act on them. */
 :root {
   --border-radius: 0;
-  --notification-icon-size: 32px;
+  --notification-icon-size: 40px;
+  --notification-app-icon-size: 16px;
   --font-size-summary: 10pt;
   --font-size-body: 10pt;
 }
@@ -44,7 +45,15 @@
 
 .notification-row .notification-background .notification .notification-default-action .notification-content .image {
   border-radius: 0;
-  margin: 0 12px 0 0;
+  margin: 0 14px 0 0;
+}
+
+/* whose it is, small, on the picture's corner (agentmux: the agent's logo) */
+.notification-row .notification-background .notification .notification-default-action .notification-content .app-icon {
+  -gtk-icon-shadow: none;
+  background: #16161e;
+  padding: 2px;
+  margin: 0 8px 0 0;
 }
 
 .notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {

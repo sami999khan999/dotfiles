@@ -1867,12 +1867,11 @@ def set_note(name, text):
     edit_state(change)
 
 
-def reply_snippet(name, size=160):
-    """The start of thread name's last answer, on one line, for a notification ("" if unknown)."""
+def reply_snippet(name):
+    """The start of thread name's last answer, in plain words, for a notification ("" if unknown)."""
     rec = read_state().get("sessions", {}).get(name)
     text = last_reply((rec or {}).get("harness", ""), rec) if rec else ""
-    text = re.sub(r"[*_`#>]+", "", " ".join(text.split()))
-    return text if len(text) <= size else text[:size].rsplit(" ", 1)[0] + "…"
+    return __import__("notices").first_words(text)
 
 
 def thread_title(t, state=None):

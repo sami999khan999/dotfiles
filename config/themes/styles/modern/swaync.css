@@ -37,7 +37,12 @@
 }
 
 .notification-row .notification-background .notification .notification-default-action .notification-content .image {
-  border-radius: 8px;
+  border-radius: 10px;
+}
+
+.notification-row .notification-background .notification .notification-default-action .notification-content .app-icon {
+  background: #1a1b26;
+  border-radius: 99px;
 }
 
 .notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {
@@ -59,7 +64,7 @@
   background: alpha(#c0caf5, 0.04);
   border: 1px solid alpha(#c0caf5, 0.13);
   border-radius: 8px;
-  padding: 5px 12px;
+  padding: 3px 12px;
   font-weight: 500;
   color: #c0caf5;
   transition: background 120ms;

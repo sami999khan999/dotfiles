@@ -552,9 +552,7 @@ class Daemon:
         except Exception:
             return
         title = lib.read_state().get("names", {}).get(name) or rec.get("title", "")
-        summary = f"{lib.HARNESSES.get(rec['harness'], (rec['harness'],))[0]} · {name}"
-        body = {"needs": note or "Needs your input", "done": "Finished", "error": "Stopped with an error"}[kind]
-        cli.send_notification(name, summary, body + (f" · {title}" if title else ""), urgent=kind != "done")
+        cli.send_notification(name, kind, rec["project"], rec["harness"], title, note)
 
     def seen(self, name):
         """Its "finished" mark and its notifications go: you're looking at it."""

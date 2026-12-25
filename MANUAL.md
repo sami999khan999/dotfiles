@@ -1794,8 +1794,10 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
 - **Your own name for a thread:** `e` on its row in Threads (`agentmux rename`). The name is shown instead of the
   agent's title, in Threads, the home screen, the bar card and its notifications, kept across restarts and into
   the archive. Empty: the agent's title again.
-- **Notifications say what it said:** "Finished" carries the start of the agent's answer, so you can tell from the
-  notification whether to look now. A subthread finishing a task for another thread doesn't notify you: its
+- **Notifications say what matters first:** *inkwell is done*, *inkwell is asking*, *ran into an error* or *the agent
+  quit*, with the project's picture and the agent's logo on it; then, quietly, the agent and the thread; then the start of
+  its answer, or the very question or command it waits on. A click (or **Open**) shows the thread in the agentmux you
+  used last, the app or the tmux one. None comes for the thread you're looking at. A subthread finishing a task for another thread doesn't notify you: its
   reply goes to that thread. Settings → *Also when a turn took under a minute* off: only longer turns notify.
 - **A working thread's row says how long its turn has run** (`working 4m`, from its first minute).
 - **`y`** on a thread's row copies its agent's last answer (the text, no tool calls) to the clipboard

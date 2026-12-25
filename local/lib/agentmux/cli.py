@@ -1267,6 +1267,12 @@ def watching(name):
     if win.get("class") == "agentmux":
         s = lib.load_state()
         return s.get("threads", {}).get(s.get("project", "")) == name
+    if win.get("class") == APP[0]:   # the thread the app shows is its action's state
+        rc, out = lib.run(["busctl", "--user", "--json=short", "call", *APP, "Describe", "s", "thread"])
+        try:
+            return rc == 0 and json.loads(out)["data"][0][2][0]["data"] == name
+        except (ValueError, KeyError, IndexError, TypeError):
+            return False
     if str(win.get("class", "")).startswith("code-term-"):
         _, pids = lib.agents("list-clients", "-t", f"={name}", "-F", "#{client_pid}")
         for pid in pids.split():
@@ -1278,22 +1284,37 @@ def watching(name):
     return False
 
 
-def send_notification(name, summary, body, urgent=False):
-    """A desktop notification for thread name; clicking it (or its Open action) shows that thread in
-    agentmux. Detached, so the hook returns at once. A sandbox only logs it (lib.NS)."""
+def send_notification(name, kind, project, harness, title="", note="", said=None):
+    """A desktop notification for thread name (kind: needs / done / error / exited; what it says: notices.py);
+    clicking it (or its Open button) shows that thread. Detached, so the hook returns at once. A sandbox only logs
+    it (lib.NS). said: what it answered, or a function that finds it."""
+    import notices
     if lib.NS:
-        print(f"notification: {summary}: {body}", file=sys.stderr)
+        print("notification: %s: %s" % notices.words(name, kind, project, harness, title, note, said() if callable(said) else said or ""),
+              file=sys.stderr)
         return
     if os.fork():
         return
     os.setsid()
     if os.fork():
         os._exit(0)
+    urgent = kind in ("needs", "error")
+    try:
+        said = said() if callable(said) else said or ""
+    except Exception:
+        said = ""
+    summary, body = notices.words(name, kind, project, harness, title, note, said)
+    own, logo = notices.picture(project, harness)
+    look = ["-h", f"string:image-path:{own or logo}"] if own or logo else []
+    if own and logo:   # the agent's logo small, on the project's picture
+        look += ["-i", logo]
     # urgent (needs you, an error): stays until you act on it, (critical ones have no timeout in swaync), and goes
-    # once it's no longer true (clear_notices: its id, printed first by -p, is kept for that)
-    p = subprocess.Popen(["notify-send", "-p", "-a", "agentmux", "-u", "critical" if urgent else "normal",
-                          *(["-t", "0"] if urgent else []), "-A", "default=Open",
-                          *(["-A", "restart=Restart"] if body.startswith("Agent exited") else []), summary, body],
+    # once it's no longer true (clear_notices: its id, printed first by -p, is kept for that). Its category carries
+    # the thread to the notifications panel (scripts/notifications.py)
+    p = subprocess.Popen(["notify-send", "-p", "-a", "agentmux", "-c", f"agentmux.{name}", "-u", "critical" if urgent else "normal",
+                          *(["-t", "0"] if urgent else []), *look, "-A", "default=Open",
+                          *(["-A", "open=Open"] if urgent else []),
+                          *(["-A", "restart=Restart"] if kind == "exited" else []), "--", summary, body],
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     nid = p.stdout.readline().strip()
     if urgent and nid.isdigit():
@@ -1302,14 +1323,38 @@ def send_notification(name, summary, body, urgent=False):
     p.wait()
     if urgent and nid.isdigit():
         _notice_ids(name, drop=nid)
-    if out.strip() == "default":
-        subprocess.run([SELF, "show", name], capture_output=True)
-        raise_agentmux()
-    elif out.strip() == "restart":   # an agent that quit: again, on its conversation
+    if out.strip() == "restart":   # an agent that quit: again, on its conversation
         subprocess.run([SELF, "restart", name], capture_output=True)
-        subprocess.run([SELF, "show", name], capture_output=True)
-        raise_agentmux()
+    if out.strip() in ("default", "open", "restart"):
+        bring_up(name)
     os._exit(0)
+
+
+APP = ("agentmux.app", "/agentmux/app", "org.gtk.Actions")   # the agentmux app's own actions (agentsgui.py)
+
+
+def windows():
+    """agentmux's windows, the last used first: [(class, address)] of the app's and the tmux one's."""
+    rc, out = lib.run(["hyprctl", "clients", "-j"])
+    try:
+        found = [c for c in json.loads(out) if c.get("class") in ("agentmux", "agentmux.app")] if rc == 0 else []
+    except ValueError:
+        found = []
+    return [(c["class"], c["address"]) for c in sorted(found, key=lambda c: c.get("focusHistoryID", 99))]
+
+
+def bring_up(name):
+    """Thread name in the agentmux you use: the app or the tmux one, whichever had the focus last (neither open: the
+    tmux one is started; a thread only the app has opens there)."""
+    cls, address = next(iter(windows()), ("", ""))
+    if cls == "agentmux.app":
+        r = subprocess.run(["busctl", "--user", "call", *APP, "Activate", "sava{sv}", "thread", "1", "s", name, "0"],
+                           capture_output=True)
+        if r.returncode == 0:
+            subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{ window = "address:{address}" }})'], capture_output=True)
+            return
+    subprocess.run([SELF, "show", name], capture_output=True)
+    raise_agentmux()
 
 
 def raise_agentmux():
@@ -1346,20 +1391,11 @@ def _notice_ids(name, add=None, drop=None):
 def clear_notices(name):
     """Thread name no longer needs you (you opened it, answered, or it ended): its "needs your input"
     / error notifications go away instead of waiting on screen."""
+    __import__("notices").asking(name, None, None)
     for nid in _notice_ids(name):
         subprocess.run(["busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                         "org.freedesktop.Notifications", "CloseNotification", "u", nid], capture_output=True)
         _notice_ids(name, drop=nid)
-
-
-def notify_text(name):
-    """(summary, title) for thread name: "Claude Code · inkspect #1" and the thread's own title."""
-    t = next((t for t in lib.threads() if t["name"] == name), None)
-    if not t:
-        return None, None
-    agent = lib.HARNESSES.get(t["harness"], (t["harness"] or "Agent",))[0]
-    num = name.rsplit(lib.SEP, 1)[-1]
-    return f"{agent} · {lib.project_name(t['project'])} #{num}", lib.thread_title(t)
 
 
 # What each agent's hooks report, as (state, note): state working / needs / done / error, or None to
@@ -1417,8 +1453,8 @@ def notice(name, kind, note=""):
     if not lib.option(f"notify-{kind}") or not lib.mark_finished([name], True, key=NOTICE_KEY[kind]) \
             or watching(name):
         return
-    summary, title = notify_text(name)
-    if not summary:
+    t = next((t for t in lib.threads() if t["name"] == name), None)
+    if not t:
         return
     if kind == "done":
         sub = lib.read_state().get("subthreads", {}).get(name) or {}
@@ -1428,16 +1464,9 @@ def notice(name, kind, note=""):
             at = lib.agents("display-message", "-p", "-t", f"={name}:", "#{@turn_at}")[1]
             if at.isdigit() and time.time() - int(at) < 60:
                 return
-    tail = f" · {title}" if title else ""
-    if kind == "done":
-        try:   # what it said, so you can tell whether to look now
-            said = lib.reply_snippet(name)
-        except Exception:
-            said = ""
-        tail += f"\n{said}" if said else ""
-    body = {"needs": (note or "Needs your input") + tail, "done": "Finished" + tail,
-            "error": (note or "Stopped with an error") + tail, "exited": "Agent exited" + tail}[kind]
-    send_notification(name, summary, body, urgent=kind in ("needs", "error"))
+    # what it said, so you can tell whether to look now
+    send_notification(name, kind, t["project"], t["harness"], lib.thread_title(t), note,
+                      (lambda: lib.reply_snippet(name)) if kind == "done" else None)
 
 
 def notify(args):
@@ -2493,7 +2522,7 @@ def main(argv):
         "queue": lambda: queue_cmd(args),
         "mark": lambda: msg(mark(args) or ""),
         "spawn": lambda: spawn_cmd(args),
-        "attention": lambda: attention(args),
+        "attention": lambda: attention(args), "bring-up": lambda: bring_up(args[0]),
         "redraw": poke,
         "copy-reply": lambda: copy_reply(args),
         "switch": lambda: popup("switch"),

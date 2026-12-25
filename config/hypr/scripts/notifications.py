@@ -13,7 +13,7 @@
 # swaync only pops them up (config.json: "popup-only"), so the log is ours: ~/.local/state/notifications.json,
 # the last LIMIT, newest last. Nothing polls: swaync runs `log` per notification (its details are in the
 # environment, SWAYNC_*), which signals waybar.
-import fcntl, json, os, re, subprocess, sys, time
+import fcntl, html, json, os, re, subprocess, sys, time
 
 LOG = os.path.expanduser("~/.local/state/notifications.json")
 LIMIT = 200
@@ -91,6 +91,9 @@ def log():
         close(nid)
     item = {"id": int(nid), "app": app, "summary": env("SWAYNC_SUMMARY", ""), "body": env("SWAYNC_BODY", ""),
             "urgency": env("SWAYNC_URGENCY", "normal").lower(), "time": time.time()}
+    if app == "agentmux" and env("SWAYNC_CATEGORY", "").startswith("agentmux."):   # its thread; its words without their markup
+        item["thread"] = env("SWAYNC_CATEGORY")[9:]
+        item["body"] = html.unescape(re.sub(r"</?(span|tt)\b[^>]*>", "", item["body"]))
     # swaync's ids restart with it: the log's own key is the time it came, unique enough
     change(lambda d: d["items"].append(item))
 

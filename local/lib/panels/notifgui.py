@@ -21,7 +21,6 @@ notes = importlib.util.module_from_spec(importlib.util.spec_from_loader("notific
 _loader.exec_module(notes)
 
 AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
-FOCUS = os.path.expanduser("~/.config/hypr/scripts/focus-or-launch.sh")
 # a glyph per app (the rest get the bell)
 ICONS = {"agentmux": "\U000f06a9", "notify-send": "\U000f009a", "Spotify": "\U000f04c7"}
 
@@ -56,8 +55,10 @@ def day(ts):
 
 
 def agentmux_thread(item):
-    """The agentmux thread a notification is about: "Claude Code · inkwell #2" -> "inkwell·2" (the
+    """The agentmux thread a notification is about: kept with it; one from before that says it: "Claude Code · inkwell #2" -> "inkwell·2" (the
     project's folder name as agentmux names its sessions: lib.session_base)."""
+    if item.get("thread"):
+        return item["thread"]
     m = re.search(r"· (.+) #(\d+)$", item["summary"])
     if item["app"] != "agentmux" or not m:
         return None
@@ -184,10 +185,7 @@ class Notifications(View):
             return
         thread = agentmux_thread(item)
         if thread:
-            subprocess.Popen([AGENTMUX, "show", thread], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            subprocess.Popen([FOCUS, "agentmux", "kitty", "--config", os.path.expanduser("~/.config/kitty/agentmux.conf"),
-                              "--class", "agentmux", "-e", AGENTMUX], start_new_session=True,
+            subprocess.Popen([AGENTMUX, "bring-up", thread], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif (window := app_window(item["app"])):
             hypr_socket(f'dispatch hl.dsp.focus({{ window = "address:{window}" }})')

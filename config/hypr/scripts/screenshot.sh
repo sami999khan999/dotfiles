@@ -47,5 +47,5 @@ from themelib import recolor;print(recolor('#6b8fe0')[1:])" 2>/dev/null || echo 
 esac
 
 wl-copy < "$file"
-action=$(notify-send -i "$file" -A edit=Edit "Screenshot copied & saved" "${file/#$HOME/\~}")
+action=$(notify-send -i "$file" -A edit=Edit "Screenshot saved" "Copied too, ready to paste.")
 [[ "$action" == edit ]] && satty --filename "$file" --output-filename "$file" --copy-command wl-copy

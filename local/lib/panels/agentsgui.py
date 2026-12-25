@@ -788,6 +788,7 @@ class Agents(View):
         self.keys = Keys()
         self.unanswered, self.first_words = {}, None   # thread -> what was sent and isn't in its chat yet; a new one's
         self.asked_usage = {}   # (agent, account) -> when its limits were last read anew
+        self.call = None     # the app's action (answer_calls)
         self.listed = None   # the projects the daemon last named; None: not heard from it yet
         self.home_for = None   # the project the new thread's page was drawn for
         self.drafts = {}   # what's written and not sent, per thread
@@ -817,6 +818,14 @@ class Agents(View):
     def look_changed(self, _m, f, _o, event):
         if f.get_basename() == "active" and event == Gio.FileMonitorEvent.CHANGES_DONE_HINT and not self.look_due:
             self.look_due = GLib.timeout_add(700, self.restart)   # a style with its theme: once for both
+
+    def answer_calls(self):
+        """The app's D-Bus action "thread": activated with a name it opens that thread (a click on a notification:
+        cli.bring_up), its state is the one shown (no notification about the thread you're looking at)."""
+        text = GLib.VariantType.new("s")
+        self.call = Gio.SimpleAction.new_stateful("thread", text, GLib.Variant("s", ""))
+        self.call.connect("activate", lambda _a, name: self.open_thread(name.get_string()) if self.find(name.get_string()) else None)
+        self.host.app.add_action(self.call)
 
     def restart(self):
         """This window again in the new look: Python and GTK read it once, at start. A question on screen is
@@ -1236,6 +1245,7 @@ class Agents(View):
         self.connect()
         self.show_home()
         self.watch_look()
+        self.answer_calls()
         self.resume()
         whole = box(False, 0, side, self.main)
         whole.add_controller(keys)   # the list's side too: the keys work wherever you are
@@ -2588,6 +2598,8 @@ class Agents(View):
 
     def paint_head(self):
         t = self.thread()
+        if self.call:
+            self.call.set_state(GLib.Variant("s", self.current or ""))
         self.paint_queue()
         self.head.set_visible(bool(t or self.project))
         for w in (self.head_slash, self.diff_btn, self.info_btn, self.term_btn, self.about, self.whose_btn, self.branch, self.ctx, self.usage_label, self.card_btn):

@@ -4,20 +4,16 @@
 #   family(name, size)        Claude's mark in the model family's colour, on a tile (the model list)
 #   project(path, size)       its picture, or None: it has none (or one too wide for a square)
 #   choose(path, file)        the project's picture from now on ("" = its own again); state "app_logos"
-import glob, os
+import os
 
 from gi.repository import GdkPixbuf
 
 from gtkkit import Gdk, Gio, GLib, Gtk
-import lib
+import lib, notices
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logos")
-AGENTS = {"claude": "claude.svg", "codex": "codex.svg", "opencode": "opencode.svg", "agy": "agy.png"}
+AGENTS = notices.AGENTS
 FAMILIES = {"opus": "amber", "sonnet": "violet", "fable": "red", "haiku": "cyan"}
-# where web and desktop projects keep theirs, the likeliest first; {} = the repo and the usual app folders in it
-APPS = ("", "public/", "app/", "src/app/", "static/", "assets/", "media/", "icons/", "brand/", "public/brand/", "src-tauri/icons/", "app/icons/")
-ROOTS = ("", "frontend/", "web/", "client/", "desktop/", "apps/web/", "apps/*/")
-NAMES = ("favicon.svg", "icon.svg", "logo.svg", "favicon.png", "icon.png", "icon128.png", "logo.png", "app_icon.ico", "favicon.ico", "logo.ico")
 _pics = {}   # (file, size) -> texture
 _found = {}  # project -> its picture's file
 
@@ -50,16 +46,7 @@ def family(name, size=16):
 
 
 def own(path):
-    for root in ROOTS:
-        for base in sorted(glob.glob(os.path.join(glob.escape(path), root))) if "*" in root else [os.path.join(path, root)]:
-            if os.path.isdir(base):
-                for app in APPS:
-                    if os.path.isdir(os.path.join(base, app)):
-                        for name in NAMES:
-                            f = os.path.join(base, app, name)
-                            if os.path.isfile(f) and picture(f, 16):
-                                return f
-    return ""
+    return next((f for f in notices.pictures(path) if picture(f, 16)), "")
 
 
 def project(path, size=20):
