@@ -40,11 +40,6 @@
   border-radius: 10px;
 }
 
-.notification-row .notification-background .notification .notification-default-action .notification-content .app-icon {
-  background: #1a1b26;
-  border-radius: 99px;
-}
-
 .notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {
   font-weight: 600;
 }

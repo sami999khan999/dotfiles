@@ -19,6 +19,10 @@ ROOTS = ("", "frontend/", "web/", "client/", "desktop/", "apps/web/", "apps/*/")
 NAMES = ("favicon.svg", "icon.svg", "logo.svg", "favicon.png", "icon.png", "icon128.png", "logo.png", "app_icon.ico", "favicon.ico", "logo.ico")
 ASKING = os.path.join(lib.RUN, "asking")   # <thread>: what its agent waits for (asking(), from `agentmux ask`)
 SIZE = 96   # px
+try:   # the Modern style's pictures have round corners
+    ROUND = open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../config/themes/styles/active")).read().strip() == "modern"
+except OSError:
+    ROUND = False
 TOOLS = {"Bash": "Run this command?", "Read": "Read this file?", "Write": "Write this file?", "Edit": "Change this file?",
          "MultiEdit": "Change this file?", "NotebookEdit": "Change this notebook?", "WebFetch": "Open this page?",
          "WebSearch": "Search the web?", "Agent": "Start an agent?", "Task": "Start an agent?", "ExitPlanMode": "Is this plan good?"}
@@ -56,11 +60,50 @@ def as_png(path):
         return None
 
 
+def with_logo(own, logo):
+    """The agent's logo small on the corner of the project's picture, as one PNG. (swaync can put a second icon there
+    itself, but loads it at the size of its empty place: a dot.)"""
+    made = f"{own[:-4]}-{os.path.basename(logo)[:-4]}-{'round' if ROUND else 'square'}.png"
+    if not os.path.exists(made):
+        import cairo, math
+        out = cairo.ImageSurface(cairo.FORMAT_ARGB32, 92, 92)
+        cr = cairo.Context(out)
+
+        def put(file, x, y, size):
+            pic = cairo.ImageSurface.create_from_png(file)
+            k = size / max(pic.get_width(), pic.get_height())
+            cr.save()
+            cr.translate(x + (size - pic.get_width() * k) / 2, y + (size - pic.get_height() * k) / 2)
+            cr.scale(k, k)
+            cr.set_source_surface(pic)
+            cr.paint()
+            cr.restore()
+        cr.save()
+        if ROUND:
+            r = 18
+            for x, y, a in ((82 - r, r, -90), (82 - r, 82 - r, 0), (r, 82 - r, 90), (r, r, 180)):
+                cr.arc(x, y, r, math.radians(a), math.radians(a + 90))
+            cr.clip()
+        put(own, 0, 0, 82)
+        cr.restore()
+        cr.set_operator(cairo.OPERATOR_CLEAR)   # a gap around it, so it reads on any picture
+        cr.arc(73, 73, 22, 0, 2 * math.pi)
+        cr.fill()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        put(logo, 56, 56, 34)
+        out.write_to_png(made)
+    return made
+
+
 def picture(project, harness):
-    """(the project's picture or None, the agent's logo or None)"""
+    """The picture of a thread's notification: its project's with the agent's logo on it, either alone, or None."""
     chosen = (lib.read_state().get("app_logos") or {}).get(project)
     own = next((p for f in ([chosen] if chosen else []) + list(pictures(project)) if (p := as_png(f))), None)
-    return own, as_png(os.path.join(LOGOS, AGENTS[harness])) if harness in AGENTS else None
+    logo = as_png(os.path.join(LOGOS, AGENTS[harness])) if harness in AGENTS else None
+    try:
+        return with_logo(own, logo) if own and logo else own or logo
+    except Exception:
+        return own
 
 
 # ---- what it asks ------------------------------------------------------------------------------------

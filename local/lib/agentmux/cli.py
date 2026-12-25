@@ -1304,10 +1304,8 @@ def send_notification(name, kind, project, harness, title="", note="", said=None
     except Exception:
         said = ""
     summary, body = notices.words(name, kind, project, harness, title, note, said)
-    own, logo = notices.picture(project, harness)
-    look = ["-h", f"string:image-path:{own or logo}"] if own or logo else []
-    if own and logo:   # the agent's logo small, on the project's picture
-        look += ["-i", logo]
+    pic = notices.picture(project, harness)
+    look = ["-h", f"string:image-path:{pic}"] if pic else []
     # urgent (needs you, an error): stays until you act on it, (critical ones have no timeout in swaync), and goes
     # once it's no longer true (clear_notices: its id, printed first by -p, is kept for that). Its category carries
     # the thread to the notifications panel (scripts/notifications.py)
