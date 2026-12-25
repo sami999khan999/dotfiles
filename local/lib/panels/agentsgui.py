@@ -326,10 +326,13 @@ row.am-under-row:hover .am-card { background: alpha(#292e42, .5); } row.am-under
 .mark.am-mark.small { min-width: 16px; min-height: 16px; font-size: 8px; padding: 0; }
 .am-list > row.am-fold-row { padding: 0 8px; margin-top: 8px; min-height: 30px; border-top: 1px solid alpha(#3b4261, .7); }
 .am-list > row.am-project-row { padding: 0 8px; margin: 0; }
-.am-list > row.am-head-row { padding: 0 8px; margin: 6px 0 1px 0; min-height: 30px; }
+.am-list > row.am-head-row { padding: 0 8px; margin: 10px 0 3px 0; min-height: 34px; background: alpha(#292e42, .25); border: 1px solid alpha(#3b4261, .7); }
+.am-list > row.am-head-row:hover { background: #292e42; }
 .am-list > row.am-head-row:first-child { margin-top: 0; }
-.am-head-row .am-kids-caret { transition: none; } .am-head-row.open .am-kids-caret { transform: rotate(90deg); }
-.am-head-row .am-kids-caret { color: alpha(#a9b1d6, .6); } .am-head-row.holds { background: alpha(#292e42, .6); }
+.am-list > row.am-head-row:not(.open) { margin-bottom: 0; } .am-list > row.am-head-row:not(.open) + row.am-head-row { margin-top: 4px; }
+.am-head-count { color: #a9b1d6; background: alpha(#3b4261, .6); font-size: 11px; min-width: 12px; padding: 1px 5px; }
+.am-head-row .am-kids-caret { transition: none; color: #a9b1d6; } .am-head-row.open .am-kids-caret { transform: rotate(90deg); }
+.am-head-row.holds { border-color: #6b8fe0; }
 .am-head-said { font-size: 12px; } .am-head-row:hover .am-head-said { opacity: 0; }
 .am-branch-line { margin-left: 15px; min-width: 12px; opacity: .3; }
 .am-rail { border-left: 1px solid #a9b1d6; }
@@ -1809,12 +1812,14 @@ class Agents(View):
         tools = box(False, 0, add, more)
         tools.set_halign(Gtk.Align.END)
         tools.set_valign(Gtk.Align.CENTER)
-        says = box(False, 8, up_to, label(str(len(ts)), "am-count"))
-        says.set_halign(Gtk.Align.END)
-        end = Gtk.Overlay(child=says, hexpand=True)   # (the buttons over the words, not beside them: the name needs the room)
-        end.set_size_request(50, -1)
+        up_to.set_halign(Gtk.Align.END)
+        count = label(str(len(ts)), "am-head-count", xalign=.5)
+        count.set_valign(Gtk.Align.CENTER)
+        end = Gtk.Overlay(child=up_to, hexpand=True)   # (the buttons over the words, not beside them: the name needs the room)
+        end.set_size_request(52, 24)
         end.add_overlay(tools)
-        r = Gtk.ListBoxRow(child=box(False, 6, project_mark(project, 18), name, gtkkit.icon("\uf054", "am-kids-caret", size=10), end),
+        r = Gtk.ListBoxRow(child=box(False, 8, project_mark(project, 22), name, count, end,
+                                     gtkkit.icon("\uf054", "am-kids-caret", size=11)),
                            css_classes=["am-head-row"], selectable=False, tooltip_text=os.path.relpath(project, lib.HOME))
         r.project, r.thread, r.fold, r.of, r.head, r.said, r.up_to = project, None, None, None, None, said, up_to
         click = Gtk.GestureClick(button=3)
