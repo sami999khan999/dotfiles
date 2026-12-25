@@ -2000,6 +2000,8 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **Files with a message**: drop them anywhere in the box, or the paperclip, or `Ctrl+V` for a copied image. A picture
   shows as itself, another file or folder as a small card (`×` takes it out); the agent gets their paths. A limit that's
   nearly used up says under the box when it resets.
+- **`/` and `@`**: `/` at the start lists the agent's commands, then yours (skills and commands, with what each is for);
+  `@` the project's files. `↑↓` or the pointer choose, `↵`, `Tab` or a click puts it in the box, `Esc` closes the list.
 - **The box** is T3 Code's: what you write, then the agent (a thread: its model) and Send. Under it, a new thread's
   project, *New worktree* and account; a thread's account (a click: every account's limits, and moving this thread to another, once it isn't working; its branch too while the card isn't shown), then a small meter each for its 5-hour limit, its week and its context (amber from 75%,
   red from 90%; point at them for when they reset, click the account or the limits for the list; *Manage accounts…* is the Accounts page). There, a card has one line on who it is and a

@@ -312,10 +312,14 @@ popover.am-branch-menu > contents { padding: 0; border-radius: 12px; border-colo
 .am-branches > row.am-branch-group, .am-branches > row.am-branch-group:hover { background: none; min-height: 24px; margin-top: 4px; } .am-branch-head { color: var(--quiet); font-size: 12px; }
 .am-branches > row.am-is-more .am-branch-name, .am-branches > row:disabled { color: var(--quiet); }
 .am-branches > row:hover { background: var(--hover); } .am-branches > row:selected { background: var(--selected); }
-popover.am-complete > contents { padding: 4px; background: var(--card); border: 1px solid var(--hairline); border-radius: 12px; }
+.am-complete { padding: 4px; box-shadow: 0 8px 24px alpha(black, .45); background: var(--card); border: 1px solid var(--hairline); border-radius: 12px; }
+.am-complete list { background: none; margin: 0; padding: 0; }
 .am-complete row { padding: 6px 8px; border-radius: 8px; }
-.am-complete-name { color: var(--text); font-size: 12px; font-weight: 500; font-family: inherit; }
-.am-complete-what { color: var(--text-2); font-size: 12px; }
+.am-complete-name { color: var(--text); font-size: 13px; font-weight: 500; font-family: inherit; }
+.am-complete-what { color: var(--quiet); font-size: 12.5px; } .am-complete-whose { color: var(--quiet); font-size: 11.5px; margin-right: 0; }
+.am-complete row:hover:not(:selected) { background: none; } .am-complete row:selected .am-complete-what { color: var(--text-2); } .am-complete-icon { color: var(--muted); }
+.am-complete-head { color: var(--quiet); font-size: 12px; padding: 10px 8px 4px 8px; }
+.am-complete-keys { color: var(--quiet); font-size: 11.5px; padding: 7px 8px 4px 8px; margin-top: 4px; border-top: 1px solid var(--hairline); }
 levelbar.am-ctx block.filled { background: var(--accent); border-radius: 999px; }
 levelbar.am-ctx.warn block.filled { background: var(--warning); } levelbar.am-ctx.high block.filled { background: var(--danger); }
 levelbar.am-ctx block.empty { background: alpha(var(--text), .12); border-radius: 999px; }

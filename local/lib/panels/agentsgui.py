@@ -278,10 +278,14 @@ levelbar.am-ctx block.filled { background: #6b8fe0; }
 levelbar.am-ctx.warn block.filled { background: #e0af68; } levelbar.am-ctx.high block.filled { background: #f7768e; }
 levelbar.am-ctx block.empty { background: #292e42; }
 levelbar.am-ctx trough { min-height: 4px; padding: 0; border: none; }
-popover.am-complete > contents { padding: 2px; background: #1a1b26; border: 1px solid alpha(#3b4261, 0.7); border-radius: 0; }
+.am-complete { padding: 2px; background: #1a1b26; border: 1px solid alpha(#3b4261, 0.7); border-radius: 0; }
+.am-complete list { background: none; margin: 0; padding: 0; }
 .am-complete row { padding: 3px 8px; }
 .am-complete-name { color: #c0caf5; font-family: "JetBrainsMono Nerd Font"; }
-.am-complete-what { color: #565f89; font-size: 12px; }
+.am-complete row:hover:not(:selected) { background: none; }
+.am-complete-what { color: #a9b1d6; font-size: 12px; } .am-complete-whose { color: #565f89; font-size: 11px; margin-right: 10px; } .am-complete-icon { color: #565f89; }
+.am-complete-head { color: #565f89; font-size: 11px; padding: 8px 8px 3px 8px; }
+.am-complete-keys { color: #565f89; font-size: 11px; padding: 5px 8px 4px 8px; border-top: 1px solid alpha(#3b4261, .7); }
 button.am-tree:checked { background: none; color: #6b8fe0; }
 button.am-kids { color: #565f89; font-size: 12px; padding: 0 4px; min-height: 18px; min-width: 0; }
 button.am-kids:hover { color: #c0caf5; } button.am-kids.on { color: #6b8fe0; }

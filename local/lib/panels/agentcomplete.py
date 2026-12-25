@@ -2,9 +2,10 @@
 # message lists the agent's commands (its own and your custom ones, skills), "@" lists the project's files.
 # Up / Down choose, Tab or Enter puts it in, Esc closes. Nothing is sent: it only writes into the box, and
 # the agent reads the command or path as it would from its own prompt.
-import os, re, subprocess, threading
+import functools, os, re, subprocess, threading
 
-from gtkkit import GLib, Gtk, box, label
+from gtkkit import GLib, Gtk, Pango, box, icon, label, recolor
+from keysgui import marked
 
 # each agent's own commands (the ones worth typing; the rest are on its real screen)
 BUILTIN = {
@@ -26,32 +27,74 @@ BUILTIN = {
     "agy": [("clear", "a new conversation"), ("model", "choose the model"), ("compact", "summarise the conversation"),
             ("help", "its commands")],
 }
-SHOWN = 8
+SHOWN = 40     # files at most (the list scrolls)
+TALL = 330     # px: as tall as the list gets
+
+
+@functools.lru_cache(256)
+def about(path, _changed):
+    """What a skill or a command of yours is for: the first sentence of its description."""
+    try:
+        with open(path) as f:
+            m = re.match(r"---\n(?:.*\n)*?description:[ \t]*[>|]?-?\s*(.+)", f.read(4000))
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return re.split(r"(?<=[.!?])\s", m[1].strip("\"' "))[0].rstrip(".")[:120] if m else ""
+
+
+def what_for(path):
+    try:
+        return about(path, os.stat(path).st_mtime)
+    except OSError:
+        return ""
 
 
 def commands(harness, project, account_dir=None):
-    """[(name, what)] for "/": the agent's own, then your custom commands and skills (Claude Code's
+    """[(name, what, whose)] for "/": the agent's own (whose ""), then yours: commands and skills (Claude Code's
     ~/.claude/commands, the project's .claude/commands, and the skills in ~/.claude/skills)."""
-    out = list(BUILTIN.get(harness, []))
+    out = [(n, w[0].upper() + w[1:], "") for n, w in BUILTIN.get(harness, [])]
+    seen = {n for n, _, _ in out}
+
+    def add(name, path, whose):
+        if name not in seen:
+            seen.add(name)
+            out.append((name, what_for(path), whose))
+
+    def names(folder):
+        try:
+            return sorted(os.listdir(folder))
+        except OSError:
+            return []
     if harness == "claude":
         home = account_dir or os.path.expanduser("~/.claude")
-        for folder, what in ((f"{home}/commands", "your command"), (f"{project}/.claude/commands", "project command")):
-            try:
-                out += [(f[:-3], what) for f in sorted(os.listdir(folder)) if f.endswith(".md")]
-            except OSError:
-                pass
-        for folder in (f"{home}/skills", os.path.expanduser("~/.claude/skills"), f"{project}/.claude/skills"):
-            try:
-                out += [(d, "skill") for d in sorted(os.listdir(folder))
-                        if os.path.isfile(f"{folder}/{d}/SKILL.md") and (d, "skill") not in out]
-            except OSError:
-                pass
+        for folder, whose in ((f"{home}/commands", "command"), (f"{project}/.claude/commands", "project command")):
+            for f in names(folder):
+                if f.endswith(".md"):
+                    add(f[:-3], f"{folder}/{f}", whose)
+        for folder, whose in ((f"{home}/skills", "skill"), (os.path.expanduser("~/.claude/skills"), "skill"), (f"{project}/.claude/skills", "project skill")):
+            for d in names(folder):
+                if os.path.isfile(f"{folder}/{d}/SKILL.md"):
+                    add(d, f"{folder}/{d}/SKILL.md", whose)
     elif harness == "codex":
-        try:
-            out += [(f"prompts:{f[:-3]}", "your prompt") for f in sorted(os.listdir(os.path.expanduser("~/.codex/prompts")))
-                    if f.endswith(".md")]
-        except OSError:
-            pass
+        folder = os.path.expanduser("~/.codex/prompts")
+        for f in names(folder):
+            if f.endswith(".md"):
+                add(f"prompts:{f[:-3]}", f"{folder}/{f}", "prompt")
+    return out
+
+
+def hits(query, name):
+    """Where the letters typed are in a name: together, else one after the other."""
+    q, k = query.lower(), name.lower()
+    at = k.find(q)
+    if at >= 0:
+        return set(range(at, at + len(q)))
+    out, at = set(), -1
+    for ch in q:
+        at = k.find(ch, at + 1)
+        if at < 0:
+            return set()
+        out.add(at)
     return out
 
 
@@ -113,12 +156,22 @@ class Completer:
 
     def __init__(self, text_view, anchor, context):
         self.view, self.context = text_view, context   # context() -> (harness, project, account dir)
-        self.pop = Gtk.Popover(autohide=False, has_arrow=False, position=Gtk.PositionType.TOP,
-                               css_classes=["am-complete"])
-        self.pop.set_parent(anchor)
-        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        # drawn in the window itself, over the rest: as a popup of its own it changed size at every letter, and Hyprland
+        # showed the last picture of it stretched to the new size
+        self.anchor, self.over = anchor, None
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, can_focus=False)
         self.list.connect("row-activated", lambda _l, row: self.take(row))
-        self.pop.set_child(self.list)
+        self.room = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, vexpand=True, child=self.list)
+        self.pop = box(True, 0, self.room, label("\u2191\u2193 move    Enter use it    Esc close", "am-complete-keys"), classes=("am-complete",))
+        self.pop.set_overflow(Gtk.Overflow.HIDDEN)
+        self.pop.set_visible(False)
+        self.pointer = None   # the pointer chooses too (one row lit, not two), once it's really moved
+        moves = Gtk.EventControllerMotion()
+        moves.connect("motion", self.pointed)
+        self.pop.add_controller(moves)
+        away = Gtk.EventControllerFocus()   # writing somewhere else: it's done
+        away.connect("leave", lambda *_: self.close())
+        text_view.add_controller(away)
         self.token, self.rows = None, []
         text_view.get_buffer().connect("changed", lambda *_: GLib.idle_add(self.update))
 
@@ -140,35 +193,92 @@ class Completer:
         sign, query, _ = w
         harness, project, account_dir = self.context()
         if sign == "/":
-            items = rank(query, commands(harness, project or "", account_dir), lambda c: c[0]) if query \
-                else commands(harness, project or "", account_dir)[:SHOWN]
-            rows = [(f"/{n}", what, f"/{n} ") for n, what in items]
+            items = commands(harness, project or "", account_dir)
+            items = rank(query, items, lambda c: c[0]) if query else items
+            rows = [(f"/{n}", what, f"/{n} ", whose) for n, what, whose in items]
         else:
             if not project:
                 return self.close()
             paths = files(project, self.update)
-            rows = [(p, "", f"@{p} ") for p in (rank(query, paths, lambda p: p) if query else paths[:SHOWN])]
+            rows = [(os.path.basename(p), os.path.dirname(p), f"@{p} ", None) for p in (rank(query, paths, lambda p: p) if query else paths[:SHOWN])]
         if not rows:
             return self.close()
-        self.show(rows)
+        self.show(rows, query)
         return False
 
-    def show(self, rows):
+    def show(self, rows, query=""):
+        """rows: (name, what it's for or a file's folder, the text it puts in, whose: None for a file)."""
         while self.list.get_first_child():
             self.list.remove(self.list.get_first_child())
         self.rows = rows
-        for name, what, _ in rows:
-            line = box(False, 8, label(name, "am-complete-name", ellipsize=True), label(what, "am-complete-what"))
-            line.get_first_child().set_hexpand(not what)   # what it does right after its name
-            self.list.append(Gtk.ListBoxRow(child=line))
+        names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)   # what they're for, all in one column
+        for name, what, _, whose in rows:
+            shown = name if len(name) <= 40 else name[:39] + "\u2026"
+            lead = 1 if whose is not None else 0   # (the / isn't searched)
+            words = label(marked(shown, {n + lead for n in hits(query, shown[lead:])} if query else (), recolor("#6b8fe0")),
+                          "am-complete-name", markup=True)
+            line = box(False, 14, words)
+            if whose is None:
+                line.prepend(icon("\uf15b", "am-complete-icon", size=14))
+                line.set_spacing(10)
+            else:
+                names.add_widget(words)
+            about = label(what, "am-complete-what", ellipsize=True)
+            if whose is None:
+                about.set_ellipsize(Pango.EllipsizeMode.START)
+            about.set_hexpand(True)
+            line.append(about)
+            if whose:
+                line.append(label(whose, "am-complete-whose"))
+            row = Gtk.ListBoxRow(child=line)
+            row.set_tooltip_text(what if whose else None)
+            self.list.append(row)
+        yours = next((n for n, x in enumerate(rows) if x[3]), None) if not query else None
+        self.list.set_header_func(lambda row, _before: row.set_header(
+            label("Yours", "am-complete-head") if row.get_index() == yours else None))
         self.list.select_row(self.list.get_row_at_index(0))
-        if not self.pop.get_visible():
-            self.list.set_size_request(max(280, self.pop.get_parent().get_width() - 60), -1)   # nearly the box's width
-            self.pop.popup()
+        self.room.get_vadjustment().set_value(0)
+        if not self.over:   # the window's outermost layer
+            w = self.anchor
+            while w := w.get_parent():
+                if isinstance(w, Gtk.Overlay):
+                    self.over = w
+            if not self.over:
+                return
+            self.over.add_overlay(self.pop)
+            self.over.connect("get-child-position", self.place)
+        self.pop.set_visible(True)
+        self.pop.queue_resize()
+
+    def pointed(self, _c, x, y):
+        was, self.pointer = self.pointer, (x, y)
+        if was in (None, (x, y)):
+            return
+        at = self.pop.translate_coordinates(self.list, x, y)
+        row = at and self.list.get_row_at_y(int(at[1]))
+        if row and row is not self.list.get_selected_row():
+            self.list.select_row(row)
+
+    def place(self, over, w, at):
+        """Above the box or under it, where there's more room; a list longer than that scrolls."""
+        if w is not self.pop:
+            return False
+        ok, b = self.anchor.compute_bounds(over)
+        if not ok:
+            return False
+        inset, gap = 12, 6
+        above, below = b.get_y() - gap - 8, over.get_height() - b.get_y() - b.get_height() - gap - 8
+        width = max(int(b.get_width()) - 2 * inset, self.pop.measure(Gtk.Orientation.HORIZONTAL, -1)[0])
+        least, wanted = self.pop.measure(Gtk.Orientation.VERTICAL, width)[:2]
+        at.width, at.height = width, max(least, min(wanted, TALL, int(max(above, below))))
+        at.x = int(b.get_x()) + inset
+        at.y = int(b.get_y()) - gap - at.height if above >= below else int(b.get_y() + b.get_height()) + gap
+        return True
 
     def close(self):
         if self.pop.get_visible():
-            self.pop.popdown()
+            self.pop.set_visible(False)
+            self.pointer = None
         return False
 
     def open(self):
@@ -178,7 +288,11 @@ class Completer:
         row = self.list.get_selected_row()
         n = (row.get_index() if row else -1) + by
         n = max(0, min(len(self.rows) - 1, n))
-        self.list.select_row(self.list.get_row_at_index(n))
+        row = self.list.get_row_at_index(n)
+        self.list.select_row(row)
+        ok, b = row.compute_bounds(self.list)
+        if ok:   # kept in sight in a list that scrolls
+            self.room.get_vadjustment().clamp_page(b.get_y(), b.get_y() + b.get_height())
 
     def take(self, row=None):
         """The chosen one in place of the word being typed."""
