@@ -1991,7 +1991,7 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **Its answers** are set for reading: lists with their marks in a column, tables as tables, quotes, code on a small
   plate. Lines are at most 736 px (T3 Code's column). Point at a table or a block of code for its Copy. Under the last
   answer of a turn, while you point at it, a Copy of the whole of it. The mouse wheel glides (not with Settings → Animations off); *Latest*, over the box, goes to the newest message.
-- **The card** at the chat's top right (T3 Code's): the thread's folder in VS Code, its branch, *Commit & push* (the Commit window)
+- **The card** at the top right of the chat, and of a new thread's page (T3 Code's): the thread's (or the project's) folder in VS Code, its branch, *Commit & push* (the Commit window)
   and what isn't committed yet, in lines (a click: the Changes window). The chat moves over for it. The − on it, the button at the
   top right or `Ctrl+B` minimizes it, and that's remembered; its numbers are in the header then. With less than 600 px left for the
   chat (a narrow window, the terminals open) and on the agent's own screen it goes by itself, and the button opens it as a menu.

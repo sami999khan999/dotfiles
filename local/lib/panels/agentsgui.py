@@ -71,6 +71,7 @@ STATE_RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "idle": 4, "shell
 STEPS = "tool", "thinking"   # what gathers in a Steps line
 FOLD_MS = 170  # a project folding in the list
 SIDE = 310     # the threads list
+HOME_LEAST = 620   # px of height a new thread's page needs for the card above its title
 CHAT_LEAST = 600   # px the chat keeps beside the card: with less, the card is a menu of the header's button
 TERMS_SHARE, TERMS_LEAST = .6, 180   # beside the terminals: the chat's part of the width, their own narrowest
 GRIP = 12      # px to hold on the line between the two
@@ -1108,11 +1109,13 @@ class Agents(View):
         self.card.set_halign(Gtk.Align.END)
         self.card.set_valign(Gtk.Align.START)
         self.card.set_visible(False)
-        over.add_overlay(self.card)
         self.chat_scroll.get_hadjustment().connect("notify::page-size", lambda *_: GLib.idle_add(self.fit_card, priority=GLib.PRIORITY_HIGH))
         self.stack.add_named(over, "chat")
         self.stack.add_named(self.term, "term")
-        self.stack.add_named(scrolled(self.build_home()), "home")
+        home = scrolled(self.build_home())
+        for a in (home.get_hadjustment(), home.get_vadjustment()):
+            a.connect("notify::page-size", lambda *_: GLib.idle_add(self.fit_card, priority=GLib.PRIORITY_HIGH))
+        self.stack.add_named(home, "home")
         self.ask_box = box(True, 0)
         self.work_since, self.work_tick = {}, 0
         self.composer = self.build_composer()
@@ -1122,7 +1125,9 @@ class Agents(View):
         self.page_css = set()
         # the questions, the queue and the box to write in share the chat's column, and stay with it: the
         # terminals are beside them all, the window's full height
-        talk = box(True, 0, self.stack, agentchat.Clamp(self.ask_box, COLUMN, self.aside), agentchat.Clamp(self.composer, COLUMN, self.aside),
+        pages = Gtk.Overlay(child=self.stack)   # the card lies over the chat, and over a new thread's page
+        pages.add_overlay(self.card)
+        talk = box(True, 0, pages, agentchat.Clamp(self.ask_box, COLUMN, self.aside), agentchat.Clamp(self.composer, COLUMN, self.aside),
                    agentchat.Clamp(self.closed, COLUMN))
         self.columns = column, self.ask_box.get_parent(), self.composer.get_parent()   # what makes way for the card
         self.stack.set_vhomogeneous(False)
@@ -2269,7 +2274,10 @@ class Agents(View):
             self.head_name.set_text(lib.project_name(self.project))
         self.typed()
         self.fit_card()
-        if not t:   # a new thread's page: the project, and its terminals
+        if not t:   # a new thread's page: the project, its card and its terminals
+            if self.at_home():
+                self.card_btn.set_visible(True)
+                self.paint_card(self.project, None)
             self.head_title.set_text("")
             self.model_pick.set_visible(False)
             self.effort_pick.set_visible(False)
@@ -2281,7 +2289,7 @@ class Agents(View):
         self.whose_btn.set_visible(whose)
         if whose:
             self.whose.set_text(lib.account_label(t["harness"], t["account"] or "main"))
-        self.paint_card(t)
+        self.paint_card(self.folder_of(t), (t["name"], t["state"]))
         wrong = t["state"] in ("error", "shell")   # the rest is said by the list, the line over the box, the question
         self.about.set_visible(wrong)
         self.about.set_text(STATE_WORD[t["state"]] if wrong else "")
@@ -3013,12 +3021,21 @@ class Agents(View):
         on = self.card_on and self.current and self.stack.get_visible_child_name() == "chat" and width - agentcard.ASIDE >= CHAT_LEAST
         return agentcard.ASIDE - (48 if MODERN else 24) if on else 0   # (the column has a margin of its own)
 
+    def at_home(self):
+        """A new thread's page, of a project: the card is the project's folder's."""
+        return not self.current and bool(self.project) and self.stack.get_visible_child_name() == "home"
+
+    def home_room(self):
+        """There the card is over the title and the box, which stay in the middle: it needs the height, too."""
+        return self.stage.get_width() - agentcard.ASIDE >= CHAT_LEAST and self.stage.get_height() >= HOME_LEAST
+
     def fit_card(self):
         """The card where there's room for it beside the chat; else its numbers and its branch in the header and under the box."""
         room = self.aside(self.stage.get_width())   # (the chat's own isn't known until it has been shown)
-        self.card.set_visible(bool(room))
+        shown = bool(room) or self.at_home() and self.card_on and self.home_room()
+        self.card.set_visible(shown)
         self.latest_btn.set_margin_end(room)
-        (self.card_btn.add_css_class if room else self.card_btn.remove_css_class)("on")
+        (self.card_btn.add_css_class if shown else self.card_btn.remove_css_class)("on")
         self.diff_btn.set_visible(bool(self.thread()) and not room)
         self.fit_strip()
         return False
@@ -3026,10 +3043,10 @@ class Agents(View):
     def toggle_card(self):
         """Shown or minimized, and kept so. Without the room for it (a narrow window, the terminals open, the agent's own
         screen) it opens under the button."""
-        t = self.thread()
-        if not t:
+        home = self.at_home()
+        if not self.thread() and not home:
             return
-        if self.stack.get_visible_child_name() == "chat" and self.stage.get_width() - agentcard.ASIDE >= CHAT_LEAST:
+        if home and self.home_room() or self.stack.get_visible_child_name() == "chat" and self.stage.get_width() - agentcard.ASIDE >= CHAT_LEAST:
             self.card_on = not self.card_on
             lib.update_state(app_card=self.card_on)
             for w in self.columns:
@@ -3046,9 +3063,8 @@ class Agents(View):
         self.card_pop = pop
         pop.popup()
 
-    def paint_card(self, t):
-        """The thread's folder in the card: known at once when it's the last one's, and looked at anew."""
-        folder = self.folder_of(t)
+    def paint_card(self, folder, state):
+        """The thread's folder (a new one's: the project) in the card: known at once when it's the last one's, and looked at anew."""
         if folder != self.facts_for:
             self.facts_for = folder
             self.facts = {"folder": folder, "root": agentcard.root_of(folder), "branch": lib.git_branch(agentcard.root_of(folder) or folder, whole=True), "files": None, "adds": 0, "dels": 0, "ahead": 0}   # (files: not known yet)
@@ -3061,9 +3077,9 @@ class Agents(View):
                 self.git_log = Gio.File.new_for_path(log).monitor_file(Gio.FileMonitorFlags.NONE, None)
                 self.git_log.connect("changed", lambda *_: self.look_soon(300))
             self.look_soon(1)
-        elif (t["name"], t["state"]) != self.card_state:   # another thread, a turn over
+        elif state != self.card_state:   # another thread, a turn over
             self.look_soon()
-        self.card_state = t["name"], t["state"]
+        self.card_state = state
 
     def look_soon(self, ms=900):
         """git asked again, once for all that comes meanwhile; not while the window isn't on a screen (shown_changed)."""
@@ -3165,6 +3181,8 @@ class Agents(View):
                     os.path.relpath(self.facts["root"], os.path.expanduser("~/code")))
 
     def uncommitted(self):
+        if not self.current:   # (the diff panel is a thread's; Commit lists the folder's changes)
+            return self.commit()
         self.beside(AGENTMUX, "diff", self.current.partition("@")[0], "uncommitted")
 
     def in_kitty(self, name):
