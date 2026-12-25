@@ -259,10 +259,12 @@ row.am-under-row:hover .am-card { background: var(--hover); } row.am-under-row:s
 .am-list > row.am-card-row.am-headed { margin: 0 8px 1px 26px; }   /* (the 8 px are the scrollbar's) */
 .am-headed .am-card, .am-under .am-card { padding: 0 10px; margin-bottom: 0; } .am-line { min-height: 32px; } .am-line .am-logo { opacity: .75; }
 .am-line-more { margin: -4px 0 7px 25px; }
-.am-line button.am-kids { background: alpha(var(--text), .08); border-radius: 999px; padding: 0 4px 0 8px; margin: 0 -3px 0 0; min-height: 20px; }
+.am-line button.am-kids, .am-line button.am-kids.on { background: none; color: var(--text-2); border-radius: 6px; padding: 0 3px 0 6px; margin: 0 -6px 0 0; min-height: 22px; }
 .am-line button.am-kids:hover { background: alpha(var(--text), .15); }
 .am-list > row.am-under-row.am-headed, .am-list > row.am-under-row.am-headed:hover, .am-list > row.am-under-row.am-headed:selected { margin: 0 8px 0 26px; }
-.am-under .am-elbow { min-height: 16px; }
+.am-under .am-elbow { min-height: 14px; }
+.am-line .am-thread-title { color: var(--text-2); } .am-is-working .am-thread-title, row:selected .am-line .am-thread-title, row:hover .am-line .am-thread-title { color: var(--text); }
+.am-under .am-line { min-height: 28px; } .am-under .am-line .am-thread-title { font-size: 13px; min-height: 22px; }
 .am-fold { color: var(--text-2); font-size: 12px; font-weight: 500; }
 /* the card at the chat's right */
 .am-info { background: var(--card); border: 1px solid var(--hairline); border-radius: 16px; padding: 6px; margin: 14px 14px 0 12px; box-shadow: 0 4px 16px alpha(black, .18); }

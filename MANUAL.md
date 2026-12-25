@@ -2015,7 +2015,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   menu (⋯, or a right click: its terminals, its place, its picture, close, *Fold all projects*). While you search or filter, all are
   open at first. Opening a thread by a key or the search opens its project. Pinned threads stay over the projects; snoozed and shelved
   ones wait behind a line at the end. Any *Order* but *Your order* (*Filter and sort*) mixes the projects, each card then naming its own.
-- **A thread** is a line under its project: its agent's mark, its title, what it's up to or its age; a second line only for a branch of its
+- **A thread** is a line under its project: its agent's mark, its title, what it's up to (a ring while it works, a tick when done, words when it needs you or failed) or its age; a second line only for a branch of its
   own, what's queued or your note. The agents it started are a number beside its title: a click shows them under it, or folds them. A pinned one, or any in another order, is a card with its project and account.
   Until the agent has named a thread, its title is what you first asked there (*New thread* before that). The agents it started
   hang under it on a branch.

@@ -334,9 +334,12 @@ row.am-under-row:hover .am-card { background: alpha(#292e42, .5); } row.am-under
 .am-list > row.am-card-row.am-headed { margin: 0 0 1px 22px; }
 .am-headed .am-card, .am-under .am-card { padding: 0 7px; } .am-line { min-height: 28px; } .am-line .am-logo { opacity: .75; }
 .am-line-more { margin: -3px 0 6px 25px; }
-.am-line button.am-kids { background: alpha(#3b4261, .5); padding: 0 3px 0 6px; font-weight: normal; margin: 0 -3px 0 0; }
+.am-line button.am-kids { background: none; padding: 0 2px 0 5px; font-weight: normal; margin: 0 -6px 0 0; color: alpha(#a9b1d6, .8); }
+.am-line button.am-kids:hover { background: #3b4261; }
+.am-line .am-thread-title { color: #a9b1d6; } .am-is-working .am-thread-title, row:selected .am-line .am-thread-title { color: #c0caf5; }
+.am-under .am-line { min-height: 25px; } .am-under .am-thread-title { min-height: 20px; }
 .am-list > row.am-under-row.am-headed, .am-list > row.am-under-row.am-headed:hover, .am-list > row.am-under-row.am-headed:selected { margin: 0 0 0 22px; border: none; }   /* (no border: the line down has no breaks) */
-.am-under .am-elbow { min-height: 14px; }
+.am-under .am-elbow { min-height: 12px; }
 .am-head-said { font-size: 12px; } .am-head-row:hover .am-head-said { opacity: 0; }
 .am-branch-line { margin-left: 15px; min-width: 12px; opacity: .3; }
 .am-rail { border-left: 1px solid #a9b1d6; }
@@ -635,9 +638,9 @@ class Keys:
         return [(self.text(a), what) for a, what, _ in self.ACTIONS] + self.FIXED
 
 
-def agent_mark(harness):
+def agent_mark(harness, *size):
     """An agent's logo (its letters in a colour, for one without)."""
-    logo = agentlogos.agent(harness)
+    logo = agentlogos.agent(harness, *size)
     if logo:
         return logo
     letters, colour = agentpickgui.Harness.MARKS.get(harness, (harness[:2].upper(), "blue"))
@@ -1962,9 +1965,10 @@ class Agents(View):
         if any(a["thread"] == t["name"] and a["kind"] != "question" for a in self.asks.values()):
             state, said = "allow", "Approval"
         aged = label(ago(t["created"]), "am-thread-age", xalign=1.0)
-        if said:
-            aged = box(False, 5, gtkkit.icon(STATE_GLYPH["needs" if state == "allow" else state][0], "am-state", size=14),
-                       label(said), classes=("am-said", f"am-said-{state}"))
+        if said:   # (on a line, the two that ask nothing of you are their picture alone: the title needs the room)
+            short = (headed or t.get("depth")) and state in ("working", "done")
+            aged = box(False, 5, gtkkit.icon(STATE_GLYPH["needs" if state == "allow" else state][0], "am-state", size=15 if short else 14),
+                       *([] if short else [label(said)]), classes=("am-said", f"am-said-{state}"))
             aged.set_halign(Gtk.Align.END)
         more = button("", lambda: self.thread_menu(t, more), "flat", "am-more", tooltip="More", icon="\uf141")
         more.set_halign(Gtk.Align.END)
@@ -1995,9 +1999,9 @@ class Agents(View):
         if t.get("note") and not (headed or under):
             lines.append(label("\u270e " + t["note"], "am-note", ellipsize=True))
         if headed or under:   # a line: whose agent, the title, what it's up to or its age; a second only for what's special
-            mark = agent_mark(t["harness"])
+            mark = agent_mark(t["harness"], *((14,) if under else ()))
             mark.set_valign(Gtk.Align.CENTER)
-            lines = [box(False, 9, mark, what, *([self.kids_button(t, mine, True)] if mine else []), end, classes=("am-line",))]
+            lines = [box(False, 9, mark, what, *([self.kids_button(t, mine, True)] if mine else []), end, classes=("am-line", f"am-is-{state}"))]
             if branch or extra:
                 lines.append(box(False, 6, *([gtkkit.icon("\ue725", "am-card-icon", size=12)] if branch else []),
                                  label(" \u00b7 ".join([w for w in [branch, *extra] if w]), "am-thread-sub", ellipsize=True), classes=("am-line-more",)))
