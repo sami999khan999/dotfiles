@@ -4,7 +4,7 @@
 # for: panels keep naming icons by their glyph. Two shades of the text's own colour: the lighter part is half see-through,
 # so an icon is grey, white or red with the text beside it. In the files each shape says which shade it is by a class GTK
 # colours on its own (-gtk-icon-palette, gtk.css): "warning" the body, "success" what's drawn on it. The bar's own choices are in icons/bar.json.
-# The carets, the magnifier, the empty square, the terminal and the i stay Phosphor's ("caret-down-bold"): a line reads better there; their
+# The carets, the magnifier, the empty square, the terminal, the i and agentmux's Stop stay Phosphor's ("caret-down-bold"): a line reads better there; their
 # files are kept.
 # In a panel an icon has a colour of its own by what it is: hues.json (none for what does something, an arrow, a cross).
 # To add one: name it there, run this, then .claude/skills/waybar/barfont.py (the same icons as fonts, for the bar and

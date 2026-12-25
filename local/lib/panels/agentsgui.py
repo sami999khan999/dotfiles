@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# agentsgui.py — the agentmux app (in the making: workspace 1 still opens the tmux agentmux). One window, after
+# agentsgui.py — the agentmux app (Super + Shift + A; Super + A and workspace 1 open the tmux agentmux, which stays: the same threads in both). One window, after
 # T3 Code: your projects and their threads at the left, the chosen thread's conversation drawn by us (the
 # same for every agent: agentchat.py), a box to write to it at the bottom, and the agents' questions as cards
 # to answer. Two looks: the Terminal style (square, 1px lines) and Modern (T3 Code's).
@@ -1235,7 +1235,7 @@ class Agents(View):
         self.strip = box(False, 4, self.project_pick, self.tree_pick, self.whose_btn, self.branch, self.about, gap, self.account_pick, self.usage_label, self.ctx,
                          classes=("am-strip",))
         self.send_btn = button("", self.send_text, "primary", "am-send", tooltip="Send (Enter)", icon="\uf062")
-        self.stop_btn = button("", self.stop, "danger", "am-send", "am-stop", tooltip="Stop the agent (Esc)", icon="\uf04d")   # in Send's place
+        self.stop_btn = button("", self.stop, "danger", "am-send", "am-stop", tooltip="Stop the agent (Esc)", icon="\U000f04db")   # in Send's place
         self.placeholder = label("", "am-placeholder", ellipsize=True)
         self.placeholder.set_valign(Gtk.Align.START)
         self.placeholder.set_can_target(False)

@@ -1962,8 +1962,8 @@ counts from that reading instead (*since 08:10*, or *since Tue 18:40*). *this th
 
 #### The agentmux app (`Super + Shift + A`)
 
-The same threads in a window of our own (in the making: `Super + A` still opens the tmux agentmux, and both can be
-open). Projects and threads at the left, the chosen thread's conversation, a box to write in. The agents run as
+The same threads in a window of our own (`Super + A` still opens the terminal agentmux: both stay, both can be
+open, and what you do in one shows in the other). Projects and threads at the left, the chosen thread's conversation, a box to write in. The agents run as
 they always do, in tmux; `agentmuxd` (`agentmux daemon`, started by the window) reads what they write and types in
 what you send. Codex threads started here run on Codex's own app-server.
 
@@ -2093,7 +2093,9 @@ agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. 
   file is never opened), from `agy login --status`, and from the id token in Codex's `auth.json`, the only place
   Codex writes who. It never keeps, uses or sends a login's token: Anthropic's page says apps "may not collect,
   store, or intermediate … session tokens".
-  Usage limits come only from what the agents write themselves: Claude Code's `.claude.json`, the
+  Usage limits come only from what the agents hand out themselves: what Claude Code gives its status line
+  command after each answer (`agentmux limits`, set by `agentmux hooks` unless you have a status line of your
+  own; it prints nothing), the
   `rate_limits` in Codex's session logs, `agy usage --json`. (Before 2026-12-24 agentmux asked Claude's and
   Codex's usage servers with the stored login; that's gone.) Nothing pretends to be an official client.
 - **Names and logos** (`local/lib/panels/logos/`) are their owners': shown only to tell the agents apart. agentmux isn't made by,
