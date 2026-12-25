@@ -4,11 +4,13 @@
 #
 #   Shaded(name, width, height, rgb)   name: one of SCENES; .ripple(kind, now), .frame(now) -> a Gdk.Texture
 #
-# GL is called through libepoxy, which GTK itself uses, so there's nothing to install. Each scene is a function
+# moon.png is the near side made from NASA's CGI Moon Kit (svs.gsfc.nasa.gov/4720, public domain): red its brightness,
+# green and blue its slopes. GL is called through libepoxy, which GTK itself uses, so there's nothing to install. Each scene is a function
 # `vec3 scene(vec2 p)`, p in px from the top left; S is 1 on a screen 768 px high. The scenes are black and white,
-# the theme's colours only as light; the stars alone have them (hue()), and a wrong password its red.
+# the theme's colours only as light; the stars alone have a hint of them (hue()), and a wrong password its red.
 import ctypes as C
 import math
+import os
 
 import numpy as np
 from gi.repository import Gdk
@@ -26,7 +28,7 @@ uniform float T, S, push, red, go, speed, moonlight;
 uniform vec3 moonto;
 uniform vec4 ev[8];     // what was typed: its age, its kind (0 a key, 1 a wrong password, 2 by itself), two random numbers
 uniform int evs;
-uniform sampler2D rays;
+uniform sampler2D picture;
 uniform vec3 blue, violet, cyan, white, rose, green, teal, night, deep, line, accent;       // in black and white
 uniform vec3 star_blue, star_violet, star_cyan, star_white, star_rose, star_teal, alert;    // in colour
 const float PI = 3.14159265;
@@ -39,8 +41,8 @@ float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f)
 float fbm(vec2 p, int n) { float v = 0., a = .5; for (int i = 0; i < n; i++) {
   v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= .5; } return v; }
 vec2 turn(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
-// a star's own colour
-vec3 hue(float h) { return h < .22 ? star_white : h < .42 ? star_cyan : h < .60 ? star_blue : h < .78 ? star_violet : h < .92 ? star_rose : star_teal; }
+// a star's own colour: white with a hint of it
+vec3 hue(float h) { return mix(vec3(.92), h < .22 ? star_white : h < .42 ? star_cyan : h < .60 ? star_blue : h < .78 ? star_violet : h < .92 ? star_rose : star_teal, .32); }
 
 // one star at most in each cell: size px, the bright ones with a glow and four thin rays
 vec3 layer(vec2 p, float cell, float amount, float size, float light, float rays_) {
@@ -49,19 +51,28 @@ vec3 layer(vec2 p, float cell, float amount, float size, float light, float rays
   vec2 d = p - (id + .25 + .5 * h.yz) * cell;
   float r = length(d), b = light * (.35 + .65 * k.x * k.x) * (.68 + .32 * sin(T * (.5 + 1.8 * k.y) + 40. * k.z));
   size *= .75 + .5 * k.y;
-  vec3 c = hue(k.z); c = pow(c / max(c.r, max(c.g, c.b)), vec3(1.5));       // a purer colour than on a panel
+  vec3 c = hue(k.z);
   float core = exp(-r * r / (size * size)), glow = 0.;
   if (rays_ > 0.) {
     float edge = smoothstep(.25 * cell, .08 * cell, r);
-    glow = (.30 * exp(-r / (size * 2.6)) + .10 * exp(-r / (size * 7.))) * edge;
-    float l = size * 5.5 * rays_;
-    glow += edge * .55 * (exp(-abs(d.x) / l - d.y * d.y / (size * size * .16)) + exp(-abs(d.y) / l - d.x * d.x / (size * size * .16)));
+    glow = (.22 * exp(-r / (size * 1.7)) + .05 * exp(-r / (size * 5.))) * edge;
+    float l = size * 3. * rays_;
+    glow += edge * .16 * (exp(-abs(d.x) / l - d.y * d.y / (size * size * .12)) + exp(-abs(d.y) / l - d.x * d.x / (size * size * .12)));
   }
   return b * (mix(c, vec3(1), rays_ > 0. ? .45 : .12) * core * 1.35 + c * glow * 1.25);
 }
 vec3 stars(vec2 p) {
-  return layer(p, 17. * S, .45, .80 * S, .50, 0.) + layer(p + 311., 43. * S, .50, 1.15 * S, 1.0, 0.)
-       + layer(p + 97., 112. * S, .42, 1.5 * S, 1.1, .7) + layer(p + 533., 270. * S, .50, 2.4 * S, 1.3, 1.);
+  return layer(p, 15. * S, .40, .66 * S, .32, 0.) + layer(p + 311., 41. * S, .45, .90 * S, .64, 0.)
+       + layer(p + 97., 125. * S, .34, 1.1 * S, .85, .5) + layer(p + 533., 340. * S, .36, 1.45 * S, .90, 1.);
+}
+// the moon, from NASA's maps (moon.png): q across its disc, -1..1, y up; its light only, the dark side is none
+vec3 luna(vec2 q, float size, vec3 sun, float lean) {
+  float d2 = dot(q, q); if (d2 >= 1.) return vec3(0);
+  q = turn(q, lean); sun.xy = turn(sun.xy, lean);
+  vec3 g = textureLod(picture, q * vec2(1, -1) / 1.01 * .5 + .5, max(log2(180. / size), 0.)).rgb;
+  float z = sqrt(1. - d2); vec3 n = vec3(q, z), relief = normalize(n + vec3(-(g.yz - .5) * 1.5, 0) * smoothstep(0., .35, z));
+  float m0 = max(dot(relief, sun), 0.) * smoothstep(-.02, .10, dot(n, sun));
+  return vec3(pow(g.r, 1.55) * 1.55 * m0 / (m0 + z * .8 + .12));       // dust scatters: as bright at the edge as in the middle
 }
 // far clouds, dim: a band of them across the sky
 vec3 haze(vec2 p, float lean) {
@@ -69,7 +80,7 @@ vec3 haze(vec2 p, float lean) {
   float f = fbm(q * vec2(1.7, 2.6) + seed * .01 + T * .004, 5), g = fbm(q * 3.4 + 9. + seed * .02, 4);
   float band = exp(-pow((q.y + .25 * (f - .5)) * 2.3, 2.));
   vec3 c = mix(blue, violet, smoothstep(.3, .65, g)); c = mix(c, rose, smoothstep(.5, .75, f) * .6);
-  return c * band * smoothstep(.28, .85, f) * .32 + (blue * .6 + violet * .4) * .022;
+  return c * band * smoothstep(.28, .85, f) * .15 + (blue * .6 + violet * .4) * .010;
 }
 """
 
@@ -93,21 +104,21 @@ SCENES["nebula"] = """
 vec3 scene(vec2 g) {
   vec2 p = (g - .5 * R) / R.y * 2.1 + seed * .03; float t = T * .6;
   vec2 q = vec2(fbm(p + t * .03, 5), fbm(p + vec2(5.2, 1.3) - t * .025, 5));
-  vec2 w = vec2(fbm(p + 3. * q + vec2(1.7, 9.2) + t * .04, 5), fbm(p + 3. * q + vec2(8.3, 2.8) - t * .03, 5));
-  float f = fbm(p + 3.5 * w, 6);
+  vec2 w = vec2(fbm(p + 1.6 * q + vec2(1.7, 9.2) + t * .04, 5), fbm(p + 1.6 * q + vec2(8.3, 2.8) - t * .03, 5));
+  float f = fbm(p * 1.15 + 1.9 * w, 7);
   vec3 c = mix(violet * .16, violet * .70, clamp(f * f * 2.3, 0., 1.));
   c = mix(c, blue * .72, smoothstep(.35, .95, length(q)) * .85);
   c = mix(c, rose * .95, smoothstep(.46, .74, w.x) * .75);
   c = mix(c, cyan * .80, smoothstep(.50, .78, w.y) * .55);
   float thick = smoothstep(.24, .86, f);
-  c *= thick * 1.35; c *= .22 + 1.25 * smoothstep(.10, .62, c.g);       // deep blacks between the clouds
-  c += mix(cyan, white, .5) * pow(smoothstep(.55, .92, f), 3.) * .55;          // the thickest glows
+  c *= thick; c *= .10 + 1.15 * smoothstep(.06, .55, c.g);       // deep blacks between the clouds
+  c += mix(cyan, white, .5) * pow(smoothstep(.55, .92, f), 3.) * .30;          // the thickest glows
   float away = length(g - .5 * R), wave = 0.;
   for (int i = 0; i < evs; i++) if (ev[i].x < 1.4)
     wave += exp(-pow((away - 900. * S * ev[i].x) / (90. * S), 2.)) * (1. - ev[i].x / 1.4);
   c *= 1. + .10 * push + .9 * wave;
   c *= 1. - .42 * length((g - .5 * R) / R);
-  return c + night * .10 + stars(g) * (1. - .45 * thick) * (1. + wave);
+  return c * .85 + stars(g) * (1. - .45 * thick) * (1. + wave);
 }"""
 
 SCENES["warp"] = """
@@ -116,7 +127,7 @@ vec3 scene(vec2 g) {
   vec2 d = q / max(r, 1e-3);      // gas streaming past, seen down a tunnel
   float f = fbm(d * 2.2 + vec2(0, go * .0012) + .35 / (r + .25) + seed * .01, 5), k = fbm(turn(d, 1.) * 1.6 + seed * .02, 3);
   vec3 c = mix(blue, violet, smoothstep(.3, .7, k)); c = mix(c, rose, smoothstep(.5, .8, f) * .7);
-  return c * (smoothstep(.3, .9, f) * .30 * smoothstep(.05, .9, r) + .17 * exp(-r * 4.5)) * (1. + .35 * push) + night * .10;
+  return c * (smoothstep(.3, .9, f) * .13 * smoothstep(.05, .9, r) + .06 * exp(-r * 4.5)) * (1. + .35 * push);
 }"""
 
 # each star two triangles from its tail to its head, placed by the card itself: it comes nearer as `go` grows
@@ -128,14 +139,14 @@ void main() {
   float z0 = h1(vec2(id, 3.7) + seed) * 1000. - go, z = max(mod(z0, 1000.), 9.), lap = mod(floor(z0 / 1000.), 977.);
   vec3 h = h3(vec2(id, lap) + seed), j = h3(vec2(id + 17.3, lap) + seed);
   vec2 s = turn((h.xy * 2. - 1.) * R, T * .012);
-  float close = 1. - z / 1000., wide = S * mix(.8, 3.0, close * close) * (.7 + .7 * j.y);
+  float close = 1. - z / 1000., wide = S * mix(.65, 2.0, close * close) * (.7 + .7 * j.y);
   vec2 head = .5 * R + s * 160. / z, tail = .5 * R + s * 160. / (z + speed * (.16 + .07 * push));
   vec2 way = head - tail; float len = length(way); way = len > 1e-3 ? way / len : vec2(1, 0);
   float pad = wide * 5.;
   vec2 g = mix(tail - way * pad, head + way * pad, corner.x) + vec2(-way.y, way.x) * corner.y * pad;
   at = vec2(mix(-pad, len + pad, corner.x), corner.y * pad); shape = vec2(len, wide);
-  vec3 c = hue(j.x); float m = max(c.r, max(c.g, c.b)); c = pow(c / m, vec3(1.5)); m = 1.;
-  tone = mix(c, alert * m, min(red * 1.2, 1.) * .9) * pow(clamp(close * 1.4, 0., 1.), 1.4) * smoothstep(9., 30., z) * (.55 + .6 * j.z);
+  vec3 c = hue(j.x); float m = max(c.r, max(c.g, c.b)); 
+  tone = mix(c, alert * m, min(red * 1.2, 1.) * .9) * pow(clamp(close * 1.4, 0., 1.), 1.4) * smoothstep(9., 30., z) * (.30 + .50 * j.z);
   gl_Position = vec4(g / R * 2. - 1., 0, 1);
 }"""
 WARP_F = """
@@ -167,10 +178,10 @@ vec3 disk(float r, float phi, float side, float up) {
   }
   float hot = clamp((shift - .5) * 1.0 + (9. - r) * .07, 0., 1.);
   vec3 c = mix(rose, violet, smoothstep(0., .25, hot)); c = mix(c, blue, smoothstep(.2, .55, hot)); c = mix(c, mix(cyan, white, .5), smoothstep(.5, 1., hot));
-  return c * light * (.05 + 1.25 * smoothstep(.25, .78, gas) * (1. + .55 * push));
+  return c * light * (.03 + .80 * smoothstep(.25, .78, gas) * (1. + .55 * push));
 }
 float far(float b, float phi) {
-  return 1. / max(texture(rays, vec2((phi / (3. * PI) * 640. + .5) / 640., ((b - .05) / 41.95 * 419. + .5) / 420.)).r, 1e-4); }
+  return 1. / max(texture(picture, vec2((phi / (3. * PI) * 640. + .5) / 640., ((b - .05) / 41.95 * 419. + .5) / 420.)).r, 1e-4); }
 vec3 scene(vec2 g) {
   float m = R.y * .0225; vec2 mid = vec2(R.x * .80, R.y * .43);
   vec2 q = turn((g - mid) / m * vec2(1, -1), -.24); float b = max(length(q), 1e-3), up = q.y / b, side = q.x / b;
@@ -186,8 +197,8 @@ vec3 scene(vec2 g) {
     if (b > .3) c += disk(far(b, phi), phi, side, up);
   }
   float px = .75 / m;
-  c += mix(blue, white, .6) * (exp(-pow((b - 5.32) / max(.10, px), 2.)) * .95 + .16 * exp(-abs(b - 5.32) * 1.6)) * (1. + .4 * push);
-  c += mix(violet, blue, .5) * .13 * exp(-max(b - 5.2, 0.) / 8.) * step(5.2, b) * (1. + push);
+  c += mix(blue, white, .6) * (exp(-pow((b - 5.32) / max(.10, px), 2.)) * .62 + .07 * exp(-abs(b - 5.32) * 1.6)) * (1. + .4 * push);
+  c += mix(violet, blue, .5) * .05 * exp(-max(b - 5.2, 0.) / 8.) * step(5.2, b) * (1. + push);
   return c;
 }"""
 
@@ -196,10 +207,7 @@ const vec3 SUN = vec3(-.622, .501, .602);
 const float FLAT = .27;
 vec3 ball(vec3 c, vec2 g, vec2 mid, float size) {
   vec2 q = (g - mid) / size * vec2(1, -1); float d = length(q); if (d > 1.2) return c;
-  float z = sqrt(max(1. - d * d, 0.)), e = 1. / size;
-  float rough = fbm(q * 2.6 + 7., 4);
-  float lit = smoothstep(-.05, .95, dot(vec3(q, z), SUN) + (rough - .5) * .35) * (.55 + .7 * rough);
-  return mix(c, mix(white, cyan, .15) * (lit * 1.05 + .015), smoothstep(1. + e, 1. - e, d));
+  return mix(c, luna(q, size, SUN, .4) * 1.1 + .004, smoothstep(1. + 1. / size, 1. - 1. / size, d));
 }
 vec4 rings(vec2 q, out float r) {     // their light, how much they cover
   vec2 k = vec2(q.x, q.y / FLAT); r = length(k);
@@ -213,7 +221,7 @@ vec4 rings(vec2 q, out float r) {     // their light, how much they cover
   vec3 tone = mix(violet, white, .45 + .4 * band); tone = mix(tone, rose, smoothstep(1.95, 2.3, r) * .55); tone = mix(tone, cyan, smoothstep(1.62, 1.35, r) * .45);
   float away = k.x * SUN.x + k.y * .75, across = abs(k.x * .75 - k.y * SUN.x);         // the planet's shadow on them
   float dark = q.y > 0. && away < 0. ? smoothstep(1.06, .92, across) : 0.;
-  return vec4(tone * v * grain * .80 * (1. - .94 * dark) * (1. + .15 * push), min(v * 1.15, .92));
+  return vec4(tone * v * grain * .62 * (1. - .94 * dark) * (1. + .15 * push), min(v * 1.15, .92));
 }
 vec3 scene(vec2 g) {
   float P = R.y * .205; vec2 mid = vec2(R.x * .815, R.y * .40);
@@ -229,19 +237,19 @@ vec3 scene(vec2 g) {
     float z = sqrt(max(1. - min(d * d, 1.), 0.)), tip = asin(FLAT);
     float lat = q.y * cos(tip) + z * sin(tip), lon = atan(q.x, z * cos(tip) - q.y * sin(tip)) + 2. * PI * T / 70.;
     vec2 w = vec2(cos(lon), sin(lon));
-    float curl = fbm(vec2(w.x * 1.8 + lat * 4. + 20., w.y * 1.8 + 30.), 4);
-    float band = noise(vec2(lat * 6.5 + curl * 1.5 + 50., w.x * .4 + 9.)), fine = fbm(vec2(lat * 17. + curl * 4., w.y * 1.8 + w.x + 40.), 5);
-    float k = smoothstep(.15, .85, band * .65 + fine * .4);
-    vec3 s = mix(violet * .55, blue, k); s = mix(s, rose, smoothstep(.55, .85, noise(vec2(lat * 4.5 + curl * .8 + 11., 2.))) * .55);
-    s = mix(s, mix(cyan, white, .55), smoothstep(.55, .85, fine * .55 + band * .5) * .75);
+    float curl = fbm(vec2(w.x * 2.4 + lat * 9. + 20., w.y * 2.4 + 30.), 4) - .5;     // the bands' edges waver a little
+    float l = lat + curl * .035, band = noise(vec2(l * 7. + 50., 9.)) * .6 + noise(vec2(l * 19. + 20., 3.)) * .28 + noise(vec2(l * 46. + 70., 5.)) * .12;
+    float streak = fbm(vec2(l * 38. + 40., w.x * 1.2 + 9.) + w.y, 4) - .5;
+    float k = clamp(.5 + (band - .5) * .75 + streak * .16 - .28 * smoothstep(.7, 1.3, abs(lat)), 0., 1.);
+    vec3 s = white * mix(.34, .80, k);
     float sun = dot(vec3(q, z), SUN), day = smoothstep(-.10, .95, sun);
     // the rings' shadow on it, a thin dark line
     float shade = 1. - .45 * exp(-pow((lat - .20 + .10 * q.x) / .045, 2.)) * day;
-    s = s * (.45 + .75 * k) * day * shade * 1.15;
-    s += cyan * pow(1. - z, 3.2) * smoothstep(-.25, .6, dot(q, SUN.xy)) * .95;
+    s = s * day * shade * .92;
+    s += cyan * pow(1. - z, 3.2) * smoothstep(-.25, .6, dot(q, SUN.xy)) * .12;
     c = mix(c, s, body);
   }
-  c += mix(cyan, blue, .4) * exp(-max(d - 1., 0.) * 8.) * (1. - body) * .30 * smoothstep(-.6, 1., dot(q, SUN.xy)) * (1. + .8 * push);
+  c += mix(cyan, blue, .4) * exp(-max(d - 1., 0.) * 14.) * (1. - body) * .07 * smoothstep(-.6, 1., dot(q, SUN.xy)) * (1. + .8 * push);
   if (q.y <= 0.) c = c * (1. - ring.a) + ring.rgb;
   if (sin(a) <= 0.) c = ball(c, g, m, P * .12);
   for (int i = 0; i < evs; i++) {           // shooting stars
@@ -279,13 +287,13 @@ vec3 above(vec2 p) {
   float rough = fbm(vec2(x * .018, 3.) + seed * .01, 5) - .5;
   float far = 768. * (.67 - .20 * pow(1. - abs(sin(x * .0042 + ground[0])), 2.) - .08 * pow(1. - abs(sin(x * .011 + ground[1])), 2.) - .13 * rough);
   float near = min(768. * (.725 - .035 * sin(x * .0062 + ground[3]) - .015 * sin(x * .019 + ground[4]) - .035 * (fbm(vec2(x * .05, 8.), 4) - .5)), 768. * .795);
-  vec3 c = mix(night * .55, mix(line, mix(blue, violet, .4), .35) * .62, pow(clamp(y / (768. * .72), 0., 1.), 1.6)) + stars(p * S) * (1. - min(k * 1.4, .85));
-  c += lights(up_) * k * 1.05;
+  vec3 c = mix(night * .15, line * .50, pow(clamp(y / (768. * .72), 0., 1.), 1.6)) + stars(p * S) * (1. - min(k * 1.4, .85));
+  c += lights(up_) * k * .50;
   float a = smoothstep(-.8, .8, y - far);
   if (a > 0.) {
     curtains(vec2(x, far - 40.)); float lit = curtains(vec2(x, far - 40.)); vec3 glow = lights(up_);
     float down = clamp((y - far) / 90., 0., 1.), rock = fbm(vec2(x * .035 + (y - far) * .03, y * .045), 5);
-    c = mix(c, mix(mix(line, blue, .25) * .50, night * .55, down) * (.45 + 1.1 * rock) + glow * min(lit, 1.2) * .60 * (1. - .8 * down) * smoothstep(.38, .68, rock), a);
+    c = mix(c, mix(line * .48, night * .40, down) * (.45 + 1.1 * rock) + glow * min(lit, 1.2) * .28 * (1. - .8 * down) * smoothstep(.38, .68, rock), a);
   }
   return mix(c, night * .32, smoothstep(-.8, .8, y - near));
 }
@@ -324,19 +332,12 @@ vec3 sea(float v) { v = clamp(v, 0., 1.) * 4.;
   return v < 1. ? mix(low, mid, v) : v < 2. ? mix(mid, accent, v - 1.) : v < 3. ? mix(accent, cyan, v - 2.) : mix(cyan, mix(white, vec3(1), .4), v - 3.); }
 vec3 scene(vec2 g) {
   float hy = R.y * HORIZON, F = FOCAL * S; vec2 m = moon - g; float r = length(m) / (MOON * S), y = g.y - hy;
-  vec3 sky_ = mix(mix(night, blue, .12) * .35, mix(line, blue, .45) * .72, pow(clamp(g.y / hy, 0., 1.), 2.2));
-  float glow = (.30 * exp(-max(r - 1., 0.) * 1.3) + .10 * exp(-max(r - 1., 0.) * .35)) * moonlight;
+  vec3 sky_ = mix(night * .10, line * .42, pow(clamp(g.y / hy, 0., 1.), 3.));
+  float glow = (.045 * exp(-r * r * .9) + .050 * exp(-r * .75)) * moonlight;
   if (y < 0.) {
-    vec3 c = sky_ + stars(g) * smoothstep(1.05, 1.9, r) * smoothstep(0., .12 * hy, -y) + haze(g, -.2) * .5 * smoothstep(1., 3., r);
-    c += mix(blue, white, .5) * glow * step(1., r);
-    if (r < 1.05) {
-      vec2 q = -m / (MOON * S); float z = sqrt(max(1. - r * r, 0.)), e = 1. / (MOON * S);
-      vec2 f = q * (1. + .25 * (1. - z));
-      float maria = smoothstep(.62, .36, fbm(f * 1.7 + 4.3, 5)), rough = fbm(f * 7. + 2., 4);
-      float lit = smoothstep(-.12, .75, dot(vec3(q, z), normalize(vec3(-.55, -.25, .8))));
-      vec3 s = mix(white, vec3(1), .35) * (.10 + .95 * lit) * (.62 + .38 * maria) * (.80 + .4 * rough);
-      c = mix(c, s, smoothstep(1. + e, 1. - e, r));
-    }
+    vec3 c = sky_ + stars(g) * smoothstep(1.02, 2.6, r) * smoothstep(0., .22 * hy, -y) + white * glow;
+    // air in front of the moon is as bright as beside it, so its dark side melts into the sky
+    c += luna(-m / (MOON * S) * vec2(1, -1), MOON * S, normalize(vec3(-.62, .22, .62)), .35) * smoothstep(1., 1. - 1.5 / (MOON * S), r) * 1.45;
     return c;
   }
   float dy = max(y, .6), Z = EYE * F / dy, X = (g.x - .5 * R.x) * Z / F, foot = max(Z / F, Z * Z / (EYE * F));
@@ -355,7 +356,7 @@ vec3 scene(vec2 g) {
   float glint = pow(nh, 420.) * 1.5 + pow(nh, 60.) * .16, tilt = dot(N, moonto) - moonto.y;
   float path = exp(-pow((g.x - moon.x) / (R.x * (.10 + .22 * dy / (R.y - hy))), 2.));
   float s = .10 + (.75 * tilt * (.45 + .55 * path) + glint * (.35 + .65 * path)) * moonlight + .30 * fres, mist = pow(clamp(1. - dy / (R.y * .05), 0., 1.), 2.);
-  vec3 c = mix(sea(s), sky_ + mix(blue, white, .5) * glow, mist * .85);
+  vec3 c = mix(sea(s) * sea(s) * .72, sky_ + white * glow, mist * .85);
   return mix(c, alert * (.12 + 1.3 * max(c.r, max(c.g, c.b))), clamp(hurt * 1.4, 0., 1.));      // red light on the waves
 }""".replace("HORIZON", f"{HORIZON:.4f}").replace("FOCAL", f"{FOCAL:.1f}").replace("MOON", f"{MOON_R:.1f}")
 
@@ -430,13 +431,23 @@ class Shaded:
             if gl("CheckFramebufferStatus", 0x8D40, res=C.c_uint) != 0x8CD5:
                 raise RuntimeError("no framebuffer")
             cls.frames.append([t, f, None])
-        self.rays = 0
+        self.picture = 0
         if name == "blackhole":
             table = 1 / np.maximum(BlackHole.trace()[0], 2)     # 1/r: smooth to read between two rays
             for ray in table:       # one that fell in stays in (the hole's edge), or it'd cross the disk on its way to "gone"
                 if ray.max() > .4:
                     ray[int(ray.argmax()):] = .5
-            self.rays = self.texture(0x822D, table.shape[1], table.shape[0], 0x1903, 0x1406, table.astype(np.float32).tobytes())  # R16F
+            self.picture = self.texture(0x822D, table.shape[1], table.shape[0], 0x1903, 0x1406, table.astype(np.float32).tobytes())  # R16F
+        if name in ("ocean", "planet"):
+            image = Gdk.Texture.new_from_filename(os.path.join(os.path.dirname(os.path.abspath(__file__)), "moon.png"))
+            down = Gdk.TextureDownloader.new(image)
+            down.set_format(Gdk.MemoryFormat.R8G8B8A8)
+            data, stride = down.download_bytes()
+            if stride != image.get_width() * 4:
+                raise RuntimeError("the moon's rows are padded")
+            self.picture = self.texture(0x8058, image.get_width(), image.get_height(), 0x1908, 0x1401, data.get_data())
+            gl("GenerateMipmap", 0x0DE1)
+            gl("TexParameteri", 0x0DE1, 0x2801, 0x2703)
         self.colours = {k: rgb(c) for k, c in COLOURS.items()}
         self.alert = self.colours.pop("alert")
         self.colours["rose"] = [v * .4 + a * .6 for v, a in zip(self.colours["violet"], self.alert)]
@@ -462,8 +473,8 @@ class Shaded:
         for p in (self.scene, self.flying):
             if p:
                 gl("DeleteProgram", p)
-        if self.rays:
-            gl("DeleteTextures", 1, C.byref(C.c_uint(self.rays)), kinds=(C.c_int, C.c_void_p))
+        if self.picture:
+            gl("DeleteTextures", 1, C.byref(C.c_uint(self.picture)), kinds=(C.c_int, C.c_void_p))
 
     def ripple(self, kind, now):
         self.events = self.events[-7:] + [(now, int(kind == "fail"), *self.rng.random(2))]
@@ -489,7 +500,7 @@ class Shaded:
         put("alert", *self.alert)
         for i, (t0, kind, a, b) in enumerate(self.events):
             put(f"ev[{i}]", now - t0, kind, a, b)
-        for name, value in (("evs", len(self.events)), ("rays", 0)):
+        for name, value in (("evs", len(self.events)), ("picture", 0)):
             at = gl("GetUniformLocation", p, name.encode(), kinds=(C.c_uint, C.c_char_p), res=C.c_int)
             if at >= 0:
                 gl("Uniform1i", at, value)
@@ -531,7 +542,7 @@ class Shaded:
             gl("Disable", off)
         gl("BindVertexArray", self.vao)
         gl("ActiveTexture", 0x84C0)
-        gl("BindTexture", 0x0DE1, self.rays)
+        gl("BindTexture", 0x0DE1, self.picture)
         self.uniforms(self.scene, now, push, red, speed)
         gl("DrawArrays", 4, 0, 3)
         if self.flying:

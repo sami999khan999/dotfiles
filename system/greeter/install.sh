@@ -47,7 +47,7 @@ fi
 APP=/usr/local/lib/dotfiles/greeter
 rm -rf "$APP"
 install -d "$APP/local/lib/lockscreen" "$APP/local/lib/theme" "$APP/config/themes"
-install -m644 "$REPO"/local/lib/lockscreen/*.py "$APP/local/lib/lockscreen/"
+install -m644 "$REPO"/local/lib/lockscreen/{*.py,moon.png} "$APP/local/lib/lockscreen/"
 install -m644 "$REPO/local/lib/theme/themelib.py" "$APP/local/lib/theme/"
 for t in "$REPO"/config/themes/*/theme.json; do
   install -Dm644 "$t" "$APP/config/themes/$(basename "$(dirname "$t")")/theme.json"
