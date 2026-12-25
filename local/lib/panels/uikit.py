@@ -422,6 +422,7 @@ class Reorder(Gtk.ListBox):
     __gtype_name__ = "DotReorder"
     FAR, EASE = 6, 45_000    # px before a press is a drag; µs in which a row does two thirds of its way
     EDGE, SPEED = 40, 900    # px from the edge of what's seen where the list starts to scroll; px a second at the edge
+    PAD = 6                  # px of that space the card keeps under the last row
     ASIDE = .4               # how much of the rows that can't make way is still seen
 
     def __init__(self, moved, order=None, units=None, done=None, **kw):
@@ -479,9 +480,9 @@ class Reorder(Gtk.ListBox):
         moving = {r for u in units for r in u}
         self.still, self.aside = [r for r in self.all if r not in moving], 0.0
         self.off = [0.0] * len(units)
-        # (a unit may end in a row that is only space, .spacer: moved with it, not part of what's lifted)
+        # (a unit may end in a row that is only space, .spacer: moved with it, only PAD of it on the card)
         last = units[self.at][-1]
-        self.spare = last.get_height() if getattr(last, "spacer", False) else 0
+        self.spare = max(0, last.get_height() - self.PAD) if getattr(last, "spacer", False) else 0
         for r in units[self.at]:
             r.add_css_class("lifted")
         self.add_css_class("moving")   # (the row under the mouse isn't pointed at)

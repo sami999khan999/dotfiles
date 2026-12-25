@@ -15,6 +15,7 @@
 .am-list > row { border-radius: 6px; margin: 0 0 1px 0; }
 .am-list > row:hover { background: var(--hover); }
 .am-list > row:selected { background: var(--selected); }
+.am-list.moving > row.lifted, .am-list.moving > row.lifted:selected, .am-list.moving > row.lifted.holds { background: none; }   /* in your hand the card is the one box */
 /* a project is a heading: bolder, more room, never the dark card of the thread that's open; its threads are set in under it */
 .am-project { color: var(--text); font-size: 14px; font-weight: 600; }
 .am-caret { color: var(--text-2); } .am-count { color: var(--text-2); font-size: 12px; margin-right: 6px; }
@@ -245,6 +246,7 @@ button.am-kids:hover { background: var(--selected); color: var(--text); } button
 /* what a thread started hangs on a branch from under its mark (T3 Code): only its own part lights up */
 .am-list > row.am-under-row, .am-list > row.am-under-row:hover, .am-list > row.am-under-row:selected { margin-bottom: 0; background: none; }
 row.am-under-row:hover .am-card { background: var(--hover); } row.am-under-row:selected .am-card { background: var(--selected); }
+.am-list.moving > row.am-under-row.lifted .am-card { background: none; }
 .am-under { margin: 0; border: none; padding: 0; }
 .am-branch-line { margin-left: 18px; min-width: 12px; opacity: .3; }
 .am-rail { border-left: 1px solid var(--text); }

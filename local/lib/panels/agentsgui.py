@@ -328,6 +328,7 @@ button.am-menu-item { padding: 4px 10px; }
 /* a thread's card in the list: its project, its title, its branch or account */
 .am-list > row.am-card-row { padding: 0; margin: 0; border: 1px solid transparent; }
 .am-list > row.am-card-row:selected { border-color: #3b4261; }
+.am-list.moving > row.lifted, .am-list.moving > row.lifted:selected, .am-list.moving > row.lifted.holds { background: none; border-color: transparent; }   /* in your hand the card is the one box */
 .am-list > row.am-space-row { padding: 0; margin: 0; border: none; min-height: 0; background: none; }
 .am-card { padding: 7px 8px 8px 8px; }
 .am-card-top { min-height: 20px; }
@@ -338,6 +339,7 @@ button.am-menu-item { padding: 4px 10px; }
 label.am-card-icon { margin-right: 4px; }
 .am-list > row.am-under-row, .am-list > row.am-under-row:hover, .am-list > row.am-under-row:selected { margin: 0; background: none; border-color: transparent; }
 row.am-under-row:hover .am-card { background: alpha(#292e42, .5); } row.am-under-row:selected .am-card { background: #292e42; }
+.am-list.moving > row.am-under-row.lifted .am-card { background: none; }
 .am-card-icon, .am-card-foot .am-thread-sub { color: alpha(#a9b1d6, .7); }
 .am-said { font-size: 12px; } .am-said-allow { color: #e0af68; }
 .am-list row:hover .am-said { opacity: 0; } .am-list.moving row:hover .am-said { opacity: 1; }
