@@ -20,13 +20,12 @@
 import os, sys, threading, time, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, icon, label, rule_heading, run, scrolled
+from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, icon, label, rule_heading, run, scrolled, show_icon, hypr_events
 import uiframe
 from gtkkit import themelib
 from uikit import empty
 import closedlib
 import sessionlib
-from sessionendgui import STATES
 
 MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
 
@@ -39,20 +38,46 @@ ICON = "\U000f0814"   # nf-md-briefcase_outline, as in waybar
 LAST = "last"         # the Last session's id in the list
 CLOSED = "closed"     # Recently closed's
 ACTIONS = {"poweroff": "Shutdown", "reboot": "Restart", "logout": "Log out"}
+# a window's state while its setup opens: its sign, its colour, the word
+SAYS = {"wait": ("\U000f0150", "dim", "waiting"),       # nf-md-clock_outline
+        "busy": ("\U000f0453", "amber", "opening\u2026"),   # nf-md-refresh
+        "done": ("\U000f012c", "green", "open"),          # nf-md-check
+        "stuck": ("\U000f0026", "red", "didn't open")}    # nf-md-alert
 CSS = """
 .end-row { padding: 5px 2px; border-bottom: 1px solid alpha(#c0caf5, .04); }
+.ws-group .end-row { padding: 5px 10px 5px 34px; } .ws-group .end-row:last-child { border-bottom: none; }
+.end-row.waits { opacity: .6; } .end-row.opens { background: alpha(#e0af68, .06); }
+.end-status { min-width: 84px; }
 .end-glyph { min-width: 18px; }
 .end-row button { padding: 0 8px; min-height: 0; }
 .setup-list > row { padding: 8px 14px; }
 .setup-head { min-height: 36px; margin-bottom: 10px; }
 .pick-row { padding: 3px 2px; }
-button.ws-head { padding: 7px 4px; border-bottom: 1px solid alpha(#c0caf5, .04); }
-.ws-body { margin-left: 28px; }
+.ws-group { border: 1px solid alpha(#3b4261, .7); margin-bottom: 8px; }
+button.ws-head { padding: 7px 10px; }
+.ws-num { min-width: 18px; color: #6b8fe0; font-weight: bold; } .ws-name { color: #c0caf5; font-weight: bold; }
+.ws-chevron, .ws-icon, .ws-count, .ws-more { color: #a9b1d6; font-weight: normal; } .ws-count.green { color: #9ece6a; }
+button.ws-add { margin: 2px 0 4px 24px; font-weight: normal; }
+.ws-more { margin: 8px 0 6px 2px; } .ws-empty flowboxchild { padding: 0; }
+.setup-progress { margin-bottom: 14px; } .setup-now { color: #a9b1d6; }
+progressbar.setup-bar trough { min-height: 4px; background: #292e42; border: none; border-radius: 0; }
+progressbar.setup-bar progress { min-height: 4px; background: #6b8fe0; border: none; border-radius: 0; }
 """
 CHEVRON = {False: "\U000f0142", True: "\U000f0140"}   # nf-md-chevron_right / chevron_down
 
 
-def item_glyph(item):
+def shown_name(item):
+    return sessionlib.NAMES.get(item["class"]) or item["name"]   # (one saved before it had a better name)
+
+
+def item_glyph(item, groups=None):
+    """Its icon: its kind's, else its workspace group's (Projects, Databases…), else a box."""
+    if item["class"] == "agentmux.app":
+        return "\U000f167a"
+    if item["kind"] == "app":
+        g = next((g for g in (groups or {}).values() if sessionlib.wsgroups.matches({"class": item["class"]}, g["cls"])), None)
+        if g and g.get("icon"):
+            return g["icon"]
     return {"chrome": "\U000f02af", "code": "\U000f0a1e", "kitty": "",        # google-chrome, vscode, terminal
             "agentmux": "\U000f167a"}.get(item["kind"], "\U000f03d6")               # robot, package
 
@@ -80,6 +105,7 @@ class Setups(View):
         self.selected = LAST if self.session and (login or not self.setups) else \
             (self.setups[0]["id"] if self.setups else CLOSED if self.closed else None)
         self.opening = None     # the restore under way (sessionlib's job) while the panel follows it
+        self.watching = False   # Hyprland's windows followed
         self.monitor = None     # watching sessionlib.RESTORE for its progress
         self.picking = False
         self.renaming = None    # the Gtk.Entry while a name is typed
@@ -88,7 +114,9 @@ class Setups(View):
         self.expanded = {}      # setup id -> the workspaces shown open (all start collapsed)
         self.pick_ws = None     # the workspace the Add picker adds to (None: each window's own)
         self.groups = sessionlib.wsgroups.groups()
-        self.status_rows = {}   # item index -> (glyph, status) while its workspace is shown open
+        self.status_rows = {}   # item index -> (its sign's box, its word) while its workspace is shown open
+        self.ws_counts = {}     # workspace -> (its header's count, its items)
+        self.now_open, self.seen, self.marking = set(), None, 0
         self.normal_hints = [("Enter", "restore"), ("Esc", "not now")] if login else \
             [("Enter", "open"), ("r", "record"), ("n", "new"), ("a", "add"), ("u", "update"), ("F2", "rename"),
              ("Del", "delete"), ("Esc", "close")]
@@ -167,11 +195,16 @@ class Setups(View):
         else:
             self.paint()
         threading.Thread(target=self.pull, daemon=True).start()
-        page = scrolled(self.detail)
+        page = self.page = scrolled(self.detail)
+        page.connect("map", lambda *_: self.watching or self.watch())
         page.set_hexpand(True)   # the detail takes the rest of the width (a wrapped line otherwise wraps per word)
         if MODERN:
             return uiframe.split(side, page)
         return box(False, 0, side, page)
+
+    def watch(self):
+        self.watching = True
+        hypr_events(self.page.get_root(), (b"openwindow>>", b"closewindow>>"), self.windows_changed)
 
     def paint(self):
         self.paint_list()
@@ -208,7 +241,7 @@ class Setups(View):
 
     def paint_detail(self):
         clear(self.detail)
-        self.status_rows = {}
+        self.status_rows, self.ws_counts, self.seen = {}, {}, None
         self.head_buttons = {}
         if self.picking:
             return self.paint_picker()
@@ -246,16 +279,21 @@ class Setups(View):
             head.append(button("Save as setup", lambda: self.record(items=items), "flat"))
         head.append(open_b)
         self.detail.append(head)
-        for ws in self.workspaces(items, saved):
-            self.paint_workspace(ws, items, saved)
+        if self.opening:
+            self.paint_progress()
+        used = {it["workspace"] for it in items}
+        names = self.workspaces(items, saved)
+        for ws in names:
+            if ws in used:
+                self.paint_workspace(ws, items, saved)
+        if len(names) > len(used):
+            self.paint_empty([ws for ws in names if ws not in used], not items)
         if self.selected == LAST and (self.session or {}).get("threads"):
             self.detail.append(rule_heading("Agent threads", str(len(self.session["threads"])), spaced=True))
             self.detail.append(box(False, 10, drawn("\U000f167a", "end-glyph"), label("agentmux", "sub"),
                                    label(", ".join(self.session["threads"]), "dim", ellipsize=True),
                                    label("back with agentmux", "dim", xalign=1.0), classes=("end-row",)))
-        if self.opening:
-            for i, (state, text) in self.opening["states"].items():
-                self.set_state(int(i), state, text)
+        self.mark_open()
 
     # ---- Recently closed ---------------------------------------------------------------------------------
     def paint_closed(self):
@@ -277,7 +315,7 @@ class Setups(View):
                 item = entry["item"]
                 detail = label(item.get("detail", ""), "dim", ellipsize=True)
                 detail.set_hexpand(True)
-                self.detail.append(box(False, 10, drawn(item_glyph(item), "end-glyph"), label(item["name"], "sub"),
+                self.detail.append(box(False, 10, drawn(item_glyph(item, self.groups), "end-glyph"), label(shown_name(item), "sub"),
                                        detail, label(f"{ws_label(item['workspace'], self.groups)} · {when}", "dim"),
                                        button("Reopen", lambda e=entry: self.reopen([e]), "flat"), classes=("end-row",)))
 
@@ -304,30 +342,102 @@ class Setups(View):
         return sorted(names, key=lambda w: sessionlib.ws_order({"workspace": w}))
 
     def paint_workspace(self, ws, items, saved):
-        """One workspace: a header (click: open / close) with its apps' icons and how many windows; open,
+        """One workspace: a header (click: open / close) with what's in it and how much of that is open; open,
         its windows (× takes one out) and + Add a window. All open while the setup is opening."""
         mine = [i for i, it in enumerate(items) if it["workspace"] == ws]
         shown = bool(self.opening) or ws in self.expanded.get(self.selected, set())
-        count = f"{len(mine)} window{'s' * (len(mine) != 1)}" if mine else "empty"
-        line = box(False, 10, label(CHEVRON[shown], "end-glyph", "dim"),
-                   label(ws_label(ws, self.groups), "accent" if mine else "dim"),
-                   box(False, 8, *(icon(item_glyph(items[i])) for i in mine)) if MODERN else
-                   label("  ".join(item_glyph(items[i]) for i in mine), "dim", ellipsize=True), label(count, "dim"))
-        line.get_last_child().set_hexpand(True)
-        line.get_last_child().set_xalign(1.0)
+        group = self.groups.get(int(ws)) if ws.lstrip("-").isdigit() else None
+        count = label("", "ws-count", xalign=1.0)
+        line = box(False, 10)
+        if not self.opening:
+            line.append(icon(CHEVRON[shown], "ws-chevron", size=14))
+        if group:
+            line.append(label(ws, "ws-num", xalign=0.5))
+            line.get_last_child().set_valign(Gtk.Align.CENTER)
+        line.append(label(group["name"] if group else ws_label(ws, self.groups), "ws-name"))
+        if not shown:   # its windows' icons, while they aren't listed under it
+            line.append(box(False, 8, *(icon(item_glyph(items[i], self.groups), "ws-icon") for i in mine)))
+        line.append(Gtk.Box(hexpand=True))
+        line.append(count)
         head = Gtk.Button(child=line, css_classes=["flat", "ws-head"])
         head.connect("clicked", lambda *_: self.toggle_ws(ws))
-        self.detail.append(head)
+        head.set_can_target(not self.opening)
+        self.ws_counts[ws] = (count, mine)
+        group_box = box(True, 0, head, classes=("ws-group",))
+        self.detail.append(group_box)
         if not shown:
             return
-        body = box(True, 0, classes=("ws-body",))
         for i in mine:
-            body.append(self.item_row(i, items[i], saved))
+            group_box.append(self.item_row(i, items[i], saved))
         if saved and not self.opening:
-            add = button("+ Add a window", lambda: self.start_picking(ws), "flat")
+            add = button("Add a window", lambda: self.start_picking(ws), "flat", "ws-add", icon="\uf067")
             add.set_halign(Gtk.Align.START)
-            body.append(add)
-        self.detail.append(body)
+            group_box.append(add)
+
+    def paint_empty(self, names, nothing):
+        """The workspaces the setup leaves empty, on one line: a click picks windows for that one."""
+        self.detail.append(label("Nothing in it yet. Add windows to a workspace:" if nothing else "Add to an empty workspace",
+                                 "ws-more"))
+        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=10, column_spacing=6, row_spacing=6,
+                           halign=Gtk.Align.START, css_classes=["ws-empty"])
+        for ws in names:
+            g = self.groups.get(int(ws))
+            b = button(f"{ws}  {g['name']}" if g else ws, lambda ws=ws: self.start_picking(ws), "small", tooltip="Add windows to it")
+            flow.append(Gtk.FlowBoxChild(child=b, focusable=False))
+        self.detail.append(flow)
+
+    def paint_progress(self):
+        """Over the windows while they open: how many are, and which one is on its way."""
+        self.bar = Gtk.ProgressBar(css_classes=["setup-bar"])
+        self.bar_text = label("", "setup-now", ellipsize=True)
+        self.detail.append(box(True, 8, self.bar, self.bar_text, classes=("setup-progress",)))
+
+    def mark_open(self):
+        """Each window's state, where it is on the page: while opening how far it got, else whether it's open now."""
+        items = self.current()[1]
+        if self.opening:
+            states = {int(i): st for i, st in self.opening["states"].items()}
+            for i in self.status_rows:
+                self.set_state(i, *states.get(i, ("wait", "")))
+            self.now_open = {i for i, (st, _t) in states.items() if st == "done"}
+            failed = [i for i, (st, _t) in states.items() if st == "stuck"]
+            busy = next((i for i, (st, _t) in states.items() if st == "busy"), None)
+            self.bar.set_fraction((len(self.now_open) + len(failed)) / max(1, len(items)))
+            self.bar_text.set_text(" · ".join([f"{len(self.now_open)} of {len(items)} open"]
+                                              + ([f"{len(failed)} didn't open"] if failed else [])
+                                              + ([f"opening {shown_name(items[busy])}"] if busy is not None else [])))
+            if busy is not None and busy != self.seen:
+                self.seen = busy
+                GLib.idle_add(self.bring, busy)
+        else:
+            self.now_open = sessionlib.open_now(items)
+            for i in self.status_rows:
+                self.set_state(i, "done" if i in self.now_open else None, "open now")
+        for count, mine in self.ws_counts.values():
+            n = len(self.now_open & set(mine))
+            count.set_text(f"{n} of {len(mine)} open" if n or self.opening else f"{len(mine)} window{'s' * (len(mine) != 1)}")
+            (count.add_css_class if n == len(mine) else count.remove_css_class)("green")
+
+    def bring(self, i):
+        """The row being opened, into view."""
+        row = self.status_rows.get(i)
+        found, at = row[0].get_parent().get_parent().compute_bounds(self.detail) if row else (False, None)
+        if found:
+            adj = self.page.get_vadjustment()
+            y, h = at.get_y() + 18, at.get_height()
+            if y < adj.get_value() or y + h > adj.get_value() + adj.get_page_size() - 40:
+                adj.set_value(max(0, y - adj.get_page_size() / 3))
+        return False
+
+    def windows_changed(self, *_):
+        """A window opened or closed: what's open now said again, in place."""
+        if not self.marking and not self.opening:
+            def mark():
+                self.marking = 0
+                if not self.opening and not self.picking and self.ws_counts:
+                    self.mark_open()
+                return False
+            self.marking = GLib.timeout_add(300, mark)
 
     def toggle_ws(self, ws):
         if self.opening:
@@ -337,27 +447,34 @@ class Setups(View):
         self.paint_detail()
 
     def item_row(self, i, item, saved):
-        glyph = drawn(item_glyph(item), "end-glyph")
-        status = label("", "dim", xalign=1.0)
-        detail = label(item.get("detail", ""), "dim", ellipsize=True)
+        detail = label(item.get("detail", ""), "dim", "end-detail", ellipsize=True)
         detail.set_hexpand(True)
-        row = box(False, 10, glyph, label(item["name"], "sub"), detail, status, classes=("end-row",))
-        self.status_rows[i] = (glyph, status)
+        slot, status = box(False, 0, classes=("end-mark",)), label("", "end-status")
+        slot.set_valign(Gtk.Align.CENTER)
+        row = box(False, 10, drawn(item_glyph(item, self.groups), "end-glyph"), label(shown_name(item), "sub"), detail, box(False, 8, slot, status),
+                  classes=("end-row",))
+        self.status_rows[i] = (slot, status)
         if saved and not self.opening:
             row.append(button("\u00d7", lambda i=i: self.remove(i), "flat", tooltip="Remove from this setup"))
         return row
 
     def set_state(self, i, state, text):
-        if i in self.status_rows:
-            glyph, status = self.status_rows[i]
-            g, colour, said = STATES[state]
-            glyph.set_text(g)
-            for w in (glyph, status):
-                for c in ("dim", "amber", "green", "red"):
-                    w.remove_css_class(c)
-                w.add_css_class(colour)
-            status.set_text(text or said)
-        return False
+        """A row's state at its right, a sign and a word (None: nothing to say)."""
+        slot, status = self.status_rows[i]
+        row = slot.get_parent().get_parent()
+        glyph, colour, said = SAYS.get(state, ("", "dim", ""))
+        for w in (slot, status):
+            for c in ("dim", "amber", "green", "red"):
+                w.remove_css_class(c)
+            w.add_css_class(colour)
+        (row.add_css_class if state == "wait" else row.remove_css_class)("waits")
+        (row.add_css_class if state == "busy" else row.remove_css_class)("opens")
+        show_icon(slot, glyph, size=14) if glyph else clear(slot)
+        slot.glyph = glyph
+        slot.set_visible(bool(glyph))
+        status.set_text(text if text in ("open now", "already open", "stopped") else said)
+        status.set_visible(bool(glyph))
+        status.set_tooltip_text(text or None)
 
     # ---- the Add picker ----------------------------------------------------------------------------------
     def paint_picker(self):
@@ -378,7 +495,7 @@ class Setups(View):
                 line.get_last_child().set_hexpand(True)
                 line.append(button(f"Add the workspace ({len(same)})", lambda w=same: self.add(w), "flat"))
                 self.detail.append(line)
-            line = box(False, 10, drawn(item_glyph(item), "end-glyph"), label(item["name"], "sub"),
+            line = box(False, 10, drawn(item_glyph(item, self.groups), "end-glyph"), label(shown_name(item), "sub"),
                        label(item.get("detail", ""), "dim", ellipsize=True), classes=("end-row",))
             line.get_last_child().set_hexpand(True)
             line.append(button("Add", lambda it=item: self.add([it]), "flat"))
@@ -439,21 +556,21 @@ class Setups(View):
         if not self.opening or not job:
             return
         self.opening = job
-        for i, (state, text) in job["states"].items():
-            self.set_state(int(i), state, text)
-        busy = [int(i) for i, (state, _t) in job["states"].items() if state == "busy"]
-        if busy:
-            self.set_subtitle(f"opening {busy[0] + 1} of {len(job['items'])}")
+        self.mark_open()
+        self.set_subtitle("opening\u2026")
         if job["state"] in ("done", "stopped"):
             self.monitor.cancel()
             self.monitor = None
             self.host.set_backdrop_opaque(False)
-            if job["state"] == "done":
+            failed = [shown_name(job["items"][int(i)]) for i, (state, _t) in job["states"].items() if state == "stuck"]
+            if job["state"] == "done" and not failed:
                 self.set_subtitle(f"{job['name']} is open")
                 GLib.timeout_add(1500, lambda: self.close() or False)
                 return
             done = sum(state == "done" for state, _t in job["states"].values())
-            self.set_subtitle(f"stopped · {done} of {len(job['items'])} open")
+            self.set_subtitle(f"{'stopped' if job['state'] == 'stopped' else 'finished'} · {done} of {len(job['items'])} open")
+            if failed:   # (it stays, to say so)
+                self.say(f"{', '.join(failed)} didn't open", "bad", 12)
             self.opening = None
             self.hints = self.normal_hints
             self.host.show_hints()
@@ -462,7 +579,10 @@ class Setups(View):
     def stop(self):
         """Stop the restore: the window being opened is waited for (its workspace rules put back), nothing
         more opens. systemctl waits for the unit, so in a thread; the panel hears it in RESTORE."""
-        threading.Thread(target=sessionlib.stop_restore, daemon=True).start()
+        def end():
+            sessionlib.stop_restore()
+            GLib.idle_add(lambda: self.restore_changed() or False)   # it may have been over already: nothing written then
+        threading.Thread(target=end, daemon=True).start()
         self.set_subtitle("stopping…")
 
     def record(self, items=None):

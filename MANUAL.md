@@ -1472,10 +1472,11 @@ are open, on which workspace, with what in them — and opened again in one go.
   folder). Popups, panels, the VS Code kittys (they come back with their VS Code) and the Control Center
   aren't kept.
 - **Left:** *Last session* (this PC's: what the last Log out / Restart / Shutdown left), then your setups.
-  **Right:** the selected one's workspaces (all ten for a setup, so an empty one can be filled), folded: each
-  shows its apps' icons and how many windows; a click opens it to its windows. `×` takes a window out,
-  *+ Add a window* puts an open window or an app into that workspace. While a setup opens they all unfold,
-  so each window's progress shows.
+  **Right:** the selected one's workspaces folded: each
+  shows its apps' icons and how many windows, or how many of them are open now; a click opens it to its windows, those open
+  already marked *open now* (Chrome's never: opening adds them again). `×` takes a window out,
+  *Add a window* puts an open window or an app into that workspace. A setup's empty workspaces are buttons under them: a
+  click fills one. While a setup opens they all unfold, with a bar and a count over them and each window's state at its right.
 - **Keys:** `Enter` (or a double-click; a click only selects) open · `r` record the desktop as it is now as a new setup (then type its name) · `n` a new
   empty one · `a` add: an open window, a whole workspace (all its windows), or an app (the workspace groups'
   and the app hotkeys') · `u` update it from the desktop now · `F2` rename · `Delete` delete (`u` and `Delete`
@@ -1483,7 +1484,7 @@ are open, on which workspace, with what in them — and opened again in one go.
 - **Opening is gentle:** one window at a time, the next once the last one's window is up and the CPU has
   calmed down (under half busy, 15 s at most), each straight onto its workspace: the screen never moves, and
   the backdrop goes dark until everything is open, so nothing flickers behind the panel. The rows show
-  waiting → opening… → open (how long it took). It adds to what's open: what's there already is left alone
+  waiting → opening… → open (point at it: how long it took); if one didn't open, the panel stays and names it. It adds to what's open: what's there already is left alone
   (that VS Code folder, a terminal in that folder, a single-window app like Discord or a panel); a Chrome
   window always opens. It runs in the background (a user unit, `setups-restore-<time>`): closing the panel (`Esc`, a
   click outside it) leaves it going, a notification says when everything is open, and the panel opened again

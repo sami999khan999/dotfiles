@@ -9,3 +9,14 @@ button.ws-head label.icon { color: var(--muted); }
 .setup-head { margin-bottom: 10px; }
 .setup-list > row .sub { color: var(--text); }
 .setup-list > row .dim { font-size: 12px; }
+.ws-group { background: mix(var(--bg), var(--text), .035); border: 1px solid var(--hairline); border-radius: 12px; margin-bottom: 8px; padding: 2px; }
+.ws-group .end-row { padding: 7px 12px 7px 14px; border-bottom: none; border-top: 1px solid var(--hairline); }
+.ws-num { min-width: 22px; min-height: 20px; border-radius: 6px; background: var(--selected); color: var(--text-2); font-size: 12px; font-weight: 600; }
+.ws-name { color: var(--text); font-weight: 600; } .ws-count, .ws-more { color: var(--text-2); font-size: 12.5px; }
+.ws-chevron { color: var(--muted); } .ws-count.green { color: var(--success); }
+.end-row.opens { background: alpha(var(--warning), .07); } .end-status { font-size: 12.5px; }
+.end-row .end-detail { font-size: 13px; }
+button.ws-add { margin: 2px 0 4px 6px; font-weight: 400; color: var(--text-2); }
+.setup-now { color: var(--text-2); font-size: 13px; }
+progressbar.setup-bar trough, progressbar.setup-bar progress { border-radius: 99px; }
+.ws-group .end-row button { min-height: 22px; min-width: 22px; padding: 0 4px; }

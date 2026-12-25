@@ -43,7 +43,8 @@ CODE_ROOT = os.path.join(HOME, "code")
 # opens it again with its VS Code), the Control Center (autostart.lua opens it at every login)
 SKIP = ("TUI.float", "code-term-", "panels.", "sami.controlcenter")
 CHROME, CODE = "google-chrome", ("com.microsoft.VSCode", "code")
-NAMES = {"com.microsoft.VSCode": "VS Code", "code": "VS Code", "google-chrome": "Chrome"}
+NAMES = {"com.microsoft.VSCode": "VS Code", "code": "VS Code", "google-chrome": "Chrome",
+         "agentmux.app": "agentmux app"}
 
 
 def tilde(path):
@@ -462,6 +463,24 @@ def is_open(item, clients, counts):
     return False
 
 
+def open_counts(clients):
+    """How many windows each class has open, and terminals each folder: what is_open uses up."""
+    counts = {}
+    for c in clients:
+        counts[c["class"]] = counts.get(c["class"], 0) + 1
+        if c["class"] == "kitty":
+            key = ("kitty", shell_cwd(c["pid"]))
+            counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def open_now(items):
+    """Which of the items (their places in the list) are open now: those that opening them would leave alone."""
+    clients = query("clients") or []
+    counts = open_counts(clients)
+    return {i for i, item in enumerate(items) if is_open(item, clients, counts)}
+
+
 def came_along(item, before, opened):
     """The window an earlier item of this restore brought up for this one (Docker's process opens Dokploy's
     as well), or None: opening it again only raises that window, and the wait for a new one ran out.
@@ -591,12 +610,7 @@ def open_items(items, stop, progress):
     """Open the items in order, gently; progress(i, state, text) after each step (state: busy, done,
     stuck). What's open already is left alone."""
     clients = query("clients") or []   # what's open before: the windows opened here don't count
-    counts = {}
-    for c in clients:
-        counts[c["class"]] = counts.get(c["class"], 0) + 1
-        if c["class"] == "kitty":
-            key = ("kitty", shell_cwd(c["pid"]))
-            counts[key] = counts.get(key, 0) + 1
+    counts = open_counts(clients)
     before = {c["address"] for c in clients}
     held, opened, home = {}, [], (query("activeworkspace") or {}).get("name")
     try:
