@@ -5,7 +5,8 @@
 #   Shaded(name, width, height, rgb)   name: one of SCENES; .ripple(kind, now), .frame(now) -> a Gdk.Texture
 #
 # GL is called through libepoxy, which GTK itself uses, so there's nothing to install. Each scene is a function
-# `vec3 scene(vec2 p)`, p in px from the top left; S is 1 on a screen 768 px high. Colours are the theme's.
+# `vec3 scene(vec2 p)`, p in px from the top left; S is 1 on a screen 768 px high. The scenes are black and white,
+# the theme's colours only as light; the stars alone have them (hue()), and a wrong password its red.
 import ctypes as C
 import math
 
@@ -26,7 +27,8 @@ uniform vec3 moonto;
 uniform vec4 ev[8];     // what was typed: its age, its kind (0 a key, 1 a wrong password, 2 by itself), two random numbers
 uniform int evs;
 uniform sampler2D rays;
-uniform vec3 blue, violet, cyan, white, alert, green, teal, night, deep, line, accent;
+uniform vec3 blue, violet, cyan, white, rose, green, teal, night, deep, line, accent;       // in black and white
+uniform vec3 star_blue, star_violet, star_cyan, star_white, star_rose, star_teal, alert;    // in colour
 const float PI = 3.14159265;
 
 float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -37,10 +39,8 @@ float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f)
 float fbm(vec2 p, int n) { float v = 0., a = .5; for (int i = 0; i < n; i++) {
   v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= .5; } return v; }
 vec2 turn(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
-vec3 rose() { return mix(violet, alert, .6); }
-
 // a star's own colour
-vec3 hue(float h) { return h < .22 ? white : h < .42 ? cyan : h < .60 ? blue : h < .78 ? violet : h < .92 ? rose() : teal; }
+vec3 hue(float h) { return h < .22 ? star_white : h < .42 ? star_cyan : h < .60 ? star_blue : h < .78 ? star_violet : h < .92 ? star_rose : star_teal; }
 
 // one star at most in each cell: size px, the bright ones with a glow and four thin rays
 vec3 layer(vec2 p, float cell, float amount, float size, float light, float rays_) {
@@ -68,8 +68,8 @@ vec3 haze(vec2 p, float lean) {
   vec2 q = turn((p - .5 * R) / R.y, lean);
   float f = fbm(q * vec2(1.7, 2.6) + seed * .01 + T * .004, 5), g = fbm(q * 3.4 + 9. + seed * .02, 4);
   float band = exp(-pow((q.y + .25 * (f - .5)) * 2.3, 2.));
-  vec3 c = mix(blue, violet, smoothstep(.3, .65, g)); c = mix(c, rose(), smoothstep(.5, .75, f) * .6);
-  return c * band * smoothstep(.28, .85, f) * .46 + (blue * .6 + violet * .4) * .022;
+  vec3 c = mix(blue, violet, smoothstep(.3, .65, g)); c = mix(c, rose, smoothstep(.5, .75, f) * .6);
+  return c * band * smoothstep(.28, .85, f) * .32 + (blue * .6 + violet * .4) * .022;
 }
 """
 
@@ -97,17 +97,17 @@ vec3 scene(vec2 g) {
   float f = fbm(p + 3.5 * w, 6);
   vec3 c = mix(violet * .16, violet * .70, clamp(f * f * 2.3, 0., 1.));
   c = mix(c, blue * .72, smoothstep(.35, .95, length(q)) * .85);
-  c = mix(c, rose() * .95, smoothstep(.46, .74, w.x) * .75);
+  c = mix(c, rose * .95, smoothstep(.46, .74, w.x) * .75);
   c = mix(c, cyan * .80, smoothstep(.50, .78, w.y) * .55);
   float thick = smoothstep(.24, .86, f);
-  c *= thick * 1.35;
+  c *= thick * 1.35; c *= .22 + 1.25 * smoothstep(.10, .62, c.g);       // deep blacks between the clouds
   c += mix(cyan, white, .5) * pow(smoothstep(.55, .92, f), 3.) * .55;          // the thickest glows
   float away = length(g - .5 * R), wave = 0.;
   for (int i = 0; i < evs; i++) if (ev[i].x < 1.4)
     wave += exp(-pow((away - 900. * S * ev[i].x) / (90. * S), 2.)) * (1. - ev[i].x / 1.4);
   c *= 1. + .10 * push + .9 * wave;
   c *= 1. - .42 * length((g - .5 * R) / R);
-  return c + night * .10 + stars(g) * (1. - .75 * thick) * (1. + wave);
+  return c + night * .10 + stars(g) * (1. - .45 * thick) * (1. + wave);
 }"""
 
 SCENES["warp"] = """
@@ -115,7 +115,7 @@ vec3 scene(vec2 g) {
   vec2 q = (g - .5 * R) / R.y; float r = length(q);
   vec2 d = q / max(r, 1e-3);      // gas streaming past, seen down a tunnel
   float f = fbm(d * 2.2 + vec2(0, go * .0012) + .35 / (r + .25) + seed * .01, 5), k = fbm(turn(d, 1.) * 1.6 + seed * .02, 3);
-  vec3 c = mix(blue, violet, smoothstep(.3, .7, k)); c = mix(c, rose(), smoothstep(.5, .8, f) * .7);
+  vec3 c = mix(blue, violet, smoothstep(.3, .7, k)); c = mix(c, rose, smoothstep(.5, .8, f) * .7);
   return c * (smoothstep(.3, .9, f) * .30 * smoothstep(.05, .9, r) + .17 * exp(-r * 4.5)) * (1. + .35 * push) + night * .10;
 }"""
 
@@ -166,8 +166,8 @@ vec3 disk(float r, float phi, float side, float up) {
     gas += k * (1. - abs(2. * fract(age) - 1.));
   }
   float hot = clamp((shift - .5) * 1.0 + (9. - r) * .07, 0., 1.);
-  vec3 c = mix(rose(), violet, smoothstep(0., .25, hot)); c = mix(c, blue, smoothstep(.2, .55, hot)); c = mix(c, mix(cyan, white, .5), smoothstep(.5, 1., hot));
-  return c * light * (.12 + 1.9 * smoothstep(.25, .78, gas) * (1. + .55 * push));
+  vec3 c = mix(rose, violet, smoothstep(0., .25, hot)); c = mix(c, blue, smoothstep(.2, .55, hot)); c = mix(c, mix(cyan, white, .5), smoothstep(.5, 1., hot));
+  return c * light * (.05 + 1.25 * smoothstep(.25, .78, gas) * (1. + .55 * push));
 }
 float far(float b, float phi) {
   return 1. / max(texture(rays, vec2((phi / (3. * PI) * 640. + .5) / 640., ((b - .05) / 41.95 * 419. + .5) / 420.)).r, 1e-4); }
@@ -183,7 +183,7 @@ vec3 scene(vec2 g) {
   float phi = atan(cos(SEEN), -sin(SEEN) * up);
   if (b < 41.) {
     if (b > 5.25) c += disk(far(b, phi + PI), phi + PI, side, up) * .9;
-    c += disk(far(b, phi), phi, side, up);
+    if (b > .3) c += disk(far(b, phi), phi, side, up);
   }
   float px = .75 / m;
   c += mix(blue, white, .6) * (exp(-pow((b - 5.32) / max(.10, px), 2.)) * .95 + .16 * exp(-abs(b - 5.32) * 1.6)) * (1. + .4 * push);
@@ -210,7 +210,7 @@ vec4 rings(vec2 q, out float r) {     // their light, how much they cover
   float v = smoothstep(1.32, 1.38, r) * smoothstep(2.28, 2.22, r) * (.16 + 1.1 * smoothstep(.22, .75, band));
   v *= 1. - .93 * exp(-pow((r - 1.95) / max(.022, fw), 2.));                            // the dark line in Saturn's
   float grain = .86 + .28 * noise(vec2(r * 20., 60. + 9. * cos(a))) * noise(vec2(r * 9., 90. + 9. * sin(a))) * 2.;
-  vec3 tone = mix(violet, white, .45 + .4 * band); tone = mix(tone, rose(), smoothstep(1.95, 2.3, r) * .55); tone = mix(tone, cyan, smoothstep(1.62, 1.35, r) * .45);
+  vec3 tone = mix(violet, white, .45 + .4 * band); tone = mix(tone, rose, smoothstep(1.95, 2.3, r) * .55); tone = mix(tone, cyan, smoothstep(1.62, 1.35, r) * .45);
   float away = k.x * SUN.x + k.y * .75, across = abs(k.x * .75 - k.y * SUN.x);         // the planet's shadow on them
   float dark = q.y > 0. && away < 0. ? smoothstep(1.06, .92, across) : 0.;
   return vec4(tone * v * grain * .80 * (1. - .94 * dark) * (1. + .15 * push), min(v * 1.15, .92));
@@ -232,7 +232,7 @@ vec3 scene(vec2 g) {
     float curl = fbm(vec2(w.x * 1.8 + lat * 4. + 20., w.y * 1.8 + 30.), 4);
     float band = noise(vec2(lat * 6.5 + curl * 1.5 + 50., w.x * .4 + 9.)), fine = fbm(vec2(lat * 17. + curl * 4., w.y * 1.8 + w.x + 40.), 5);
     float k = smoothstep(.15, .85, band * .65 + fine * .4);
-    vec3 s = mix(violet * .55, blue, k); s = mix(s, rose(), smoothstep(.55, .85, noise(vec2(lat * 4.5 + curl * .8 + 11., 2.))) * .55);
+    vec3 s = mix(violet * .55, blue, k); s = mix(s, rose, smoothstep(.55, .85, noise(vec2(lat * 4.5 + curl * .8 + 11., 2.))) * .55);
     s = mix(s, mix(cyan, white, .55), smoothstep(.55, .85, fine * .55 + band * .5) * .75);
     float sun = dot(vec3(q, z), SUN), day = smoothstep(-.10, .95, sun);
     // the rings' shadow on it, a thin dark line
@@ -273,7 +273,7 @@ float curtains(vec2 p) {        // p at 768 px high; up_: how high in its curtai
   }
   up_ /= max(total, 1e-5); return total;
 }
-vec3 lights(float u) { return u < .3 ? mix(teal, green, u / .3) : u < .6 ? mix(green, blue, (u - .3) / .3) : mix(blue, mix(violet, rose(), .35), (u - .6) / .4); }
+vec3 lights(float u) { return u < .3 ? mix(teal, green, u / .3) : u < .6 ? mix(green, blue, (u - .3) / .3) : mix(blue, mix(violet, rose, .35), (u - .6) / .4); }
 vec3 above(vec2 p) {
   float x = p.x, y = p.y, k = curtains(p);
   float rough = fbm(vec2(x * .018, 3.) + seed * .01, 5) - .5;
@@ -438,6 +438,8 @@ class Shaded:
                     ray[int(ray.argmax()):] = .5
             self.rays = self.texture(0x822D, table.shape[1], table.shape[0], 0x1903, 0x1406, table.astype(np.float32).tobytes())  # R16F
         self.colours = {k: rgb(c) for k, c in COLOURS.items()}
+        self.alert = self.colours.pop("alert")
+        self.colours["rose"] = [v * .4 + a * .6 for v, a in zip(self.colours["violet"], self.alert)]
         self.rng = np.random.default_rng()
         self.seed = self.rng.uniform(1, 90, 2)
         self.ground = self.rng.uniform(0, 2 * math.pi, 6)
@@ -482,7 +484,9 @@ class Shaded:
         put("go", self.go)
         put("speed", speed)
         for k, c in self.colours.items():
-            put(k, *c)
+            put("star_" + k, *c)
+            put(k, *([.2126 * c[0] + .7152 * c[1] + .0722 * c[2]] * 3))
+        put("alert", *self.alert)
         for i, (t0, kind, a, b) in enumerate(self.events):
             put(f"ev[{i}]", now - t0, kind, a, b)
         for name, value in (("evs", len(self.events)), ("rays", 0)):
