@@ -5,7 +5,7 @@
 #   left   what to compare, in the dropdown: Last turn (its folder now against the checkpoint made as the
 #          thread's last turn began), Since turn N (any earlier checkpoint), Uncommitted (against HEAD), Branch
 #          (against where it left the base branch); under it the files changed, each with its +/- lines
-#   right  the selected file's name, folder and counts, over its diff (diffview.py, calm: the words that changed
+#   right  the selected file's name, folder and counts, over its diff (diffview.py: the words that changed
 #          picked out)
 #   bottom Rewind (on a turn: the folder's files back to how they were as it began; asks once, red; a
 #          checkpoint of now is made first, so it can be undone from the same list), Commit… (commitgui.py on
@@ -244,10 +244,12 @@ class AgentDiff(View):
         clear(self.diff_title)
         copy = button("", lambda: self.copy_path(row.path), "flat", tooltip="Copy its path", icon="\uf0c5")
         copy.set_valign(Gtk.Align.CENTER)
+        whole = button("", self.open_code, "flat", tooltip="Open in a window: the code beside the project's folders", icon="\U000f03cc")
+        whole.set_valign(Gtk.Align.CENTER)
         name, folder = self.named(row.path)
         if row.old:
             folder.set_text(f"was {row.old}")
-        for w in (name, folder, *self.counts(row.adds, row.dels), copy):
+        for w in (name, folder, *self.counts(row.adds, row.dels), copy, whole):
             self.diff_title.append(w)
         base, now = self.base, self.now
 
@@ -255,8 +257,14 @@ class AgentDiff(View):
             rc, text = lib.git(self.path, "diff", "-M", "--no-color", "--no-ext-diff", base, now, "--",
                                *([row.old] if row.old else []), row.path)
             if row.path == self.shown:
-                GLib.idle_add(lambda: diffview.paint(self.diff, text if rc == 0 else "git diff failed", calm=True) and False)
+                GLib.idle_add(lambda: diffview.paint(self.diff, text if rc == 0 else "git diff failed", path=row.path) and False)
         threading.Thread(target=go, daemon=True).start()
+
+    def open_code(self):
+        """The file in the Code window (codegui.py), against what it's compared with here."""
+        import subprocess
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "codegui.py"), self.path, self.shown or "",
+                          *(["--against", self.base] if self.base and self.source != "uncommitted" else [])], start_new_session=True)
 
     def copy_path(self, path):
         Gdk.Display.get_default().get_clipboard().set(path)

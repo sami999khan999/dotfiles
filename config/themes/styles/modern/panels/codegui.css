@@ -1,0 +1,12 @@
+/* Code (codegui.py) in Modern; the code itself is in gtk.css (commit-diff) */
+.split-stage { padding: 12px 14px 14px 14px; margin: 0 0 6px 6px; }
+.split-side.code-side { border: none; padding: 8px 12px 8px 12px; }
+.code-tree > row { min-height: 28px; padding: 0 6px; border-radius: 6px; }
+.code-tree > row:hover { background: var(--hover); } .code-tree > row:selected { background: var(--selected); }
+.code-tree > row:focus-visible { outline: none; }
+.code-name { color: var(--text-2); font-size: 13.5px; } .code-tree > row:selected .code-name:not(.st-mod):not(.st-new):not(.st-del):not(.st-ren) { color: var(--text); }
+.code-name.st-mod { color: var(--warning); } .code-name.st-new { color: var(--success); } .code-name.st-del { color: var(--danger); }
+window.panel .code-name { font-family: inherit; font-size: 13.5px; font-weight: 400; }
+.code-where { color: var(--quiet); font-size: 12px; } .code-caret { color: var(--quiet); font-size: 15px; min-width: 12px; } .code-dot { color: var(--warning); }
+.code-folder { color: var(--quiet); font-size: 13.5px; } .code-file { color: var(--text); font-size: 14px; font-weight: 600; }
+.adds, .dels { font-feature-settings: "tnum"; }

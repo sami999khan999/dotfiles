@@ -552,7 +552,8 @@ how each branch stands against main.
 out; each with its `+`/`−` lines, the name before its folder; a filter, and *All* / *None* for the files
 it shows; `Space` ticks the selected one), and on the right the selected file's diff (a click on a file,
 or `↑↓` in the list: each line numbered, added / removed lines tinted, a header saying where each change
-starts, a long line wrapped under its text); **Discard…** (small, red, above the diff, nowhere near Commit)
+starts, a long line wrapped under its text), in its syntax colours, the changed words marked; the arrow above it opens the file
+in a window of its own, **Code** (below); **Discard…** (small, red, above the diff, nowhere near Commit)
 asks first, then throws away the changes to the file on the right or to every ticked file (a new file is
 removed); they go into a `git stash`, so `git stash pop` in the project brings them back. At the bottom,
 **Commit & push N files** (`Ctrl+Enter`; it publishes a branch GitHub doesn't have yet) closes Commit once
@@ -566,6 +567,12 @@ works from inside opencode). The dropdown beside it picks the model from opencod
 (`PROJECTS_AI_MODEL` overrides it). Only
 the diff is sent, from an empty temporary folder, and the opencode session it makes is deleted after;
 free models may keep what they're sent, so don't use it on secrets.
+
+**Code** (`codegui.py <folder> [file]`, or the arrow above the code in Commit and in agentmux's Changes) shows a project's files to
+read, laid out as VS Code's: the open file at the left, the folders at the right. A changed file has its letter and colour, a folder
+with changes in it a dot; *Changed* lists those files only. The file shows its changes or, with *Whole file*, all of it with the
+changed lines marked. `/` finds a file by its path, `n` / `p` go to the next / previous change, `w` turns wrapping off and on, `v`
+opens it in VS Code, `F5` reads it all again. It only reads: nothing is edited here. Opening another file goes to the same window.
 
 **Ask** (`?`, or *Ask* in the header) is a chat about your projects (`askgui.py`): when a branch was last
 pushed and by whom, what isn't pushed, what's behind GitHub, what changed lately… It starts on the project
@@ -1997,7 +2004,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   chat (a narrow window, the terminals open) and on the agent's own screen it goes by itself, and the button opens it as a menu.
   git is asked when a thread is opened, when its agent finishes a step, and after a commit or a switch made anywhere; never on a timer.
 - **Another branch**: click the card's branch. *New branch* starts one from where you are; type to find one. One that's only on GitHub
-  gets a copy here that follows it; one open in another worktree is grey. Threads in one folder share its branch, so the list says how many
+  gets a copy here that follows it; those open in another worktree can't be switched to, and wait behind the last line. Threads in one folder share its branch, so the list says how many
   others it changes, and none can be picked while an agent works there. What isn't committed comes along; if the other
   branch would overwrite it, nothing is switched and you're told which files are in the way. The agent isn't told.
 - **The list** has a card per thread (T3 Code's): its project and what it's up to or its age; its title; its branch if it has a

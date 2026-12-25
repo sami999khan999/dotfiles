@@ -7,9 +7,8 @@
 #          the changed files (all ticked: untick what stays out; a filter, All / None for what it shows,
 #          each file's +/- lines); at the bottom Sync (GitHub's side down: pj.sync, as the Projects panel's) and
 #          Push (the commits not on GitHub yet), then Commit (stays open on what's left) and Commit & push
-#   right  the selected file's diff (a click on a file, or ↑↓ in the list): each line numbered, added / removed
-#          ones tinted, a header per hunk; a long line wraps under its text, not under the numbers (a very
-#          long one is cut); Discard… above it (out of the way of Commit) asks first, then throws away
+#   right  the selected file's diff (a click on a file, or ↑↓ in the list): in its syntax colours, added / removed
+#          lines tinted (diffview.py); the arrow opens it in a window of its own beside the project's folders (codegui.py); Discard… above it (out of the way of Commit) asks first, then throws away
 #          that file's changes or every ticked file's — into a git stash, so git stash pop undoes it
 # A normal git commit, so the project's hooks run; the Projects panel sees the result by itself (its live
 # look at git).
@@ -141,7 +140,7 @@ class Commit(View):
         file_list = scrolled(self.files)
         file_list.add_css_class("files-frame")   # Modern's border: outside of what fades at the edges
         left = box(True, 10, top, message, self.counter, files_head, file_list, bottom)
-        left.set_size_request(560, -1)
+        left.set_size_request(440, -1)   # (the diff gets the rest)
         left.set_hexpand(False)
 
         # the diff
@@ -152,7 +151,9 @@ class Commit(View):
         self.discard = button("Discard…", self.ask_discard, "flat", "small", "danger",
                               tooltip="throw away changes (asks first: this file, or every ticked one)")
         self.discard.set_sensitive(bool(self.rows))
-        right = box(True, 10, box(False, 8, self.diff_title, self.discard),
+        self.whole = button("", self.open_code, "flat", "small", tooltip="Open in a window: the code beside the project's folders", icon="\U000f03cc")
+        self.whole.set_sensitive(bool(self.rows))
+        right = box(True, 10, box(False, 8, self.diff_title, self.discard, self.whole),
                     box(True, 0, scrolled(self.diff), classes=("diff-box",)))
         right.set_hexpand(True)
         page = box(False, 18, left, right)
@@ -267,7 +268,7 @@ class Commit(View):
                 try:
                     with open(os.path.join(self.path, row.path), "rb") as f:
                         data = f.read(400_000)
-                    text = ("(a binary file)" if b"\0" in data[:8000] else
+                    text = ("(a binary file)" if b"\0" in data[:8000] else "@@ -0,0 +1 @@\n" +
                             "\n".join("+" + l for l in data.decode(errors="replace").splitlines()))
                 except OSError as e:
                     text = f"can't read it: {e.strerror}"
@@ -281,7 +282,13 @@ class Commit(View):
         threading.Thread(target=go, daemon=True).start()
 
     def paint_diff(self, text):
-        diffview.paint(self.diff, text)
+        diffview.paint(self.diff, text, path=self.shown or "")
+
+    def open_code(self):
+        """The file in the Code window (codegui.py). Commit stays, with the message in it."""
+        import subprocess
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "codegui.py"), self.path, *([self.shown] if self.shown else [])],
+                         start_new_session=True)
 
     # ---- discard ----------------------------------------------------------------------------------------
     def ask_discard(self):
@@ -348,6 +355,7 @@ class Commit(View):
                 self.diff.get_buffer().set_text("")
                 self.diff_title.set_text("")
         self.discard.set_sensitive(bool(self.rows))
+        self.whole.set_sensitive(bool(self.rows))
 
     # ---- the message, the commit ----------------------------------------------------------------------
     def text(self):

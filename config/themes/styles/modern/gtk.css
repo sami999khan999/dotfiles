@@ -376,8 +376,8 @@ window.panel .form-label { color: var(--text-2); }
 window.panel .files-frame { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 4px; }
 /* a diff (diffview.py) */
 window.panel .diff-box { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 4px; }
-window.panel textview.commit-diff, window.panel textview.commit-diff text { background: transparent; color: var(--text-2); }
-window.panel textview.commit-diff { font-size: 12.5px; padding: 8px 10px; }
+window.panel textview.commit-diff, window.panel textview.commit-diff text, window.panel textview.commit-diff gutter { background: transparent; color: var(--text-2); }
+window.panel textview.commit-diff { font-size: 12.5px; padding: 6px 0; }
 window.panel .st { font-family: "JetBrainsMono Nerd Font"; font-size: 12px; font-weight: 600; }
 window.panel .st-mod { color: var(--warning); }
 window.panel .st-new, window.panel .adds { color: var(--success); }
