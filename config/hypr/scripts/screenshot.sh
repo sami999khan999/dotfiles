@@ -47,5 +47,6 @@ from themelib import recolor;print(recolor('#6b8fe0')[1:])" 2>/dev/null || echo 
 esac
 
 wl-copy < "$file"
-action=$(notify-send -i "$file" -A edit=Edit "Screenshot saved" "Copied too, ready to paste.")
+action=$(notify-send -i "$file" -c "file.$file" -A default=View -A edit=Edit "Screenshot saved" "Copied too, ready to paste.")
+[[ "$action" == default ]] && exec ~/.local/lib/panels/imagegui.py "$file"
 [[ "$action" == edit ]] && satty --filename "$file" --output-filename "$file" --copy-command wl-copy

@@ -1,0 +1,9 @@
+#!/bin/sh
+# start — swaync with top.c (the pictures at the top), compiled when the source is newer: a fresh PC, or a change to it,
+# then `systemctl --user restart swaync`. A failed build only leaves the pictures centred.
+dir=$(dirname "$(readlink -f "$0")")
+if [ ! -e "$dir/top.so" ] || [ "$dir/top.c" -nt "$dir/top.so" ]; then
+  gcc -shared -fPIC -O2 -o "$dir/top.so.new" "$dir/top.c" $(pkg-config --cflags --libs gtk4) -ldl && mv "$dir/top.so.new" "$dir/top.so"
+fi
+[ -e "$dir/top.so" ] && export LD_PRELOAD="$dir/top.so"
+exec /usr/bin/swaync

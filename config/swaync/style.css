@@ -44,7 +44,7 @@
 
 .notification-row .notification-background .notification .notification-default-action .notification-content .image {
   border-radius: 0;
-  margin: 0 14px 0 0;
+  margin: 2px 14px 0 0;
 }
 
 .notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {
@@ -53,6 +53,7 @@
 
 .notification-row .notification-background .notification .notification-default-action .notification-content .text-box .body {
   color: #a9b1d6;
+  margin-top: 1px;
 }
 
 /* always "Now" on a popup */

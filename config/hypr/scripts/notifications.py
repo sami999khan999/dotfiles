@@ -5,7 +5,7 @@
 #   notifications.py log          swaync's script (config/swaync/config.json): keep that notification in the log
 #   notifications.py bar          the bell for waybar (signal 10): unread or not, silenced or not
 #   notifications.py seen         everything is read (the panel opened)
-#   notifications.py dismiss <n>  take one out of the log (and off the screen if it's still there)
+#   notifications.py dismiss <n>… take some out of the log (and off the screen if it's still there)
 #   notifications.py clear        empty the log, dismiss what's on screen
 #   notifications.py dnd [on|off|toggle]   do not disturb (swaync's)
 #   notifications.py restore      show the last one again (its text: what it could do is gone with it)
@@ -94,6 +94,8 @@ def log():
     if app == "agentmux" and env("SWAYNC_CATEGORY", "").startswith("agentmux."):   # its thread; its words without their markup
         item["thread"] = env("SWAYNC_CATEGORY")[9:]
         item["body"] = html.unescape(re.sub(r"</?(span|tt)\b[^>]*>", "", item["body"]))
+    elif env("SWAYNC_CATEGORY", "").startswith("file."):   # the picture it's about (screenshot.sh)
+        item["file"] = env("SWAYNC_CATEGORY")[5:]
     # swaync's ids restart with it: the log's own key is the time it came, unique enough
     change(lambda d: d["items"].append(item))
 
@@ -120,10 +122,12 @@ def seen():
     change(lambda d: d.update(seen=time.time()))
 
 
-def dismiss(key):
-    """key: the item's time (the panel's handle on it)."""
+def dismiss(*keys):
+    """keys: the items' times (the panel's handle on them)."""
+    keys = {str(k) for k in keys}
+
     def drop(d):
-        for i in [i for i in d["items"] if str(i["time"]) == str(key)]:
+        for i in [i for i in d["items"] if str(i["time"]) in keys]:
             close(i["id"])
             d["items"].remove(i)
     change(drop)
@@ -152,7 +156,7 @@ def restore():
 
 def main(argv):
     cmd, args = (argv[1] if len(argv) > 1 else "bar"), argv[2:]
-    {"log": log, "bar": bar, "seen": seen, "restore": restore, "dismiss": lambda: dismiss(args[0]),
+    {"log": log, "bar": bar, "seen": seen, "restore": restore, "dismiss": lambda: dismiss(*args),
      "clear": clear, "dnd": lambda: dnd(args[0] if args else "toggle")}.get(cmd, bar)()
 
 

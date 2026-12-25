@@ -1,12 +1,16 @@
 /* Notifications (notifgui.py) in Modern */
-.notes-bar { padding: 4px 2px 12px 2px; border-bottom: none; }
+.notes-bar { padding: 2px 0 12px 0; }
 .dnd-label { color: var(--text); }
-list.cards > row.in { padding: 10px 6px 10px 12px; }
+list.cards > row.in { padding: 12px 12px 12px 14px; }
 .note { padding: 0; }
-.edge { min-width: 3px; border-radius: 99px; margin: 2px 0; }
-.note.new .edge { background: var(--accent); }
-.note-icon { color: var(--muted); min-width: 16px; margin-top: 2px; }
-.note.urgent .note-icon { color: var(--danger); }
+.note-icon { color: var(--muted); }
+.note.urgent .note-icon { color: var(--danger); } .note.urgent .note-summary { color: var(--text); }
 .note-summary { font-weight: 500; }
-.note-body { color: var(--text-2); }
+.note-body { color: var(--text-2); font-size: 13.5px; } .note-sub { margin-bottom: 2px; }
 .note-meta { color: var(--quiet); font-size: 12px; }
+.note-dot { background: var(--accent); }
+button.note-x { border-radius: 99px; color: var(--text-2); }
+button.note-more { color: var(--accent-text); font-size: 12px; font-weight: 500; }
+button.note-more:hover { background: none; color: var(--text); }
+button.note-shot { border: 1px solid var(--hairline); border-radius: 8px; }
+button.note-shot:hover { border-color: alpha(var(--text), .35); }

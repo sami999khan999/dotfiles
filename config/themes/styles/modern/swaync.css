@@ -44,6 +44,11 @@
   font-weight: 600;
 }
 
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .body {
+  font-size: 13.5px;
+  line-height: 19px;
+}
+
 .notification-row .notification-background .notification .notification-alt-actions {
   padding: 0 12px 12px 12px;
   border-top: none;

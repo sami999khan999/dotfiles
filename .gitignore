@@ -26,3 +26,4 @@ config/hypr/modules/settings_local.lua
 
 # ---- Built on each PC (scripts/waybars.py compiles the bar's tooltips plugin)
 config/waybar/bartips/bartips.so
+config/swaync/top.so*

@@ -1394,10 +1394,11 @@ password and press `Enter` (or click the arrow); `Esc` clears it; `Ctrl + ←/�
 
 The bell beside the clock shows them: a plain bell, blue with a dot when something new came since you
 last looked, crossed out (red) while **do not disturb** is on. Click it for the panel; right-click it, `Super + Ctrl + ,` or the panel's switch for do not disturb (nothing
-pops up; everything is still kept for the panel). The panel lists every notification, newest first,
-by day, with its time; the new ones have a blue edge. Click one to open what it's about (an agentmux
-one shows its thread, any other the window of the app that sent it); `×` (or `Delete`) takes it out,
-Clear all empties it. At the bottom, what notifies at all: **Apps** (Settings → Power & bar →
+pops up; everything is still kept for the panel). The panel lists them by day, newest
+first: one row per thread (or app), its earlier ones behind *12 earlier*, and the day's screenshots together as small
+pictures. A blue dot marks what's new. **All / Agents / Screenshots** at the top (or `Tab`) shows only those. Click one to
+open what it's about (an agentmux one its thread, a screenshot its picture, any other the window of the app that sent
+it); `×` (or `Delete`) takes it out with its earlier ones, Clear all empties it. At the bottom, what notifies at all: **Apps** (Settings → Power & bar →
 Notifications: hide an app's notifications, the corner, how long they stay) and **Agents**
 (agentmux's settings: needs you / finished / error / agent quit, each on or off). `Super + ,`
 dismisses the newest on screen, `Super + Shift + ,` all of them, `Super + Alt + ,` opens the newest,
@@ -1408,7 +1409,8 @@ on the text does its main action, a right- or middle-click dismisses it, and it 
 One with a red edge is urgent: it stays until you act on it. While do not disturb is on, an urgent one
 may flash for a moment before it's taken away. Do not disturb stays on over a restart.
 
-How: swaync draws the popups (`config/swaync/`: `config.json`, `style.css`) and runs `scripts/notifications.py log`
+How: swaync draws the popups (`config/swaync/`: `config.json`, `style.css`; `start` runs it with `top.c`, which puts the
+picture at the top: its style file can't) and runs `scripts/notifications.py log`
 for every notification (`scripts` in `config.json`), which keeps the last 200 with their time in `~/.local/state/notifications.json`
 and signals the bell (waybar signal 10). Nothing polls.
 

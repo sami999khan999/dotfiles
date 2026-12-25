@@ -2,38 +2,53 @@
 # notifgui.py — the notification panel (GTK, Tokyo Night): the bell beside the clock, or Super + Ctrl + N.
 # Running it again closes it. Opens in the middle, like every panel (modules/windowrules.lua).
 #
-# Every notification since the log began (config/hypr/scripts/notifications.py keeps it: swaync logs each
-# one), newest first, by day; the new ones (since the panel last opened) have the blue edge. A click on
-# one opens what it's about (an agentmux one: its thread; else the app's window); × takes
-# it out. At the top: do not disturb, Clear all. At the bottom: what notifies at all (Settings: hide
-# an app's notifications; agentmux's settings: which agent events).
+# Every notification since the log began (config/hypr/scripts/notifications.py keeps it: swaync logs each one), by day,
+# newest first: one row per thread (or per app and title) a day, its earlier ones behind "3 earlier"; the day's
+# screenshots as one row of small pictures. A dot marks what came since the panel last opened. A click opens what it's
+# about: the thread, the picture, else the app's window. At the top: all, agents or screenshots; Clear all. At the
+# bottom: do not disturb, and what notifies at all (Settings: an app's; agentmux's settings: which agent events).
 #
-#   Enter  open the selected one     Delete  dismiss it     Esc  close
+#   Enter  open the selected one     Delete  dismiss it (with its earlier ones)     Tab  all, agents, screenshots
+#   Esc  close
 import datetime, importlib.machinery, importlib.util, os, re, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
 from gtkkit import (GLib, Gdk, Gtk, View, box, button, fading_lines, hypr_query, hypr_socket, icon, label, rule_heading,
                     run, scrolled, switch, themelib)
-from uikit import carded_rows, empty
+from gi.repository import GdkPixbuf
+from uikit import carded_rows, empty, segments
+import lib, notices, uiframe
 
 _loader = importlib.machinery.SourceFileLoader("notifications", os.path.expanduser("~/.config/hypr/scripts/notifications.py"))
 notes = importlib.util.module_from_spec(importlib.util.spec_from_loader("notifications", _loader))
 _loader.exec_module(notes)
 
 AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
+IMAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "imagegui.py")
 # a glyph per app (the rest get the bell)
-ICONS = {"agentmux": "\U000f06a9", "notify-send": "\U000f009a", "Spotify": "\U000f04c7"}
+ICONS = {"agentmux": "\U000f06a9", "Spotify": "\U000f04c7", "codesync": "\U000f0167", "stacks": "\uf308", "Google Chrome": "\uf268"}
+KINDS = [("", "All"), ("agent", "Agents"), ("shot", "Screenshots")]
+SHOTS = 4   # small pictures in a day's row
 
 CSS = """
-.note { padding: 9px 12px 9px 0; }
-.edge { min-width: 2px; }
-.note.new .edge { background: #6b8fe0; }
-.notes-bar { padding: 4px 12px 8px 12px; border-bottom: 1px solid alpha(#c0caf5, .07); }
-.note.urgent .note-icon { color: #f7768e; }
-.note-icon { color: #6b8fe0; min-width: 18px; }
+.notes-bar { padding: 4px 0 10px 0; }
+.note { padding: 9px 12px; }
+.note-lead { min-width: 32px; }
+.note-icon { color: #6b8fe0; }
+.note.urgent .note-icon, .note.urgent .note-summary { color: #f7768e; }
 .note-summary { font-weight: 700; }
 .note-body { color: #a9b1d6; }
 .note-meta { color: #565f89; font-size: 9pt; }
+.note-dot { min-width: 7px; min-height: 7px; border-radius: 99px; background: #6b8fe0; }
+/* the × takes the time's place on the row you're at */
+button.note-x { min-width: 22px; min-height: 22px; padding: 0; opacity: 0; }
+row:hover button.note-x, row:selected button.note-x { opacity: 1; }
+row:hover .note-when, row:selected .note-when { opacity: 0; }
+button.note-more { padding: 0; min-height: 0; color: #6b8fe0; font-size: 9pt; font-weight: normal; background: none; }
+button.note-shot { padding: 0; min-width: 0; min-height: 0; border: 1px solid #3b4261; background: none; }
+button.note-shot:hover { border-color: #6b8fe0; }
+.notes-foot { padding: 8px 0 2px 0; }
 .dnd-label { color: #a9b1d6; }
 """
 
@@ -65,6 +80,40 @@ def agentmux_thread(item):
     return re.sub(r"[.:]", "_", m[1]).lstrip("_") + "·" + m[2]
 
 
+def read(item):
+    """An entry as the panel shows it: kind (agent, shot, other), group (what it's folded with), head, sub, text. Those
+    from before the popups said what happened first are put the same way."""
+    head, body = item["summary"] or item["app"], item["body"]
+    if item["app"] == "agentmux":
+        thread = agentmux_thread(item)
+        sub, _, text = body.partition("\n")
+        old = re.search(r"^(.+?) · (.+) #\d+$", item["summary"])
+        if old:
+            what, _, title = sub.partition(" · ")
+            where = old[2]
+            head = {"Finished": f"{where} is done", "Agent exited": f"{where}: the agent quit", "Needs your input": f"{where} needs you"}.get(what)
+            if not head:
+                head, text = f"{where} needs you" if re.search("permission|approv", what, re.I) else f"{where} ran into an error", what
+            sub = " · ".join(w for w in (old[1], notices.title_words(title)) if w)
+        elif sub.endswith("…"):   # (a title cut short: what was typed to start the thread)
+            sub = sub.partition(" · ")[0]
+        if head.endswith(" is done"):
+            text = notices.first_words(text)
+        return {"kind": "agent", "group": ("agent", thread or head), "head": head, "sub": sub, "text": text}
+    path = item.get("file") or (os.path.expanduser(body) if head.startswith("Screenshot") and body.startswith(("~/", "/")) else "")
+    if path or head.startswith("Screenshot "):
+        return {"kind": "shot", "group": ("shot",), "head": "Screenshot", "sub": "", "text": "", "file": path}
+    return {"kind": "other", "group": (item["app"], head), "head": head, "sub": "" if item["app"] in ("notify-send", head) else item["app"], "text": body}
+
+
+def project_of(thread, open_threads):
+    """Its folder: the open thread's, else the one with that name in ~/code or your home."""
+    if thread in open_threads:
+        return open_threads[thread]
+    name = thread.rsplit(lib.SEP, 1)[0]
+    return next((p for p in (f"{lib.HOME}/code/{name}", f"{lib.HOME}/{name}") if os.path.isdir(p)), "")
+
+
 def app_window(app):
     """The address of the app's most recently used window ("Google Chrome" -> class google-chrome), or None."""
     plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
@@ -79,7 +128,7 @@ class Notifications(View):
     title = "Notifications"
     icon = "\U000f009a"
     interval = 2.0
-    hints = [("Enter", "open"), ("Delete", "dismiss"), ("Esc", "close")]
+    hints = [("Enter", "open"), ("Delete", "dismiss"), ("Tab", "filter"), ("Esc", "close")]
     css = CSS
 
     def __init__(self):
@@ -88,29 +137,32 @@ class Notifications(View):
         data = notes.load()
         self.new_since = data.get("seen", 0)   # what's new is what came since the panel last opened
         self.items = []
+        self.kind, self.unfolded = "", set()   # what's listed; the groups whose earlier ones show
+        self.pictures, self.waiting, self.loading = {}, [], 0   # a project's or a file's -> its texture; still to be read
 
     def build(self):
-        # do not disturb and Clear all on a row of their own under the header
-        self.dnd = switch(notes.silenced(), self.set_dnd)
-        self.dnd.set_valign(Gtk.Align.CENTER)
-        self.dnd.set_tooltip_text("Nothing pops up (right-click the bell, or Super + Ctrl + ,)")
-        dnd = label("Do not disturb", "dnd-label")
-        dnd.set_hexpand(True)
+        self.picks = segments(KINDS, self.kind, self.show_kind)
         self.clear_all = button("Clear all", self.clear, "flat")
-        toolbar = box(False, 10, self.dnd, dnd, self.clear_all, classes=("notes-bar",))
+        gap = box(False, 0)
+        gap.set_hexpand(True)
+        toolbar = box(False, 10, self.picks, gap, self.clear_all, classes=("notes-bar",))
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
-        self.list.connect("row-activated", lambda _l, row: self.open(row.item))
+        self.list.connect("row-activated", lambda _l, row: self.open(row.entries))
         page = box(True, 0, toolbar, scrolled(self.list))
         for edge in ("start", "end"):
             getattr(page, f"set_margin_{edge}")(16 if MODERN else 10)
         page.set_margin_top(8)
-        more = box(False, 4, label("Choose what notifies:", "dim"),
-                   button("Apps", lambda: self.settings([os.path.expanduser("~/.local/lib/panels/settingsgui.py")]), "flat",
-                          tooltip="Settings → Power & bar → Notifications: hide an app's notifications, corner, how long they stay"),
-                   button("Agents", lambda: self.settings([AGENTMUX, "settings"]), "flat",
-                          tooltip="agentmux's settings: needs you · finished · error · quit, each on or off"))
-        more.set_margin_top(6)
-        page.append(more)
+        self.dnd = switch(notes.silenced(), self.set_dnd)
+        self.dnd.set_valign(Gtk.Align.CENTER)
+        dnd = label("Do not disturb", "dnd-label")
+        dnd.set_hexpand(True)
+        for w in (self.dnd, dnd):
+            w.set_tooltip_text("Nothing pops up; it's all still kept here (right-click the bell, or Super + Ctrl + ,)")
+        page.append(box(False, 8, self.dnd, dnd, label("What notifies:", "dim"),
+                        button("Apps", lambda: self.settings([os.path.expanduser("~/.local/lib/panels/settingsgui.py")]), "flat",
+                               tooltip="Settings → Power & bar → Notifications: hide an app's notifications, corner, how long they stay"),
+                        button("Agents", lambda: self.settings([AGENTMUX, "settings"]), "flat",
+                               tooltip="agentmux's settings: needs you · finished · error · quit, each on or off"), classes=("notes-foot",)))
         self.fill()
         GLib.idle_add(lambda: notes.seen() or False)   # opened: everything here has been seen
         return page
@@ -131,58 +183,165 @@ class Notifications(View):
             return
         self.stamp = stamp
         self.items = list(reversed(notes.load()["items"]))
+        kept = self.list.get_selected_row()
+        kept = kept.entries[0]["time"] if kept and kept.entries else None
         while (row := self.list.get_first_child()) is not None:
             self.list.remove(row)
+        self.waiting = []
         n_new = sum(1 for i in self.items if i["time"] > self.new_since)
-        self.set_subtitle(("silenced · " if notes.silenced() else "")
-                          + (f"{n_new} new · " if n_new else "") + f"{len(self.items)} in all")
+        self.set_subtitle(" · ".join((["silenced"] if notes.silenced() else []) + ([f"{n_new} new"] if n_new else [])))
         self.clear_all.set_visible(bool(self.items))
-        if not self.items:
+        days = {}   # day -> {group -> its entries}, both newest first
+        for item in self.items:
+            said = read(item)
+            if not self.kind or said["kind"] == self.kind:
+                days.setdefault(day(item["time"]), {}).setdefault(said["group"], []).append({**item, "said": said})
+        if not days:
             row = Gtk.ListBoxRow(activatable=False, selectable=False)
-            row.item = None
-            row.set_child(empty("\uf0f3", "All caught up", "What apps and agents tell you is kept here."))
+            row.entries = None
+            row.set_child(empty("\uf0f3", "All caught up", "What apps and agents tell you is kept here.") if not self.items else
+                          empty("\uf0f3", "None from agents" if self.kind == "agent" else "No screenshots", "The rest is under All."))
             self.list.append(row)
             return
-        last_day = None
-        for item in self.items:
-            if day(item["time"]) != last_day:
-                last_day = day(item["time"])
-                head = Gtk.ListBoxRow(activatable=False, selectable=False)
-                head.item = None
-                heading = rule_heading(last_day)
-                heading.set_margin_top(4 if last_day == day(self.items[0]["time"]) else 12)   # air above all but the first
-                head.set_child(heading)
-                self.list.append(head)
-            self.list.append(self.row(item))
+        for n, (name, groups) in enumerate(days.items()):
+            head = Gtk.ListBoxRow(activatable=False, selectable=False)
+            head.entries = None
+            heading = rule_heading(name)
+            heading.set_margin_top(12 if n else 4)   # air above all but the first
+            head.set_child(heading)
+            self.list.append(head)
+            for group, entries in groups.items():
+                if group == ("shot",):
+                    self.list.append(self.shots_row(entries))
+                    continue
+                key = (name, group)
+                shown = entries if key in self.unfolded else entries[:1]
+                for i, e in enumerate(shown):
+                    self.list.append(self.row([e] if len(shown) > 1 else entries, key if not i and len(entries) > 1 else None, len(entries) - 1))
         carded_rows(self.list)
+        for row in self.list:
+            if kept and row.entries and any(e["time"] == kept for e in row.entries):
+                self.list.select_row(row)
+                break
+        if self.waiting and not self.loading:
+            self.loading = GLib.idle_add(self.load_next, priority=GLib.PRIORITY_LOW)
 
-    def row(self, item):
-        classes = ["note"] + (["new"] if item["time"] > self.new_since else []) \
-            + (["urgent"] if item.get("urgency") == "critical" else [])
-        mark = icon(ICONS.get(item["app"], "\U000f009a"), "note-icon")
-        mark.set_valign(Gtk.Align.START)
-        top = box(False, 8, label(item["summary"] or item["app"], "note-summary", ellipsize=True),
-                  label(when(item["time"]), "note-meta", xalign=1.0))
-        text = box(True, 2, top)
-        if item["body"]:
-            text.append(fading_lines(item["body"], 4, "note-body"))
-        if item["app"] and item["summary"]:
-            text.append(label(item["app"], "note-meta", ellipsize=True))
+    def framed_row(self, lead, title, entries, *under):
+        """A row: what's at its left, its title with the time at the end (the × in its place on the row you're at)."""
+        new = any(e["time"] > self.new_since for e in entries)
+        lead_box = Gtk.CenterBox(center_widget=lead, css_classes=["note-lead"], valign=Gtk.Align.START)
+        close = button("×", lambda: self.dismiss(entries), "flat", "note-x",
+                       tooltip=f"Dismiss these {len(entries)} (Delete)" if len(entries) > 1 else "Dismiss (Delete)")
+        close.set_halign(Gtk.Align.END)
+        close.set_valign(Gtk.Align.CENTER)
+        close.set_focusable(False)
+        at = label(when(entries[0]["time"]), "note-meta", "note-when", xalign=1.0)
+        at.set_size_request(38, -1)
+        end = Gtk.Overlay(child=at, valign=Gtk.Align.CENTER)
+        end.add_overlay(close)
+        name = label(title, "note-summary", ellipsize=True)
+        name.set_hexpand(False)
+        dot = box(False, 0, classes=("note-dot",) if new else ())
+        dot.set_valign(Gtk.Align.CENTER)
+        gap = box(False, 0)
+        gap.set_hexpand(True)
+        text = box(True, 2, box(False, 8, name, dot, gap, end), *under)
         text.set_hexpand(True)
-        close = button("×", lambda: self.dismiss(item), "flat", tooltip="Dismiss (Delete)")
-        close.set_valign(Gtk.Align.START)
-        content = box(False, 10, Gtk.Box(css_classes=["edge"]), mark, text, close, classes=classes)
-        row = Gtk.ListBoxRow()
-        row.item = item
-        row.set_child(content)
+        row = Gtk.ListBoxRow(child=box(False, 12, lead_box, text,
+                                       classes=("note", *(["urgent"] if entries[0].get("urgency") == "critical" else []))))
+        row.entries = entries
         return row
 
+    def row(self, entries, fold=None, earlier=0):
+        e, said = entries[0], entries[0]["said"]
+        lead = icon(ICONS.get(e["app"], "\U000f009a"), "note-icon", size=20)
+        under = [label(said["sub"], "note-meta", "note-sub", ellipsize=True)] if said["sub"] else []
+        if said["text"]:
+            under.append(fading_lines(said["text"], 3, "note-body"))
+        if fold:
+            more = button("Show less" if fold in self.unfolded else f"{earlier} earlier", lambda: self.fold(fold), "flat", "note-more")
+            more.set_halign(Gtk.Align.START)
+            more.set_focusable(False)
+            under.append(more)
+        row = self.framed_row(lead, said["head"], entries, *under)
+        thread = agentmux_thread(e)
+        if thread:
+            harness = next((h for h, n in ((h, n[0]) for h, n in lib.HARNESSES.items()) if said["sub"].startswith(n)), "claude")
+            self.waiting.append((("project", thread, harness), row.get_child().get_first_child()))
+        return row
+
+    def shots_row(self, entries):
+        """A day's screenshots: the newest as small pictures, each opened by a click."""
+        pics = box(True, 6)
+        shown = [e for e in entries if e["said"]["file"] and os.path.isfile(e["said"]["file"])][:SHOTS * (4 if self.kind == "shot" else 1)]
+        for n, e in enumerate(shown):
+            path = e["said"]["file"]
+            b = Gtk.Button(css_classes=["flat", "note-shot"], tooltip_text=f"{os.path.basename(path)} · {when(e['time'])}", focusable=False,
+                           overflow=Gtk.Overflow.HIDDEN, child=box(False, 0))
+            b.get_child().set_size_request(76, 46)
+            b.connect("clicked", lambda _b, p=path: self.picture(p))
+            if n % SHOTS == 0:
+                pics.append(box(False, 6))
+            pics.get_last_child().append(b)
+            self.waiting.append((("shot", path), b))
+        n = len(entries)
+        pics.set_margin_top(4)
+        return self.framed_row(icon("\uf030", "note-icon", size=20), f"{n} screenshots" if n > 1 else "Screenshot", entries,
+                               *([pics] if shown else [label("No longer there", "note-meta")]))
+
+    def load_next(self):
+        """The pictures, one between two frames: the list is there at once."""
+        if not self.waiting:
+            self.loading = 0
+            return False
+        what, holder = self.waiting.pop(0)
+        if what not in self.pictures:
+            try:
+                self.pictures[what] = self.load(what)
+            except Exception:   # (unreadable: its icon stays)
+                self.pictures[what] = None
+        tex = self.pictures[what]
+        if tex and what[0] == "project":
+            holder.set_center_widget(Gtk.Image(paintable=tex, pixel_size=32) if isinstance(tex, Gdk.Texture) else uiframe.mark(tex, "small"))
+        elif tex:
+            pic = Gtk.Picture(paintable=tex, content_fit=Gtk.ContentFit.COVER, can_shrink=True)
+            pic.set_size_request(76, 46)
+            holder.set_child(pic)
+        return True
+
+    def load(self, what):
+        if what[0] == "shot":
+            pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(what[1], 152, 152, True)
+            return Gdk.Texture.new_for_pixbuf(pix)
+        if not hasattr(self, "threads"):
+            self.threads = {t["name"]: t["project"] for t in lib.threads()}
+        path = project_of(what[1], self.threads)
+        file = notices.picture(path, what[2]) if path else None
+        return Gdk.Texture.new_from_filename(file) if file else None
+
+    def show_kind(self, kind):
+        self.kind, self.stamp = kind, None
+        self.fill()
+
+    def fold(self, key):
+        self.unfolded ^= {key}
+        self.stamp = None
+        self.fill()
+
     # ---- acting ----
-    def open(self, item):
+    def picture(self, path):
+        subprocess.Popen([IMAGES, path], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.close()
+
+    def open(self, entries):
         """What the notification is about: an agentmux thread, else the window of the app that sent it (its own
         action and buttons are on the popup only: swaync runs those for the newest one, not for any one)."""
-        if not item:
+        if not entries:
             return
+        item = entries[0]
+        if item["said"]["kind"] == "shot":
+            path = next((e["said"]["file"] for e in entries if os.path.isfile(e["said"]["file"])), None)
+            return self.picture(path) if path else self.say("That picture is gone", "bad")
         thread = agentmux_thread(item)
         if thread:
             subprocess.Popen([AGENTMUX, "bring-up", thread], start_new_session=True,
@@ -194,8 +353,8 @@ class Notifications(View):
             return
         self.close()
 
-    def dismiss(self, item):
-        notes.dismiss(item["time"])
+    def dismiss(self, entries):
+        notes.dismiss(*(e["time"] for e in entries))
         self.fill()
 
     def clear(self):
@@ -216,8 +375,12 @@ class Notifications(View):
 
     def key(self, keyval, state):
         row = self.list.get_selected_row()
-        if keyval in (Gdk.KEY_Delete, Gdk.KEY_BackSpace) and row is not None and row.item:
-            self.dismiss(row.item)
+        if keyval in (Gdk.KEY_Delete, Gdk.KEY_BackSpace) and row is not None and row.entries:
+            self.dismiss(row.entries)
+            return True
+        if keyval == Gdk.KEY_Tab:
+            kinds = [k for k, _ in KINDS]
+            list(self.picks)[(kinds.index(self.kind) + 1) % len(kinds)].set_active(True)   # → show_kind
             return True
         return False
 

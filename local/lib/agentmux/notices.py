@@ -152,33 +152,50 @@ def short(text, size):
     return text if len(text) <= size else text[:size].rsplit(" ", 1)[0].rstrip(" ,.;:") + "\u2026"
 
 
-def first_words(text, size=190):
-    """An answer's start as plain words: its first paragraph (and the next while that says little), no Markdown."""
+def first_words(text, least=70, most=170):
+    """An answer's start as plain words, in whole sentences: enough of them to say something, no Markdown, a link by its
+    site. Only a first sentence longer than `most` is cut."""
     text = re.sub(r"```.*?(```|\Z)", " ", text, flags=re.S)
     out = ""
     for part in re.split(r"\n\s*\n", text):
         lines = [l for l in part.splitlines() if not re.match(r"\s*(\||[-=*_]{3,}\s*$)", l)]   # (no tables, no rules)
-        lines = [re.sub(r"^\s*([-*+]|\d+[.)])\s+", "\u2022 ", l) for l in lines]   # (a list's marks keep its items apart)
-        said = " ".join(" ".join(re.sub(r"^\s*(#+|>)\s+", "", l) for l in lines).split())
+        lines = [re.sub(r"^\s*(#+|>|[-*+]|\d+[.)])\s+", "", l) for l in lines]
+        said = " ".join(" ".join(lines).split())
         said = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", said)
         said = re.sub(r"(\*\*|__|`)(.+?)\1", r"\2", said)
-        out = f"{out} {said}".strip()
-        if len(out) >= 60:
-            break
-    return short(out, size)
+        said = re.sub(r"https?://([^/\s]+)\S*", r"\1", said)
+        for sentence in re.split(r"(?<=[.!?])\s+(?=[^a-z])", said):
+            more = f"{out} {sentence}".strip()
+            if out and len(more) > most:
+                return out.rstrip(":")
+            out = more
+            if len(out) >= least:
+                return short(out, most).rstrip(":")
+    return out.rstrip(":")
 
 
 def title_words(title):
-    """A thread's title, or "" when it's only what was typed to start it with nothing left to say."""
-    title = re.sub(r"\[Image #\d+\]\s*|\s*\(Branch(?: \d+)?\)\s*$", "", title or "")
-    return short(title, 34)
+    """A thread's title when it is one, else "": what you typed to start it (Claude Code names a branched thread by
+    that) says nothing in a line."""
+    title = re.sub(r"\[Image #\d+\]\s*", "", title or "").strip()
+    typed = re.search(r"\(Branch(?: \d+)?\)$", title) or re.search(r"[.!?,]\s", title) or len(title) > 60 \
+        or " " in title and title[:1].islower()
+    return "" if typed else short(title, 40)
+
+
+def number(name):
+    """"thread 2", for one without a title of its own (the first needs none)."""
+    n = name.rsplit(lib.SEP, 1)[-1]
+    return f"thread {n}" if n.isdigit() and n != "1" else ""
 
 
 def words(name, kind, project, harness, title="", note="", said=""):
     """(summary, body): the body is Pango markup, everything in it escaped."""
     where = lib.project_name(project)
+    named = lib.read_state().get("names", {}).get(name)   # (the name you gave it, whatever it looks like)
     agent = lib.HARNESSES.get(harness, (harness or "Agent",))[0]
-    lines = [f'<span size="small" alpha="65%">{escape(" · ".join(w for w in (agent, title_words(title)) if w), False)}</span>']
+    # (its line a little taller than its letters: the space between it and the text)
+    lines = [f'<span size="small" alpha="60%" line_height="1.55">{escape(" · ".join(w for w in (agent, short(named, 40) if named else title_words(title) or number(name)) if w), False)}</span>']
     if kind == "needs":
         what, detail = asked(name) or ("", "")
         if not what:   # (Claude Code's own "needs your permission to use Bash" says no more than this)

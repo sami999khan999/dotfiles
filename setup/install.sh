@@ -93,6 +93,7 @@ link_children "$REPO/local/lib" "$HOME/.local/lib"
 
 head_ "waybar  ->  one bar per screen (a drop-in for its systemd service)"
 link "$REPO/config/waybar/waybar.service.conf" "$HOME/.config/systemd/user/waybar.service.d/screens.conf"
+link "$REPO/config/swaync/swaync.service.conf" "$HOME/.config/systemd/user/swaync.service.d/top.conf"   # the pictures at the top
 
 head_ "the password prompt (polkit agent, a user service)"
 link "$REPO/setup/systemd/polkit-agent.service" "$HOME/.config/systemd/user/polkit-agent.service"
