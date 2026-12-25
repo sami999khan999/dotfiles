@@ -12,7 +12,9 @@ import json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gi.repository import Pango
-from gtkkit import GLib, Gtk, View, box, button, label, run, scrolled
+from gtkkit import GLib, Gtk, View, box, button, icon, label, run, scrolled
+import themelib   # after gtkkit, which knows where it is
+import uikit
 
 CSS = """
 .ask-page { padding: 18px 24px 14px 24px; }
@@ -20,6 +22,11 @@ CSS = """
 .ask-said { background: alpha(#c0caf5, .04); border: 1px solid alpha(#3b4261, .7); padding: 8px 12px; }
 """
 WAIT_MS = 600      # before a button can be pressed
+MODERN = themelib.style() != themelib.TERMINAL
+# how long a site is allowed for: the answer's word, its name, what it means
+LONG = [("once", "Once", "Until it goes to another site."),
+        ("session", "This session", "Until this agent's session ends."),
+        ("always", "Always", "Every agent, from now on, without asking.")]
 
 
 class Ask(View):
@@ -27,6 +34,8 @@ class Ask(View):
     title = "Your Chrome"
     interval = 0
     floats = False    # a question: over its backdrop in every style
+    header = footer = not MODERN      # there the question is the title, and No closes it
+    fits = 520
     css = CSS
     hints = [("Tab", "next"), ("Enter", "choose"), ("Esc", "no")]
 
@@ -67,16 +76,78 @@ class Ask(View):
         self.no = button("No", self.close, "flat")
         self.buttons = [self.no] + [button(t, lambda a=a: self.answer(a), c) for t, a, c in answers]
         foot = box(False, 8, Gtk.Box(hexpand=True), *self.buttons, classes=("ask-page",))
+        self.arm()
+        return box(True, 0, scrolled(page), foot)
+
+    def build_modern(self):
+        """The same question with the panels' own top line, which asks it (who asks at its right), the agent's reason, then
+        one row: for a site how long (what each means is its tooltip), No and the yes."""
+        q, kind, who = self.q, self.q["kind"], self.q["agent"]
+        title, glyph = {"site": (f"Use {q.get('site')}?", "\uf268"), "step": (f"{q.get('step')}?", "\uf245"),
+                        "tab": ("Give it this tab?", "\uf2d0"), "resume": (f"Let {who} go on?", "\uf04b")}[kind]
+        name = label(title, "title", wrap=True)
+        name.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        name.set_hexpand(True)
+        by = label(self.subtitle if len(title) + len(self.subtitle) < 50 else who, "dim")      # a long site needs the room
+        by.set_tooltip_text(self.subtitle)
+        head = box(False, 10, icon(glyph, "head-icon"), name, by, classes=("head",))
+        for w in head:
+            w.set_valign(Gtk.Align.START)
+        head.get_first_child().set_margin_top(3)      # level with the title's first line
+        page = box(True, 14, classes=("ask-body",))
+        if kind in ("tab", "resume"):
+            page.append(label(q.get("step") or q.get("site") if kind == "tab" else "You stopped it.", wrap=True))
+        if q.get("why"):      # the agent's words: in quotes, so they aren't taken for this window's
+            page.append(label(f"\u201c{q['why']}\u201d", wrap=True))
+        if q.get("note"):
+            page.append(box(False, 10, icon("\uf071"), label(f"Careful: {q['note']}.", wrap=True), classes=("ask-care",)))
+        if q.get("url") and not self.plain_address():      # whole: what's sent along in an address shows in it
+            url = label(q["url"], "mono", "dim", wrap=True)
+            url.set_wrap_mode(Pango.WrapMode.CHAR)
+            page.append(url)
+        if kind == "step":
+            page.append(label(f"This {q['reason']}.".replace("This the page", "The page") + (f" {q['how']}" if q.get("how") else ""),
+                              "sub", wrap=True))
+        self.no = button("No", self.close, tooltip="No (Esc)")
+        self.word = "yes"
+        self.yes = button({"tab": "Give it", "resume": "Let it go on"}.get(kind, "Allow"),
+                          lambda: self.answer(self.word), "primary")
+        foot = box(False, 8, classes=("ask-foot",))
+        if kind == "site":      # beside the buttons: it's part of the yes
+            self.pick("once")
+            pick = uikit.segments([(w, t) for w, t, _m in LONG], "once", self.pick)
+            for b, (_w, _t, means) in zip([w for w in pick if isinstance(w, Gtk.ToggleButton)], LONG):
+                b.set_tooltip_text(means)
+            foot.append(pick)
+        self.buttons = [self.no, self.yes]
+        for w in (Gtk.Box(hexpand=True), *self.buttons):
+            foot.append(w)
+        self.arm()
+        area = scrolled(page)
+        area.set_propagate_natural_height(True)
+        return box(True, 0, head, area, foot)
+
+    def plain_address(self):
+        """Is the address only the site, which the title says already?"""
+        q = self.q
+        return q["kind"] != "step" and q["url"].rstrip("/") in (f"https://{q.get('site')}", f"https://www.{q.get('site')}")
+
+    def pick(self, word):
+        self.word = word
+
+    def arm(self):
+        """The buttons wait a moment, and the host hanging up closes it."""
         for b in self.buttons:
             b.set_sensitive(False)
         GLib.timeout_add(WAIT_MS, self.ready)
         GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, 0, GLib.IOCondition.HUP | GLib.IOCondition.ERR, lambda *_: self.close() or False)
-        return box(True, 0, scrolled(page), foot)
 
     def ready(self):
         for b in self.buttons:
             b.set_sensitive(True)
         self.no.grab_focus()
+        if MODERN:      # its ring comes with the first Tab: beside the filled button it looked like a second main one
+            self.window.set_focus_visible(False)
         return False
 
     def answer(self, word):

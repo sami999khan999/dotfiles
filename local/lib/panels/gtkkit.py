@@ -952,6 +952,7 @@ class View:
     floats = True            # Modern: a window to move, resize and minimize, over a desktop that stays in use (ViewHost.
                              # windowed). False for what's picked from and gone: the launcher, the power menu…
     framed = True            # False: its build() draws its own surface instead of getting the window's card
+    fits = 0                 # Modern: this wide, and as tall as what it shows (a question: ViewHost.fit), not the size rule's
     on_change = None         # set by the Control Center: call after updating without refresh() (its card's header)
 
     @property
@@ -1318,9 +1319,31 @@ class ViewHost:
         underline.set_margin_top(8)
         return box(True, 0, top, underline, classes=("head",))
 
+    TALLEST = 660
+
+    def fit(self):
+        """The window as tall as its view (View.fits). Hyprland sizes every panel by a rule, so the rule says it: a
+        named one, each time in place of the last. Called again when what's shown changes while it's open."""
+        if not self.view.fits or themelib.style() == themelib.TERMINAL:
+            return
+        w = self.view.fits
+        h = min(self.outer.measure(Gtk.Orientation.VERTICAL, w)[1], self.TALLEST)
+        self.win.set_default_size(w, h)
+        if "Wayland" not in type(self.win.get_display()).__name__:   # a snapshot, off-screen
+            return
+        name = self.win.get_application().get_application_id()
+        hypr_socket(f"eval hl.window_rule({{ name = '{name}-fit', match = {{ tag = 'floating-window', "
+                    f"class = '^({name.replace('.', '[.]')})$', title = 'negative:^(panels-backdrop)$' }}, size = {{ {w}, {h} }} }})")
+        me = self.win.get_mapped() and self.popup_client()
+        if me:
+            at = f'window = "address:{me["address"]}"'
+            hypr_socket(f"dispatch hl.dsp.window.resize({{ x = {w}, y = {h}, {at} }})")
+            hypr_socket(f"dispatch hl.dsp.window.center({{ {at} }})")
+
     def present(self):
         """Show the window: a popup over its backdrop (the screen blurred and darkened, a click on it
         closes the popup), pinned above it; without a backdrop, just the window."""
+        self.fit()
         if self.backdrop:   # the popup goes up once the backdrop is there, so it's the one on top
             self.win.add_css_class("over-backdrop")
             self.take_picture()

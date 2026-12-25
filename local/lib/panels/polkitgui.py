@@ -7,11 +7,12 @@
 # choice, the password, in the login screen's field (lockscreen/pwfield.py). polkit's own helper checks it
 # (PolkitAgent.Session, PAM): nothing here sees more than the text typed. Enter or the arrow authenticates, Ctrl + H
 # shows the password, Esc / Cancel / a click on the backdrop says no; a wrong password shakes the field and asks again.
-import gc, grp, math, os, pwd, subprocess, sys, time
+import gc, grp, math, os, pwd, re, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import (LIB, Gdk, Gio, GLib, Gtk, View, ViewHost, box, button, collect, dropdown, install_css, label,
+from gtkkit import (LIB, Gdk, Gio, GLib, Gtk, Pango, View, ViewHost, box, button, collect, dropdown, icon, install_css, label,
                     scrolled)
+import themelib   # after gtkkit, which knows where it is
 import gi
 gi.require_version("Polkit", "1.0")
 gi.require_version("PolkitAgent", "1.0")
@@ -42,6 +43,7 @@ CSS = """
 .auth-details { background: alpha(#c0caf5, .03); border: 1px solid alpha(#3b4261, .7); padding: 8px 12px; }
 .lock-card .field { margin: 4px 3px 0 3px; }   /* room for its glow */
 """
+MODERN = themelib.style() != themelib.TERMINAL
 SHAKE = 0.45   # s the field shakes after a wrong password (as on the lock screen)
 
 
@@ -76,6 +78,10 @@ class Auth(View):
     interval = 0
     css = CSS + FIELD_CSS
     hints = [("Enter", "authenticate"), ("Esc", "cancel")]
+    floats = False                 # a question: over its backdrop in every style (Dialog)
+    header = footer = not MODERN   # there what it's for is the title, and Cancel closes it
+    fits = 520
+    ok = None                      # Modern's Authenticate button
 
     def __init__(self, action_id, message, details, cookie, identities, done):
         super().__init__()
@@ -87,14 +93,20 @@ class Auth(View):
         self.session = None
         self.subtitle = "as " + self.users[0][1]
 
-    def build(self):
+    def begin(self):
         self.asked = False      # the helper is waiting for the password
         self.pending = False    # Enter came before it asked: sent when it does
         self.checking = self.passed = False
         self.failed_text = self.note = ""
         self.reveal = False
         self.shaken = 0.0
+        self.keyboard = Gdk.Display.get_default().get_default_seat().get_keyboard()
+        if self.keyboard:
+            self.keyboard.connect("notify::caps-lock-state", lambda *_: self.show())
+        GLib.idle_add(lambda: self.start() and False)
 
+    def build(self):
+        self.begin()
         col = box(True, 12)
         col.set_margin_top(20), col.set_margin_start(24), col.set_margin_end(24), col.set_margin_bottom(14)
         col.append(label(self.message or "An application wants to do something that needs your password.",
@@ -126,13 +138,68 @@ class Auth(View):
 
         self.more_btn = button("Details", self.toggle_details, "flat")
         col.append(box(False, 8, self.more_btn, Gtk.Box(hexpand=True), button("Cancel", self.cancel, "flat")))
-        keyboard = Gdk.Display.get_default().get_default_seat().get_keyboard()
-        self.keyboard = keyboard
-        if keyboard:
-            keyboard.connect("notify::caps-lock-state", lambda *_: self.show())
         self.show()
-        GLib.idle_add(lambda: self.start() and False)
         return col
+
+    def build_modern(self):
+        """The same question with the panels' own top line, which says what the password is for, the command, the field, then
+        Cancel and Authenticate (which is why the field has no arrow here)."""
+        self.begin()
+        name = label(self.asks_for(), "title", wrap=True)
+        name.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        name.set_hexpand(True)
+        head = box(False, 10, icon(self.icon, "head-icon"), name, label("Password needed", "dim"), classes=("head",))
+        for w in head:
+            w.set_valign(Gtk.Align.START)
+        head.get_first_child().set_margin_top(3)      # level with the title's first line
+        page = box(True, 14, classes=("auth-body",))
+        cmd = self.details.get("command_line") or self.details.get("program")
+        if cmd:   # pkexec: the command, as it will run, all of it
+            mark = label("#" if self.details.get("user", "root") == "root" else "$", "mono", "accent")
+            mark.set_valign(Gtk.Align.START)
+            text = label(cmd, "mono", wrap=True)
+            text.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            text.set_hexpand(True)
+            page.append(box(False, 10, mark, text, classes=("auth-command",)))
+        if len(self.users) > 1:   # who to authenticate as: polkit offers several (an admin group)
+            page.append(box(False, 12, label("As", "sub"), dropdown([(u, n) for u, n in self.users], self.uid, self.pick_user)))
+        page.append(self.make_field())
+        self.go.set_visible(False)
+
+        rows = Gtk.Grid(column_spacing=16, row_spacing=6)
+        told = [("action", self.action_id)] + [(k, v) for k, v in sorted(self.details.items()) if k not in HIDDEN | {"command_line"}]
+        for i, (k, v) in enumerate(told):
+            text = label(v, "mono", wrap=True)
+            text.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            text.set_hexpand(True)
+            rows.attach(label(k, "setting-sub"), 0, i, 1, 1)
+            rows.attach(text, 1, i, 1, 1)
+        self.more_area = box(True, 0, rows, classes=("auth-details",))
+        self.more_area.set_visible(False)
+        page.append(self.more_area)
+        self.spacer = Gtk.Box(visible=False)
+        self.more_btn = button("Details", self.toggle_details, "flat")
+        self.ok = button("Authenticate", self.respond, "primary")
+        foot = box(False, 8, self.more_btn, Gtk.Box(hexpand=True), button("Cancel", self.cancel), self.ok, classes=("auth-foot",))
+        self.show()
+        area = scrolled(page)
+        area.set_propagate_natural_height(True)
+        return box(True, 0, head, area, foot)
+
+    def asks_for(self):
+        """The title: what the password is for. polkit's own sentence for a command repeats
+        the command, which is shown under it; its others start the same way, so the title is only what they're about."""
+        if self.action_id == "org.freedesktop.policykit.exec" and (self.details.get("command_line") or self.details.get("program")):
+            return f"Run a command as {self.details.get('user', 'root')}"
+        text = self.message.strip()
+        said = re.match(r"Authentication is (?:required|needed) to (.+?)\.?$", text, re.S)
+        if said:
+            return said[1][0].upper() + said[1][1:]
+        return text or "An application wants to do something"
+
+    def ask_text(self):
+        """The empty field's words."""
+        return f"Password for {dict(self.users)[self.uid]}" if MODERN else "Password"
 
     def make_field(self):
         """The login screen's field: a padlock, the entry under its squares, the eye, the arrow; the line under it."""
@@ -140,7 +207,7 @@ class Auth(View):
         self.buffer.connect("notify::text", self.on_typed)
         self.icon = label("\uf023", "icon", xalign=0.5)   # a padlock
         self.entry = Gtk.Entry(buffer=self.buffer, visibility=False, xalign=0, hexpand=True,
-                               placeholder_text="Password")
+                               placeholder_text=self.ask_text())
         self.entry.connect("activate", lambda *_: self.respond())
         self.dots = Dots()
         text = Gtk.Overlay(hexpand=True)
@@ -152,6 +219,7 @@ class Auth(View):
         go = Gtk.Button(label="\uf061", focusable=False, tooltip_text="Authenticate")   # an arrow
         go.add_css_class("go")
         go.connect("clicked", lambda *_: self.respond())
+        self.go = go
         self.field = Gtk.Overlay()
         self.field.add_css_class("field")
         self.field.set_child(box(False, 0, self.icon, text, self.eye, go))
@@ -166,6 +234,7 @@ class Auth(View):
         self.more_area.set_visible(on)
         self.spacer.set_visible(not on)
         self.more_btn.set_label("Hide details" if on else "Details")
+        self.host.fit()
 
     def toggle_reveal(self):
         self.reveal = not self.reveal
@@ -199,6 +268,8 @@ class Auth(View):
             text, kind = esc("\uf071  Caps Lock is on"), "caps"
         elif self.note:
             text, kind = esc(self.note), ""
+        elif MODERN:
+            text, kind = keycaps([("Ctrl+H", "Hide password" if self.reveal else "Show password")]), ""
         else:
             text, kind = keycaps([("Enter", "authenticate"), ("Ctrl+H", "show")]), ""
         n = self.buffer.get_length()
@@ -211,6 +282,8 @@ class Auth(View):
             (self.field.add_css_class if on else self.field.remove_css_class)(k)
         self.icon.set_label("\uf09c" if self.passed else "\uf023")   # open padlock / padlock
         self.sweep.run(self.checking)
+        if self.ok:
+            self.ok.set_sensitive(states["ready"])
         self.entry.set_editable(not self.checking and not self.passed)
         masked = n > 0 and not self.reveal
         (self.entry.add_css_class if masked else self.entry.remove_css_class)("masked")
@@ -220,8 +293,9 @@ class Auth(View):
         """A wrong password: the field shakes side to side, settling within SHAKE seconds."""
         t = time.monotonic() - self.shaken
         off = 0 if t >= SHAKE else round(9 * math.sin(t * 42) * (1 - t / SHAKE))
-        field.set_margin_start(3 + off)
-        field.set_margin_end(3 - off)
+        still = 0 if MODERN else 3
+        field.set_margin_start(still + off)
+        field.set_margin_end(still - off)
         return GLib.SOURCE_CONTINUE if t < SHAKE else GLib.SOURCE_REMOVE
 
     # -- the conversation with polkit's helper (PAM) --
@@ -245,7 +319,7 @@ class Auth(View):
         if s is not self.session:
             return
         prompt = prompt.strip().rstrip(":")
-        self.entry.set_placeholder_text("Password" if prompt.lower() in ("password", "") else prompt)
+        self.entry.set_placeholder_text(self.ask_text() if prompt.lower() in ("password", "") else prompt)
         if echo and not self.reveal:   # a question that isn't secret (a user name, a code): shown as typed
             self.toggle_reveal()
         self.asked = True

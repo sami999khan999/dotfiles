@@ -20,6 +20,8 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    `hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.<name>)$" }, size = { W, H } })`.
    The size given to `run()` is only a fallback; the rule is what makes it open the same every time. Then
    `hyprctl reload`, and check that `hyprctl configerrors` prints nothing.
+   A question whose length varies sets `fits = <width>`: in Modern the window is then as tall as what it shows
+   (`ViewHost.fit`, called again when that changes); the rule stays for Terminal.
 3. **The app id is `panels.<name>`.** That makes it float, centred, with the popin animation, and toggled:
    running it again closes it. Binds and waybar `on-click` run the file directly (`panels .. "<name>gui.py"`),
    so `chmod +x` it, and its first line is `#!/usr/bin/env panel` (a warm start, `local/bin/panel`; a workspace

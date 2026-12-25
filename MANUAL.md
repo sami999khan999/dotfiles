@@ -767,7 +767,7 @@ workspace 7 too).
 a disk), a popup in the panels' look asks for it (`polkitgui.py`, polkit's agent, the user service
 `polkit-agent.service`): what wants it, the command pkexec will run, who to authenticate as when there's a
 choice, then the password, in the login screen's field (squares popping in, amber for Caps Lock, a sweep while
-it's checked, red and a shake when wrong, green when right). Enter or the arrow authenticates, Ctrl + H shows the
+it's checked, red and a shake when wrong, green when right). Enter or the arrow (in Modern the Authenticate button) authenticates, Ctrl + H shows the
 password, Esc or Cancel says no; a wrong password asks again. Details
 shows the polkit action. polkit's own helper checks the password; if the prompt can't start,
 hyprpolkitagent does the job instead (its prompt is styled by `hypr/hyprtoolkit.conf`).
@@ -1940,8 +1940,11 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   Codex, opencode, agy) can use the Chrome you have open: ask it to "use my Chrome to …". It works in its own tabs, in a
   purple tab group with its name, without taking the tab in front from you, and never sees your other tabs. To hand it
   the one you're on, ask it to ask for it; drag a tab out of the group to take it back.
-  - **It asks first**, in a popup that says which agent, which site and why: *Once* (until it leaves the site), *This
-    session*, *Always*, or *No*. No answer in two minutes is No. On a site you allowed it reads and clicks freely, but asks
+  - **You can watch**: bring its tab to the front and a purple cursor with the agent's name goes to each thing it clicks or
+    types in. Behind another tab there's none, so it loses no time there. On a workspace that isn't on the screen Chrome
+    draws nothing: the agent still reads and clicks, but gets no pictures, and a video doesn't get going.
+  - **It asks first**, in a popup that says which agent, which site and why: *Once* (until it goes to
+    another site), *This session*, *Always* (every agent; `my-chrome forget <site>` takes it back), or *No*. No answer in two minutes is No. On a site you allowed it reads and clicks freely, but asks
     again, naming the button, before a step that sends, buys, deletes, publishes, uploads or the like (`rules.py`; in
     doubt it asks).
   - **Never**: password, card and one-time-code fields (you fill those), incognito, Chrome's own pages, password
