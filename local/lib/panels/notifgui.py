@@ -4,7 +4,7 @@
 #
 # Every notification since the log began (config/hypr/scripts/notifications.py keeps it: swaync logs each one), by day,
 # newest first: one row per thread (or per app and title) a day, its earlier ones behind "3 earlier"; the day's
-# screenshots as one row of small pictures. A dot marks what came since the panel last opened. A click opens what it's
+# screenshots together, as pictures. A dot marks what came since the panel last opened. A click opens what it's
 # about: the thread, the picture, else the app's window. At the top: all, agents or screenshots; Clear all. At the
 # bottom: do not disturb, and what notifies at all (Settings: an app's; agentmux's settings: which agent events).
 #
@@ -29,7 +29,8 @@ IMAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "imagegui.py")
 # a glyph per app (the rest get the bell)
 ICONS = {"agentmux": "\U000f06a9", "Spotify": "\U000f04c7", "codesync": "\U000f0167", "stacks": "\uf308", "Google Chrome": "\uf268"}
 KINDS = [("", "All"), ("agent", "Agents"), ("shot", "Screenshots")]
-SHOTS = 4   # small pictures in a day's row
+# a day's screenshots, whole (never cropped): how many across, each one's place, how many at first and with each "more"
+SHOTS = {"": (3, (126, 78), 3), "shot": (2, (194, 116), 10)}
 
 CSS = """
 .notes-bar { padding: 4px 0 10px 0; }
@@ -46,7 +47,7 @@ button.note-x { min-width: 22px; min-height: 22px; padding: 0; opacity: 0; }
 row:hover button.note-x, row:selected button.note-x { opacity: 1; }
 row:hover .note-when, row:selected .note-when { opacity: 0; }
 button.note-more { padding: 0; min-height: 0; color: #6b8fe0; font-size: 9pt; font-weight: normal; background: none; }
-button.note-shot { padding: 0; min-width: 0; min-height: 0; border: 1px solid #3b4261; background: none; }
+button.note-shot { padding: 0; min-width: 0; min-height: 0; border: 1px solid #3b4261; background: #292e42; }
 button.note-shot:hover { border-color: #6b8fe0; }
 .notes-foot { padding: 8px 0 2px 0; }
 .dnd-label { color: #a9b1d6; }
@@ -138,6 +139,7 @@ class Notifications(View):
         self.new_since = data.get("seen", 0)   # what's new is what came since the panel last opened
         self.items = []
         self.kind, self.unfolded = "", set()   # what's listed; the groups whose earlier ones show
+        self.shots = {}   # day -> how many of its screenshots show
         self.pictures, self.waiting, self.loading = {}, [], 0   # a project's or a file's -> its texture; still to be read
 
     def build(self):
@@ -212,7 +214,7 @@ class Notifications(View):
             self.list.append(head)
             for group, entries in groups.items():
                 if group == ("shot",):
-                    self.list.append(self.shots_row(entries))
+                    self.list.append(self.shots_row(name, entries))
                     continue
                 key = (name, group)
                 shown = entries if key in self.unfolded else entries[:1]
@@ -223,6 +225,9 @@ class Notifications(View):
             if kept and row.entries and any(e["time"] == kept for e in row.entries):
                 self.list.select_row(row)
                 break
+        self.start_loading()
+
+    def start_loading(self):
         if self.waiting and not self.loading:
             self.loading = GLib.idle_add(self.load_next, priority=GLib.PRIORITY_LOW)
 
@@ -270,24 +275,54 @@ class Notifications(View):
             self.waiting.append((("project", thread, harness), row.get_child().get_first_child()))
         return row
 
-    def shots_row(self, entries):
-        """A day's screenshots: the newest as small pictures, each opened by a click."""
-        pics = box(True, 6)
-        shown = [e for e in entries if e["said"]["file"] and os.path.isfile(e["said"]["file"])][:SHOTS * (4 if self.kind == "shot" else 1)]
-        for n, e in enumerate(shown):
-            path = e["said"]["file"]
-            b = Gtk.Button(css_classes=["flat", "note-shot"], tooltip_text=f"{os.path.basename(path)} · {when(e['time'])}", focusable=False,
-                           overflow=Gtk.Overflow.HIDDEN, child=box(False, 0))
-            b.get_child().set_size_request(76, 46)
-            b.connect("clicked", lambda _b, p=path: self.picture(p))
-            if n % SHOTS == 0:
-                pics.append(box(False, 6))
-            pics.get_last_child().append(b)
-            self.waiting.append((("shot", path), b))
-        n = len(entries)
-        pics.set_margin_top(4)
-        return self.framed_row(icon("\uf030", "note-icon", size=20), f"{n} screenshots" if n > 1 else "Screenshot", entries,
-                               *([pics] if shown else [label("No longer there", "note-meta")]))
+    def shots_row(self, name, entries):
+        """A day's screenshots: the newest as pictures, each opened by a click; the rest behind "more" (under All it goes to
+        Screenshots, there it adds the next ones below)."""
+        across, size, step = SHOTS[self.kind if self.kind == "shot" else ""]
+        there = [e for e in entries if e["said"]["file"] and os.path.isfile(e["said"]["file"])]
+        n = len(there or entries)
+        row = self.framed_row(icon("\uf030", "note-icon", size=20), f"{n} screenshots" if n > 1 else "Screenshot", entries,
+                              *([] if there else [label("No longer there", "note-meta")]))
+        if not there:
+            return row
+        head = row.get_child()   # the pictures go under the whole of it, not beside its icon
+        head.remove_css_class("note")
+        row.set_child(None)
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        more = button("", lambda: on_more(), "flat", "note-more")
+        more.set_halign(Gtk.Align.START)
+        more.set_focusable(False)
+        shown = 0
+
+        def add(upto):
+            nonlocal shown
+            for i, e in enumerate(there[shown:upto], shown):
+                grid.attach(self.shot(e, size), i % across, i // across, 1, 1)
+            shown = max(shown, min(upto, len(there)))
+            left = len(there) - shown
+            more.set_label(f"{left} more" if self.kind != "shot" else f"Show {min(step, left)} more of {left}")
+            more.set_visible(left > 0)
+
+        def on_more():
+            if self.kind != "shot":
+                return list(self.picks)[[k for k, _ in KINDS].index("shot")].set_active(True)   # → show_kind
+            self.shots[name] = shown + step
+            add(self.shots[name])
+            self.start_loading()
+
+        add(self.shots.get(name, step) if self.kind == "shot" else step)
+        row.set_child(box(True, 8, head, grid, more, classes=("note",)))
+        return row
+
+    def shot(self, e, size):
+        """One picture in its place; under Screenshots with its time."""
+        path = e["said"]["file"]
+        b = Gtk.Button(css_classes=["flat", "note-shot"], tooltip_text=f"{os.path.basename(path)} · {when(e['time'])}", focusable=False,
+                       overflow=Gtk.Overflow.HIDDEN, child=box(False, 0))
+        b.get_child().set_size_request(*size)
+        b.connect("clicked", lambda _b: self.picture(path))
+        self.waiting.append((("shot", path, size), b))
+        return box(True, 2, b, label(when(e["time"]), "note-meta")) if self.kind == "shot" else b
 
     def load_next(self):
         """The pictures, one between two frames: the list is there at once."""
@@ -304,17 +339,16 @@ class Notifications(View):
         if tex and what[0] == "project":
             holder.set_center_widget(Gtk.Image(paintable=tex, pixel_size=32) if isinstance(tex, Gdk.Texture) else uiframe.mark(tex, "small"))
         elif tex:
-            pic = Gtk.Picture(paintable=tex, content_fit=Gtk.ContentFit.COVER, can_shrink=True)
-            pic.set_size_request(76, 46)
-            frame = Gtk.ScrolledWindow(child=pic, hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vscrollbar_policy=Gtk.PolicyType.EXTERNAL,
-                                       can_target=False)   # (a tall picture asks for more height than its place)
-            frame.set_size_request(76, 46)
-            holder.set_child(frame)
+            pic = Gtk.Picture(paintable=tex, content_fit=Gtk.ContentFit.SCALE_DOWN, can_shrink=True, can_target=False)
+            pic.set_size_request(*what[2])
+            holder.set_child(pic)
         return True
 
     def load(self, what):
         if what[0] == "shot":
-            pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(what[1], 152, 152, True)
+            _fmt, w, h = GdkPixbuf.Pixbuf.get_file_info(what[1])
+            k = min(1, what[2][0] / w, what[2][1] / h)   # whole, and a small one at its own size
+            pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(what[1], max(1, int(w * k)), max(1, int(h * k)), False)
             return Gdk.Texture.new_for_pixbuf(pix)
         if not hasattr(self, "threads"):
             self.threads = {t["name"]: t["project"] for t in lib.threads()}
@@ -323,7 +357,7 @@ class Notifications(View):
         return Gdk.Texture.new_from_filename(file) if file else None
 
     def show_kind(self, kind):
-        self.kind, self.stamp = kind, None
+        self.kind, self.stamp, self.shots = kind, None, {}
         self.fill()
 
     def fold(self, key):

@@ -1395,8 +1395,8 @@ password and press `Enter` (or click the arrow); `Esc` clears it; `Ctrl + ←/�
 The bell beside the clock shows them: a plain bell, blue with a dot when something new came since you
 last looked, crossed out (red) while **do not disturb** is on. Click it for the panel; right-click it, `Super + Ctrl + ,` or the panel's switch for do not disturb (nothing
 pops up; everything is still kept for the panel). The panel lists them by day, newest
-first: one row per thread (or app), its earlier ones behind *12 earlier*, and the day's screenshots together as small
-pictures. A blue dot marks what's new. **All / Agents / Screenshots** at the top (or `Tab`) shows only those. Click one to
+first: one row per thread (or app), its earlier ones behind *12 earlier*, and the day's screenshots together as
+pictures (the newest three; *more* shows them all, larger, under Screenshots). A blue dot marks what's new. **All / Agents / Screenshots** at the top (or `Tab`) shows only those. Click one to
 open what it's about (an agentmux one its thread, a screenshot its picture, any other the window of the app that sent
 it); `×` (or `Delete`) takes it out with its earlier ones, Clear all empties it. At the bottom, what notifies at all: **Apps** (Settings → Power & bar →
 Notifications: hide an app's notifications, the corner, how long they stay) and **Agents**

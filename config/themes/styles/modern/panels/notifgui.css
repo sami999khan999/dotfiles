@@ -12,5 +12,5 @@ list.cards > row.in { padding: 12px 12px 12px 14px; }
 button.note-x { border-radius: 99px; color: var(--text-2); }
 button.note-more { color: var(--accent-text); font-size: 12px; font-weight: 500; }
 button.note-more:hover { background: none; color: var(--text); }
-button.note-shot { border: 1px solid var(--hairline); border-radius: 8px; }
+button.note-shot { background: var(--raised); border: 1px solid var(--hairline); border-radius: 8px; }
 button.note-shot:hover { border-color: alpha(var(--text), .35); }
