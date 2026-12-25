@@ -9,7 +9,7 @@
 import os, re, subprocess
 
 from gtkkit import GLib, Gtk, box, button, clear, icon, label, scrolled
-import lib
+import lib, themelib
 
 WIDE = 264              # the card's width
 ASIDE = WIDE + 14 + 12  # what the chat makes way for: the card, its margin, a gap
@@ -118,7 +118,7 @@ def slot(glyph, size):
     w.set_size_request(size, -1)
     w.set_halign(Gtk.Align.CENTER)
     at = box(False, 0, w)
-    at.set_size_request(size + (4 if isinstance(w, Gtk.Label) else 0), -1)
+    at.set_size_request(size + (4 if isinstance(w, Gtk.Label) and themelib.style() == themelib.TERMINAL else 0), -1)
     w.set_hexpand(True)
     at.set_hexpand(False)
     return at
@@ -139,7 +139,7 @@ class Card(Gtk.Box):
     def __init__(self, app, hide=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["am-info"])
         self.set_size_request(WIDE, -1)
-        code, self.code, _ = self.row("\uf121", "Open in VS Code", app.open_code, "The thread's folder there")
+        code, self.code, _ = self.row("\ue70c", "Open in VS Code", app.open_code, "The thread's folder there")
         top = box(False, 2, code)
         code.set_hexpand(True)
         if hide:
@@ -183,54 +183,82 @@ class Card(Gtk.Box):
 
 # ---- the branches ----------------------------------------------------------------------------------------
 def branch_menu(app, anchor):
+    """What can be switched to, under a heading each: here, only on GitHub. Those open in another worktree can't be (git
+    allows a branch in one folder at a time): one line at the end, which shows them, as finding one does."""
     root = app.facts.get("root")
     if not root:
         return
     busy, others = app.sharing(root)
-    find = Gtk.SearchEntry(placeholder_text="Find a branch")
+    find = Gtk.SearchEntry(placeholder_text="Find or create a branch", css_classes=["am-branch-find"])
     rows = Gtk.ListBox(css_classes=["am-branches"], selection_mode=Gtk.SelectionMode.BROWSE)
     room = scrolled(rows)
     room.set_propagate_natural_height(True)
-    room.set_max_content_height(296)
+    room.set_max_content_height(340)
     note = f"\u201c{busy}\u201d is working in this folder. You can switch once it's done." if busy else \
-        f"Also changes {others} other thread{'s' * (others != 1)} in this folder" if others else ""
-    said = label(note, "am-branch-note", *(("warn",) if busy else ()), wrap=True)
+        f"{others} other thread{'s' * (others != 1)} in this folder will switch too" if others else ""
+    said = box(False, 8, slot("\uf071" if busy else "\uea74", 14), label(note, "am-branch-says", wrap=True), classes=("am-branch-note", *(("warn",) if busy else ())))
     said.set_visible(bool(note))
-    said.set_max_width_chars(34)
+    said.get_last_child().set_max_width_chars(28)
+    in_card = anchor.has_css_class("am-info-row")
     pop = Gtk.Popover(css_classes=["am-menu", "am-branch-menu"], has_arrow=False, position=Gtk.PositionType.BOTTOM,
-                      halign=Gtk.Align.END if anchor.has_css_class("am-info-row") else Gtk.Align.FILL)
-    pop.set_child(box(True, 4, find, said, room))
-    known, naming = branches(root), []
+                      halign=Gtk.Align.END if in_card else Gtk.Align.FILL)
+    pop.set_child(box(True, 0, *((said, find) if busy else (find,)), room, *(() if busy else (said,))))
+    pop.get_child().set_size_request(WIDE - 2, -1)
+    if in_card:
+        card = anchor.get_ancestor(Card)
+        (ok, edge), (ok2, at) = card.compute_bounds(card), anchor.compute_bounds(card)
+        if ok and ok2:
+            pop.get_child().set_size_request(round(edge.get_width()) - 2, -1)   # as wide as the card, edge on edge
+            pop.set_offset(round(edge.get_x() + edge.get_width() - at.get_x() - at.get_width()), 2)
+    known, naming, whole = branches(root), [], []
+
+    def head(text):
+        r = Gtk.ListBoxRow(child=label(text, "am-branch-head"), activatable=False, selectable=False, css_classes=["am-branch-group"])
+        r.does = None, "head", ""
+        return r
 
     def line(name, how, where=""):
-        glyph = {"new": "\uf067", "name": "\uf067", "remote": "\uf0c2"}.get(how, "\ue725")
+        glyph = {"new": "\uf067", "name": "\uf067", "remote": "\uf0c2", "more": "\uf07b", "elsewhere": "\uf07b"}.get(how, "\ue725")
         words = label({"new": f"Create \u201c{name}\u201d", "name": "New branch"}.get(how, name), "am-branch-name", ellipsize=True)
         words.set_hexpand(True)
-        end = icon("\uf00c", "am-tick", size=14) if how == "here" else label({"remote": "on GitHub" if where.startswith("origin/") else where.split("/")[0],
-                                                                              "elsewhere": "in a worktree"}.get(how, ""), "am-info-quiet")
-        r = Gtk.ListBoxRow(child=box(False, 10, slot(glyph, 14), words, end),
-                           tooltip_text={**dict.fromkeys(("new", "name"), f"From {app.facts.get('branch')}, as it is now"), "remote": f"A copy here that follows {where}",
-                                         "elsewhere": f"Open in {where.replace(lib.HOME, '~', 1)}: git allows a branch in one folder at a time"}.get(how, name))
+        end = icon("\uf00c", "am-tick", size=14) if how == "here" else icon("\uf078", "am-caret", size=11) if how == "more" else None
+        r = Gtk.ListBoxRow(child=box(False, 10, slot(glyph, 14), words, *([end] if end else [])), css_classes=[f"am-is-{how}"],
+                           tooltip_text={**dict.fromkeys(("new", "name"), f"From {app.facts.get('branch')}, as it is now"), "remote": f"{name}: a copy here that follows {where}",
+                                         "more": "git allows a branch in one folder at a time", "elsewhere": f"{name}: open in {where.replace(lib.HOME, '~', 1)}"}.get(how, name))
         r.does = name, how, where
-        r.set_sensitive(how == "here" or not busy and how != "elsewhere")
+        r.set_sensitive(how in ("here", "more") or not busy and how != "elsewhere")
         return r
 
     def fill(*_):
         clear(rows)
         asked = re.sub(r"\s+", "-", find.get_text().strip())
         words = asked.lower().split("-") if asked else []
-        some = [b for b in known if all(w in b[0].lower() for w in words)]
+        some = [b for b in known if all(w in b[0].lower() for w in words)][:200] if not naming else []
         if not asked and not naming:
             rows.append(line("", "name"))
         elif asked and asked not in {b[0] for b in known}:
             rows.append(line(asked, "new"))
-        for b in some[:200] if not naming else ():
-            rows.append(line(*b))
-        can = [r for r in iter_rows(rows) if r.get_sensitive() and r.does[1] != "here"]
+        for title, hows in (("Branches", ("here", "local")), ("On GitHub", ("remote",)), ("Open in another folder", ("elsewhere",))):
+            these = [b for b in some if b[1] in hows]
+            if not these:
+                continue
+            if "elsewhere" in hows and not asked and not whole:
+                rows.append(line(f"{len(these)} open in {'other folders' if len(these) > 1 else 'another folder'}", "more"))
+                continue
+            rows.append(head(title))
+            for b in these:
+                rows.append(line(*b))
+        can = [r for r in iter_rows(rows) if r.get_sensitive() and r.does[1] not in ("here", "head", "more")]
         first = next((r for r in can if r.does[1] != "new"), can[0] if can else None)   # (Enter goes to one there is, before a new one)
         rows.select_row(first if asked else None)
 
     def go(_l, r):
+        if r.does[1] == "head":
+            return
+        if r.does[1] == "more":
+            whole.append(True)
+            fill()
+            return find.grab_focus()
         if r.does[1] == "name":   # the field is its name now
             naming.append(True)
             find.set_property("placeholder-text", "Name the new branch")
@@ -265,7 +293,7 @@ def iter_rows(lst):
 def step(lst, by):
     if not by:
         return False
-    can = [r for r in iter_rows(lst) if r.get_sensitive()]
+    can = [r for r in iter_rows(lst) if r.get_sensitive() and r.get_selectable()]
     if can:
         now = lst.get_selected_row()
         at = can.index(now) + by if now in can else 0 if by > 0 else len(can) - 1

@@ -341,11 +341,14 @@ button.am-info-hide { min-width: 28px; min-height: 26px; padding: 0; color: #a9b
 .am-adds { color: #9ece6a; } .am-dels { color: #f7768e; }
 .am-adds, .am-dels { font-size: 12px; font-feature-settings: "tnum"; }
 .am-head button.am-diff { padding: 2px 8px; }
-popover.am-branch-menu > contents { min-width: 300px; }
-.am-branch-menu entry { margin: 2px; }
-.am-branch-note { color: #a9b1d6; font-size: 12px; padding: 4px 10px; } .am-branch-note.warn { color: #e0af68; }
-.am-branches { background: none; } .am-branches > row { padding: 0 10px; min-height: 30px; }
-.am-branches > row:disabled { opacity: .5; }
+popover.am-branch-menu > contents { padding: 0; }
+.am-branch-menu entry, .am-branch-menu entry:focus-within { background: none; border: none; border-bottom: 1px solid alpha(#3b4261, .7); outline: none; box-shadow: none; min-height: 32px; padding: 0 12px; }
+.am-branch-note { color: #a9b1d6; font-size: 12px; padding: 7px 12px; border-top: 1px solid alpha(#3b4261, .7); } .am-branch-note .icon { color: #a9b1d6; }
+.am-branch-note.warn, .am-branch-note.warn .icon { color: #e0af68; } .am-branch-note.warn { border-top: none; border-bottom: 1px solid alpha(#3b4261, .7); }
+.am-branches { background: none; padding: 4px; } .am-branches > row { padding: 0 8px; min-height: 28px; }
+.am-branches > row .icon { color: #a9b1d6; } .am-branches > row .am-tick { color: #6b8fe0; }
+.am-branches > row.am-branch-group { min-height: 22px; margin-top: 4px; } .am-branch-head { color: #a9b1d6; font-size: 12px; }
+.am-branches > row.am-is-more .am-branch-name, .am-branches > row:disabled { color: #a9b1d6; } .am-branches > row:disabled { opacity: .7; }
 .am-menu-line { min-height: 1px; margin: 4px 0; background: alpha(#3b4261, .7); }
 """
 
@@ -1038,7 +1041,7 @@ class Agents(View):
         self.diff_nums = box(False, 6)
         self.diff_btn = Gtk.Button(child=box(False, 7, gtkkit.icon("\uf440"), self.diff_nums), css_classes=["flat", "am-diff"])
         self.diff_btn.connect("clicked", lambda *_: self.changes())
-        self.card_btn = button("", self.toggle_card, "flat", tooltip="The card (Ctrl+B)", icon="\uf03a")
+        self.card_btn = button("", self.toggle_card, "flat", tooltip="The card (Ctrl+B)", icon="\uebf4")
         for b in (self.diff_btn, self.term_btn, self.terms_btn, self.info_btn, self.card_btn):
             b.add_css_class("am-tool")
             b.set_valign(Gtk.Align.CENTER)

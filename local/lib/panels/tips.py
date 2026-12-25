@@ -95,6 +95,9 @@ class Tips:
             return self.hide()
         if getattr(self.win, "lifted", None):   # a row is being dragged (uikit.Reorder)
             return self.hide()
+        menu = getattr(self.win, "menu_up", None)   # one is open (popups.popup): a tip would lie under it
+        if menu is not None and menu.get_mapped():
+            return self.hide()
         found = self.find(x, y)
         if not found:
             return self.hide()

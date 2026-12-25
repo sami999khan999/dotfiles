@@ -198,6 +198,9 @@ hl.window_rule({ match = { tag = "floating-window", title = "^(wiremix)$" }, siz
 -- dimmed (more of the dark blur behind showing through); Settings → Appearance sets the rest
 hl.window_rule({ match = { class = ".*" }, opacity = "0.97 0.97" })
 hl.window_rule({ match = { class = "^(zoom|vlc|mpv|imv|panels\\.images|panels\\.videos|panels\\.documents|org\\.kde\\.kdenlive|com\\.obsproject\\.Studio|steam_app.*|gamescope)$" }, opacity = "1 1" })
+-- Our own windows: whole. Their glass is in their CSS (only the background's); a window's opacity is its menus' too, and
+-- what lies behind an open menu showed through it
+hl.window_rule({ match = { class = "^(agentmux\\.app|sami\\..*|panels\\..*)$" }, opacity = "1 1" })
 
 -- The backdrop behind a GUI popup (gtkkit.py, System Settings → Appearance → Panels): a window over the
 -- whole screen showing a still picture of it, blurred and darkened by GTK with the windows' blur settings

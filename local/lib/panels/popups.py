@@ -64,6 +64,8 @@ def fit(pop):
 
 def popup(pop):
     fit(pop)
+    if pop.get_root():
+        pop.get_root().menu_up = pop   # (tips.py: none under it)
     _popup(pop)
 
 
