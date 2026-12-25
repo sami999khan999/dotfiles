@@ -2309,9 +2309,11 @@ It can reach the internet and nothing of this PC or the home network; nothing ca
 - **Set up once per PC**, with Docker on: `system/vm/build.sh` (as you: makes the system, no questions asked, nothing
   to install by hand), then `sudo system/vm/install.sh`. No BIOS change if virtualization is already on (`/dev/kvm`
   exists).
-- **Open it:** Super + Space → *Isolated VM*, or `isolated-vm`; it asks for your password, then ▶ starts it. Closing the
-  window leaves it running: shut it down from inside (Super + Esc). It takes up to 3 GB of memory while on.
-- **Kill and wipe:** Super + Space → *Kill and wipe*, or `isolated-vm kill`. It asks for your password, switches the VM
+- **Open it:** Super + Space → *Isolated VM*, or `isolated-vm`; it asks for your password and starts it. Its window
+  (`panels/vmwindow.py`) has a bar with *Shut down* (*Force off* if it doesn't answer in 20 s), *Kill and wipe* and
+  *Full screen*, where the bar comes back with the pointer at the top edge. Floating (Super + T), the
+  bar moves it. Closing the window leaves it running. It takes up to 3 GB of memory while on.
+- **Kill and wipe:** the window's button (twice), Super + Space → *Kill and wipe*, or `isolated-vm kill`. It asks for your password, switches the VM
   off at once and deletes everything it ever stored: files, browser, cache, snapshots, log, its network address. The
   next start is a fresh system. There's no undo.
 - **How that works:** the built system (`/var/lib/libvirt/isolated/base.qcow2`) is never written to; the VM writes to a
@@ -2321,8 +2323,9 @@ It can reach the internet and nothing of this PC or the home network; nothing ca
   network starts; if they can't load, the network doesn't start. No shared folders, clipboard, file dragging, USB,
   microphone, graphics card or network screen (`domain.xml`). It shares this PC's public IP address. Your account isn't
   in the `libvirt` group, so your own programs can't drive it without the password; root always can.
-- **Its look** is copied when it's built (`stage.py`), never shared: no accounts, projects, agents or user name. There's
-  no graphics card, so no blur, shadows or animations. Super + Ctrl + U in it updates it until the next wipe; for good,
+- **Its look** is copied when it's built (`stage.py`), never shared: no accounts, projects, agents or user name. Two
+  workspaces, the browser and the terminal, and nothing else. There's no graphics card, the CPU draws it all, so windows
+  are solid and square, without blur, shadows or animations: 45 to 57 fps on a page scrolling non-stop, about 36 with the full look. Super + Ctrl + U in it updates it until the next wipe; for good,
   run `build.sh` again, then `sudo system/vm/install.sh --replace`.
 - **Remove it:** `sudo system/vm/install.sh --remove`.
 

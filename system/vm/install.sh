@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# install.sh — sets up the isolated VM on this PC: QEMU / libvirt / virt-manager, its firewall and network, its disk
+# install.sh — sets up the isolated VM on this PC: QEMU / libvirt, its firewall and network, its disk
 # (made first by build.sh, as you) and `isolated-vm kill` (reset.sh). Idempotent: an existing VM is kept, unless --replace.
 #   sudo ~/dotfiles/system/vm/install.sh [--replace]     --replace: the newly built system; the old VM is wiped
 #   sudo ~/dotfiles/system/vm/install.sh --remove        the VM, its disk, network and firewall gone (packages stay)
-# You are not put in the libvirt group on purpose: any program of yours could then drive the VM. virt-manager asks for
-# your password instead.
+# You are not put in the libvirt group on purpose: any program of yours could then drive the VM. Its window
+# (local/lib/panels/vmwindow.py) asks for your password instead.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run it with sudo"; exit 1; }
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,7 +27,7 @@ if [ "${1:-}" = --remove ]; then
     ufw route delete allow in on virbr-vm >/dev/null || true
   fi
   rm -f /etc/libvirt/hooks/network /etc/libvirt/isolated-vm.nft /etc/libvirt/isolated-vm.xml "$RESET" \
-    /usr/share/polkit-1/actions/org.dotfiles.isolated-vm.policy /var/log/libvirt/qemu/isolated.log*
+    /usr/share/polkit-1/actions/org.dotfiles.isolated-vm.policy /etc/ananicy.d/99-local/isolated-vm.rules /var/log/libvirt/qemu/isolated.log*
   [ ! -d "$DIR" ] || find "$DIR" -mindepth 1 -delete
   [ ! -d "$DIR" ] || btrfs subvolume delete "$DIR" 2>/dev/null || rmdir "$DIR"
   echo "The isolated VM is gone."
@@ -39,8 +39,9 @@ if [ ! -e "$BASE" ] || [ "${1:-}" = --replace ]; then
 fi
 
 echo "== 1. Packages"
-pacman -S --needed --noconfirm qemu-desktop libvirt virt-manager dnsmasq ||
+pacman -S --needed --noconfirm qemu-desktop libvirt dnsmasq spice-gtk libvirt-python ||
   { echo "   couldn't download: update the PC first (paru), then run this again"; exit 1; }
+pacman -D --asexplicit spice-gtk libvirt-python >/dev/null   # its window needs them, whatever else goes
 
 echo "== 2. The wall: the VM reaches the internet only, nothing reaches the VM"
 nft -c -f "$HERE/firewall.nft"
@@ -55,9 +56,13 @@ if command -v ufw >/dev/null; then   # ufw and Docker drop what isn't allowed: l
   ufw route allow in on virbr-vm comment "isolated VM: internet (firewall.nft blocks the rest)" >/dev/null
 fi
 
-echo "== 3. The service (starts when virt-manager asks, stops when unused)"
+echo "== 3. The service (starts when its window asks, stops when unused)"
 systemctl enable --now libvirtd.socket
 systemctl try-restart libvirtd.service   # it looks for hooks as it starts
+if [ -d /etc/ananicy.d ]; then
+  install -Dm644 "$HERE/qemu.rules" /etc/ananicy.d/99-local/isolated-vm.rules
+  systemctl try-restart ananicy-cpp
+fi
 
 echo "== 4. The network, the VM's settings, and its kill switch"
 v net-destroy isolated 2>/dev/null || true

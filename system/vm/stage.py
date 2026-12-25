@@ -19,14 +19,13 @@ SCRIPTS = "clock.py cpu.py memory.py notifications.py storage.py waybars.py wint
 CONFIG = ["config/hypr/modules", "config/hypr/settings.json", "config/hypr/codepair.conf",
           "config/hypr/hyprtoolkit.conf", "config/themes", "config/waybar", "config/gtk-3.0", "config/gtk-4.0",
           "config/kitty/kitty.conf", "config/kitty/themes", "config/swaync", "config/swayosd"]
-# out of the VM bar: what shows this PC tools, and the visualizer (30 fps drawn by the CPU)
+# the VM bar: its two workspaces, network and sound, the clock, power. Everything that moves in it is drawn by the CPU
 BAR = {
     "modules-left": ["cffi/bartips", "custom/logo", "custom/wsbar", "group/wsbuttons", "custom/window"],
-    "modules-right": ["custom/divider", "mpris", "group/hub", "group/stats", "custom/clock", "custom/notifications",
-                      "custom/power"],
+    "modules-right": ["custom/divider", "group/hub", "custom/clock", "custom/power"],
 }
-HUB = ["custom/hub", "custom/keys", "network", "pulseaudio"]
-STATS = ["custom/cpu", "custom/memory", "custom/storage"]
+HUB = ["custom/hub", "network", "pulseaudio"]
+WORKSPACES = ["custom/ws1", "custom/ws2"]   # Web and Terminal (workspaces())
 NO_BINDS = ["FILE_MANAGER", "EDITOR", "CALCULATOR", "tui(", "walker", "hyprpicker", "lock-session", "wsgroups\"",
             "sami.projects", "widenPairHalf", "openPairPanel", "toggleMouseKeys", "visualizer", "toggle.sh idle",
             "toggle.sh nightlight", "bar-hide"]
@@ -80,11 +79,10 @@ def modules(text, key, names):
 def bar(text):
     for key, names in BAR.items():
         text = modules(text, key, names)
-    for group, names in (("group/hub", HUB), ("group/stats", STATS)):
+    for group, names in (("group/hub", HUB), ("group/wsbuttons", WORKSPACES)):
         head, tail = text.split(f"\"{group}\": {{", 1)
         text = head + f"\"{group}\": {{" + modules(tail, "modules", names)
-    # the bell only switches do not disturb: the notification panel is part of agentmux
-    return text.replace("~/.local/lib/panels/notifgui.py", "~/.config/hypr/scripts/toggle.sh notifications")
+    return text
 
 
 def binds(text):
@@ -97,7 +95,10 @@ def binds(text):
             if any(f not in have for f in files) or any(w in line for w in NO_BINDS):
                 continue
         keep.append(line)
-    return "\n".join(keep) + "\n\nbind(\"SUPER + CTRL + U\", launch .. \"kitty sudo /usr/local/bin/vm-update\") -- update the VM\n"
+    text, n = re.subn(r"^for ws = 1, 10 do$", "for ws = 1, 2 do", "\n".join(keep), flags=re.M)
+    if n != 1:
+        sys.exit("stage: the workspace keys moved on in binds.lua")
+    return text + "\n\nbind(\"SUPER + CTRL + U\", launch .. \"kitty sudo /usr/local/bin/vm-update\") -- update the VM\n"
 
 
 def power(text):
@@ -116,7 +117,7 @@ def workspaces():
         cols = [c.strip() for c in line.split("|")]
         if len(cols) >= 6 and not line.startswith("#"):
             icon[cols[1]] = cols[5]
-    return f"1 | Web | chromium | chromium | | {icon.get('Web', '')}\n3 | Terminal | kitty | kitty | | {icon.get('Terminal', '')}\n"
+    return f"1 | Web | chromium | chromium | | {icon.get('Web', '')}\n2 | Terminal | kitty | kitty | | {icon.get('Terminal', '')}\n"
 
 
 def main():
@@ -129,6 +130,9 @@ def main():
     edit("config/waybar/config.jsonc", bar)
     edit("config/hypr/modules/binds.lua", binds)
     edit("local/lib/panels/powergui.py", power)
+    edit("config/hypr/modules/workspacerules.lua",   # the Control Center's, always there
+         lambda t: re.sub(r"^hl\.workspace_rule\(\{ workspace = \"10\".*\n", "", t, flags=re.M))
+    edit("config/kitty/kitty.conf", lambda t: t + "\nbackground_opacity 1\n")   # see-through is slow without a graphics card
     edit("config/hypr/scripts/notifications.py",
          lambda t: t.replace("Click: notifications · Right-click: do not disturb", "Click: do not disturb"))
     # the theme code finds config/ beside itself in the repo; here it is ~/.config
@@ -147,6 +151,8 @@ def main():
           open(os.path.join(REPO, "config/waybar/waybar.service.conf")).read())
     write(".config/uwsm/env", "export PATH=\"$HOME/.local/bin:$PATH\"\nexport BROWSER=chromium\n"
           "export HYPRCURSOR_THEME=Bibata-Modern-Ice HYPRCURSOR_SIZE=16 XCURSOR_THEME=Bibata-Modern-Ice XCURSOR_SIZE=16\n")
+    for app in ("uuctl", "xgps", "xgpsspeed"):   # come with the system: the launcher lists the browser and the terminal
+        write(f".local/share/applications/{app}.desktop", "[Desktop Entry]\nType=Application\nName=-\nExec=true\nNoDisplay=true\n")
     write(".bash_profile", "[ \"$(tty)\" = /dev/tty1 ] && exec uwsm start hyprland.desktop\n")
     write(".config/mimeapps.list", "[Default Applications]\ntext/html=chromium.desktop\n"
           "x-scheme-handler/http=chromium.desktop\nx-scheme-handler/https=chromium.desktop\n")

@@ -1,6 +1,6 @@
 #!/bin/sh
 # isolated-vm — the isolated virtual machine (system/vm; MANUAL.md "Isolated VM"): CachyOS with this look and a browser.
-#   isolated-vm          its window (asks for your password; ▶ starts it)
+#   isolated-vm          its window (starts it; asks for your password)
 #   isolated-vm kill     switch it off now and delete everything in it: the next start is a fresh one
 RESET=/usr/local/lib/dotfiles/isolated-vm-reset
 if [ ! -x "$RESET" ]; then
@@ -9,7 +9,9 @@ if [ ! -x "$RESET" ]; then
   exit 1
 fi
 case "${1:-open}" in
-  open) exec virt-manager --connect qemu:///system --show-domain-console isolated ;;
+  open)   # one window: its screen shows in one place at a time
+    here=$(dirname "$(readlink -f "$0")")
+    exec "$here/../../config/hypr/scripts/focus-or-launch.sh" isolated-vm "$here/../lib/panels/vmwindow.py" ;;
   kill)
     said=$(pkexec "$RESET" 2>&1); code=$?
     echo "$said"

@@ -234,7 +234,8 @@ usb_modeswitch
 usbutils
 uv
 vim
-virt-manager
+spice-gtk
+libvirt-python
 vlc-plugins-all
 vte4
 vulkan-icd-loader

@@ -1,0 +1,4 @@
+# ananicy-cpp rules (installed into /etc/ananicy.d/99-local/ by system/vm/install.sh): the VM at normal priority.
+# CachyOS's default makes QEMU Heavy_CPU (nice 9): with a busy browser on the PC the VM's screen fell behind.
+{ "name": "qemu-system-x86", "nice": 0 }
+{ "name": "qemu-system-x86_64", "nice": 0 }

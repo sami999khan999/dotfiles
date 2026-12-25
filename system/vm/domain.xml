@@ -4,7 +4,7 @@
   <name>isolated</name>
   <title>Isolated VM</title>
   <memory unit='GiB'>3</memory>
-  <vcpu>2</vcpu>
+  <vcpu>4</vcpu>
   <os>
     <type arch='x86_64' machine='q35'>hvm</type>
     <boot dev='hd'/>
@@ -39,6 +39,10 @@
     <input type='keyboard' bus='virtio'/>
     <graphics type='spice'>
       <listen type='none'/>
+      <image compression='off'/>
+      <jpeg compression='never'/>
+      <zlib compression='never'/>
+      <streaming mode='off'/>
       <clipboard copypaste='no'/>
       <filetransfer enable='no'/>
     </graphics>
