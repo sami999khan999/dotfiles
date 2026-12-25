@@ -4,9 +4,11 @@
 # runs (localhost…), click and type, take screenshots, read the console and network requests, trace
 # performance. Installed (a pinned version) by setup/setup-dev.sh into ~/.local/share/browser-mcp.
 #
-# Each agent thread starts its own copy, and Chrome only on its first browser call: headless (nothing
-# on screen) and --isolated (a throwaway profile, deleted when it closes), so it never sees your own
-# Chrome's logins, tabs or cookies, and threads testing at once don't share a browser.
+# Each agent thread starts its own copy, but only a tiny waiter (browserwait.c, compiled here the first
+# time) until its first browser call: that makes it browsermcp.py, which starts the real server (~90 MB of
+# Node) and Chrome, and stops them after 30 minutes without a call (BROWSER_MCP_IDLE_MIN; 0 = never).
+# Chrome is headless (nothing on screen) and --isolated (a throwaway profile, deleted when it closes), so it
+# never sees your own Chrome's logins, tabs or cookies, and threads testing at once don't share a browser.
 # BROWSER_MCP_SHOW=1 in the agent's environment shows the window instead (to watch it click around).
 set -euo pipefail
 
@@ -19,6 +21,11 @@ fi
 export PATH="$HOME/.local/share/mise/shims:$PATH"
 
 # a laptop-sized page (headless Chrome's own was 1905x2053): screenshots like a user sees; resize_page changes it
-args=(--isolated --executablePath /usr/bin/google-chrome-stable --no-usage-statistics --viewport 1366x768)
+args=(--isolated --executablePath /usr/bin/google-chrome-stable --no-usage-statistics --viewport 1366x768
+  --screenshotFormat webp --screenshotQuality 85   # a quarter of PNG's bytes; an agent can still ask for png
+  --chromeArg=--disable-features=SpareRendererForSitePerProcess)   # no tab kept ready: ~25 MB
 [[ "${BROWSER_MCP_SHOW:-}" == 1 ]] || args+=(--headless)
-exec "$bin" "${args[@]}" "$@"
+lib="$HOME/.local/lib/agentmux"
+source "$lib/waiter.sh"
+[[ -n "$waiter" ]] || exec /usr/bin/python3 -I -S "$lib/browsermcp.py" "$bin" "${args[@]}" "$@"
+exec "$waiter" "$lib/browsermcp.py" "$bin" "${args[@]}" "$@"

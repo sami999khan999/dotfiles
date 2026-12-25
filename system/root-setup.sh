@@ -16,17 +16,18 @@ echo "   wrote /etc/opt/chrome/policies/managed/disable_ondevice_ai.json"
 # left running in the background once its last window closes. Its flags: config/chrome-flags.conf
 install -Dm644 "$REPO/system/chrome_performance.json" /etc/opt/chrome/policies/managed/chrome_performance.json
 echo "   wrote /etc/opt/chrome/policies/managed/chrome_performance.json"
-# the download manager's extension (local/lib/downloads/chrome), force-installed from the downloads service on
-# localhost. Its id is this PC's own: `downloads enable` (setup/install.sh) packs it with a key made here
+# our extension, Desktop Companion (local/lib/chrome: downloads, tabs, the agents' way into Chrome), force-installed from
+# the downloads service on localhost. Its id is this PC's own: `downloads enable` (setup/install.sh) packs it with a key
+# made here
 owner=$(stat -c %U "$REPO")
 id_file="$(getent passwd "$owner" | cut -d: -f6)/.local/share/downloads/chrome/id"
 id=$(tr -dc a-p < "$id_file" 2>/dev/null || true)
 if [ ${#id} -eq 32 ]; then
   printf '{ "ExtensionInstallForcelist": ["%s;http://127.0.0.1:53319/update.xml"] }\n' "$id" \
     > /etc/opt/chrome/policies/managed/downloads.json
-  echo "   wrote /etc/opt/chrome/policies/managed/downloads.json (the download manager's extension, $id)"
+  echo "   wrote /etc/opt/chrome/policies/managed/downloads.json (Desktop Companion, $id)"
 else
-  echo "   the download manager's extension isn't packed yet: run setup/install.sh, then this again"
+  echo "   the Chrome extension isn't packed yet: run setup/install.sh, then this again"
 fi
 
 echo "== 2. Firewall: LocalSend (lsend) and mirror from this network only"

@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Desktop Companion",
+  "description": "Connects Chrome to this PC: downloads go to its download manager, Setups learns your windows and tabs, background tabs sleep, media keys reach YouTube, and coding agents can work here with your permission.",
+  "version": "2.0",
+  "minimum_chrome_version": "140",
+  "update_url": "http://127.0.0.1:53319/update.xml",
+  "permissions": ["cookies", "debugger", "downloads", "nativeMessaging", "scripting", "tabGroups", "tabs", "webNavigation"],
+  "host_permissions": ["<all_urls>"],
+  "incognito": "not_allowed",
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
+  "action": { "default_title": "Desktop Companion: stop the agents in Chrome" },
+  "commands": { "stop": { "suggested_key": { "default": "Alt+Shift+Q" }, "description": "Stop the agents" } },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    { "matches": ["https://www.youtube.com/*", "https://m.youtube.com/*"], "js": ["youtube.js"],
+      "world": "MAIN", "run_at": "document_start" }
+  ]
+}

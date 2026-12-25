@@ -27,7 +27,7 @@ root or a choice, once per PC (`install.sh` prints the list at the end):
 pkexec ~/dotfiles/system/greeter/install.sh   # login screen: greetd + the lock screen's look
 pkexec ~/dotfiles/system/boot-splash.sh       # loading screen instead of boot text
 pkexec ~/dotfiles/system/swap-setup.sh        # SSD swapfile after zram (the root btrfs)
-pkexec ~/dotfiles/system/root-setup.sh        # Chrome policies (Memory Saver; the download manager's extension); dev servers at normal priority and kept in RAM; LocalSend and Mirror through the firewall; snapshots listable, 10 kept; Docker closed to the network + its on/off switch; downloads over two networks at once; the 1.1.1.1 service; the data drive, where it's attached
+pkexec ~/dotfiles/system/root-setup.sh        # Chrome policies (Memory Saver; our extension, Desktop Companion); dev servers at normal priority and kept in RAM; LocalSend and Mirror through the firewall; snapshots listable, 10 kept; Docker closed to the network + its on/off switch; downloads over two networks at once; the 1.1.1.1 service; the data drive, where it's attached
 pkexec ~/dotfiles/system/dokploy-setup.sh     # Dokploy (deploy dashboard, localhost:23300), off at boot
 warp-cli registration new                     # 1.1.1.1 (after root-setup.sh): accept Cloudflare's terms
 codesync enable                               # code backup (asks where the code is)
@@ -199,7 +199,7 @@ cover, the title and artist, a seek bar (a knob under the pointer: click or drag
 previous / play-pause / next buttons. Previous goes back to the start once past 3 s, or when the player has no
 previous track; next is dimmed when there is none. On YouTube, next / previous are YouTube's own next video
 (the playlist's, or Up next) and the playlist's previous, else the video before: Chrome offers them to the desktop
-because the Desktop Companion extension sets them in the page (`downloads/chrome/youtube.js`), so the media keys
+because the Desktop Companion extension sets them in the page (`local/lib/chrome/youtube.js`), so the media keys
 work there too. Scroll over the card (or the icon) for
 the next / previous track; it reads the position once a second only while it's open (`bartips/media.c`, over
 MPRIS). It's a small plugin inside waybar (`config/waybar/bartips/bartips.c`, a `cffi`
@@ -980,7 +980,8 @@ pasted (`Ctrl+V`) or typed at the top is downloaded too (`downloads add <url>…
   (`Space`); finished ones get Open, Show in Files; a failed or cancelled one Retry (same cookies, same
   referrer). A notification says when each finishes or fails. Unfinished downloads resume after a restart
   or a reboot (aria2's session in `~/.local/state/downloads`).
-- **Chrome:** an extension of ours, *Desktop Companion* (`local/lib/downloads/chrome/`), hands each download to the manager — the
+- **Chrome:** our extension, *Desktop Companion* (`local/lib/chrome/`, one extension for everything this desktop needs of
+  Chrome, a file per job: downloads, tabs, YouTube, the agents' `my-chrome`), hands each download to the manager — the
   link, the name Chrome would give it, the page it came from and the site's cookies (so logged-in downloads
   work) — over native messaging (`native-host.py`), then cancels Chrome's own. If the manager isn't running,
   Chrome keeps the download. `blob:` / `data:` downloads (made inside the page) stay in Chrome. A download
@@ -993,8 +994,8 @@ pasted (`Ctrl+V`) or typed at the top is downloaded too (`downloads add <url>…
   (`youtube.js`, where YouTube leaves them empty), so the bar's player card, its scroll and the media keys go to
   the next video or the one before.
 - **Setup:** `downloads enable` (run by `setup/install.sh`) starts `downloads.service`, packs the extension
-  with this PC's own key (`~/.local/share/downloads/chrome`, never in the repo) and registers the native
-  host. `system/root-setup.sh` then force-installs the extension by Chrome policy, from the service on
+  with this PC's own key (`~/.local/share/downloads/chrome`, never in the repo) and registers its
+  native hosts. `system/root-setup.sh` then force-installs the extension by Chrome policy, from the service on
   `127.0.0.1:53319` (localhost only); Chrome shows it as installed by your organisation. A change to the
   extension needs its `version` raised in `manifest.json`, then `downloads enable`; Chrome picks it up within
   hours, or at once with Update in `chrome://extensions`. It finds updates through the manifest's `update_url`
@@ -1479,7 +1480,7 @@ are open, on which workspace, with what in them — and opened again in one go.
   Folders are full paths: a project cloned to the same place (`projects clone`) opens on either PC.
 - **Chrome's tabs** come from Chrome's own session file (`~/.config/google-chrome/<profile>/Sessions/Session_*`, in
   the profile Chrome last used — `Default` or `Profile 1`…; Chrome keeps it up to date as you browse): each window with its tabs, in order, shown with its current tab's title.
-  Incognito windows are never in it: one is kept as an incognito window that opens empty (its tabs never are). The download manager's extension (Desktop Companion) also reports the tabs
+  Incognito windows are never in it: one is kept as an incognito window that opens empty (its tabs never are). Our extension (Desktop Companion) also reports the tabs
   (`~/.local/state/setups/chrome-tabs.json`); when that report is newer it's used instead. Opening a Chrome window
   is `google-chrome-stable --new-window <its tabs>`; only the current tab loads, the others wait until you go to
   them (the extension's dormant tabs, under Downloads). **Every tab comes back, its tab group doesn't:** Chrome saves every group it sees in its saved
@@ -1927,6 +1928,35 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
 - **Terminals are per project:** the column shows only in the projects where you opened it (`Ctrl+Alt+T`);
   switching to another project hides it (its shells keep running) and brings it back when you return.
 - **Agents started before this** (straight in a kitty, not in tmux) show as `⚠ title`; Enter on
+  Until that first call a thread holds only a tiny waiter (under 1 MB: `local/lib/agentmux/browserwait.c`), not the
+  ~90 MB server. After 30 minutes without a browser call the server and its Chrome are stopped; the next call opens
+  a new, empty browser (`BROWSER_MCP_IDLE_MIN` in the agent's environment changes the minutes, `0` = never).
+  It's also made to cost few tokens (`browserslim.py`): a tool list a quarter as long (the rare tools, like
+  Lighthouse, traces and dark mode, are asked for with `tool_help`), `batch` to run several steps in one call,
+  page snapshots cut at 20,000 characters, with `find` for one part of a long page, only what changed on the page
+  after a click, and lists without what loaded fine.
+- **Your own Chrome, with your permission** (`my-chrome`): for work that needs your logins, any agent (Claude Code,
+  Codex, opencode, agy) can use the Chrome you have open: ask it to "use my Chrome to …". It works in its own tabs, in a
+  purple tab group with its name, without taking the tab in front from you, and never sees your other tabs. To hand it
+  the one you're on, ask it to ask for it; drag a tab out of the group to take it back.
+  - **It asks first**, in a popup that says which agent, which site and why: *Once* (until it leaves the site), *This
+    session*, *Always*, or *No*. No answer in two minutes is No. On a site you allowed it reads and clicks freely, but asks
+    again, naming the button, before a step that sends, buys, deletes, publishes, uploads or the like (`rules.py`; in
+    doubt it asks).
+  - **Never**: password, card and one-time-code fields (you fill those), incognito, Chrome's own pages, password
+    managers, payment sites and banks (a starting list, it can't know them all: `my-chrome block <site>` adds one).
+  - **Stop**: Desktop Companion's button in Chrome, `Alt+Shift+Q` (while Chrome has the keyboard), *Cancel* on Chrome's "started debugging" bar, or `my-chrome stop`. It
+    lets go of every tab at once, and an agent has to ask you before it goes on.
+  - **Off** altogether: `my-chrome off`, until `my-chrome on`; downloads and the rest of the extension go on.
+  - `my-chrome status` says what's connected and which sites are always allowed; `my-chrome forget <site>` asks about one
+    again. Those are per PC (`~/.config/my-chrome/sites.json`). What was done is logged for 30 days in
+    `~/.local/state/my-chrome/` (typed text only as its length).
+  - **Its limit**: this guards against mistakes and pages that try to trick an agent. It's not a wall against a program
+    running as you: an agent that may run any shell command could go round it. And what an agent reads goes to its model's
+    company, as everything it reads does.
+  - How: a part of Desktop Companion (`local/lib/chrome/agents.js`; set up as under Downloads) and the program it talks to
+    (`local/lib/mychrome/host.py`, started by Chrome and gone with it), which decides everything and which the agents reach
+    over a socket. `agentmux hooks` gives it to the agents once the extension is installed (new threads have it).
   one (or `a`) **adopts** it: `/exit`, then the same conversation resumes in tmux in that same kitty
   (`claude --resume <its session>`, found by its title). Only when you choose; it asks first.
 - Keys (no prefix; Ctrl+Alt so nothing clashes with Hyprland or Claude Code), all **remappable** in

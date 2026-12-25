@@ -2,11 +2,11 @@
 # at once, resumed after a restart), this service keeps track of it and tells the window and the bar.
 #   downloads daemon       the service (downloads.service): runs aria2c, the window's socket, the bar's file, and
 #                          serves the Chrome extension to Chrome on localhost (its policy install, system/root-setup.sh)
-#   downloads enable       the user service, the Chrome extension packed for this PC, its native-messaging host
+#   downloads enable       the user service, the Chrome extension packed for this PC, its native-messaging hosts
 #                          (setup/install.sh runs it)
 #   downloads add <url>…   download these (the panel's "paste a link" does the same)
 #   downloads status       what's downloading
-# Chrome hands its downloads over through the extension (chrome/: it asks the native host, native-host.py, which
+# Chrome hands its downloads over through the extension (local/lib/chrome: it asks the native host, native-host.py, which
 # passes the link, cookies and referrer to this service, then cancels Chrome's own); if the service isn't there,
 # Chrome keeps the download. The window (local/lib/panels/downloadsgui.py) talks over a Unix socket, JSON lines,
 # like lsend's. aria2 is asked about progress once a second only while something downloads; idle, nothing runs.
@@ -28,11 +28,14 @@ BAR = os.path.join(RUN, "downloads-bar.json")
 DIR = f"{HOME}/Downloads"
 UNITS = f"{HOME}/.config/systemd/user"
 HERE = os.path.dirname(os.path.realpath(__file__))
-EXT_SRC = os.path.join(HERE, "chrome")
+EXT_SRC = os.path.join(HERE, "..", "chrome")   # Desktop Companion: this and every other part Chrome plays here
 EXT_DIR = os.path.join(DATA, "chrome")        # this PC's packed extension, its key and id (never in the repo)
 EXT_PORT = 53319                               # localhost only: Chrome fetches the extension (and updates) here
-HOST_NAME = "sami.downloads"
-HOST_MANIFEST = f"{HOME}/.config/google-chrome/NativeMessagingHosts/{HOST_NAME}.json"
+HOST_DIR = f"{HOME}/.config/google-chrome/NativeMessagingHosts"
+HOSTS = {                                      # the programs the extension may talk to, in ~/.local/lib
+    "sami.downloads": ("Hands Chrome's downloads to the download manager", "downloads/native-host.py"),
+    "sami.my_chrome": ("Lets the coding agents use this Chrome, with permission", "mychrome/host.py"),
+}
 BAR_SIGNAL = 12
 TICK = 1.0                                     # seconds between progress reads while something downloads
 KEEP = 100                                     # finished downloads remembered
@@ -636,13 +639,13 @@ def human(n):
 class ExtHandler(http.server.BaseHTTPRequestHandler):
     """Chrome's policy install and its update checks: the update manifest and the packed extension, nothing
     else; bound to 127.0.0.1."""
-    FILES = {"/update.xml": ("update.xml", "text/xml"), "/downloads.crx": ("downloads.crx",
-                                                                           "application/x-chrome-extension")}
+    CRX = "application/x-chrome-extension"
+    FILES = {"/update.xml": (f"{EXT_DIR}/update.xml", "text/xml"), "/downloads.crx": (f"{EXT_DIR}/downloads.crx", CRX)}
 
     def do_GET(self):
         name, kind = self.FILES.get(urllib.parse.urlsplit(self.path).path, (None, None))
         try:
-            with open(os.path.join(EXT_DIR, name or "-"), "rb") as f:
+            with open(name or "", "rb") as f:
                 body = f.read()
         except OSError:
             self.send_error(404)
@@ -675,8 +678,8 @@ def extension_id(key):
 
 
 def pack_extension():
-    """The extension (chrome/) packed with this PC's key, again only when its files changed; the update manifest
-    beside it. Its id: what the policy (root-setup.sh) and the native host allow."""
+    """The extension (local/lib/chrome) packed with this PC's key, again only when its files changed; the update manifest
+    beside it, and its native hosts' manifests. Its id: what the policy (root-setup.sh) and those allow."""
     os.makedirs(EXT_DIR, mode=0o700, exist_ok=True)
     key = os.path.join(EXT_DIR, "key.pem")
     if not os.path.exists(key):
@@ -685,9 +688,9 @@ def pack_extension():
         os.chmod(key, 0o600)
     ext_id = extension_id(key)
     digest = hashlib.sha256()
-    for name in sorted(os.listdir(EXT_SRC)):
-        with open(os.path.join(EXT_SRC, name), "rb") as f:
-            digest.update(name.encode() + b"\0" + f.read())
+    for file in sorted(os.listdir(EXT_SRC)):
+        with open(os.path.join(EXT_SRC, file), "rb") as f:
+            digest.update(file.encode() + b"\0" + f.read())
     stamp, crx = os.path.join(EXT_DIR, "packed"), os.path.join(EXT_DIR, "downloads.crx")
     try:
         same = open(stamp).read() == digest.hexdigest() and os.path.exists(crx)
@@ -714,11 +717,11 @@ def pack_extension():
                 f"  </app>\n</gupdate>\n")
     with open(os.path.join(EXT_DIR, "id"), "w") as f:
         f.write(ext_id + "\n")
-    os.makedirs(os.path.dirname(HOST_MANIFEST), exist_ok=True)
-    with open(HOST_MANIFEST, "w") as f:
-        json.dump({"name": HOST_NAME, "description": "Hands Chrome's downloads to the download manager",
-                   "path": os.path.join(HOME, ".local/lib/downloads/native-host.py"), "type": "stdio",
-                   "allowed_origins": [f"chrome-extension://{ext_id}/"]}, f, indent=2)
+    os.makedirs(HOST_DIR, exist_ok=True)
+    for name, (description, program) in HOSTS.items():
+        with open(os.path.join(HOST_DIR, f"{name}.json"), "w") as f:
+            json.dump({"name": name, "description": description, "path": os.path.join(HOME, ".local/lib", program),
+                       "type": "stdio", "allowed_origins": [f"chrome-extension://{ext_id}/"]}, f, indent=2)
     return ext_id, chrome is not None
 
 

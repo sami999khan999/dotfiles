@@ -2101,16 +2101,33 @@ def install_hooks():
     install_browser()
 
 
-# ---- the agents' browser ------------------------------------------------------------------------
+# ---- the agents' browsers -----------------------------------------------------------------------
 # every agent gets the "browser" MCP server (local/bin/browser-mcp: a throwaway headless Chrome per
-# thread) to test the project it works on. Each through its own CLI where it has one (they write their
-# configs themselves: ~/.claude.json is rewritten by every running Claude Code), opencode in its JSON.
+# thread) to test the project it works on, and "my-chrome" (local/bin/my-chrome: your own Chrome, asking you first).
+# Each through its own CLI where it has one (they write their configs themselves: ~/.claude.json is rewritten by
+# every running Claude Code), opencode in its JSON.
 BROWSER_CMD = os.path.expanduser("~/.local/bin/browser-mcp")
+MY_CHROME_CMD = os.path.expanduser("~/.local/bin/my-chrome")
+
+
+def my_chrome_installed():
+    """The extension is in Chrome's policy (system/root-setup.sh): before that its tools would only cost tokens."""
+    try:      # Desktop Companion, one extension for everything (local/lib/chrome)
+        ext_id = open(os.path.expanduser("~/.local/share/downloads/chrome/id")).read().strip()
+        return bool(ext_id) and ext_id in open("/etc/opt/chrome/policies/managed/downloads.json").read()
+    except OSError:
+        return False
 
 
 def install_browser():
-    """Register browser-mcp with Claude Code (main and every account: each has its own ~/.claude.json),
+    """Register the browsers with Claude Code (main and every account: each has its own ~/.claude.json),
     Codex (its accounts share config.toml), agy and opencode. Safe to run again: only what's missing."""
+    install_server("browser", BROWSER_CMD)
+    if my_chrome_installed():
+        install_server("my-chrome", MY_CHROME_CMD)
+
+
+def install_server(name, command):
     import shutil
     done = []
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
@@ -2119,34 +2136,34 @@ def install_browser():
             folder = lib.account_dir("claude", account)
             conf = os.path.expanduser("~/.claude.json") if account == "main" else f"{folder}/.claude.json"
             try:
-                have = json.load(open(conf)).get("mcpServers", {}).get("browser", {}).get("command")
+                have = json.load(open(conf)).get("mcpServers", {}).get(name, {}).get("command")
             except (OSError, ValueError):
                 have = None
-            if have != BROWSER_CMD:
+            if have != command:
                 env = dict(os.environ, **({"CLAUDE_CONFIG_DIR": folder} if account != "main" else {}))
-                subprocess.run(["claude", "mcp", "remove", "--scope", "user", "browser"], env=env, **quiet)
-                subprocess.run(["claude", "mcp", "add", "--scope", "user", "browser", "--", BROWSER_CMD], env=env, **quiet)
+                subprocess.run(["claude", "mcp", "remove", "--scope", "user", name], env=env, **quiet)
+                subprocess.run(["claude", "mcp", "add", "--scope", "user", name, "--", command], env=env, **quiet)
         done.append("Claude Code")
     if shutil.which("codex"):
         try:
-            have = "[mcp_servers.browser]" in open(os.path.expanduser("~/.codex/config.toml")).read()
+            have = f"[mcp_servers.{name}]" in open(os.path.expanduser("~/.codex/config.toml")).read()
         except OSError:
             have = False
         if not have:
-            subprocess.run(["codex", "mcp", "add", "browser", "--", BROWSER_CMD], **quiet)
+            subprocess.run(["codex", "mcp", "add", name, "--", command], **quiet)
         done.append("Codex")
     if shutil.which("agy"):   # agy's add also updates
-        subprocess.run(["agy", "mcp", "add", "browser", BROWSER_CMD], **quiet)
+        subprocess.run(["agy", "mcp", "add", name, command], **quiet)
         done.append("Antigravity")
     oc = os.path.expanduser("~/.config/opencode/opencode.json")
     try:
         o = json.load(open(oc))
     except (OSError, ValueError):
         o = {"$schema": "https://opencode.ai/config.json"}
-    o.setdefault("mcp", {})["browser"] = {"type": "local", "command": [BROWSER_CMD], "enabled": True}
+    o.setdefault("mcp", {})[name] = {"type": "local", "command": [command], "enabled": True}
     _write_json(oc, o)
     done.append("opencode")
-    print("agentmux browser added: " + ", ".join(done))
+    print(f"agentmux {name} added: " + ", ".join(done))
 
 
 # ---- shortcuts, status bar, help: all from the settings (lib.load_settings) ---------------------

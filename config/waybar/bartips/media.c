@@ -3,7 +3,7 @@
  * Instead of the tooltip's text: the player's name and state, the cover, the title and artist, a seek
  * bar (a knob under the pointer: click or drag), the time, and previous / play-pause / next buttons
  * (previous restarts the track when it's past 3 s, or the player has none). YouTube's next / previous
- * video come through Chrome's MPRIS thanks to the Desktop Companion extension (downloads/chrome/youtube.js); scrolling the card skips
+ * video come through Chrome's MPRIS thanks to the Desktop Companion extension (local/lib/chrome/youtube.js); scrolling the card skips
  * tracks, as scrolling the icon does. It talks to the player straight
  * over MPRIS (D-Bus): the one the module shows (its tooltip's "{player} · {status}" line), a playing one
  * first. While the card is shown it reads the position once a second; nothing runs once it hides.

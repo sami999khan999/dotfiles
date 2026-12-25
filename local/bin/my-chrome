@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# my-chrome — your own Chrome for the coding agents, with your permission (local/lib/mychrome: host.py says how).
+#
+#   my-chrome                  the MCP server `my-chrome` every agent has (registered by `agentmux hooks`): waits in
+#                              under 1 MB until it's used
+#   my-chrome status           is the extension there, which agents use it, which sites are always allowed
+#   my-chrome stop             stop every agent in Chrome (as the extension's button, or Alt + Shift + Q)
+#   my-chrome off | on         no agent may use it at all, until on again; also after a restart
+#   my-chrome forget <site>    ask again about a site you always allowed
+#   my-chrome block <site>     never allow it
+set -euo pipefail
+lib="$HOME/.local/lib/mychrome"
+if [[ $# -gt 0 ]]; then
+  exec /usr/bin/python3 "$lib/command.py" "$@"
+fi
+source "$HOME/.local/lib/agentmux/waiter.sh"
+[[ -n "$waiter" ]] || exec /usr/bin/python3 -I -S "$lib/client.py"
+exec "$waiter" "$lib/client.py" "$lib/client.py"

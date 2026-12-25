@@ -1,0 +1,470 @@
+// agents.js — the extension's side of my-chrome (local/lib/mychrome): the agents' hands in this Chrome. It does what
+// host.py asks over native messaging and decides nothing itself, but keeps to three things whatever it's asked:
+// only tabs it opened or was handed, in the agent's group; a step only on the site (and the very element) that was
+// approved; and Stop (the button, Alt + Shift + Q, Cancel on Chrome's debugging bar) detaches from everything first.
+//
+// The port keeps this worker alive, and host.py alive with it. Reading goes through chrome.scripting (page.js); clicks,
+// keys and pictures through chrome.debugger, because only those are real to a page, also in a tab that isn't in front.
+const HOST = "sami.my_chrome";
+const mine = new Map();          // tab id -> { session, attached, dialog, frames: prefix -> frame id, loading: request -> when }
+const groups = new Map();        // session -> group id
+let port = null, retry = 1000, letters = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const within = (p, ms, what) => Promise.race([p, sleep(ms).then(() => { throw new Error(what || "Chrome took too long"); })]);
+
+// ---- the connection ---------------------------------------------------------------------------------------------
+function connect() {
+  if (port) return;
+  const p = chrome.runtime.connectNative(HOST);
+  port = p;
+  p.onMessage.addListener(async (m) => {
+    retry = 1000;
+    let reply;
+    try {
+      if (!Object.hasOwn(OPS, m.op)) throw new Error("no such op");
+      reply = { id: m.id, result: (await OPS[m.op](m)) ?? null };
+    } catch (e) {
+      reply = { id: m.id, error: String(e?.message || e) };
+    }
+    if (port === p) p.postMessage(reply);
+  });
+  p.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    if (port === p) port = null;
+    release();
+    setTimeout(connect, retry);
+    retry = Math.min(retry * 2, 60000);
+  });
+}
+const tell = (event, more) => port?.postMessage({ event, ...more });
+chrome.runtime.onStartup.addListener(connect);
+chrome.runtime.onInstalled.addListener(connect);
+connect();
+
+// ---- its tabs ---------------------------------------------------------------------------------------------------
+const cdp = (tab, method, params, ms = 10000) =>
+  within(chrome.debugger.sendCommand({ tabId: tab }, method, params || {}), ms, `${method} took too long`);
+
+function own(tab) {
+  const t = mine.get(tab);
+  if (!t) throw new Error("not the agent's tab");
+  return t;
+}
+
+async function attach(tab) {
+  const t = own(tab);
+  if (t.attached) return;
+  await chrome.debugger.attach({ tabId: tab }, "1.3");
+  t.attached = true;
+  badge();
+  await cdp(tab, "Page.enable");
+  own(tab).top = (await cdp(tab, "Page.getFrameTree")).frameTree.frame.id;
+  await cdp(tab, "Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });      // only what's under way: settle()
+  // the page behaves as if in front: its timers run at full speed and it takes the keyboard
+  await cdp(tab, "Emulation.setFocusEmulationEnabled", { enabled: true });
+}
+
+async function detach(tab) {
+  const t = mine.get(tab);
+  if (!t?.attached) return;
+  t.attached = false;
+  await chrome.debugger.detach({ tabId: tab }).catch(() => {});
+}
+
+function badge() {
+  const on = [...mine.values()].some((t) => t.attached);
+  chrome.action.setBadgeBackgroundColor({ color: "#f7768e" });
+  chrome.action.setBadgeText({ text: on ? "on" : "" });
+}
+
+function release(session) {
+  for (const [id, t] of [...mine]) {
+    if (session && t.session !== session) continue;
+    detach(id);
+    mine.delete(id);
+  }
+  if (session) groups.delete(session); else groups.clear();
+  badge();
+}
+
+function stop() {
+  release();
+  tell("stop");
+}
+chrome.action.onClicked.addListener(stop);
+chrome.commands.onCommand.addListener((c) => { if (c === "stop") stop(); });
+chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
+  const t = mine.get(tabId);
+  if (!t) return;
+  t.attached = false;
+  if (reason === "canceled_by_user") stop(); else badge();
+});
+chrome.debugger.onEvent.addListener(({ tabId }, method, p) => {
+  const t = mine.get(tabId);
+  if (!t) return;
+  if (method === "Page.javascriptDialogOpening") t.dialog = { type: p.type, message: p.message };
+  if (method === "Page.javascriptDialogClosed") t.dialog = null;
+  // on its way to another page: until that one is there, what's read is still the old one
+  if (/^Page\.frame(RequestedNavigation|StartedNavigating)$/.test(method) && p.frameId === t.top
+      && !/^(sameDocument|historySameDocument)$/.test(p.navigationType || "") && !/^new/.test(p.disposition || "")) t.going = performance.now();
+  if ((method === "Page.frameNavigated" && !p.frame.parentId) || (method === "Page.frameStoppedLoading" && p.frameId === t.top)) t.going = 0;
+  if (method === "Network.requestWillBeSent" && /^(XHR|Fetch|Document|Script)$/.test(p.type)) t.loading.set(p.requestId, performance.now());
+  if (method === "Network.loadingFinished" || method === "Network.loadingFailed") t.loading.delete(p.requestId);
+});
+
+async function join(tab, session, title) {
+  // not to be discarded: Memory Saver would, and so would tabs.js (it skips these)
+  await chrome.tabs.update(tab, { autoDiscardable: false });
+  const { windowId } = await chrome.tabs.get(tab);
+  let group = groups.get(session);
+  if (group !== undefined) {
+    const g = await chrome.tabGroups.get(group).catch(() => null);
+    if (!g || g.windowId !== windowId) group = undefined;
+  }
+  const id = await chrome.tabs.group({ tabIds: [tab], ...(group === undefined ? { createProperties: { windowId } } : { groupId: group }) });
+  if (group === undefined) {
+    groups.set(session, id);
+    await chrome.tabGroups.update(id, { title, color: "purple" });
+  }
+  mine.set(tab, { session, attached: false, dialog: null, frames: {}, group: id, loading: new Map(), acted: 0, top: "", going: 0 });
+}
+
+chrome.tabs.onRemoved.addListener((id) => { if (mine.delete(id)) { badge(); tell("closed", { tab: id }); } });
+chrome.tabs.onUpdated.addListener((id, change) => {
+  const t = mine.get(id);      // dragged out of the group: yours again
+  if (t && "groupId" in change && change.groupId !== t.group) {
+    detach(id);
+    mine.delete(id);
+    badge();
+    tell("closed", { tab: id });
+  }
+});
+// a tab its page opened is the agent's too, and doesn't take over the window
+let front = null;
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => { if (!mine.has(tabId)) front = { tabId, windowId }; });
+// sourceTabId, never the tab's openerTabId: that one is whatever tab you had in front
+chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ tabId, sourceTabId }) => {
+  const from = mine.get(sourceTabId);
+  if (!from) return;
+  const before = front;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    await join(tabId, from.session, "");
+    if (tab.active && before && before.windowId === tab.windowId) await chrome.tabs.update(before.tabId, { active: true });
+    tell("opened", { tab: tabId, session: from.session });
+  } catch (e) { /* closed again already */ }
+});
+
+// ---- the page ---------------------------------------------------------------------------------------------------
+async function run(tab, frame, name, ...args) {
+  const target = { tabId: tab, frameIds: [frame] };
+  const go = () => chrome.scripting.executeScript({
+    target, args: [name, args], func: (n, a) => (globalThis.__mc ? { v: globalThis.__mc[n](...a) } : null),
+  });
+  const go2 = () => chrome.scripting.executeScript({      // the ones that answer later
+    target, args: [name, args], func: async (n, a) => ({ v: await globalThis.__mc[n](...a) }),
+  });
+  if (name === "where") return (await go2())[0]?.result?.v;
+  let [r] = await go();
+  if (!r?.result) {
+    await chrome.scripting.executeScript({ target, files: ["page.js"] });
+    [r] = await go();
+  }
+  return r?.result?.v;
+}
+
+// a, b … z, aa …: a new one for every document, so an old page's refs never fit
+function letter() {
+  let n = letters++, s = "";
+  do { s = String.fromCharCode(97 + (n % 26)) + s; n = Math.floor(n / 26) - 1; } while (n >= 0);
+  return s;
+}
+
+async function read(tab, links) {
+  const t = own(tab);
+  const frames = (await chrome.webNavigation.getAllFrames({ tabId: tab })) || [];
+  const out = await Promise.all(frames.map(async (f) => {
+    if (f.frameId && !/^https?:|^about:(blank|srcdoc)/.test(f.url)) return null;
+    try {
+      const p = await within(run(tab, f.frameId, "begin", letter()), 4000);
+      const r = await within(run(tab, f.frameId, "read", !!links), 8000);
+      if (f.frameId && (r.w * r.h < 5000 || !r.lines.length)) return null;      // a tracker, an empty ad
+      t.frames[p] = f.frameId;
+      return { frame: f.frameId, ...r };
+    } catch (e) {
+      if (!f.frameId) throw e;
+      return null;
+    }
+  }));
+  return { frames: out.filter(Boolean), dialog: t.dialog };
+}
+
+function frameOf(tab, ref) {
+  const p = /^([a-z]+)\d+$/.exec(ref || "");
+  const f = p && own(tab).frames[p[1]];
+  if (f === undefined || f === null) throw new Error(`no element ${ref}: read the page again`);
+  return f;
+}
+
+async function offset(tab, frame) {      // of a frame in the tab, through its parents
+  let x = 0, y = 0;
+  const all = new Map((await chrome.webNavigation.getAllFrames({ tabId: tab })).map((f) => [f.frameId, f]));
+  while (frame) {
+    const parent = all.get(frame).parentFrameId;
+    await run(tab, parent, "idle");
+    const token = "my-chrome-" + crypto.randomUUID();
+    const at = run(tab, parent, "where", token);
+    await sleep(5);
+    await run(tab, frame, "hello", token);
+    const p = await at;
+    if (!p) throw new Error("can't find where that frame is on the page");
+    x += p[0]; y += p[1];
+    frame = parent;
+  }
+  return [x, y];
+}
+
+async function onSite(tab, site) {      // still the site the step was approved for
+  const { url, pendingUrl } = await chrome.tabs.get(tab);
+  const now = new URL(url);
+  if (!/^https?:$/.test(now.protocol) || now.host !== site) throw new Error("the tab is on another site now");
+  return pendingUrl || url;
+}
+
+async function point(m) {
+  const frame = frameOf(m.tab, m.ref);
+  const p = await run(m.tab, frame, "place", m.ref, m.approved || null);
+  if (!p || p.error) throw new Error(p?.error === "gone" ? `${m.ref} is gone from the page: read it again`
+    : p?.error === "changed" ? `${m.ref} changed since it was looked at (now ${p.now.role} "${p.now.name}"): read the page again` : `${m.ref}: ${p?.error}`);
+  const [dx, dy] = await offset(m.tab, frame);
+  return [p.x + dx, p.y + dy, p.box && [p.box[0] + dx, p.box[1] + dy, p.box[2], p.box[3]]];
+}
+
+async function mouse(tab, type, x, y, more) {
+  const t = own(tab);
+  const done = cdp(tab, "Input.dispatchMouseEvent", { type, x, y, ...more });
+  // a click that opens a dialog doesn't come back until the dialog is answered
+  const asked = (async () => { while (!t.dialog) await sleep(30); })();
+  await Promise.race([done, asked]);
+  done.catch(() => {});
+}
+
+const KEYS = { enter: ["Enter", 13, "\r"], tab: ["Tab", 9], escape: ["Escape", 27], esc: ["Escape", 27], backspace: ["Backspace", 8],
+  delete: ["Delete", 46], space: [" ", 32, " "], up: ["ArrowUp", 38], down: ["ArrowDown", 40], left: ["ArrowLeft", 37],
+  right: ["ArrowRight", 39], arrowup: ["ArrowUp", 38], arrowdown: ["ArrowDown", 40], arrowleft: ["ArrowLeft", 37],
+  arrowright: ["ArrowRight", 39], home: ["Home", 36], end: ["End", 35], pageup: ["PageUp", 33], pagedown: ["PageDown", 34] };
+const MODS = { alt: 1, ctrl: 2, control: 2, meta: 4, shift: 8 };
+
+async function press(tab, combo) {
+  const parts = combo === "+" ? ["+"] : combo.split("+").map((s) => s.trim()).filter(Boolean);
+  const last = parts.pop() || "";
+  let mods = 0;
+  for (const p of parts) { const v = MODS[p.toLowerCase()]; if (!v) throw new Error(`no such key: ${combo}`); mods |= v; }
+  const known = KEYS[last.toLowerCase()];
+  if (!known && last.length !== 1 && !/^F\d{1,2}$/i.test(last)) throw new Error(`no such key: ${combo}`);
+  const [key, code, txt] = known || (last.length === 1
+    ? [mods & 8 ? last.toUpperCase() : last, last.toUpperCase().charCodeAt(0), mods & 3 ? undefined : last]
+    : [last.toUpperCase(), 111 + Number(last.slice(1))]);
+  const base = { key, windowsVirtualKeyCode: code, modifiers: mods,
+    code: /^[a-z]$/i.test(last) ? "Key" + last.toUpperCase() : /^\d$/.test(last) ? "Digit" + last : key === " " ? "Space" : key };
+  const commands = mods === 2 && last.toLowerCase() === "a" ? ["selectAll"] : undefined;
+  const t = own(tab);
+  const down = cdp(tab, "Input.dispatchKeyEvent", { type: txt && !(mods & 6) ? "keyDown" : "rawKeyDown", text: mods & 6 ? undefined : txt, commands, ...base });
+  await Promise.race([down, (async () => { while (!t.dialog) await sleep(30); })()]);
+  down.catch(() => {});
+  if (!t.dialog) await cdp(tab, "Input.dispatchKeyEvent", { type: "keyUp", ...base }, 3000).catch(() => {});
+}
+
+// until what a step did is on the page: at least a fifth of a second, then once the page has been quiet for a moment and
+// what it asked the network for since the step has come (or it's been long enough: some requests never end)
+async function settle(tab, most = 1000) {
+  const began = own(tab).acted || performance.now();
+  const end = performance.now() + most;
+  await sleep(40);
+  for (let loads = false; performance.now() < end || loads;) {
+    if (own(tab).dialog) return;
+    const { status } = await chrome.tabs.get(tab);
+    if (status === "loading" && performance.now() < end + 14000) {
+      loads = true;
+      // most of a page is there long before its last picture: quiet for half a second is enough
+      const idle = await run(tab, 0, "idle").catch(() => 0);
+      if (!own(tab).going && idle > 500 && (await ready(tab))) return;
+      await sleep(80);
+      continue;
+    }
+    loads = false;
+    const idle = await run(tab, 0, "idle").catch(() => 0);
+    const waits = own(tab).going >= began || [...own(tab).loading.values()].some((at) => at >= began);
+    if (idle >= 100 && !waits && performance.now() - began >= 200) return;
+    await sleep(waits ? 30 : Math.max(20, 105 - idle));
+  }
+}
+const ready = async (tab) => (await chrome.scripting.executeScript({ target: { tabId: tab },
+  func: () => document.readyState !== "loading" && !!document.body?.innerText.trim() }).catch(() => [{}]))[0]?.result;
+
+async function windowFor() {
+  const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+  if (w && w.type === "normal" && !w.incognito) return w.id;
+  const any = (await chrome.windows.getAll({ windowTypes: ["normal"] })).find((x) => !x.incognito);
+  return any ? any.id : (await chrome.windows.create({ focused: false })).id;
+}
+
+// ---- what host.py can ask ---------------------------------------------------------------------------------------
+const OPS = {
+  async open({ session, title, url }) {
+    const [f] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (f && !mine.has(f.id)) front = { tabId: f.id, windowId: f.windowId };
+    const tab = await chrome.tabs.create({ url: "about:blank", active: false, windowId: await windowFor() });
+    await join(tab.id, session, title);
+    await attach(tab.id);
+    const r = await OPS.go({ tab: tab.id, url });
+    return { tab: tab.id, ...r };
+  },
+  async go({ tab, url, how }) {
+    await attach(tab);
+    own(tab).frames = {};
+    if (url) {
+      if (!/^https?:\/\//i.test(url)) throw new Error("only http and https addresses");
+      const r = await cdp(tab, "Page.navigate", { url }, 30000);
+      if (r.errorText && r.errorText !== "net::ERR_ABORTED") throw new Error(`${url}: ${r.errorText}`);
+    } else if (how === "reload") await chrome.tabs.reload(tab);
+    else if (how === "back") await chrome.tabs.goBack(tab);
+    else await chrome.tabs.goForward(tab);
+    await settle(tab, 1500);
+    return OPS.info({ tab });
+  },
+  async info({ tab }) {
+    const t = own(tab);
+    const { url, title, status } = await chrome.tabs.get(tab);
+    return { url, title, status, dialog: t.dialog };
+  },
+  read: ({ tab, links }) => read(tab, links),
+  settle: ({ tab, most }) => settle(tab, most),
+  async about({ tab, ref, x, y }) {
+    if (ref) return run(tab, frameOf(tab, ref), "about", ref);
+    return x === undefined ? run(tab, 0, "aboutFocus") : run(tab, 0, "aboutAt", x, y);
+  },
+  async click(m) {
+    await attach(m.tab);
+    await onSite(m.tab, m.site);
+    own(m.tab).acted = performance.now();
+    let x = m.x, y = m.y;
+    if (m.ref) [x, y] = await point(m);
+    else if (!(await run(m.tab, 0, "sameAt", x, y, m.approved))) throw new Error("something else is there now: look again");
+    // not waited for: a tab that isn't in front draws twice a second, and a move is only done when drawn. What
+    // follows still comes after it
+    mouse(m.tab, "mouseMoved", x, y).catch(() => {});
+    if (m.hover) return;
+    for (let n = 1; n <= (m.count || 1); n++) {
+      await mouse(m.tab, "mousePressed", x, y, { button: m.button || "left", clickCount: n });
+      if (!own(m.tab).dialog) await mouse(m.tab, "mouseReleased", x, y, { button: m.button || "left", clickCount: n });
+    }
+  },
+  async drag(m) {
+    await attach(m.tab);
+    await onSite(m.tab, m.site);
+    const [x, y] = await point(m);
+    const [tx, ty] = await point({ tab: m.tab, ref: m.to });
+    await mouse(m.tab, "mouseMoved", x, y);
+    await mouse(m.tab, "mousePressed", x, y, { button: "left", clickCount: 1 });
+    for (let i = 1; i <= 8; i++) { await mouse(m.tab, "mouseMoved", x + (tx - x) * i / 8, y + (ty - y) * i / 8, { button: "left", buttons: 1 }); await sleep(15); }
+    await mouse(m.tab, "mouseReleased", tx, ty, { button: "left", clickCount: 1 });
+  },
+  async type({ tab, site, ref, text, add }) {
+    await attach(tab);
+    await onSite(tab, site);
+    if (ref) {
+      const no = await run(tab, frameOf(tab, ref), "focus", ref, !add);
+      if (no) throw new Error(no.startsWith("secret:") ? `${ref} is a ${no.slice(7)} field: only the user fills it` : `${ref}: ${no}`);
+    } else {
+      const at = await run(tab, 0, "aboutFocus");
+      if (at?.secret) throw new Error(`the focus is in a ${at.secret} field: only the user fills it`);
+    }
+    if (text === "" && !add) await press(tab, "Delete");
+    else await cdp(tab, "Input.insertText", { text });
+  },
+  async key({ tab, site, key, approved }) {
+    await attach(tab);
+    await onSite(tab, site);
+    const at = await run(tab, 0, "aboutFocus");
+    if (at?.secret && !/^(tab|escape|esc)$/i.test(key)) throw new Error(`the focus is in a ${at.secret} field: only the user fills it`);
+    if (approved && !(await run(tab, 0, "sameFocus", approved))) throw new Error("the focus moved: read the page again");
+    own(tab).acted = performance.now();
+    await press(tab, key);
+  },
+  async select({ tab, site, ref, value }) {
+    await onSite(tab, site);
+    const no = await run(tab, frameOf(tab, ref), "select", ref, value);
+    if (no) throw new Error(`${ref}: ${no}`);
+  },
+  async scroll({ tab, site, ref, by }) {
+    await onSite(tab, site);
+    const no = await run(tab, ref ? frameOf(tab, ref) : 0, "scroll", ref || "", by || 0);
+    if (no) throw new Error(`${ref}: ${no}`);
+  },
+  async has({ tab, words }) {
+    for (const f of [0, ...Object.values(own(tab).frames)]) if (await run(tab, f, "has", words).catch(() => false)) return true;
+    return false;
+  },
+  async upload({ tab, site, ref, files, approved }) {
+    await attach(tab);
+    await onSite(tab, site);
+    const frame = frameOf(tab, ref);
+    if (frame) throw new Error("can't upload inside a frame");
+    const now = await run(tab, 0, "about", ref);
+    if (!now || now.type !== "file" || now.name !== approved.name) throw new Error(`${ref} isn't that file field now: read the page again`);
+    const mark = crypto.randomUUID();
+    await run(tab, 0, "mark", ref, mark);
+    try {
+      const { root } = await cdp(tab, "DOM.getDocument", { depth: 0 });
+      const { nodeId } = await cdp(tab, "DOM.querySelector", { nodeId: root.nodeId, selector: `[data-my-chrome="${mark}"]` });
+      if (!nodeId) throw new Error("can't reach that file field");
+      await cdp(tab, "DOM.setFileInputFiles", { files, nodeId });
+    } finally { await run(tab, 0, "mark", ref, ""); }
+  },
+  async dialog({ tab, accept, text }) {
+    if (!own(tab).dialog) throw new Error("no dialog is open");
+    await cdp(tab, "Page.handleJavaScriptDialog", { accept: !!accept, ...(text ? { promptText: text } : {}) });
+    own(tab).dialog = null;
+  },
+  async look({ tab, ref, width }) {
+    await attach(tab);
+    const box = ref ? (await point({ tab, ref }))[2] : null;
+    const at = await run(tab, 0, "read").then((r) => ({ w: r.w, h: r.h }));
+    const area = box ? { x: Math.max(0, box[0] - 8), y: Math.max(0, box[1] - 8), width: box[2] + 16, height: box[3] + 16 }
+      : { x: 0, y: 0, width: at.w, height: at.h };
+    const { cssVisualViewport: v } = await cdp(tab, "Page.getLayoutMetrics");
+    const scale = Math.min(1, (width || 1024) / area.width);
+    const shot = (ms) => cdp(tab, "Page.captureScreenshot", { format: "webp", quality: 75,
+      clip: { ...area, x: area.x + v.pageX, y: area.y + v.pageY, scale } }, ms);
+    // with the focus emulated, a picture of a tab that isn't in front may never come: off for the moment it takes
+    await cdp(tab, "Emulation.setFocusEmulationEnabled", { enabled: false });
+    try {
+      let r = await shot(2500).catch(() => null);
+      if (!r) {      // the last resort: the tab in front of its window, for this picture
+        const { windowId, active } = await chrome.tabs.get(tab);
+        const [was] = await chrome.tabs.query({ active: true, windowId });
+        if (!active) await chrome.tabs.update(tab, { active: true });
+        try { r = await shot(5000); } finally { if (!active && was) await chrome.tabs.update(was.id, { active: true }).catch(() => {}); }
+      }
+      return { data: r.data, scale, x: area.x, y: area.y };
+    } finally { await cdp(tab, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {}); }
+  },
+  async close({ tab }) { own(tab); await chrome.tabs.remove(tab); },
+  // the tab you're on, for you to be asked about; adopt() after you said yes, and only if it's still there
+  async front() {
+    const all = await chrome.tabs.query({ active: true, windowType: "normal" });
+    const t = all.find((x) => x.windowId === front?.windowId && !mine.has(x.id)) || all.find((x) => !mine.has(x.id));
+    return t && !t.incognito && /^https?:/.test(t.url || "") ? { tab: t.id, url: t.url, title: t.title } : null;
+  },
+  async adopt({ tab, session, title, url }) {
+    if (mine.has(tab)) throw new Error("already an agent's tab");
+    if ((await chrome.tabs.get(tab)).url !== url) throw new Error("that tab went to another page meanwhile");
+    await join(tab, session, title);
+    await attach(tab);
+  },
+  release: ({ session }) => release(session),
+  halt: () => stop(),
+  shortcut: async () => (await chrome.commands.getAll()).find((c) => c.name === "stop")?.shortcut || "",
+  version: () => chrome.runtime.getManifest().version,
+};

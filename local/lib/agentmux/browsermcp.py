@@ -1,0 +1,381 @@
+"""browsermcp.py — stands in for the agents' browser server until a thread really uses a browser.
+
+    python3 -I -S browsermcp.py [--waiter <browserwait> <fd>] <server> [args…]      (local/bin/browser-mcp)
+
+chrome-devtools-mcp is ~90 MB of Node in every agent thread, and most threads never open a page. This
+(~5 MB) speaks MCP to the agent instead: it answers the start-up questions (initialize, tools/list) with
+the server's own answers, kept in ~/.cache/browser-mcp, and starts the server on the first browser call.
+After IDLE_MIN minutes without a call it stops the server and its Chrome; the next call starts a new one
+(a fresh browser: the pages that were open are gone). BROWSER_MCP_IDLE_MIN changes it, 0 = never.
+
+While no server runs it isn't this that waits but browserwait.c (a fraction of a MB), each becoming the other
+with exec; without a compiler this does the waiting too.
+
+The answers are kept per server version, arguments and protocol version; with none kept yet, the server
+is started once and its answers are recorded.
+
+It also saves the agent tokens (browserslim.py, loaded with the first server): a shorter tool list, with the
+rarely used tools behind `tool_help` + `batch` (several calls in one), and page snapshots without the padding,
+cut at a length, with `find` and `from` to get at the rest.
+
+Only the few modules needed: each one is memory per thread.
+"""
+import binascii
+import json
+import os
+import select
+import signal
+import sys
+import time
+
+IDLE_MIN = 30
+UNUSED_S = 10      # a server started only to record its answers goes after this
+STOP_S = 8         # what it gets to close Chrome and delete the profile, before SIGTERM and then SIGKILL
+HERE = os.path.dirname(os.path.abspath(__file__))
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "browser-mcp")
+
+
+def send(fd, line):
+    view = memoryview(line + b"\n")
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def pack(message):
+    return json.dumps(message, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def package_stamp(server):
+    """What changes when another version is installed (the package.json above the server's script) or
+    browserslim.py, which shortens the tool list, is edited."""
+    slim = os.stat(os.path.join(HERE, "browserslim.py")).st_mtime_ns
+    folder = os.path.dirname(os.path.realpath(server))
+    while folder != "/":
+        try:
+            st = os.stat(folder + "/package.json")
+            return f"{folder} {st.st_mtime_ns} {st.st_size} {slim}"
+        except OSError:
+            folder = os.path.dirname(folder)
+    return server
+
+
+def slim():
+    """browserslim, imported when first needed (-I leaves this folder off the path)."""
+    if HERE not in sys.path:
+        sys.path.append(HERE)
+    import browserslim
+    return browserslim
+
+
+class Proxy:
+    def __init__(self, argv, idle):
+        self.argv, self.idle = argv, idle
+        self.stamp = "\0".join([package_stamp(argv[0]), *argv[1:]])
+        self.protocol = ""
+        self.hello = self.hello_id = None      # the agent's initialize, said again to every server started
+        self.hello_answered = False
+        self.initialized = None                # its "initialized" notification, the same
+        self.pid = self.to = self.out = None   # the server: process, its stdin, its stdout
+        self.buf = bytearray()
+        self.ready = False                     # it has answered initialize
+        self.queue = []                        # (id, line) waiting for that
+        self.pending = {}                      # request id -> (method, tool, its own options), not answered yet
+        self.batches = {}                      # id of the call that is running -> its batch
+        self.count = 0
+        self.used = False                      # a browser call was made (not just a recording)
+        self.last = 0.0
+
+    # ---- the kept answers ----------------------------------------------------------------------
+    def cache_path(self, method):
+        """browserwait.c's kept() makes the same name: keep them the same."""
+        key = f"{self.stamp}\0{self.protocol}".encode()
+        return f"{CACHE}/{binascii.crc32(key):08x}.{method.split('/')[0]}"
+
+    def cached(self, method):
+        """Read when asked, not kept in memory: the tool list is long."""
+        try:
+            with open(self.cache_path(method), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
+    def record(self, method, result):
+        path = self.cache_path(method)
+        try:
+            os.makedirs(CACHE, exist_ok=True)
+            with open(f"{path}.{os.getpid()}", "wb") as f:
+                f.write(pack(result))
+            os.replace(f"{path}.{os.getpid()}", path)
+        except OSError:
+            pass      # only a slower start next time
+
+    # ---- the server ----------------------------------------------------------------------------
+    def start(self):
+        slim().reset()
+        child_in, self.to = os.pipe()
+        self.out, child_out = os.pipe()
+        try:
+            self.pid = os.posix_spawn(self.argv[0], self.argv, os.environ,
+                                      file_actions=[(os.POSIX_SPAWN_DUP2, child_in, 0),
+                                                    (os.POSIX_SPAWN_DUP2, child_out, 1)],
+                                      setsigdef=[signal.SIGPIPE])      # Python ignores it, Node shouldn't
+        finally:
+            os.close(child_in)
+            os.close(child_out)
+        self.ready = self.used = False
+        self.last = time.monotonic()
+        self.buf.clear()
+        if self.hello:
+            self.write(self.hello)
+
+    def write(self, line):
+        try:
+            send(self.to, line)
+        except BrokenPipeError:
+            pass      # it died: its stdout closes too, and lost() answers for it
+
+    def stop(self):
+        """Its stdin closing is how it's told to go (it closes Chrome and deletes the profile)."""
+        if self.pid is None:
+            return
+        os.close(self.to)
+        os.close(self.out)
+        for sig in (None, signal.SIGTERM, signal.SIGKILL):
+            if sig:
+                os.kill(self.pid, sig)
+            end = time.monotonic() + STOP_S
+            while time.monotonic() < end:
+                if os.waitpid(self.pid, os.WNOHANG)[0]:
+                    self.pid = self.to = self.out = None
+                    self.ready = False
+                    return
+                time.sleep(0.05)
+        self.pid = self.to = self.out = None
+        self.ready = False
+
+    def lost(self):
+        """It ended by itself: say so to whoever waits, and let the next call start a new one."""
+        self.stop()
+        waiting = [self.batches[i]["id"] if i in self.batches else i for i in self.pending]
+        self.pending, self.batches, self.queue = {}, {}, []
+        if self.hello_id is not None and not self.hello_answered:
+            waiting.append(self.hello_id)
+        for i in waiting:
+            self.reply(i, error={"code": -32000, "message": "The browser server stopped; "
+                                                            "call again to start a new browser."})
+
+    # ---- messages ------------------------------------------------------------------------------
+    def reply(self, i, result=None, error=None):
+        send(1, pack({"jsonrpc": "2.0", "id": i, **({"error": error} if error else {"result": result})}))
+
+    def from_agent(self, line):
+        try:
+            m = json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(m, dict):
+            return
+        method, i = m.get("method"), m.get("id")
+        if method == "initialize":
+            self.hello, self.hello_id = line, i
+            self.protocol = str((m.get("params") or {}).get("protocolVersion", ""))
+            known = self.cached(method)
+            self.hello_answered = known is not None
+            if known is not None:
+                self.reply(i, known)
+            else:
+                self.start()
+        elif method == "notifications/initialized":
+            self.initialized = line
+            if self.ready:
+                self.write(line)
+        elif i is None or method is None:      # a notification, or the answer to the server's question
+            if method == "notifications/cancelled":
+                gone = (m.get("params") or {}).get("requestId")
+                for i, batch in list(self.batches.items()):
+                    if batch["id"] == gone:      # the server knows it by the call that is running
+                        del self.batches[i]
+                        m["params"]["requestId"] = gone = i
+                        line = pack(m)
+                self.pending.pop(gone, None)
+                self.queue = [q for q in self.queue if q[0] != gone]
+            if self.ready:
+                self.write(line)
+        elif method == "ping":
+            self.reply(i, {})
+        else:
+            known = None
+            if method == "tools/list" and not (m.get("params") or {}).get("cursor"):
+                known = self.cached(method)
+            elif method.startswith(("resources/", "prompts/")):
+                able = (self.cached("initialize") or {}).get("capabilities")
+                if able is not None and method.split("/")[0] not in able:
+                    return self.reply(i, error={"code": -32601, "message": "Method not found"})
+            if known is not None:
+                return self.reply(i, known)
+            if method == "tools/call":
+                params = m.get("params") or {}
+                name, given = params.get("name"), params.get("arguments") or {}
+                if name == "tool_help":
+                    return self.reply(i, slim().help(self.cached("all") or [], given))
+                if name == "batch":
+                    calls = slim().batch_calls(given)
+                    if isinstance(calls, str):
+                        return self.reply(i, slim().text(calls, error=True))
+                    return self.step({"id": i, "calls": calls, "done": 0, "content": []})
+                both = slim().both(name, given)
+                if both:
+                    return self.step({"id": i, "calls": both, "done": 0, "content": [], "one": True})
+                return self.call(i, name, given, m)
+            self.ask(i, line, (method, None, None))
+
+    def call(self, i, name, given, m):
+        given, own = slim().own_options(name, given)
+        m["params"] = {**m["params"], "arguments": given}
+        self.ask(i, pack(m), ("tools/call", name, own))
+
+    def ask(self, i, line, what):
+        if self.pid is None:
+            self.start()
+        self.used = self.used or what[0] != "tools/list"
+        self.pending[i] = what
+        self.last = time.monotonic()
+        if self.ready:
+            self.write(line)
+        else:
+            self.queue.append((i, line))
+
+    def step(self, batch):
+        """The batch's next call, under an id of ours."""
+        self.count += 1
+        i = f"browsermcp-{self.count}"
+        name, given = batch["calls"][batch["done"]]
+        self.batches[i] = batch
+        if self.pid is None:      # before the options: a new server starts with no page remembered
+            self.start()
+        self.call(i, name, given, {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name}})
+
+    def stepped(self, batch, m):
+        if slim().batch_add(batch, m):
+            self.step(batch)
+        else:
+            self.reply(batch["id"], slim().batch_result(batch))
+
+    def from_server(self, line):
+        try:
+            m = json.loads(line)
+        except ValueError:
+            return
+        self.last = time.monotonic()
+        if "method" not in m and not self.ready and m.get("id") == self.hello_id:
+            self.ready = True
+            if "result" in m:
+                self.record("initialize", m["result"])
+            if not self.hello_answered:
+                self.hello_answered = True
+                send(1, line)
+            if self.initialized:
+                self.write(self.initialized)
+            queue, self.queue = self.queue, []
+            for _, waiting in queue:
+                self.write(waiting)
+            return
+        if "method" not in m:
+            method, tool, own = self.pending.pop(m.get("id"), (None, None, None))
+            if method == "tools/list" and "result" in m and not m["result"].get("nextCursor"):
+                self.record("all", m["result"]["tools"])
+                m["result"]["tools"] = slim().tools(m["result"]["tools"])
+                self.record(method, m["result"])
+                line = pack(m)
+            elif method == "tools/call" and "result" in m and slim().shorten(m["result"], tool, own or {}):
+                line = pack(m)
+            batch = self.batches.pop(m.get("id"), None)
+            if batch:
+                return self.stepped(batch, m)
+        send(1, line)
+
+    # ---- the loop ------------------------------------------------------------------------------
+    def wait_ms(self):
+        """How long to sleep: until the server's time is up, or for ever with none running."""
+        if self.pid is None or self.pending or not self.ready:
+            return None
+        limit = self.idle if self.used else UNUSED_S
+        return None if not limit else max(0, int((self.last + limit - time.monotonic()) * 1000) + 1)
+
+    def become_waiter(self, waiter, agent):
+        """Nothing runs and nobody waits: be browserwait again, with what it needs to go on."""
+        fd = os.memfd_create("browser-mcp", 0)
+        send(fd, self.hello)
+        send(fd, self.initialized or b"")
+        if agent:
+            os.write(fd, agent)
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.execve(waiter, [waiter, os.path.abspath(__file__), *self.argv], {**os.environ, "BROWSER_MCP_FROM": str(fd)})
+
+    def run(self, waiter=None, fd=None):
+        agent = bytearray()
+        if fd is not None:
+            with open(fd, "rb") as f:
+                hello, initialized, rest = f.read().split(b"\n", 2)
+            if hello:
+                self.hello, self.hello_answered = hello, True
+                m = json.loads(hello)
+                self.hello_id, self.protocol = m.get("id"), str(m["params"]["protocolVersion"])
+            self.initialized = initialized or None
+            self.lines(agent, rest, self.from_agent)
+        while True:
+            if waiter and self.pid is None and self.hello:
+                self.become_waiter(waiter, agent)
+            poll = select.poll()
+            poll.register(0, select.POLLIN)
+            if self.out is not None:
+                poll.register(self.out, select.POLLIN)
+            ms = self.wait_ms()
+            events = poll.poll(ms)
+            if not events:
+                self.stop()
+                continue
+            for fd, _ in events:
+                if fd == 0:
+                    data = os.read(0, 65536)
+                    if not data:
+                        return
+                    self.lines(agent, data, self.from_agent)
+                elif fd == self.out:
+                    data = os.read(fd, 1 << 20)
+                    if data:
+                        self.lines(self.buf, data, self.from_server)
+                    else:
+                        self.lost()
+
+    @staticmethod
+    def lines(buf, data, handle):
+        buf += data
+        if b"\n" not in data:
+            return
+        *whole, rest = bytes(buf).split(b"\n")
+        buf[:] = rest
+        for line in whole:
+            if line.strip():
+                handle(line)
+
+
+def main():
+    try:
+        idle = float(os.environ.get("BROWSER_MCP_IDLE_MIN", IDLE_MIN)) * 60
+    except ValueError:
+        idle = IDLE_MIN * 60
+    argv, waiter = sys.argv[1:], ()
+    if argv[0] == "--waiter":
+        waiter, argv = (argv[1], int(argv[2])), argv[3:]
+    proxy = Proxy(argv, idle)
+    try:
+        proxy.run(*waiter)
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass      # the agent is gone
+    finally:
+        proxy.stop()
+
+
+if __name__ == "__main__":
+    main()

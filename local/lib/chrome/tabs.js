@@ -1,52 +1,10 @@
-// background.js — hands each of Chrome's downloads to the download manager (local/lib/downloads), which
-// fetches it with many connections at once. Chrome's name for the file is known once the server has answered
-// (onDeterminingFilename): the link, that name, the page it came from and the site's cookies go to the native
-// host; if the manager took it, Chrome's own download is cancelled and taken off its list. If the manager isn't
-// running (or says no), Chrome just keeps downloading.
-// It also tells the host which tabs are open (each window's, incognito left out) whenever they change, at most
-// every 2 s, with their tab groups: the Setups panel (local/lib/panels/setupsgui.py) records them with the rest of
-// the desktop. When Setups is opening a window again, the host's reply says which of its tabs to group and pin
-// (Chrome's command line, which opened it, can't).
-// And a tab opened in the background (a Setups restore, a saved tab group, Chrome's own restore, a link opened
-// in a new tab) stays dormant — discarded, no page running — until you go to it, when Chrome loads it.
-// youtube.js (a content script) gives YouTube next / previous for the desktop's media controls (MPRIS).
-// Packed per PC by `downloads enable`; a change here needs the version in manifest.json raised, or Chrome keeps
-// the old one. Its update_url is what Chrome checks for updates once it's installed (the policy's URL only
-// installs it): without it, Chrome never updates it.
-const HOST = "sami.downloads";
-
-chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
-  const url = item.finalUrl || item.url;
-  // blob: / data: exist only inside the page; a download another extension started is that one's business
-  if (!/^https?:/i.test(url) || item.byExtensionId) {
-    suggest();
-    return;
-  }
-  handOver(item, url).then((taken) => {
-    if (taken) {
-      chrome.downloads.cancel(item.id, () => chrome.downloads.erase({ id: item.id }));
-    }
-    suggest();
-  });
-  return true; // suggest() comes later
-});
-
-async function handOver(item, url) {
-  try {
-    const cookies = await chrome.cookies.getAll({ url });
-    const reply = await chrome.runtime.sendNativeMessage(HOST, {
-      url,
-      name: item.filename.split("/").pop(),
-      referrer: item.referrer || "",
-      cookie: cookies.map((c) => `${c.name}=${c.value}`).join("; "),
-      agent: navigator.userAgent,
-      size: item.totalBytes > 0 ? item.totalBytes : 0,
-    });
-    return Boolean(reply && reply.ok);
-  } catch (e) {
-    return false; // no host, or it failed: Chrome keeps the download
-  }
-}
+// tabs.js — tells the desktop which tabs are open (each window's, incognito left out) whenever they change, at most every
+// 2 s, with their tab groups: the Setups panel (local/lib/panels/setupsgui.py) records them with the rest of the desktop.
+// When Setups is opening a window again, the host's reply says which of its tabs to group and pin (Chrome's command line,
+// which opened it, can't).
+// And a tab opened in the background (a Setups restore, a saved tab group, Chrome's own restore, a link opened in a new
+// tab) stays dormant — discarded, no page running — until you go to it, when Chrome loads it.
+const HOST = "sami.downloads";      // the same host as the downloads': native-host.py
 
 // ---- open tabs, for Setups ----------------------------------------------------------------------------------
 let tabsTimer = null;
@@ -126,7 +84,8 @@ chrome.runtime.onInstalled.addListener(tabsChanged);
 const waking = new Set();
 
 function sleepTab(tab) {
-  if (tab.active || tab.discarded || !/^https?:/i.test(tab.url || "")) return false;
+  // one marked not to be discarded is in use: an agent works in it (my-chrome)
+  if (tab.active || tab.discarded || !tab.autoDiscardable || !/^https?:/i.test(tab.url || "")) return false;
   chrome.tabs.discard(tab.id).catch(() => {}); // gone, or Chrome won't (e.g. it's playing): it just loads
   return true;
 }
