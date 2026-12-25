@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Desktop Companion",
   "description": "Connects Chrome to this PC: downloads go to its download manager, Setups learns your windows and tabs, background tabs sleep, media keys reach YouTube, and coding agents can work here with your permission.",
-  "version": "2.0",
+  "version": "2.1",
   "minimum_chrome_version": "140",
   "update_url": "http://127.0.0.1:53319/update.xml",
   "permissions": ["cookies", "debugger", "downloads", "nativeMessaging", "scripting", "tabGroups", "tabs", "webNavigation"],

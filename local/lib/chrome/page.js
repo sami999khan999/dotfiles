@@ -161,6 +161,7 @@
       if (el.tagName === "BR") { words += " "; return; }
       if (el.tagName !== "SLOT" && (el.getAttribute("aria-hidden") === "true" || !el.checkVisibility())) return;
       const style = getComputedStyle(el);
+      if (aside(el, style)) return;
       const seen = style.visibility === "visible";
       const inline = style.display.startsWith("inline") || style.display === "contents";
       let r = seen ? role(el) : "";
@@ -306,7 +307,61 @@
     done([b.x + el.clientLeft, b.y + el.clientTop]);
   }, true);
 
+  // the agent's cursor, for whoever watches: it goes to where the next step is, with the agent's name, and fades when
+  // nothing more happens. In a closed shadow root, over dialogs too (popover), never in the way of a click or in what's
+  // read (aria-hidden). Returns how long it takes to get there
+  let cursor = null;
+  function show(x, y, label, press) {
+    if (x === null) { cursor?.host.remove(); return 0; }
+    if (!cursor) {
+      const host = document.createElement("div"), move = document.createElement("div"), tag = document.createElement("div");
+      host.setAttribute("aria-hidden", "true");
+      host.popover = "manual";
+      host.style.cssText = "all:initial!important;position:fixed!important;inset:0 auto auto 0!important;width:0!important;" +
+        "height:0!important;overflow:visible!important;pointer-events:none!important;z-index:2147483647!important";
+      move.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;will-change:transform";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
+      svg.setAttribute("width", "32"); svg.setAttribute("height", "32"); svg.setAttribute("viewBox", "0 0 24 24");
+      svg.style.cssText = "position:absolute;left:-4px;top:-3px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))";
+      path.setAttribute("d", "M3 2 L3 19 L7.6 14.8 L10.6 21.4 L13.6 20 L10.7 13.6 L17 13.2 Z");
+      path.setAttribute("fill", "#bb9af7"); path.setAttribute("stroke", "#fff"); path.setAttribute("stroke-width", "1.5");
+      path.setAttribute("stroke-linejoin", "round");
+      tag.style.cssText = "position:absolute;left:20px;top:26px;padding:2px 7px;background:#bb9af7;color:#1a1b26;border-radius:4px;" +
+        "font:600 12px/17px sans-serif;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.4)";
+      svg.append(path);
+      move.append(svg, tag);
+      host.attachShadow({ mode: "closed" }).append(move);
+      cursor = { host, move, tag, x: innerWidth / 2, y: innerHeight / 2, fade: null, trip: null };
+    }
+    const c = cursor;
+    if (!c.host.isConnected) document.documentElement.append(c.host);
+    try { c.host.hidePopover(); c.host.showPopover(); } catch (e) { /* a page without popovers: z-index will do */ }
+    c.tag.textContent = label;
+    const far = Math.hypot(x - c.x, y - c.y), ms = far < 2 ? 0 : Math.min(260, 120 + far / 5);
+    c.trip = c.move.animate([{ transform: `translate(${c.x}px,${c.y}px)` }, { transform: `translate(${x}px,${y}px)` }],
+      { duration: ms, easing: "cubic-bezier(.3,.7,.3,1)", fill: "forwards" });
+    c.x = x; c.y = y;
+    c.fade?.cancel();
+    c.fade = c.move.animate([{ opacity: 1 }, { opacity: 1, offset: .9 }, { opacity: 0 }], { duration: 6000, fill: "forwards" });
+    if (press) {
+      const ring = document.createElement("div");
+      ring.style.cssText = "position:absolute;left:-14px;top:-14px;width:28px;height:28px;box-sizing:border-box;border:2px solid #bb9af7;border-radius:50%";
+      c.move.append(ring);
+      ring.animate([{ transform: "scale(.3)", opacity: 1 }, { transform: "scale(1.5)", opacity: 0 }], { duration: 400 }).onfinish = () => ring.remove();
+    }
+    return ms;
+  }
+
+  // out of the window for good: a panel some extension or page keeps beside the page until it's opened. Nobody can see
+  // it, and nothing scrolls it in
+  function aside(el, style) {
+    if (style.position !== "fixed") return false;
+    const b = el.getBoundingClientRect();
+    return b.width > 1 && b.height > 1 && (b.right <= 0 || b.left >= innerWidth || b.bottom <= 0 || b.top >= innerHeight);
+  }
+
   globalThis.__mc = {
+    show,
     begin(p) { if (!prefix) prefix = p; return prefix; },
     read: (links) => ({ prefix, url: location.href, title: document.title, w: innerWidth, h: innerHeight, lines: lines(links) }),
     about(r) { const el = find(r); return el ? about(el) : null; },
@@ -353,7 +408,12 @@
         (s || document.scrollingElement).scrollBy({ top: dy, behavior: "instant" }); return ""; }
       scrollBy({ top: dy, behavior: "instant" }); return "";
     },
-    has: (words) => { const t = (document.body?.innerText || "").toLowerCase(); return t.includes(words.toLowerCase()); },
+    // in its words, or in the name of something on it (a button that's only a picture)
+    has(words) {
+      const w = words.toLowerCase();
+      return (document.body?.innerText || "").toLowerCase().includes(w) || [...document.querySelectorAll("[aria-label]")]
+        .some((el) => el.getAttribute("aria-label").toLowerCase().includes(w) && el.checkVisibility());
+    },
     mark(r, on) { const el = find(r); if (!el) return false; if (on) el.setAttribute("data-my-chrome", on); else el.removeAttribute("data-my-chrome"); return true; },
   };
 })();

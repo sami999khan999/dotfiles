@@ -83,7 +83,7 @@ function release(session) {
     detach(id);
     mine.delete(id);
   }
-  if (session) groups.delete(session); else groups.clear();
+  for (const m of [groups, names]) if (session) m.delete(session); else m.clear();
   badge();
 }
 
@@ -112,7 +112,9 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, p) => {
   if (method === "Network.loadingFinished" || method === "Network.loadingFailed") t.loading.delete(p.requestId);
 });
 
+const names = new Map();         // session -> the agent's name, on its cursor
 async function join(tab, session, title) {
+  if (title) names.set(session, title);
   // not to be discarded: Memory Saver would, and so would tabs.js (it skips these)
   await chrome.tabs.update(tab, { autoDiscardable: false });
   const { windowId } = await chrome.tabs.get(tab);
@@ -126,7 +128,7 @@ async function join(tab, session, title) {
     groups.set(session, id);
     await chrome.tabGroups.update(id, { title, color: "purple" });
   }
-  mine.set(tab, { session, attached: false, dialog: null, frames: {}, group: id, loading: new Map(), acted: 0, top: "", going: 0 });
+  mine.set(tab, { session, label: title || names.get(session) || "Agent", attached: false, dialog: null, frames: {}, group: id, loading: new Map(), acted: 0, top: "", going: 0 });
 }
 
 chrome.tabs.onRemoved.addListener((id) => { if (mine.delete(id)) { badge(); tell("closed", { tab: id }); } });
@@ -233,13 +235,27 @@ async function onSite(tab, site) {      // still the site the step was approved 
 
 async function point(m) {
   const frame = frameOf(m.tab, m.ref);
-  const p = await run(m.tab, frame, "place", m.ref, m.approved || null);
+  let p = await run(m.tab, frame, "place", m.ref, m.approved || null);
+  // still moving, or something fading over it: a moment
+  for (let n = 0; n < 6 && p?.error?.startsWith("covered"); n++) {
+    await sleep(150);
+    p = await run(m.tab, frame, "place", m.ref, m.approved || null);
+  }
   if (!p || p.error) throw new Error(p?.error === "gone" ? `${m.ref} is gone from the page: read it again`
     : p?.error === "changed" ? `${m.ref} changed since it was looked at (now ${p.now.role} "${p.now.name}"): read the page again` : `${m.ref}: ${p?.error}`);
   const [dx, dy] = await offset(m.tab, frame);
   return [p.x + dx, p.y + dy, p.box && [p.box[0] + dx, p.box[1] + dy, p.box[2], p.box[3]]];
 }
 
+// the agent's cursor goes to where the step will be, if that tab is in front (someone may be watching; behind another
+// tab it would only cost time). What the step is done to is checked after this, not before
+async function show(tab, x, y, press) {
+  try {
+    if (!(await chrome.tabs.get(tab)).active) return;
+    const ms = await run(tab, 0, "show", x, y, own(tab).label, !!press);
+    if (!press) await sleep(ms);
+  } catch (e) { /* only for show */ }
+}
 async function mouse(tab, type, x, y, more) {
   const t = own(tab);
   const done = cdp(tab, "Input.dispatchMouseEvent", { type, x, y, ...more });
@@ -349,12 +365,18 @@ const OPS = {
     await onSite(m.tab, m.site);
     own(m.tab).acted = performance.now();
     let x = m.x, y = m.y;
-    if (m.ref) [x, y] = await point(m);
-    else if (!(await run(m.tab, 0, "sameAt", x, y, m.approved))) throw new Error("something else is there now: look again");
+    if (m.ref) {
+      await show(m.tab, ...(await point(m)).slice(0, 2));
+      [x, y] = await point(m);
+    } else {
+      await show(m.tab, x, y);
+      if (!(await run(m.tab, 0, "sameAt", x, y, m.approved))) throw new Error("something else is there now: look again");
+    }
     // not waited for: a tab that isn't in front draws twice a second, and a move is only done when drawn. What
     // follows still comes after it
     mouse(m.tab, "mouseMoved", x, y).catch(() => {});
     if (m.hover) return;
+    show(m.tab, x, y, true);
     for (let n = 1; n <= (m.count || 1); n++) {
       await mouse(m.tab, "mousePressed", x, y, { button: m.button || "left", clickCount: n });
       if (!own(m.tab).dialog) await mouse(m.tab, "mouseReleased", x, y, { button: m.button || "left", clickCount: n });
@@ -363,6 +385,7 @@ const OPS = {
   async drag(m) {
     await attach(m.tab);
     await onSite(m.tab, m.site);
+    await show(m.tab, ...(await point(m)).slice(0, 2));
     const [x, y] = await point(m);
     const [tx, ty] = await point({ tab: m.tab, ref: m.to });
     await mouse(m.tab, "mouseMoved", x, y);
@@ -374,6 +397,8 @@ const OPS = {
     await attach(tab);
     await onSite(tab, site);
     if (ref) {
+      const at = await point({ tab, ref }).catch(() => null);      // for the cursor: a field can be typed in without being seen
+      if (at) await show(tab, at[0], at[1]);
       const no = await run(tab, frameOf(tab, ref), "focus", ref, !add);
       if (no) throw new Error(no.startsWith("secret:") ? `${ref} is a ${no.slice(7)} field: only the user fills it` : `${ref}: ${no}`);
     } else {
@@ -439,13 +464,14 @@ const OPS = {
       clip: { ...area, x: area.x + v.pageX, y: area.y + v.pageY, scale } }, ms);
     // with the focus emulated, a picture of a tab that isn't in front may never come: off for the moment it takes
     await cdp(tab, "Emulation.setFocusEmulationEnabled", { enabled: false });
+    await run(tab, 0, "show", null).catch(() => {});      // not in the agent's own picture
     try {
       let r = await shot(2500).catch(() => null);
       if (!r) {      // the last resort: the tab in front of its window, for this picture
         const { windowId, active } = await chrome.tabs.get(tab);
         const [was] = await chrome.tabs.query({ active: true, windowId });
         if (!active) await chrome.tabs.update(tab, { active: true });
-        try { r = await shot(5000); } finally { if (!active && was) await chrome.tabs.update(was.id, { active: true }).catch(() => {}); }
+        try { r = await shot(2500).catch(() => { throw new Error("no picture came: the user's Chrome is probably on a workspace that isn't on the screen. Use read, or ask them to bring it up"); }); } finally { if (!active && was) await chrome.tabs.update(was.id, { active: true }).catch(() => {}); }
       }
       return { data: r.data, scale, x: area.x, y: area.y };
     } finally { await cdp(tab, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {}); }
