@@ -19,6 +19,7 @@ from gtkkit import (Gdk, GLib, Gtk, Pango, View, backdrop_setting, box, button, 
                     scrolled, window_blur)
 import projectsgui as pg
 import diffview
+import fileicons
 from diffview import kind
 from uikit import empty_row
 
@@ -33,6 +34,8 @@ textview.commit-message { padding: 6px 8px; }
 /* the message's box: a fixed height, a long message scrolls inside it */
 .commit-message-box { border: 1px solid alpha(#3b4261, .7); background: #16161e; }
 .count-over { color: #e0af68; }
+.commit-name { color: #c0caf5; } .commit-where { color: #565f89; font-size: 9pt; } .commit-title { color: #c0caf5; font-weight: 700; }
+.commit-files-head { padding: 0 9px; } .commit-asks { margin: 8px 9px; }
 button.small { padding: 2px 10px; min-height: 0; }
 dropdown.model > button { min-width: 0; padding: 3px 10px; }
 /* Discard's question: a card over the dimmed panel, as the Projects panel's popups */
@@ -77,8 +80,6 @@ class Commit(View):
         self.painted = None
         self.paint_models(pj.ai_models_cached())   # last time's list, then opencode's own
         threading.Thread(target=lambda: GLib.idle_add(self.paint_models, pj.ai_models()), daemon=True).start()
-        top = box(False, 8, label("Message", "dim"), label(""), self.write, self.models)
-        top.get_first_child().get_next_sibling().set_hexpand(True)
         self.counter = label("", "dim", xalign=1.0)
         self.counter.set_tooltip_text(f"the subject line's length: keep it under {SUBJECT_MAX}")
 
@@ -96,13 +97,18 @@ class Commit(View):
             tick.set_focusable(False)   # Space on the row ticks it (key), ↑↓ stay in the list
             letter, cls = kind(xy)
             folder, name = os.path.split(path)
-            text = label("", ellipsize=True)
-            text.set_markup(GLib.markup_escape_text(name) + (recolor(
-                f"  <span foreground='#565f89'>{GLib.markup_escape_text(folder)}</span>") if folder else ""))
-            text.set_ellipsize(Pango.EllipsizeMode.MIDDLE)   # a long path keeps the file's name in view
-            text.set_tooltip_text(shown)
+            text, where = label(name, "commit-name", ellipsize=True), label(folder, "commit-where", ellipsize=True)
+            text.set_hexpand(False)
+            text.set_width_chars(min(len(name), 20))   # the folder gives way first
+            text.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            where.set_ellipsize(Pango.EllipsizeMode.START)
+            where.set_hexpand(True)
+            picture, drawn = Gtk.Image(pixel_size=16), fileicons.gicon(path)
+            picture.set_visible(drawn is not None)
+            if drawn:
+                picture.set_from_gicon(drawn)
             adds, dels = label("", "adds"), label("", "dels")
-            row = Gtk.ListBoxRow(child=box(False, 8, tick, label(letter, "st", cls), text, adds, dels))
+            row = Gtk.ListBoxRow(child=box(False, 7, tick, picture, text, where, adds, dels, label(letter, "st", cls, xalign=.5)), tooltip_text=shown)
             row.tick, row.path, row.shown, row.xy, row.adds, row.dels = tick, path, shown, xy, adds, dels
             self.files.append(row)
             self.rows.append(row)
@@ -113,13 +119,14 @@ class Commit(View):
         self.files.add_controller(space)
         threading.Thread(target=self.count_lines, daemon=True).start()
 
-        self.filter = Gtk.SearchEntry(placeholder_text="filter files", hexpand=True)
+        self.filter = Gtk.SearchEntry(placeholder_text="Filter files", hexpand=True)
         self.filter.connect("search-changed", lambda *_: (self.files.invalidate_filter(), self.update()))
         self.ticked = label("", "dim")
-        files_head = box(False, 8, self.ticked, self.filter,
-                         button("All", lambda: self.tick_shown(True), "flat", "small", tooltip="tick every file shown"),
-                         button("None", lambda: self.tick_shown(False), "flat", "small",
-                                tooltip="untick every file shown"))
+        self.every = Gtk.CheckButton(tooltip_text="Tick or untick every file shown")   # one box for all of them, as their column's head
+        self.every.connect("toggled", lambda b: self.painting or self.tick_shown(b.get_active()))
+        self.every.set_focusable(False)
+        self.painting = False
+        files_head = box(False, 7, self.every, self.ticked, self.filter, classes=("commit-files-head",))
 
         self.sync = button("Sync", self.sync_now, "flat",
                            tooltip="bring GitHub's side down: fetch, fast-forward the branches only behind "
@@ -130,31 +137,44 @@ class Commit(View):
         self.go = button("Commit & push", lambda: self.commit(True), "primary", tooltip="Ctrl+Enter")
         self.go.set_sensitive(False)
         self.just_commit.set_sensitive(False)
-        gap = label("")
-        gap.set_hexpand(True)
-        bottom = box(False, 8, self.sync, self.push, gap, self.just_commit, self.go)
         self.count_ahead()
-        message = scrolled(self.message, vexpand=False)
+        self.asks = label("What changed, in a line\nCtrl+Enter commits and pushes", "dim", "commit-asks", xalign=0.0)   # until something's typed
+        self.asks.set_can_target(False)
+        self.asks.set_halign(Gtk.Align.START)
+        self.asks.set_valign(Gtk.Align.START)
+        message = Gtk.Overlay(child=scrolled(self.message, vexpand=False))
+        message.add_overlay(self.asks)
+        self.buf.connect("changed", lambda b: self.asks.set_visible(b.get_char_count() == 0))
         message.add_css_class("commit-message-box")
-        message.set_size_request(-1, 110)
+        message.set_size_request(-1, 96)
+        self.counter.set_hexpand(True)
+        self.go.set_hexpand(True)
+        # from the top down as it's done: say it, commit it; under that what goes in, and GitHub's side at the foot
+        self.on_github = label("", "dim", ellipsize=True)
+        self.on_github.set_hexpand(True)
         file_list = scrolled(self.files)
         file_list.add_css_class("files-frame")   # Modern's border: outside of what fades at the edges
-        left = box(True, 10, top, message, self.counter, files_head, file_list, bottom)
-        left.set_size_request(440, -1)   # (the diff gets the rest)
+        left = box(True, 8, message, box(False, 4, self.write, self.models, self.counter), box(False, 8, self.go, self.just_commit),
+                   files_head, file_list, box(False, 6, self.on_github, self.sync, self.push))
+        files_head.set_margin_top(8)
+        left.set_size_request(380, -1)   # (the diff gets the rest)
         left.set_hexpand(False)
 
         # the diff
         self.diff = diffview.make()
-        self.diff_title = label("", "dim", ellipsize=True, xalign=0.0)
-        self.diff_title.set_ellipsize(Pango.EllipsizeMode.START)
-        self.diff_title.set_hexpand(True)
+        self.diff_title, self.diff_where = label("", "commit-title", ellipsize=True, xalign=0.0), label("", "commit-where", ellipsize=True)
+        self.diff_title.set_hexpand(False)
+        self.diff_where.set_ellipsize(Pango.EllipsizeMode.START)
+        self.diff_where.set_hexpand(True)
+        self.hops = box(False, 0, button("", lambda: diffview.hop(self.diff, -1), "flat", "small", tooltip="Previous change", icon="\uf062"),
+                        button("", lambda: diffview.hop(self.diff, 1), "flat", "small", tooltip="Next change", icon="\uf063"))
         self.discard = button("Discard…", self.ask_discard, "flat", "small", "danger",
                               tooltip="throw away changes (asks first: this file, or every ticked one)")
         self.discard.set_sensitive(bool(self.rows))
         self.whole = button("", self.open_code, "flat", "small", tooltip="Open in a window: the code beside the project's folders", icon="\U000f03cc")
         self.whole.set_sensitive(bool(self.rows))
-        right = box(True, 10, box(False, 8, self.diff_title, self.discard, self.whole),
-                    box(True, 0, scrolled(self.diff), classes=("diff-box",)))
+        right = box(True, 10, box(False, 8, self.diff_title, self.diff_where, self.hops, self.discard, self.whole),
+                    box(True, 0, diffview.framed(self.diff), classes=("diff-box",)))
         right.set_hexpand(True)
         page = box(False, 18, left, right)
         for edge in ("start", "end", "top", "bottom"):
@@ -261,7 +281,9 @@ class Commit(View):
         if not hasattr(row, "path") or self.shown == row.path:
             return
         self.shown = row.path
-        self.diff_title.set_text(row.shown)
+        folder, name = os.path.split(row.path)
+        self.diff_title.set_text(name)
+        self.diff_where.set_text(f"was {row.shown.split(' -> ')[0]}" if " -> " in row.shown else folder)
 
         def go():
             if row.xy == "??":   # not in git yet: the whole file is new
@@ -274,11 +296,11 @@ class Commit(View):
                     text = f"can't read it: {e.strerror}"
             else:
                 old = row.shown.split(" -> ")[0] if " -> " in row.shown else None
-                ok, text = pj.git(self.path, "diff", "HEAD", "-M", "--no-color", "--no-ext-diff", "--",
+                ok, text = pj.git(self.path, "diff", "HEAD", diffview.context(os.path.join(self.path, row.path)), "-M", "--no-color", "--no-ext-diff", "--",
                                   *([old] if old else []), row.path)
                 text = text if ok else f"git diff failed: {text}"
             if row.path == self.shown:
-                GLib.idle_add(lambda: self.paint_diff(text) and False)
+                GLib.idle_add(lambda: self.paint_diff(text) and False, priority=GLib.PRIORITY_DEFAULT)
         threading.Thread(target=go, daemon=True).start()
 
     def paint_diff(self, text):
@@ -354,6 +376,7 @@ class Commit(View):
                 self.files.append(empty_row("\uf058", "Nothing to commit", "The working tree is clean"))
                 self.diff.get_buffer().set_text("")
                 self.diff_title.set_text("")
+                self.diff_where.set_text("")
         self.discard.set_sensitive(bool(self.rows))
         self.whole.set_sensitive(bool(self.rows))
 
@@ -369,20 +392,25 @@ class Commit(View):
     def update(self):
         n = sum(row.tick.get_active() for row in self.rows)
         shown = sum(self.visible(row) for row in self.rows)
-        self.ticked.set_text(f"{n} of {len(self.rows)} ticked" + (f" · {shown} shown" if shown != len(self.rows)
-                                                                  else ""))
+        self.ticked.set_text(f"{n} of {len(self.rows)}" + (f" · {shown} shown" if shown != len(self.rows) else ""))
+        on = [row.tick.get_active() for row in self.rows if self.visible(row)]
+        self.painting = True
+        self.every.set_active(bool(on) and all(on))
+        self.every.set_inconsistent(any(on) and not all(on))
+        self.every.set_sensitive(bool(on))
+        self.painting = False
         subject = self.text().split("\n", 1)[0]
-        self.counter.set_text(f"subject {len(subject)}/{SUBJECT_MAX}" if subject else "")
+        self.counter.set_text(f"{len(subject)}/{SUBJECT_MAX}" if subject else "")
         (self.counter.add_css_class if len(subject) > SUBJECT_MAX else self.counter.remove_css_class)("count-over")
         files = f" {n} file{'s' * (n != 1)}" if n else ""
         self.go.set_label("Commit & push" + files)
         self.go.set_tooltip_text("Ctrl+Enter" + ("" if self.ahead != -1 else " · publishes the branch on GitHub"))
-        self.just_commit.set_label("Commit" + files)
+        self.on_github.set_text("Not on GitHub yet" if self.ahead == -1 else f"{self.ahead:,} to push" if self.ahead else "GitHub has it all" if self.ahead == 0 else "")
         ready = bool(self.text()) and n > 0
         self.go.set_sensitive(ready)
         self.just_commit.set_sensitive(ready)
         a = self.ahead
-        self.push.set_label("Publish" if a == -1 else f"Push {a}" if a else "Push")
+        self.push.set_label("Publish" if a == -1 else "Push")
         self.push.set_tooltip_text("put the branch on GitHub (it isn't there yet)" if a == -1 else
                                    f"push the {a} commit{'s' * (a != 1)} not on GitHub yet" if a else
                                    "nothing to push: GitHub has every commit")

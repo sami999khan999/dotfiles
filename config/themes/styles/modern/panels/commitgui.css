@@ -1,6 +1,6 @@
 /* Commit (commitgui.py) in Modern; the diff and the question's card are in gtk.css */
 .commit-files { background: transparent; border: none; }
-.commit-files > row { padding: 5px 8px; }
+.commit-files > row { padding: 3px 8px; }
 .commit-files > row:selected { background: var(--selected); }
 textview.commit-message, textview.commit-message text { background: transparent; color: var(--text); }
 textview.commit-message { padding: 9px 11px; }
@@ -8,3 +8,6 @@ textview.commit-message { padding: 9px 11px; }
 .commit-message-box:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -2px; }
 .count-over { color: var(--warning); }
 button.small { min-height: 26px; padding: 0 9px; }
+.commit-name { color: var(--text); font-size: 13.5px; } .commit-where { color: var(--quiet); font-size: 12.5px; } .commit-title { color: var(--text); font-weight: 600; }
+.commit-files-head { padding: 0 6px 0 13px; }
+.commit-asks { margin: 11px 13px; color: var(--quiet); }

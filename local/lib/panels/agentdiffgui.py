@@ -99,7 +99,7 @@ class AgentDiff(View):
         left.set_margin_end(4)
         self.diff = diffview.make()
         self.diff_title = box(False, 8, classes=("diff-head",))
-        right = box(True, 10, self.diff_title, box(True, 0, scrolled(self.diff), classes=("diff-box",)))
+        right = box(True, 10, self.diff_title, box(True, 0, diffview.framed(self.diff), classes=("diff-box",)))
         right.set_hexpand(True)
         page = box(False, 18, left, right)
         for edge in ("start", "end", "top", "bottom"):
@@ -254,10 +254,11 @@ class AgentDiff(View):
         base, now = self.base, self.now
 
         def go():
-            rc, text = lib.git(self.path, "diff", "-M", "--no-color", "--no-ext-diff", base, now, "--",
+            rc, text = lib.git(self.path, "diff", diffview.context(os.path.join(self.path, row.path)), "-M", "--no-color", "--no-ext-diff", base, now, "--",
                                *([row.old] if row.old else []), row.path)
             if row.path == self.shown:
-                GLib.idle_add(lambda: diffview.paint(self.diff, text if rc == 0 else "git diff failed", path=row.path) and False)
+                GLib.idle_add(lambda: diffview.paint(self.diff, text if rc == 0 else "git diff failed", path=row.path) and False,
+                              priority=GLib.PRIORITY_DEFAULT)   # (before a long file's layout is done)
         threading.Thread(target=go, daemon=True).start()
 
     def open_code(self):

@@ -12,3 +12,10 @@ window.panel .code-name { font-family: inherit; font-size: 13.5px; font-weight: 
 .code-where { color: var(--quiet); font-size: 12px; } .code-caret { font-family: "JetBrainsMono Nerd Font"; color: var(--text-2); font-size: 12px; min-width: 16px; } .code-dot { color: var(--warning); }
 .code-folder { color: var(--quiet); font-size: 13.5px; } .code-file { color: var(--text); font-size: 14px; font-weight: 600; }
 .adds, .dels { font-feature-settings: "tnum"; }
+.code-tab { padding: 0 4px 0 10px; min-height: 30px; border: none; border-radius: 7px; } .code-tab:hover { background: var(--hover); } .code-tab.on { background: var(--selected); }
+window.panel .code-tab-name { font-family: inherit; font-size: 13px; font-weight: 400; color: var(--text-2); } window.panel .code-tab.on .code-tab-name { color: var(--text); }
+window.panel .code-tab-name.st-mod, window.panel .code-tab.on .code-tab-name.st-mod { color: var(--warning); } window.panel .code-tab-name.st-new, window.panel .code-tab.on .code-tab-name.st-new { color: var(--success); }
+window.panel .code-tab-name.st-del { color: var(--danger); }
+button.code-tab-shut { min-width: 20px; min-height: 20px; padding: 0; border-radius: 5px; }
+.code-seek { background: var(--raised); border: 1px solid var(--field-line); border-radius: 10px; padding: 4px 6px; box-shadow: 0 6px 18px alpha(black, .4); }
+window.panel paned.code-halves > separator { background: transparent; min-width: 8px; } window.panel paned.code-halves > separator:hover { background: var(--hairline); }

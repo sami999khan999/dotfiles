@@ -548,16 +548,17 @@ do, in VS Code; the panel only shows where things stand. The branch table's **ma
 how each branch stands against main.
 
 **Commit…** (`c`, when there are changes) opens a popup like every other panel (`commitgui.py`: the screen blurred behind it, `Esc` or a click outside closes it): a message (subject line, then a body if it needs one;
-`Ctrl+Enter` commits; the subject's length beside it, amber past 72), the changed files (untick what stays
-out; each with its `+`/`−` lines, the name before its folder; a filter, and *All* / *None* for the files
+`Ctrl+Enter` commits; the subject's length beside it, amber past 72), under it the buttons that
+commit it, then the changed files (untick what stays
+out; each with its `+`/`−` lines, the name before its folder; a filter, and the box beside it ticks or unticks all
 it shows; `Space` ticks the selected one), and on the right the selected file's diff (a click on a file,
-or `↑↓` in the list: each line numbered, added / removed lines tinted, a header saying where each change
-starts, a long line wrapped under its text), in its syntax colours, the changed words marked; the arrow above it opens the file
+or `↑↓` in the list: each line numbered, added / removed lines tinted, what's unchanged between folded to
+a line that a click opens, a mark beside the scrollbar where each change is, a long line wrapped under its text), in its syntax colours, the changed words marked; the arrow above it opens the file
 in a window of its own, **Code** (below); **Discard…** (small, red, above the diff, nowhere near Commit)
 asks first, then throws away the changes to the file on the right or to every ticked file (a new file is
-removed); they go into a `git stash`, so `git stash pop` in the project brings them back. At the bottom,
+removed); they go into a `git stash`, so `git stash pop` in the project brings them back.
 **Commit & push N files** (`Ctrl+Enter`; it publishes a branch GitHub doesn't have yet) closes Commit once
-done; **Commit N files** (`Ctrl+Shift+Enter`) only commits and stays open on the files left; **Push N**
+done; **Commit** (`Ctrl+Shift+Enter`) only commits and stays open on the files left; at the foot, how many commits are to push: **Push**
 pushes the commits not on GitHub yet (**Publish** for a new branch); **Sync** brings GitHub's side down, as
 the Projects panel's Sync does (fetch, fast-forward what's only behind, never merge or push). A normal
 `git commit`: the project's hooks run. **Write it for me** has a free model write the message from the
@@ -571,8 +572,10 @@ free models may keep what they're sent, so don't use it on secrets.
 **Code** (`codegui.py <folder> [file]`, or the arrow above the code in Commit and in agentmux's Changes) shows a project's files to
 read, laid out as VS Code's: the open file at the left, the folders at the right. The icons are VS Code's own (its Material Icon Theme, read from its extensions). A changed file has its letter and colour, a folder
 with changes in it a dot; *Changed* lists those files only. The file shows its changes or, with *Whole file*, all of it with the
-changed lines marked. `/` finds a file by its path, `n` / `p` go to the next / previous change, `w` turns wrapping off and on, `v`
-opens it in VS Code, `F5` reads it all again. It only reads: nothing is edited here. Opening another file goes to the same window.
+changed lines marked. `/` finds a file by its path, `n` / `p` go to the next / previous change, `Ctrl+F` finds in the open one (`Enter` / `Shift+Enter` the next / the one before), `w` turns wrapping off and on, `v`
+opens it in VS Code, `F5` reads it all again. It only reads: nothing is edited here. Opening another file goes to the same window, in a tab: a file
+only looked at (its name slanted) gives its tab to the next, `Enter` or a double click keeps it; `Ctrl+Tab` goes through them,
+`Ctrl+W` or a middle click closes one. The line between the code and the folders can be dragged.
 
 **Ask** (`?`, or *Ask* in the header) is a chat about your projects (`askgui.py`): when a branch was last
 pushed and by whom, what isn't pushed, what's behind GitHub, what changed lately… It starts on the project

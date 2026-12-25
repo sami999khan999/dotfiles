@@ -3,8 +3,9 @@
 # their own, so a selection copies the code alone; the code keeps its syntax colours on a tint, and in a changed line the
 # words that changed are marked. A long line wraps under its own indentation (a very long one is cut).
 #
-#   view = make()                         the widget (in a scrolled())
-#   paint(view, diff, empty, path)        a git diff
+#   view = make()                         the widget
+#   framed(view)                          it, in what it's put in: scrolling, a mark per change beside the scrollbar
+#   paint(view, diff, empty, path)        a git diff (made with ALL: what's unchanged folds, a click opens it)
 #   paint_file(view, text, path, marks)   a whole file; marks (changed_lines(diff -U0)): its changed lines, barred at the left
 #   hop(view, ±1)                         to the next / previous change
 #   kind(xy)                              the letter + colour class for a file's git status (porcelain XY)
@@ -18,6 +19,8 @@ from gtkkit import Gdk, GLib, Graphene, Gtk, recolor
 
 DIFF_MAX = 4000         # lines of a diff shown at most
 FILE_MAX = 40000        # and of a file
+ALL = "-U1000000"       # git diff's: the whole file around the changes (paint folds it)
+AROUND, FOLD = 3, "\u22ef"
 LEAD = 2                # px over and under a line: an editor's, not a terminal's
 LINE_MAX = 1000         # characters of a line shown at most: wrapping a bundle's one-line source map (MBs) froze it
 CSS = """
@@ -56,6 +59,14 @@ def kind(xy):
     return xy.strip() or "?", "st-mod"
 
 
+def tint(colour, alpha):
+    rgba = Gdk.RGBA()
+    rgba.parse(recolor(colour))
+    rgba.alpha = alpha
+    return rgba
+
+
+MARKS = {"+": tint(GREEN, .8), "\u2212": tint(RED, .8), "\u258e": tint(AMBER, .8)}
 _scheme = None
 
 
@@ -68,7 +79,8 @@ def scheme():
         styles = "".join(f'<style name="{k}" foreground="{recolor(v)}"{" bold=" + chr(34) + "true" + chr(34) if k in BOLD else ""}/>'
                          for k, v in SYNTAX.items())
         text = (f'<?xml version="1.0"?><style-scheme id="{name}" name="{name}" version="1.0">'
-                f'<style name="text" foreground="{recolor("#c0caf5")}"/><style name="selection" background="{recolor("#3b4261")}"/>{styles}</style-scheme>')
+                f'<style name="text" foreground="{recolor("#c0caf5")}"/><style name="selection" background="{recolor("#3b4261")}"/>'
+                f'<style name="search-match" background="{recolor("#3b4261")}" foreground="{recolor("#c0caf5")}"/>{styles}</style-scheme>')
         os.makedirs(folder, mode=0o700, exist_ok=True)
         with open(f"{folder}/{name}.xml.{os.getpid()}", "w") as f:
             f.write(text)
@@ -124,12 +136,14 @@ def make():
     view.numbers = Numbers()
     view.get_gutter(Gtk.TextWindowType.LEFT).insert(view.numbers, 0)
     view.changes, view.at = [], -1   # the lines changes start at
+    view.given, view.opened, view.folds, view.marks = None, set(), {}, None
+    click = Gtk.GestureClick()
+    click.connect("released", lambda _g, n, x, y: n == 1 and _unfold(view, x, y))
+    view.add_controller(click)
+    over = Gtk.EventControllerMotion()
+    over.connect("motion", lambda _m, x, y: view.set_cursor_from_name("pointer" if view.folds and _line_at(view, x, y) in view.folds else "text"))
+    view.add_controller(over)
 
-    def tint(colour, alpha):
-        rgba = Gdk.RGBA()
-        rgba.parse(recolor(colour))
-        rgba.alpha = alpha
-        return rgba
     for name, colour in (("add", GREEN), ("del", RED)):
         buf.create_tag(name, paragraph_background_rgba=tint(colour, .1))
         view.numbers.tints["+" if name == "add" else "\u2212"] = tint(colour, .16)
@@ -137,7 +151,7 @@ def make():
     own = [buf.create_tag("hunk", foreground=recolor("#737aa2"), paragraph_background_rgba=tint("#292e42", .3),
                           pixels_above_lines=5, pixels_below_lines=5, weight=400),
            buf.create_tag("meta", foreground=recolor("#737aa2"))]
-    view.numbers.tints["\u22ef"] = tint("#292e42", .3)
+    view.numbers.tints[FOLD] = tint("#292e42", .3)
     table = buf.get_tag_table()
     # the syntax's tags come as they're needed, each over the ones before: ours, which aren't code, stay on top
     table.connect("tag-added", lambda t, tag: tag not in own and [o.set_priority(t.get_size() - 1) for o in own] and None)
@@ -195,6 +209,8 @@ def _put(view, rows, path, empty):
     buf.set_language(None)   # (one pass over the text, once it's all there)
     buf.set_text("\n".join(r[2] for r in rows) if rows else empty)
     view.numbers.fill([(n, sign) for n, sign, *_ in rows])
+    if view.marks:
+        view.marks.queue_draw()
     wide = view.create_pango_layout("0" * 100).get_pixel_size()[0] / 100
     table, before = buf.get_tag_table(), None
     view.changes, view.at = [], -1
@@ -212,7 +228,7 @@ def _put(view, rows, path, empty):
             if not table.lookup(f"in{deep}"):
                 buf.create_tag(f"in{deep}", indent=-round(deep * wide))
             buf.apply_tag_by_name(f"in{deep}", start, end)
-        moved = sign and sign != "\u22ef"
+        moved = sign and sign != FOLD
         if moved and not before:
             view.changes.append(i)
         before = moved
@@ -222,26 +238,23 @@ def _put(view, rows, path, empty):
     buf.place_cursor(buf.get_start_iter())
 
 
-def paint(view, text, empty="(no changes in the text: a mode change, or empty)", path=""):
-    """The diff, readable: no git header (a title above names the file), a quiet line for what's
-    unchanged between, then each line with its number (the new file's; the old one's for a removed line)."""
+def paint(view, text, empty="(no changes in the text: a mode change, or empty)", path="", again=False):
+    """The diff, readable: no git header (a title above names the file), each line with its number (the new file's; the
+    old one's for a removed line). Made with ALL (the whole file), what's unchanged between the changes is folded to a
+    line that a click opens."""
+    if not again and (text, path) != view.given:
+        view.given, view.opened = (text, path), set()
     lines = text.splitlines()
-    more, lines = len(lines) - DIFF_MAX, lines[:DIFF_MAX]
     old = new = 1
     marks, rows = changed_words(lines), []
     for n, l in enumerate(lines):
         if l.startswith(("diff --git", "index ", "--- ", "+++ ")) and not rows:
             continue
-        hunk = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)", l)
+        hunk = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", l)
         if hunk:
             hidden, old, new = int(hunk[2]) - new, int(hunk[1]), int(hunk[2])
-            where = re.sub(r"[\"'`]|/\*|<!--", "", hunk[3]).strip() if not path.endswith((".md", ".txt")) else ""   # (prose has no name for a place)
-            # (a quote it opens would colour all that follows)
-            where = where[:27].rstrip() + "…" if len(where) > 28 else where
             if hidden > 0:
-                rows.append((None, "\u22ef", f"\u22ef  {hidden:,} unchanged line{'s' * (hidden != 1)}" + (f"  \u00b7  {where}" if where else ""), ("hunk",), ()))
-            elif rows:
-                rows.append((None, "\u22ef", "\u22ef", ("hunk",), ()))
+                rows.append((None, FOLD, _folded(hidden), ("hunk",), ()))
             continue
         sign = l[:1]
         if sign not in ("+", "-", " "):   # new file mode, rename …, \ No newline at end of file
@@ -252,14 +265,93 @@ def paint(view, text, empty="(no changes in the text: a mode change, or empty)",
         old, new = old + (sign != "+"), new + (sign != "-")
         rows.append((num, {"-": "\u2212"}.get(sign, sign.strip()), _cut(l[1:]), (change,) if change else (),
                      [(f"{change}-word", a, b) for a, b in marks.get(n, [])]))
-    if more > 0:
-        rows.append((None, "", f"… {more:,} more lines", ("meta",), ()))
+    rows, view.folds = _fold(rows, view.opened)
+    most = FILE_MAX if view.opened else DIFF_MAX   # (what was opened isn't to push the changes after it out)
+    if len(rows) > most:
+        rows[most:] = [(None, "", f"… {len(rows) - most:,} more lines", ("meta",), ())]
     _put(view, rows, path, empty)
-    GLib.idle_add(lambda: view.scroll_to_iter(view.get_buffer().get_start_iter(), 0, False, 0, 0) and False)
+    if not again:
+        GLib.idle_add(lambda: view.scroll_to_iter(view.get_buffer().get_start_iter(), 0, False, 0, 0) and False)
+
+
+def context(full):
+    """How much around the changes to ask git for: ALL, but in a huge file only what's shown."""
+    try:
+        return ALL if os.path.getsize(full) <= 4 << 20 else f"-U{AROUND}"
+    except OSError:
+        return ALL
+
+
+def _folded(n):
+    return f"{FOLD}  {n:,} unchanged line{'s' * (n != 1)}"
+
+
+def _fold(rows, opened):
+    """Runs of unchanged lines as one line each, but for the AROUND next to a change: (rows, {the line: which run})."""
+    out, folds, i = [], {}, 0
+    while i < len(rows):
+        j = i
+        while j < len(rows) and rows[j][0] and not rows[j][1]:
+            j += 1
+        a, b = i + (AROUND if i else 0), j - (AROUND if j < len(rows) else 0)
+        if b - a > AROUND and rows[i][0] not in opened and (i or j < len(rows)):
+            folds[len(out) + a - i] = rows[i][0]
+            out += [*rows[i:a], (None, FOLD, _folded(b - a), ("hunk",), ()), *rows[b:j]]
+        else:
+            out += rows[i:j]
+        if j < len(rows):
+            out.append(rows[j])
+        i = j + 1
+    return out, folds
+
+
+def _unfold(view, x, y):
+    """A click on a folded line: its lines, in place."""
+    line = _line_at(view, x, y)
+    if line in view.folds and not view.get_buffer().get_has_selection():
+        view.opened.add(view.folds[line])
+        at = view.get_vadjustment().get_value()
+        paint(view, *view.given[:1], path=view.given[1], again=True)
+        GLib.idle_add(lambda: view.get_vadjustment().set_value(at) and False)
+
+
+def _line_at(view, x, y):
+    bx, by = view.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))
+    it, top = view.get_line_at_y(by)
+    return it.get_line() if by < top + view.get_line_yrange(it)[1] else -1
+
+
+class Marks(Gtk.Widget):
+    """Where the changes are in the whole of it, beside the scrollbar."""
+    __gtype_name__ = "DotCodeMarks"
+
+    def __init__(self, view):
+        super().__init__(can_target=False, halign=Gtk.Align.END, width_request=4, margin_top=6, margin_bottom=6)
+        self.view = view
+
+    def do_snapshot(self, snap):
+        lines, h = self.view.numbers.lines, self.get_height()
+        start = None
+        for i in range(len(lines) + 1):   # each run of a kind, once
+            sign = lines[i][1] if i < len(lines) else ""
+            if start is not None and sign != lines[start][1]:
+                snap.append_color(MARKS[lines[start][1]], Graphene.Rect().init(0, h * start / len(lines), 4, max(3, h * (i - start) / len(lines))))
+                start = None
+            if start is None and sign in MARKS:
+                start = i
+
+
+def framed(view):
+    """The view scrolling, its marks at the right edge."""
+    from gtkkit import scrolled
+    over = Gtk.Overlay(child=scrolled(view))
+    view.marks = Marks(view)
+    over.add_overlay(view.marks)
+    return over
 
 
 def paint_file(view, text, path, marks=None):
-    lines, marks = text.splitlines(), marks or {}
+    lines, marks, view.folds, view.given = text.splitlines(), marks or {}, {}, None
     rows = [(i, marks.get(i, ""), _cut(l), ("add",) if marks.get(i) == "+" else (), ()) for i, l in enumerate(lines[:FILE_MAX], 1)]
     if len(lines) > FILE_MAX:
         rows.append((None, "", f"… {len(lines) - FILE_MAX:,} more lines", ("meta",), ()))
