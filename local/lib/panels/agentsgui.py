@@ -812,23 +812,29 @@ class Agents(View):
         GLib.timeout_add(500, back)
 
     # ---- the connection --------------------------------------------------------------------------
-    def connect(self):
+    def connect(self, tries=0):
         try:
             self.conn = client.Conn()
-        except OSError:   # not running yet: started, then asked again
-            subprocess.run(["setsid", "--fork", AGENTMUX, "daemon"],   # not this window's child: it outlives it
-                             stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            for _ in range(30):
+        except OSError:   # not running yet: started (once), then asked again
+            if not tries:
+                subprocess.run(["setsid", "--fork", AGENTMUX, "daemon"],   # not this window's child: it outlives it
+                               stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(0 if tries else 15):
                 time.sleep(0.1)
                 try:
                     self.conn = client.Conn()
                     break
                 except OSError:
                     continue
-        if not self.conn:
-            self.say("agentmuxd didn't start", "bad", 8)
+        if not self.conn:   # a slow start (a busy PC, new code to compile): asked every second, the window usable
+            if tries < 30:
+                GLib.timeout_add(1000, lambda: self.connect(tries + 1) and False)
+            else:
+                self.say("agentmuxd didn't start", "bad", 8)
             return
+        if tries and self.current:   # a thread opened meanwhile
+            self.watch(self.current)
         self.conn.send({"op": "hello", "role": "app"})
         GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, self.conn.sock.fileno(),
                               GLib.IOCondition.IN | GLib.IOCondition.HUP, self.readable)
