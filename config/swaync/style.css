@@ -52,6 +52,8 @@
 .notification-row .notification-background .notification .notification-default-action .notification-content .app-icon {
   -gtk-icon-shadow: none;
   background: #16161e;
+  min-width: 16px;   /* swaync loads the logo at the size of its empty place */
+  min-height: 16px;
   padding: 2px;
   margin: 0 8px 0 0;
 }
