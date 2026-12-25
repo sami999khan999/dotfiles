@@ -1968,7 +1968,7 @@ def sandbox_hooks():
     return path
 
 
-def agent_script(harness, account, prompt_file=None, resume=False, session=None):
+def agent_script(harness, account, prompt_file=None, resume=False, session=None, plan=False):
     """The thread's sh -c script: the agent on that account (its config folder exported, so an agent
     started again by hand in the shell after it quits is on the same one), then a shell."""
     cmd = HARNESSES.get(harness, ("", harness))[1]
@@ -1979,6 +1979,8 @@ def agent_script(harness, account, prompt_file=None, resume=False, session=None)
         cmd = f"{cmd} {CONTINUE_ARGS[harness]}"
     if NS and harness == "claude":   # the installed hooks are the live agentmux's: a sandbox's own ask hook, for its threads
         cmd += f" --settings {shlex.quote(sandbox_hooks())}"
+    if plan and harness == "claude":
+        cmd += " --permission-mode plan"
     script = 'exec "${SHELL:-/bin/sh}"'
     if cmd:
         if prompt_file and how:
@@ -1992,13 +1994,14 @@ def agent_script(harness, account, prompt_file=None, resume=False, session=None)
     return script
 
 
-def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None, cwd=None, branch=""):
+def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None, cwd=None, branch="", plan=False):
     """A new agent thread in path running the harness: a fresh session, (resume) the latest one of
     that agent in path, or (session) that exact conversation. prompt_file's text, if given, is its
     first message (the file is removed). Quitting the agent leaves a shell in the thread. Any number
     of threads, of any agent, per project: each is its own session named <project>·<n> (name: that
     one, if it's free). account: the one it runs on (by default the harness's default account). cwd: the
-    folder it runs in when that isn't the project (a worktree thread's own, its branch named)."""
+    folder it runs in when that isn't the project (a worktree thread's own, its branch named). plan: Claude Code
+    starts in its plan mode."""
     if not name or agents("has-session", "-t", f"={name}")[0] == 0:
         name = next_name(path)
     drop_checkpoints(name, path)   # an earlier thread's of the same name
@@ -2018,7 +2021,7 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
     if not session and not resume and harness == "opencode":   # no hooks to tell its id: name it now
         session = opencode_id()
     cmd = HARNESSES.get(harness, ("", harness))[1]
-    script = agent_script(harness, account, prompt_file, resume, session)
+    script = agent_script(harness, account, prompt_file, resume, session, plan)
     new_session(name, cwd or path, "agent", harness, ["sh", "-c", script, "agentmux", prompt_file or ""],
                 project=path, account=account)
     if cwd and branch:   # a worktree thread: its folder kept with its conversation, so it reopens there

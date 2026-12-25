@@ -4,7 +4,7 @@
   agentmux                     open the workspace (builds it the first time, then reattaches)
   agentmux project <dir>       switch to a project (opens it if it isn't yet)
   agentmux show <thread>       show a thread in the middle
-  agentmux new-thread [h] [--account a] [--worktree]
+  agentmux new-thread [h] [--account a] [--worktree] [--plan]
                                new agent thread in the current project (h: claude, opencode, agy, codex;
                                without it a picker asks; a: on that account, not the default), also
                                opened in the project's VS Code kitty; --worktree: in a git worktree of its own
@@ -512,8 +512,8 @@ def new_from_desktop():
                        "--class", "agentmux", "-e", SELF])
 
 
-def new_thread(harness=None, prompt_file=None, account=None, worktree=False):
-    """A new thread in the shown project (worktree: in a worktree of its own, on a new branch)."""
+def new_thread(harness=None, prompt_file=None, account=None, worktree=False, plan=False):
+    """A new thread in the shown project (worktree: in a worktree of its own, on a new branch; plan: it plans first)."""
     project = lib.load_state().get("project")
     if not project:   # nothing to start it in: pick a project first
         return popup("project")
@@ -529,7 +529,7 @@ def new_thread(harness=None, prompt_file=None, account=None, worktree=False):
         if err:
             return msg(f"No worktree: {err}")
     name = lib.new_thread(project, harness, prompt_file, account=account,
-                          cwd=folder or None, branch=branch)
+                          cwd=folder or None, branch=branch, plan=plan)
     lib.wait_started(name, harness)   # show it running, not half-started
     show(name)
     if folder:   # not in the VS Code kitty: that's the project's own folder
@@ -2027,7 +2027,8 @@ def _ask_hooks(hooks, command):
     """Claude Code's questions to the agentmux app (`agentmux ask`): waited for, as its answer is what they
     print. With no window open it returns at once and Claude Code shows its own dialog."""
     wait = {"timeout": 600}   # client.ASK_WAIT is a little less
-    _merge_hook_events(hooks, ("PermissionRequest",), command, wait, marker="agentmux ask")
+    # (a plan is waited for a day, client.PLAN_WAIT; any other permission gives up by itself after ASK_WAIT)
+    _merge_hook_events(hooks, ("PermissionRequest",), command, {"timeout": 86400}, marker="agentmux ask")
     return _merge_hook_events(hooks, ("PreToolUse",), command, wait, marker="agentmux ask", matcher="AskUserQuestion")
 
 
@@ -2511,7 +2512,7 @@ def main(argv):
     actions = {
         "project": lambda: switch_project(args[0]), "show": lambda: show(args[0]),
         "new-thread": lambda: new_thread(next((a for a in args if not a.startswith("--") and a not in pfile + acct), None),
-                                         pfile[0] if pfile else None, acct[0] if acct else None, "--worktree" in args),
+                                         pfile[0] if pfile else None, acct[0] if acct else None, "--worktree" in args, "--plan" in args),
         "worktree-tidy": lambda: msg(lib.tidy_worktree(args[0]) or "worktree left as it is"),
         "open": lambda: popup("project"), "first-run": first_run, "new": new_from_desktop,
         "next-thread": lambda: next_thread(int(args[0]) if args else 1), "thread": lambda: nth_thread(int(args[0])),

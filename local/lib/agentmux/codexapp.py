@@ -13,6 +13,7 @@ import json, os, re, shlex, subprocess, time
 from gi.repository import GLib
 
 import lib
+import plans
 
 CLIENT = {"name": "agentmux", "title": "agentmux", "version": "1"}
 
@@ -24,6 +25,7 @@ class Thread:
         self.tid, self.items, self.by_codex = tid, [], {}   # Codex item id -> our item
         self.state, self.turn, self.context, self.model = "idle", None, 0, ""
         self.effort, self.next_effort = "", None   # how hard it thinks; the level you chose for the next turn
+        self.plan = None   # plan mode for the next turns: True, False, None (never touched: Codex's own way)
         self.window, self.next_model = 0, None   # its context window (Codex says); a model you chose for the next turn
 
     def add(self, item):
@@ -40,13 +42,27 @@ class Thread:
             return []
         if mine is None:
             self.by_codex[cid] = new
-            return self.add(new)
+            return (self.answered(new["text"]) if kind == "userMessage" else []) + self.add(new)
+        if new["kind"] == "plan":   # (what became of it is ours to know, not Codex's)
+            new["state"] = mine.get("state", new["state"])
         new["id"] = mine["id"]
         if mine.get("text") and not new.get("text") and "text" in new:   # streamed, and not sent again at the end
             new["text"] = mine["text"]
         mine.clear()
         mine.update(new)
         return [["update", mine]]
+
+    def answered(self, text):
+        """Your message after a plan is what you say to it: go, or changes."""
+        plan = self.waiting_plan()
+        if not plan:
+            return []
+        plan["state"] = "approved" if text.strip() == plans.START else "changes"
+        return [["update", plan]]
+
+    def waiting_plan(self):
+        plan = next((i for i in reversed(self.items) if i["kind"] == "plan"), None)
+        return plan if plan and plan.get("state") == "waiting" else None
 
     def delta(self, cid, text, kind="text"):
         """Streamed words of an answer (item/agentMessage/delta) or of its thinking's summary."""
@@ -81,7 +97,7 @@ def convert(it):
     if t == "agentMessage":
         return {"kind": "text", "text": it.get("text", "")}
     if t == "plan":
-        return {"kind": "text", "text": it.get("text", "")}
+        return {"kind": "plan", "name": "ExitPlanMode", "state": "waiting", "text": it.get("text", "")}
     if t == "reasoning":
         parts = it.get("summary") or []
         text = "\n\n".join(p if isinstance(p, str) else p.get("text", "") for p in parts)
@@ -126,7 +142,8 @@ class Server:
                                      cwd=lib.HOME, start_new_session=True)
         GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, self.proc.stdout.fileno(), GLib.IOCondition.IN | GLib.IOCondition.HUP,
                               self.readable)
-        self.request("initialize", {"clientInfo": CLIENT}, lambda _r: self.notify("initialized"))
+        # (experimentalApi: a turn in plan mode is still one of its experiments)
+        self.request("initialize", {"clientInfo": CLIENT, "capabilities": {"experimentalApi": True}}, lambda _r: self.notify("initialized"))
 
     # ---- JSON-RPC --------------------------------------------------------------------------------
     def write(self, msg):
@@ -177,8 +194,8 @@ class Server:
     def thread(self, tid):
         return self.threads.setdefault(tid, Thread(tid))
 
-    def start(self, cwd, text, on_started):
-        """A new conversation in cwd, its first message what you wrote."""
+    def start(self, cwd, text, on_started, plan=False):
+        """A new conversation in cwd, its first message what you wrote (plan: it plans first)."""
         def started(r):
             tid = ((r or {}).get("thread") or {}).get("id")
             if tid:
@@ -187,6 +204,7 @@ class Server:
             if not tid:
                 return on_started(None, (r or {}).get("error"))
             self.thread(tid).joined = True
+            self.thread(tid).plan = True if plan else None
             on_started(tid, None)
             self.send(tid, text)
         self.request("thread/start", {"cwd": cwd}, started)
@@ -221,11 +239,18 @@ class Server:
         loaded from Codex's own files; no turn of its own)."""
         th = self.thread(tid)
         params = {"threadId": tid, "input": [{"type": "text", "text": text}]}
-        if th.next_model:   # the model you chose: from this turn on (Codex keeps it for the next ones)
-            params["model"], th.model, th.next_model = th.next_model, th.next_model, None
-        if th.next_effort:
-            params["effort"], th.next_effort = th.next_effort, None
-        turn = lambda *_: self.request("turn/start", params)
+        th.next_model, th.next_effort, chosen, level = None, None, th.next_model, th.next_effort
+        if chosen:   # the model you chose: from this turn on (Codex keeps it for the next ones)
+            params["model"] = th.model = chosen
+        if level:
+            params["effort"] = level
+
+        def turn(resumed=None):
+            th.model = th.model or (resumed or {}).get("model") or ""
+            if th.plan is not None and th.model:   # (Codex stays in the mode of the last turn: said each time)
+                params["collaborationMode"] = {"mode": "plan" if th.plan else "default", "settings": {
+                    "model": th.model, "reasoning_effort": level or th.effort or None, "developer_instructions": None}}
+            self.request("turn/start", params)
         if getattr(th, "joined", False):
             return turn()
         th.joined = True
@@ -262,6 +287,8 @@ class Server:
             self.on_event("ops", (tid, th.item(p.get("item") or {}, method == "item/completed")))
         elif method == "item/agentMessage/delta" and th:
             self.on_event("ops", (tid, th.delta(p.get("itemId"), p.get("delta", ""))))
+        elif method == "item/plan/delta" and th:
+            self.on_event("ops", (tid, th.delta(p.get("itemId"), p.get("delta", ""), "plan")))
         elif method == "item/reasoning/summaryTextDelta" and th:
             self.on_event("ops", (tid, th.delta(p.get("itemId"), p.get("delta", ""), "thinking")))
         elif method == "turn/started" and th:

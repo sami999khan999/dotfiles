@@ -15,10 +15,13 @@ Protocol: one JSON object per line, both ways.
             {"op": "earlier", "thread", "before": id, "count"}   older items, for "Show earlier"
             {"op": "send", "thread", "text"}    {"op": "stop", "thread"}
             {"op": "edit", "thread", "id", "text"}   Claude Code goes back to before that message of yours and gets this
-            {"op": "new", "harness", "project", "text", "account"?}   a thread, its first message yours
+            {"op": "new", "harness", "project", "text", "account"?, "plan"?}   a thread, its first message yours (plan: it plans first)
+            {"op": "plans", "thread"}           every plan of that conversation
+            {"op": "plan_answer", "thread", "id"?, "allow", "mode"?, "text"?}   a plan's review: go, or what to change
+            {"op": "plan_mode", "thread", "on"?}   plan mode on or off (without "on": which it is)
             {"op": "close", "thread"}           an app thread (Codex) leaves the list; its conversation stays Codex's
             {"op": "answer", "id", "answer"}    answer: {"allow": bool, "message"?, "answers"?} or null (in the terminal)
-  hook   -> {"op": "ask", "thread", "kind": "permission" | "question", "tool", "input", "suggestions"?}
+  hook   -> {"op": "ask", "thread", "kind": "permission" | "question" | "plan", "tool", "input", "suggestions"?}
             <- {"answer": ...} once a window answers (null: show the agent's own dialog)
   daemon -> {"ev": "threads", "threads": [{name, project, harness, kind, title, state, account, created, group
              (0 pinned, 1, 2 settled, 3 snoozed, 4 shelved), note, parent, worktree}],
@@ -26,7 +29,8 @@ Protocol: one JSON object per line, both ways.
             {"ev": "reset", "thread", "items" (the newest SHOWN), "first" (the first one's id), "context", "model"}
             {"ev": "earlier", "thread", "items", "first"}   {"ev": "items", "thread", "ops"}
             {"ev": "ask", "id", "thread", "kind", "tool", "input"}   {"ev": "asked", "id"} (answered or gone)
-            {"ev": "sent", "thread", "ok"}   {"ev": "edited", "thread", "id", "why"} (why: null, or what stopped it)"""
+            {"ev": "plans", "thread", "plans": [{"id", "text", "state": "waiting" | "approved" | "changes"}]}
+            {"ev": "plan_mode", "thread", "on", "why"}   {"ev": "sent", "thread", "ok"}   {"ev": "edited", "thread", "id", "why"} (why: null, or what stopped it)"""
 import json, os, signal, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -38,6 +42,7 @@ import chat
 import codexapp
 import effort
 import lib
+import plans
 
 SOCK = f"{lib.RUN}/app.sock"
 FS, RS = "\x1f", "\x1e"
@@ -47,6 +52,7 @@ SUB = "#{S:" + FS.join(lib.FORMAT.split("\t")) + RS + "}"
 SENDS = f"{lib.CACHE}/sends.log"   # every message sent: when, to which thread, how long (never its text)
 SHOWN = 100   # items a window gets on opening a thread (a long thread has thousands); more on "earlier"
 BEHIND = 64 << 20   # bytes waiting for a window that doesn't read
+HELD = 8   # s a plan's question outlives the last window: one that starts again (a new look, new code) is back by then
 LONG = 4 << 20   # a transcript this long (bytes) is read beside the main loop: 200 MB take a second
 
 
@@ -444,10 +450,15 @@ class Daemon:
                     self.log_send(f"{name} (queued)", text)
                     self.list_threads()
                     return
+            th = self.codex[account].threads.get(tid) if account in self.codex else None
+            plan = th.waiting_plan() if th and state == "done" else None
             if name and state in ("done", "error"):
                 if not self.shown(name):
                     lib.mark_finished([name], True)   # "done" in the list until you look at it
-                self.tell_user(name, state)
+                if plan:
+                    self.tell_user(name, "needs", f"Its plan is ready to review: {plans.title(plan['text'])}")
+                else:
+                    self.tell_user(name, state)
             self.list_threads()
         elif kind == "ask":
             tid, rid, method, ask = data
@@ -486,13 +497,14 @@ class Daemon:
                            **({"worktree": cwd, "branch": branch} if branch else {})}))
                 self.list_threads()
                 c.send({"ev": "created", "thread": name})
-            server.start(cwd, text, started)
+            server.start(cwd, text, started, bool(m.get("plan")))
             return
         import tempfile
         fd, path = tempfile.mkstemp(prefix="prompt-", suffix=".txt", dir=lib.RUN)
         with os.fdopen(fd, "w") as f:
             f.write(text)
-        opts = (["--account", account] if account and account != "main" else []) + (["--worktree"] if m.get("worktree") else [])
+        opts = (["--account", account] if account and account != "main" else []) + (["--worktree"] if m.get("worktree") else []) + \
+            (["--plan"] if m.get("plan") else [])
         subprocess.Popen(["sh", "-c", '"$0" project "$1" && shift && exec "$0" new-thread "$@"',
                           lib.BIN, project, harness, "--prompt-file", path, *opts], start_new_session=True, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -606,7 +618,8 @@ class Daemon:
                         "title": st.get("names", {}).get(name) or rec.get("title", ""), "state": state,
                         "account": rec.get("account") or "main", "created": rec.get("created", 0), "sid": rec.get("sid", ""),
                         "group": lib.group({"name": name}, st), "note": st.get("notes", {}).get(name, ""), "parent": "",
-                        "worktree": bool(rec.get("worktree")), "app": True, "queue": lib.queued(name, st)})
+                        "worktree": bool(rec.get("worktree")), "app": True, "queue": lib.queued(name, st),
+                        "plan": bool(th and th.state != "working" and th.waiting_plan())})
         projects = lib.projects(self.threads.rows)
         projects += [r["project"] for r in self.app_threads(st).values() if r["project"] not in projects]
         listed = {"ev": "threads", "threads": out, "projects": projects}
@@ -724,6 +737,15 @@ class Daemon:
             if fl:
                 fl.stop()
             self.list_threads()
+        elif op == "plans" and m.get("thread") in self.follows:
+            fl = self.follows[m["thread"]]
+            items = fl.items() if isinstance(fl, AppFollow) else fl.reader.items if fl.reader and not fl.loading else []
+            c.send({"ev": "plans", "thread": m["thread"], "plans": [
+                {"id": i["id"], "text": i["text"], "state": i.get("state", "waiting")} for i in items if i["kind"] == "plan"]})
+        elif op == "plan_answer" and m.get("thread"):
+            self.answer_plan(c, m)
+        elif op == "plan_mode" and m.get("thread"):
+            self.plan_mode(c, m["thread"], m.get("on"))
         elif op == "ask":
             self.ask(c, m)
         elif op == "answer":
@@ -737,6 +759,66 @@ class Daemon:
             elif a:
                 a["hook"].send({"answer": m.get("answer")})
                 self.tell(self.apps(), {"ev": "asked", "id": m.get("id")})
+
+    # ---- a plan's review --------------------------------------------------------------------------
+    def answer_plan(self, c, m):
+        """Go, or what to change. Claude Code waits in its hook: told to go on, or to stop and then given your words as
+        your message. A Codex app thread's turn is over: either is its next one, in the mode for it."""
+        name, text, rec = m["thread"], (m.get("text") or "").strip(), self.app_threads().get(m["thread"])
+        def said(why=""):
+            c.send({"ev": "sent", "thread": name, "ok": not why, "why": why, "text": text, "plan": True})
+        if rec:
+            server = self.codex_server(rec.get("account") or "main")
+            th = server.thread(rec["sid"])
+            if th.state == "working" or not th.waiting_plan():
+                return said("That plan isn't waiting any more")
+            th.plan = not m.get("allow")
+            server.send(rec["sid"], plans.START if m.get("allow") else text)
+            self.log_send(name, text or plans.START)
+            return said()
+        a = self.asks.get(m.get("id"))
+        if not a or a["ev"].get("kind") != "plan" or a["ev"].get("thread") != name or not (m.get("allow") or text):
+            return said("That plan isn't waiting any more")
+        del self.asks[m["id"]]
+        a["hook"].send({"answer": {"allow": True, "mode": m.get("mode")} if m.get("allow") else {"allow": False}})
+        self.tell(self.apps(), {"ev": "asked", "id": m["id"]})
+        if m.get("allow"):
+            return said()
+        def run():
+            why = self.change_plan(name, text)
+            GLib.idle_add(lambda: said(why) and False)
+        threading.Thread(target=run, daemon=True).start()
+
+    def change_plan(self, name, text):
+        """Your comments typed in as your message, once it has stopped and its box is free. "", or why not."""
+        scr = effort.Screen(name)
+        if not scr.until(lambda: not lib.shows_dialog(name) and scr.box_empty(), 15):
+            return "Its own screen isn't ready for a message (Ctrl+T shows it)"
+        if not lib.type_message(name, text):
+            return "A dialog is open in it: answer that first (Ctrl+T)"
+        self.log_send(name, text)
+        return ""
+
+    def plan_mode(self, c, name, on):
+        rec = self.app_threads().get(name)
+        if rec:
+            th = self.codex_server(rec.get("account") or "main").thread(rec["sid"])
+            if on is not None:
+                th.plan = bool(on)
+            return c.send({"ev": "plan_mode", "thread": name, "on": bool(th.plan), "why": ""})
+        t = next((t for t in (self.listed or {}).get("threads", []) if t["name"] == name), {})
+        if t.get("harness") != "claude":
+            return
+        def run():
+            why = ""
+            if on is not None:
+                now = next((lib.state_of(x) for x in lib.threads() if x["name"] == name), "")
+                with lib.typing(name):
+                    why = "It's still working: change it when it has finished" if now in ("working", "busy", "needs") \
+                        else effort.set_plan(name, bool(on)) or ""
+            ev = {"ev": "plan_mode", "thread": name, "on": effort.mode_now(name) == "plan mode", "why": why}
+            GLib.idle_add(lambda: c.send(ev) and False)
+        threading.Thread(target=run, daemon=True).start()
 
     def send_text(self, c, thread, text):
         """Typed in off the main loop (type_message waits for the paste); one message, logged."""
@@ -941,10 +1023,14 @@ class Daemon:
                 del self.asks[aid]
                 self.tell(self.apps(), {"ev": "asked", "id": aid})
         if c.role == "app" and not self.apps():   # the last window closed: the agents' own dialogs again
-            for aid, a in list(self.asks.items()):
-                if "hook" in a:   # (Codex's wait for a window: it has no dialog of its own here)
-                    a["hook"].send({"answer": None})
-                    del self.asks[aid]
+            self.step_aside(lambda a: a["ev"]["kind"] != "plan")
+            GLib.timeout_add_seconds(HELD, lambda: (self.apps() or self.step_aside(lambda a: True)) and False)
+
+    def step_aside(self, which):
+        for aid, a in list(self.asks.items()):
+            if "hook" in a and which(a):   # (Codex's wait for a window: it has no dialog of its own here)
+                a["hook"].send({"answer": None})
+                del self.asks[aid]
 
 
 def main():

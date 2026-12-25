@@ -25,7 +25,7 @@ except OSError:
     ROUND = False
 TOOLS = {"Bash": "Run this command?", "Read": "Read this file?", "Write": "Write this file?", "Edit": "Change this file?",
          "MultiEdit": "Change this file?", "NotebookEdit": "Change this notebook?", "WebFetch": "Open this page?",
-         "WebSearch": "Search the web?", "Agent": "Start an agent?", "Task": "Start an agent?", "ExitPlanMode": "Is this plan good?"}
+         "WebSearch": "Search the web?", "Agent": "Start an agent?", "Task": "Start an agent?"}
 
 
 # ---- the picture -------------------------------------------------------------------------------------
@@ -130,6 +130,9 @@ def question(tool, given):
         asked = given.get("questions") or [{}]
         more = f" (and {len(asked) - 1} more)" if len(asked) > 1 else ""
         return [str(asked[0].get("question") or "It has a question") + more, ""]
+    if tool == "ExitPlanMode":
+        import plans
+        return ["Its plan is ready to review", plans.title(str(given.get("plan") or ""))]
     what = next((str(given[k]) for k in ("command", "file_path", "notebook_path", "url", "query", "description") if given.get(k)), "")
     if tool.startswith("mcp__"):
         whose, _, name = tool[5:].partition("__")

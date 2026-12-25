@@ -2083,6 +2083,16 @@ what you send. Codex threads started here run on Codex's own app-server.
   top right or `Ctrl+B` minimizes it, and that's remembered; its numbers are in the header then. With less than 600 px left for the
   chat (a narrow window, the terminals open) and on the agent's own screen it goes by itself, and the button opens it as a menu.
   git is asked when a thread is opened, when its agent finishes a step, and after a commit or a switch made anywhere; never on a timer.
+- **Its plan** (Claude Code's plan mode, Codex's): when one is ready the thread says *Plan ready*, and a card over the box has *Review*
+  (`Alt+1`) and *Start working* (`Alt+Y`). Review opens it beside the chat, to read whole: point at any part and its button writes a
+  comment under it (`Ctrl+Enter` keeps it), and the box at the bottom is for the rest. *Modify* sends them all as your message, and the
+  agent makes a new version, still changing nothing; what you write in the chat's own box while a plan waits does the same. Versions are at the top: *Changes* marks what's new and what's gone since the one before,
+  under what you had asked for. *Start working* lets it begin; the arrow beside it says how Claude Code goes on (*Edit files without
+  asking* or *Ask before each edit*, remembered). Comments you haven't sent are kept, also when the window closes (30 days), and it asks before
+  starting without them. `Esc` closes it; a plan's row in the chat opens it again.
+  **Plan first**, under the box: a new thread (or an idle one, from its next message) makes a plan before anything else.
+  A plan waits up to a day; with the window closed, Claude Code asks on its own screen. agentmux adds only your words, each under a short quote of its part, and never
+  answers a plan by itself. `agentmux/plans.py`, `panels/agentplan.py`.
 - **Another branch**: click the card's branch. *New branch* starts one from where you are; type to find one. One that's only on GitHub
   gets a copy here that follows it; those open in another worktree can't be switched to, and wait behind the last line. Threads in one folder share its branch, so the list says how many
   others it changes, and none can be picked while an agent works there. What isn't committed comes along; if the other

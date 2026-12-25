@@ -15,17 +15,18 @@ gi.require_version("Gsk", "4.0")
 from gi.repository import GdkPixbuf, Gio, Graphene, Gsk
 
 from gtkkit import Gdk, GLib, Gtk, Pango, animations_on, box, button, icon, label, recolor, show_icon, themelib
+import plans
 import uikit
 
 TOOL_LINES = 40     # a tool's input / result shown at most this many lines (the rest: "… n more lines")
 GLYPH = {"Patch": "\uf044", "Bash": "\uf120", "Read": "\uf15c", "Edit": "\uf044", "MultiEdit": "\uf044", "Write": "\uf044",
          "Grep": "\uf002", "Glob": "\uf07c", "WebFetch": "\U000f02af", "WebSearch": "\U000f02af", "Task": "\U000f06a9",
-         "Agent": "\U000f06a9", "TodoWrite": "\uf03a", "AskUserQuestion": "\U000f0369", "ExitPlanMode": "\uf03a"}
+         "Agent": "\U000f06a9", "TodoWrite": "\uf03a", "AskUserQuestion": "\U000f0369"}
 EDITS = ("Edit", "MultiEdit", "Write", "Patch")
 # a run of steps in words: tools -> what was done, how many of what (None: said without a number)
 DID = [(("Bash",), "ran", "command"), (EDITS, "edited", "file"), (("Read",), "read", "file"), (("Grep", "Glob"), "searched the files", None),
        (("WebSearch", "WebFetch"), "looked on the web", None), (("Task", "Agent"), "ran", "subagent"), (("Skill",), "used", "skill"),
-       (("AskUserQuestion",), "asked you", None), (("ExitPlanMode",), "made a plan", None), (("TodoWrite",), "updated its to-dos", None)]
+       (("AskUserQuestion",), "asked you", None), (("TodoWrite",), "updated its to-dos", None)]
 
 
 # ---- Markdown ---------------------------------------------------------------------------------------
@@ -500,6 +501,8 @@ def item_widget(item):
         return box(False, 10, a, words, b, classes=("chat-row", "chat-row-divider"))
     if kind == "tool":
         return tool_widget(item)
+    if kind == "plan":
+        return PlanRow(item)
     return box(False, 0)
 
 
@@ -530,8 +533,6 @@ def told(item):
     if name == "AskUserQuestion":
         asked = [q.get("question", "") for q in i.get("questions") or [] if isinstance(q, dict)]
         return (asked[0] if asked else "Asked you"), False
-    if name == "ExitPlanMode":
-        return "Made a plan", False
     if name == "ToolSearch":
         return "Looked for a tool", False
     words = i.get("description")
@@ -675,6 +676,24 @@ def given_text(item, whole=False):
 
 FOLD_MS = 200
 folding = lambda on: None   # the window's: told as a fold starts to move (True) and when it's done (False)
+
+
+class PlanRow(Gtk.Box):
+    """A plan it made, where it handed it in: its name and what became of it; a click opens it beside the chat."""
+    open_plan = staticmethod(lambda _text: None)   # the window's
+
+    def __init__(self, item):
+        super().__init__(css_classes=["chat-row", "chat-plan-row"])
+        text, state = item.get("text", ""), item.get("state")
+        name = label(plans.title(text) if text.strip() else "Writing a plan\u2026", "chat-plan-name", ellipsize=True)
+        said = {"approved": "Approved", "changes": "Sent back", "waiting": "Ready to review"}.get(state, "")
+        name.set_hexpand(True)
+        b = Gtk.Button(child=box(False, 10, icon("\uf15c", "chat-tool-icon", size=15), label("Plan", "chat-plan-kind"), name,
+                                 label(said, "plan-state", f"plan-{state}")), css_classes=["flat", "chat-plan"], hexpand=True,
+                       tooltip_text="Open the plan")
+        b.set_sensitive(bool(text.strip()))
+        b.connect("clicked", lambda *_: self.open_plan(text))
+        self.append(b)
 
 
 class Slide(Gtk.Revealer):

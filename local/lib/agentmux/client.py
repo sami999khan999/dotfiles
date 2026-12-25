@@ -10,7 +10,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
 
 SOCK = f"{lib.RUN}/app.sock"
-ASK_WAIT = 580   # a little under the hook's own 600 s, so the agent's dialog still comes when nobody answers
+ASK_WAIT = 580   # s; then the agent's own dialog comes, when nobody answers
+PLAN_WAIT = 86400 - 60   # a plan takes longer to read (the hook itself: cli._ask_hooks)
 
 
 def connect(timeout=2):
@@ -44,6 +45,19 @@ def hook_reply(event, thread):
     if name == "PermissionRequest" or tool == "AskUserQuestion":   # what the notification says it waits for
         import notices
         notices.asking(thread, tool, event.get("tool_input"))
+    if name == "PermissionRequest" and tool == "ExitPlanMode":
+        given = event.get("tool_input") or {}
+        answer = ask({"thread": thread, "kind": "plan", "tool": tool, "input": given}, PLAN_WAIT)
+        if not isinstance(answer, dict):
+            return ""
+        if answer.get("allow"):   # and how it goes on: editing by itself, or asking before each edit
+            mode = answer.get("mode") if answer.get("mode") in ("acceptEdits", "default") else "default"
+            decision = {"behavior": "allow", "updatedInput": given,
+                        "updatedPermissions": [{"type": "setMode", "mode": mode, "destination": "session"}]}
+        else:   # it only stops, still planning: what you want changed comes as your own message (daemon.change_plan);
+            # said here it would be a tool's error, which an agent rightly doesn't take for your words
+            decision = {"behavior": "deny", "message": "Changes to the plan were asked for", "interrupt": True}
+        return json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}})
     if name == "PermissionRequest" and tool != "AskUserQuestion":   # (a question: asked as one, below)
         answer = ask({"thread": thread, "kind": "permission", "tool": tool, "input": event.get("tool_input") or {}})
         if not isinstance(answer, dict):

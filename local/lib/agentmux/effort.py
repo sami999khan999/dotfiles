@@ -367,3 +367,33 @@ def change(name, harness, level):
     if harness in ("claude", "agy"):
         return set_typed(name, harness, level)
     return {"opencode": set_opencode, "codex": set_codex}.get(harness, lambda *_: "This agent has no effort levels")(name, level)
+
+
+# ---- Claude Code's plan mode ------------------------------------------------------------------------
+MODE = re.compile(r"(plan mode|accept edits|auto mode|manual mode|bypass permissions) on\b")
+
+
+def mode_now(name):
+    """The mode Claude Code's last line names ("plan mode", "accept edits"…), "" if it names none (its usual one)."""
+    rows = [r for r in Screen(name).rows() if r.strip()][-3:]
+    return next((m[1] for r in reversed(rows) if (m := MODE.search(r))), "")
+
+
+def set_plan(name, on):
+    """Plan mode on or off with its own key, Shift+Tab, a press at a time, reading what it says after each. Off: "accept
+    edits" isn't chosen for you, nor "auto": it's the mode that asks. None, or why not (then it's back where it was)."""
+    scr, was = Screen(name), mode_now(name)
+    if (was == "plan mode") == on:
+        return None
+    if lib.shows_dialog(name):
+        return "A dialog is open in it: answer that first"
+    want = (lambda m: m == "plan mode") if on else (lambda m: m in ("", "manual mode"))
+    for round_ in (want, lambda m: m == was):   # once round for it; not there: on to where it stood
+        for _ in range(6):
+            now = mode_now(name)
+            scr.press("BTab")
+            scr.until(lambda: mode_now(name) != now, 1.5)
+            time.sleep(0.15)   # (a line half drawn names none)
+            if round_(mode_now(name)):
+                return None if round_ is want else "Claude Code doesn't offer plan mode there"
+    return "Claude Code didn't change its mode"

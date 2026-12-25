@@ -68,6 +68,8 @@ class Reader:
         self.items, self.tools = [], {}   # every item; tool_use id -> its item
         self.behind = {}                  # the id of an agent or command left running -> the item that started it
         self.context, self.model, self.effort = 0, "", ""   # effort: the level it last thought at, or was set to
+        self.plan_file = ""   # what the file of its plan holds: some versions hand the plan in without its text
+        self.plan_olds = set()   # what it held before
         # a message edited and sent again (/rewind) hangs on an older line than the newest: what followed that one
         # is no longer the conversation. branched: that happened (what a window shows is to be sent anew)
         self.seen, self.typed, self.compacted, self.branched = {}, [], False, False   # uuid -> its line; [(line, items before it)]
@@ -105,8 +107,13 @@ class Reader:
     def returned(self, item, b, how):
         """A tool's result. One that only says it runs on in the background (a note to the agent, with ids and
         paths) isn't one yet: that comes with handback() or notices()."""
-        item["error"] = bool(b.get("is_error"))
         how = how if isinstance(how, dict) else {}
+        if item["kind"] == "plan":
+            item["state"] = "changes" if b.get("is_error") else "approved"
+            if isinstance(how.get("plan"), str) and how["plan"]:
+                item["text"] = how["plan"]
+            return [("update", item)]
+        item["error"] = bool(b.get("is_error"))
         agent = item["name"] in ("Agent", "Task")
         if not item["error"] and (how.get("status") == "async_launched" and how.get("agentId") or how.get("backgroundTaskId")):
             item["result"], item["background"] = "", True
@@ -120,6 +127,19 @@ class Reader:
             stopped["result"] = "Stopped"
             return [("update", item), ("update", stopped)]
         return [("update", item)]
+
+    def planning(self, b):
+        """What it writes into its plan's file, kept for the plan it then hands in."""
+        given = b.get("input") or {}
+        path = given.get("file_path")
+        if not isinstance(path, str) or not path.endswith(".md") or "/plans/" not in path:
+            return
+        self.plan_olds.add(self.plan_file.strip())
+        if b.get("name") == "Write":
+            self.plan_file = str(given.get("content") or "")
+        elif b.get("name") == "Edit" and given.get("old_string"):
+            self.plan_file = self.plan_file.replace(str(given["old_string"]), str(given.get("new_string") or ""),
+                                                    -1 if given.get("replace_all") else 1)
 
     def handback(self, origin, line=True):
         """A background agent's answer: its step gets it, and a line says so where the conversation is now."""
@@ -223,7 +243,15 @@ class Reader:
                 elif t == "tool_use" and self.side and b.get("name") == "SubagentHandback":
                     out += self.add({"kind": "text", "text": str((b.get("input") or {}).get("message") or ""),
                                      "model": self.model, "ts": _ts(d)})
+                elif t == "tool_use" and b.get("name") == "ExitPlanMode":   # (never cut, as a tool's input is: slim)
+                    text = str((b.get("input") or {}).get("plan") or "")
+                    if text.strip() in self.plan_olds and self.plan_file.strip():
+                        text = self.plan_file   # (written and handed in at once: noted with what was there before)
+                    item = {"kind": "plan", "name": "ExitPlanMode", "state": "waiting", "ts": _ts(d), "text": text or self.plan_file}
+                    self.tools[b.get("id")] = item
+                    out += self.add(item)
                 elif t == "tool_use":
+                    self.planning(b)
                     item = {"kind": "tool", "name": b.get("name", ""), "input": b.get("input") or {}, "result": None,
                             "error": False, "ts": _ts(d)}
                     self.tools[b.get("id")] = item

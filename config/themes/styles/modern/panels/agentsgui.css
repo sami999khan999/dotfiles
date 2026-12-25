@@ -333,3 +333,28 @@ button.am-foot:hover { background: var(--hover); }
 .am-said-working, .am-said-working .icon { color: var(--accent-text); } .am-said-done, .am-said-done .icon { color: var(--success); }
 .am-working { padding: 2px 52px 12px; } .am-working-text { color: var(--text-2); font-size: 14px; font-feature-settings: "tnum"; }
 .am-list.moving row:hover .am-said { opacity: 1; }
+
+/* a plan's review (agentplan.py) */
+.ask-plan .ask-icon, .plan-icon { color: var(--accent); } .plan-ready { color: var(--text-2); font-size: 12.5px; }
+.plan-head { padding: 0 8px 0 18px; } .plan-bar { padding: 2px 18px 10px 18px; border-bottom: 1px solid var(--hairline); }
+.plan-page { padding: 12px 12px 28px 12px; }
+.plan-part { padding: 6px 8px 6px 12px; border-left: none; border-radius: 10px; }
+.chat-answer.plan-text .md-heading { margin: 10px 0 0 0; } .chat-answer.plan-text .md-p, .chat-answer.plan-text .md-list, .chat-answer.plan-text .md-block { margin-bottom: 0; }
+.plan-part:hover { background: alpha(var(--text), .03); }
+.plan-part.commented { background: alpha(var(--accent), .08); }
+.plan-new { background: alpha(var(--success), .08); } .plan-gone { background: alpha(var(--danger), .08); } .plan-new, .plan-gone { margin: 2px 0; }
+.plan-sign { color: var(--success); } .plan-gone .plan-sign { color: var(--danger); }
+button.plan-say { min-width: 28px; min-height: 28px; border-radius: 8px; } button.plan-say .icon, button.plan-do .icon { color: var(--text-2); }
+button.plan-say:hover, button.plan-do:hover { background: var(--hover); }
+.plan-comment { margin: 8px 0 2px 0; padding: 8px 6px 8px 12px; background: var(--raised); border-radius: 10px; } .plan-comment-text { color: var(--text); font-size: 14px; }
+button.plan-do { min-width: 26px; min-height: 26px; border-radius: 6px; }
+.plan-asked { background: var(--raised); border: none; border-radius: 12px; padding: 12px 14px; }
+.plan-asked-head, .plan-asked-part { color: var(--text-2); font-size: 12px; font-weight: 500; } .plan-asked-part { font-weight: 400; color: var(--quiet); }
+.plan-asked-text { color: var(--text); font-size: 14px; }
+button.plan-more { color: var(--text-2); font-size: 12.5px; font-weight: 400; }
+.plan-foot { padding: 12px 18px 16px 18px; border-top: 1px solid var(--hairline); } .plan-says { color: var(--text-2); font-size: 12.5px; }
+.plan-start-row button.plan-start:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+button.plan-how { border-top-left-radius: 0; border-bottom-left-radius: 0; min-width: 28px; }
+.plan-state { color: var(--text-2); font-size: 12px; } .plan-approved { color: var(--success); } .plan-waiting { color: var(--accent); }
+button.chat-plan { padding: 10px 14px; border: 1px solid var(--hairline); border-radius: 12px; background: mix(var(--bg), var(--text), .045); font-weight: 400; }
+button.chat-plan:hover { background: var(--hover); } .chat-plan-kind { color: var(--text-2); font-size: 12.5px; } .chat-plan-name { color: var(--text); font-size: 14px; }
