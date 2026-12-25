@@ -49,6 +49,9 @@ button.am-model.chosen { background: var(--selected); }
 .am-gauge { color: var(--text-2); } button.am-model.chosen .am-gauge { color: var(--text); }
 popover.am-efforts > contents { min-width: 250px; } .am-accounts .am-meter label { font-size: 12.5px; font-weight: 400; }
 button.am-model.chosen levelbar.am-ctx block.empty { background: alpha(var(--text), .16); }
+popover.am-accounts > contents { min-width: 320px; } button.am-account { padding: 7px 8px 8px 8px; border-radius: 8px; }
+.am-account .am-model-name { font-weight: 500; } .am-account.out .am-model-name { color: var(--text-2); font-weight: 400; }
+.am-account .am-meter-name { opacity: 1; } .am-account .am-meter.none .am-pct { color: var(--quiet); }
 .am-models-note { color: var(--quiet); font-size: 12px; font-weight: 400; padding: 6px 8px; }
 .am-tick { color: var(--text); }
 .am-keys { padding: 6px 10px 6px 10px; min-width: 300px; }

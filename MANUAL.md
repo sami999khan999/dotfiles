@@ -2020,6 +2020,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   open at first. Opening a thread by a key or the search opens its project. Pinned threads stay over the projects; snoozed and shelved
   ones wait behind a line at the end. Any *Order* but *Your order* (*Filter and sort*) mixes the projects, each card then naming its own.
 - **A new thread's page** lists the project's recently closed threads under the box: a click on one reopens it, *Show all* lists the rest.
+  The account under the box opens the list of them, a bar per limit; one that's signed out, and *Manage accounts…*, open Accounts.
   The card (branch, commit, changes) is in its corner where there's room; else the header's button opens it.
 - **A thread** is a line under its project: its agent's mark, its title, what it's up to (a ring while it works, a tick when done, words when it needs you or failed) or its age; a second line only for a branch of its
   own, what's queued or your note. The agents it started are a number beside its title: a click shows them under it, or folds them. A pinned one, or any in another order, is a card with its project and account.

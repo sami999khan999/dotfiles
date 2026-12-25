@@ -41,7 +41,7 @@ if os.environ.get("AGENTMUX_NS"):   # before gtkkit: it reads the look once
 
 import gi
 gi.require_version("Vte", "3.91")
-from gi.repository import Vte
+from gi.repository import Graphene, Vte
 
 from gtkkit import Gdk, Gio, GLib, Gtk, Pango, View, box, button, label, recolor, run, scrolled, themelib
 import agentchat
@@ -293,6 +293,8 @@ button.am-model.chosen { background: #292e42; }
 .am-family.small { min-width: 22px; min-height: 20px; margin: 0 4px; }
 .am-gauge { color: #6b8fe0; }
 .am-accounts .am-meter label { font-size: 12px; }
+popover.am-accounts > contents { min-width: 330px; } button.am-account { padding: 6px 8px; } .am-accounts button { font-weight: normal; } .am-limits { margin-right: 1px; }
+.am-account .am-meter.none .am-pct { color: alpha(#a9b1d6, .75); } .am-account.out .am-model-name { color: alpha(#a9b1d6, .75); }
 button.am-model.chosen levelbar.am-ctx block.empty { background: #3b4261; }
 .am-models-note { color: alpha(#a9b1d6, .6); font-size: 11px; padding: 6px 8px 2px 8px; }
 .am-list button.am-more { opacity: 0; }   /* a row's ⋯: in place of its age while you point at it */
@@ -1433,51 +1435,69 @@ class Agents(View):
         self.account_pick.set_visible(not getattr(self, "current", None) and bool(names))
 
     def account_menu(self, pick):
-        """The accounts, each with what's used of its limits (5-hour and weekly; or the ones its plan has)."""
+        """The accounts, each with a bar per limit of its plan. What they all are of (agy: a week) is said once, at the top."""
         harness = self.home_agent
         pop = Gtk.Popover(css_classes=["am-menu", "am-models", "am-accounts"], has_arrow=False)
-        rows, limits = box(True, 3, label("Account", "am-models-head", "am-models-top")), {}
-        names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+        of = label("", "am-model-says")
+        head = box(False, 8, label("Account", "am-models-head"), of, classes=("am-models-top",))
+        head.get_first_child().set_hexpand(True)
+        rows, limits, seen = box(True, 2, head), {}, {}
+        names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)   # (the bars of them all in one column)
+        spans = {"weekly": "Week", "monthly": "Month"}
+        order = ["5-hour", "Week"]
         def paint(account):
-            whole = limits[account]
-            gtkkit.clear(whole)
-            groups = {}
-            for w in self.limits_of(harness, account):
-                group, _, span = w[0].rpartition(" · ")   # (agy: a limit for each kind of model)
-                groups.setdefault(group, []).append(({"weekly": "week"}.get(span, span), w))
-            columns = ["5-hour", "week"]
-            for group, wins in groups.items():
-                line = box(False, 14)
-                if group:
-                    line.append(label(group, "am-model-says"))
-                    names.add_widget(line.get_first_child())   # (the meters of all its kinds in columns)
-                wins.sort(key=lambda w: columns.index(w[0]) if w[0] in columns else 9)
-                for span, w in wins:
-                    m, bar, words = self.meter(span)
+            """That account's limits read; every bar drawn (the words over them depend on them all)."""
+            seen[account] = self.limits_of(harness, account)
+            wins = {a: [(*w[0].rpartition(" \u00b7 ")[::2], w) for w in ws] for a, ws in seen.items()}   # (agy: one per kind of model)
+            every = {spans.get(span, span) for ws in wins.values() for _g, span, _w in ws}
+            one = len(every) == 1 and all(g for ws in wins.values() for g, _s, _w in ws)
+            of.set_text(f"Used this {next(iter(every)).lower()}" if one and every <= {"Week", "Month"} else "Used" if every else "")
+            for a, ws in wins.items():
+                gtkkit.clear(limits[a])
+                ws = [(g if one else " \u00b7 ".join(x for x in (g, spans.get(span, span)) if x), w) for g, span, w in ws]
+                for name, w in sorted(ws, key=lambda x: order.index(x[0]) if x[0] in order else 9):
+                    line, bar, words = self.meter(name)
+                    names.add_widget(line.get_first_child())
                     self.fill_meter(bar, words, w[1])
+                    bar.set_hexpand(True)
                     words.set_width_chars(4)
+                    (line.remove_css_class if w[1] >= .5 else line.add_css_class)("none")
                     if w[2]:
-                        m.set_tooltip_text(f"Resets {agentpickgui.until(w[2])}")
-                    line.append(m)
-                whole.append(line)
-            if not groups:
-                out = harness == "agy" and account != "main" and not lib.agy_who(account)
-                whole.append(label("Not signed in" if out else "Its limits show after its first use", "am-model-says"))
+                        line.set_tooltip_text(f"Resets {agentpickgui.until(w[2])}")
+                    limits[a].append(line)
+                if not ws and not out[a]:
+                    limits[a].append(label("Its limits show after its first use", "am-model-says"))
+                limits[a].set_visible(not out[a])
+        out = {a: harness == "agy" and a != "main" and not lib.agy_who(a) for a, _n in pick.options}
         for account, name in pick.options:
-            limits[account] = box(True, 2)
-            words = box(True, 3, label(name, "am-model-name"), limits[account])
-            words.set_hexpand(True)
-            tick = gtkkit.icon("\uf00c", "am-tick", size=14)
-            tick.set_opacity(1 if account == pick.value else 0)
-            mark = gtkkit.icon("\uf2bd", size=18)
-            b = Gtk.Button(child=box(False, 12, mark, words, tick), css_classes=["flat", "am-menu-item", "am-model"])
-            if account == pick.value:
-                b.add_css_class("chosen")
-            b.connect("clicked", lambda *_, a=account: (pop.popdown(), a != pick.value and pick.choose(a)))
-            paint(account)
+            chosen = account == pick.value
+            limits[account] = box(True, 2, classes=("am-limits",))
+            first = box(False, 8, label(name, "am-model-name", ellipsize=True))
+            first.get_first_child().set_hexpand(True)
+            if out[account]:   # (nothing starts there: a click is the way to sign in)
+                first.append(label("Sign in\u2026", "am-model-says"))
+            elif chosen:
+                first.append(gtkkit.icon("\uf00c", "am-tick", size=14))
+            b = Gtk.Button(child=box(True, 3, first, limits[account]), css_classes=["flat", "am-menu-item", "am-model", "am-account",
+                           *(["chosen"] if chosen else []), *(["out"] if out[account] else [])])
+            b.connect("clicked", lambda *_, a=account: (pop.popdown(), self.accounts() if out[a] else a != pick.value and pick.choose(a)))
             rows.append(b)
+        for account in limits:
+            seen[account] = []
+        for account in limits:
+            paint(account)
+        rows.append(box(False, 0, classes=("am-menu-line",)))
+        b = Gtk.Button(child=box(False, 8, gtkkit.icon("\uf013", size=14), label("Manage accounts\u2026", "am-model-name")),
+                       css_classes=["flat", "am-menu-item", "am-model"])
+        b.connect("clicked", lambda *_: (pop.popdown(), self.accounts()))
+        rows.append(b)
         pop.set_child(rows)
         pop.set_parent(pick)
+        # clear of the button, on the side with the room for it
+        ok, at = pick.compute_point(self.body, Graphene.Point().init(0, pick.get_height()))
+        below = not ok or self.body.get_height() - at.y > rows.measure(Gtk.Orientation.VERTICAL, -1)[1] + 24
+        pop.set_position(Gtk.PositionType.BOTTOM if below else Gtk.PositionType.TOP)
+        pop.set_offset(0, 6 if below else -6)
         gone = []
         pop.connect("closed", lambda p: (gone.append(1), GLib.idle_add(lambda: p.unparent() and False)))
         pop.popup()
