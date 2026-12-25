@@ -2,7 +2,11 @@
 .side .amber, list .amber { color: var(--quiet); }
 .side .green, list .green { color: var(--muted); }
 .side .accent.ws-num { color: var(--text-2); font-feature-settings: "tnum"; }
+.win-order.card { padding: 4px; margin-top: 8px; }
 .win-order > row { border-radius: var(--r); }
+.ws-list > row { padding: 5px 10px; min-height: 0; }
+.ws-lead { color: var(--text-2); } .ws-lead.here { color: var(--accent-text); } .ws-lead.none, .ws-none { color: var(--quiet); }
 .win-order > row.lifted .drag-handle { color: var(--text); }
 .drag-handle { color: var(--muted); }
-.split-side > list { padding: 0 8px; }
+.ws-list { padding: 0 8px; }
+.ws-setup .setting { padding-top: 8px; padding-bottom: 8px; }

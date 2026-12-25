@@ -2,8 +2,9 @@
 # wsgui.py — the workspace groups manager as a GTK window (Tokyo Night). `wsgroups` opens it
 # (Super + Ctrl + G, or the waybar groups icon); running it again closes it.
 #
-#   left   the ten workspaces: number, name, how many windows are open
-#   right  the selected one: its settings (editable), actions, its open windows
+#   left   the ten workspaces: the bar's icon, name, its apps and how many windows are open, its number
+#   right  the selected one: go there or open its apps, its open windows in their order, its setup (Save shows once
+#          something is changed)
 #
 # All the logic (workspaces.conf, launching, tidying) is wsgroups' own; this only draws it.
 # The Control Center still embeds the terminal version (wsgroups.UI).
@@ -11,7 +12,7 @@ import os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import popups
-from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, hypr_events, icon, label, rule_heading, run, scrolled, themelib
+from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, hypr_events, icon, label, rule_heading, run, scrolled, setting_row, themelib
 import uiframe
 from uikit import Reorder
 
@@ -27,16 +28,21 @@ G_DRAG = "\U000f01dd"   # a window row's grip (nf-md-drag)
 CSS = """
 .win-order > row { padding: 6px 8px; }
 .drag-handle { min-width: 14px; }
+.win-key { min-width: 20px; }
+.ws-lead { min-width: 22px; color: #a9b1d6; }
+.ws-lead.here { color: #6b8fe0; }
+.ws-lead.none, .ws-none { color: #565f89; }
+.ws-list > row { padding: 6px 12px; }
 """
 
 
 def app_names(classes):
     """A group's window classes as the apps they are: "sami.files|org.kde.dolphin" is "Files, Dolphin"."""
-    known = {"agentmux": "agentmux", "code": "VS Code", "vscode": "VS Code", "google-chrome": "Chrome", "controlcenter": "Control Center"}
+    known = {"agentmux": "agentmux", "agentmux.app": "agentmux app", "code": "VS Code", "vscode": "VS Code", "google-chrome": "Chrome", "controlcenter": "Control Center"}
     names = []
     for cls in classes.split("|"):
         last = cls.rsplit(".", 1)[-1]
-        names.append(known.get(last.lower(), last[:1].upper() + last[1:]))
+        names.append(known.get(cls.lower()) or known.get(last.lower(), last[:1].upper() + last[1:]))
     return ", ".join(dict.fromkeys(names))
 
 
@@ -88,7 +94,7 @@ class Workspaces(View):
             hypr_events(self.window, (b"openwindow>>", b"closewindow>>", b"movewindowv2>>", b"workspace>>",
                                       b"focusedmon>>", b"configreloaded>>"), self.changed)
             return self.build_hub() if MODERN else self.build_tile()
-        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["ws-list"])
         self.list.connect("row-selected", lambda _l, row: row and self.select(row.ws))
         self.rows = {}
         for n in range(1, 11):
@@ -96,8 +102,8 @@ class Workspaces(View):
             row.ws = n
             self.rows[n] = row
             self.list.append(row)
-        side = box(True, 0, scrolled(self.list) if self.compact else self.list, classes=("side",))
-        side.set_size_request(360, -1)
+        side = box(True, 0, scrolled(self.list), classes=("side",))
+        side.set_size_request(290, -1)
         self.list.set_margin_top(8)
 
         self.detail = box(True, 0)
@@ -206,24 +212,18 @@ class Workspaces(View):
             self.tile_detail.append(label("No app yet. Press a to put an open one here.", "dim"))
 
     def paint_rows(self):
-        """The list, as the Control Center card draws it: dot on the current workspace, number,
-        name, the window class, a dot per open window."""
-        names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+        """The list: each workspace's icon (the bar's; in the accent where you are), name, apps and windows, number."""
         for n, row in self.rows.items():
             g, count = self.groups.get(n), len(self.windows(n))
-            name = label(g["name"] if g else "—", "bold" if g else "dim")
-            names.add_widget(name)
-            dot, number = label("\u25cf" if n == self.active else " ", "accent"), label(str(n % 10), "accent" if g else "dim")
-            if MODERN:   # its font isn't monospaced: the columns need their own widths
-                dot.set_size_request(12, -1)
-                number.set_size_request(10, -1)
-            line = box(False, 10, dot, number, name,
-                       label(app_names(g["cls"]) if g else "unassigned", "sub" if g else "dim",
-                             ellipsize=True),
-                       label("\u25cf" * min(count, 4), "green") if count else label("\u25cb", "dim"))
-            if count:
-                line.append(label(str(count), "dim"))
-            row.set_child(line)
+            lead = box(False, 0, icon(g and g.get("icon") or "\U000f0570", size=18),
+                       classes=("ws-lead", *(["here"] if n == self.active else [] if g else ["none"])))
+            lead.set_valign(Gtk.Align.CENTER)
+            open_now = "Not open" if not count else "1 window" if count == 1 else f"{count} windows"
+            text = box(True, 0, label(g["name"] if g else f"Workspace {n}", "bold" if g else "ws-none", ellipsize=True),
+                       label(f"{open_now} · {app_names(g['cls'])}" if g else "Not used" if not count else open_now, "setting-sub", ellipsize=True))
+            text.set_hexpand(True)
+            row.set_child(box(False, 12, lead, text, label(str(n % 10), "accent" if n == self.active else "dim")))
+            row.set_tooltip_text(f"Super + Ctrl + {n % 10}" + (" · you're here" if n == self.active else ""))
 
     def select(self, n):
         self.sel = n
@@ -233,89 +233,84 @@ class Workspaces(View):
     def paint_detail(self):
         clear(self.detail)
         n, g = self.sel, self.groups.get(self.sel)
-        wins = self.windows(n)
-
-        eyebrow = label(f"Workspace {n % 10}" + ("  ·  current" if n == self.active else ""), "section", "flush")
-        eyebrow.set_margin_bottom(2)
-        heading = label(g["name"] if g else "Empty", "heading", *([] if g else ["dim"]))
-        if MODERN and not self.compact:   # a page's head, as Overview's: the name large, what it is under it
-            heading.add_css_class("display")
-            eyebrow.remove_css_class("section")
-            eyebrow.add_css_class("setting-sub")
-            self.detail.append(heading)
-            self.detail.append(eyebrow)
-        else:
-            self.detail.append(eyebrow)
-            self.detail.append(heading)
-
-        grid = Gtk.Grid(column_spacing=14, row_spacing=8)
-        grid.set_margin_top(16)
-        self.fields = {}
-        rows = [("name", "Name", g["name"] if g else "", ""),
-                ("cls", "Window class", g["cls"] if g else "", "several apps: a|b"),
-                ("launch", "Launch", " ; ".join(g["launch"]) if g else "", "commands, separated by ;"),
-                ("new", "Super + N", (g.get("new") or "") if g else "", "empty: first launch command")]
-        for i, (key, title, value, hint) in enumerate(rows):
-            grid.attach(label(title, "dim"), 0, i, 1, 1)
-            entry = Gtk.Entry(text=value, placeholder_text=hint, hexpand=True)
-            entry.connect("activate", lambda *_: self.save())
-            self.fields[key] = entry
-            grid.attach(entry, 1, i, 1, 1)
-        self.detail.append(grid)
-
-        pick = Gtk.MenuButton(label="Use an open app", tooltip_text="Put a running app on this workspace")
-        pick.set_popover(self.app_menu())
-        pick.set_create_popup_func(lambda b: popups.fit(b.get_popover()))
-        launch = button("Launch", self.launch, tooltip="Start its launch commands (l)")
-        launch.set_sensitive(bool(g and g["launch"]))
-        self.remove_btn = button("Remove", self.remove, tooltip="Unassign this workspace (Delete)")
-        self.remove_btn.set_sensitive(bool(g))
-        spacer = label("")
-        spacer.set_hexpand(True)
-        save = button("Save", self.save, "primary", tooltip="Enter in a field, or Ctrl + S")
-        go = button("Go", self.go, tooltip="Switch to this workspace (g)")
-        if MODERN and not self.compact:   # one main button, the rest quiet, as Overview's
-            for b in (launch, go):
-                b.add_css_class("flat")
-            pick.set_has_frame(False)
-        if self.compact:   # a Control Center tile: two shorter rows
-            acts = box(True, 8, box(False, 8, save, launch, go), box(False, 8, pick, spacer, self.remove_btn))
-        else:
-            acts = box(False, 8, save, launch, go, pick, spacer, self.remove_btn)
-        acts.set_margin_top(14)
-        self.detail.append(acts)
+        names = box(True, 1, label(g["name"] if g else "Not used yet", "heading", *(["display"] if MODERN else []), ellipsize=True),
+                    label(f"Workspace {n}" + (" · you're here" if n == self.active else ""), "setting-sub"))
+        names.set_hexpand(True)
+        head = box(False, 8, names)
+        if g and g["launch"]:
+            head.append(button("Open its apps", self.launch, *(["flat"] if MODERN else []), tooltip="Start its commands (l)"))
+        if n != self.active:
+            head.append(button("Go there", self.go, "primary", tooltip="Switch to this workspace (g)"))
+        for w in head:
+            w.set_valign(Gtk.Align.CENTER)
+        self.detail.append(head)
 
         self.win_box = box(True, 0)
         self.detail.append(self.win_box)
         self.paint_windows()
+
+        self.fields, rows = {}, []
+        pick = Gtk.MenuButton(label="Add", tooltip_text="Put an app that's open now on this workspace")
+        pick.set_popover(self.app_menu())
+        pick.set_create_popup_func(lambda b: popups.fit(b.get_popover()))
+        for key, title, sub, value, hint in (
+                ("name", "Name", "", g["name"] if g else "", "Web"),
+                ("cls", "Apps", "Their windows always open here", g["cls"] if g else "", "several: a|b"),
+                ("launch", "Starts with", "What runs when it's empty", " ; ".join(g["launch"]) if g else "", "several: a ; b"),
+                ("new", "Super + N", "Opens another window", (g.get("new") or "") if g else "", "same as Starts with")):
+            entry = Gtk.Entry(text=value, placeholder_text=hint, tooltip_text=value or None)
+            entry.set_size_request(210 if key == "cls" else 270, -1)
+            entry.connect("activate", lambda *_: self.save())
+            entry.connect("changed", lambda *_: self.show_save())
+            self.fields[key] = entry
+            rows.append(setting_row(title, sub, *([box(False, 6, entry, pick)] if key == "cls" else [entry])))
+            rows[-1].get_last_child().set_hexpand(False)
+            rows[-1].get_first_child().set_valign(Gtk.Align.CENTER)
+        self.detail.append(rule_heading("Setup", spaced=True))
+        setup = box(True, 0, *rows, classes=("card", "group", "ws-setup") if MODERN else ())
+        self.detail.append(setup)
+
+        self.remove_btn = button("Remove", self.remove, "flat", "danger", tooltip="Stop using this workspace for these apps (Delete)")
+        self.remove_btn.set_visible(bool(g))
+        spacer = label("")
+        spacer.set_hexpand(True)
+        self.save_btns = box(False, 8, button("Undo", self.paint_detail, "flat", tooltip="Back to what's saved"),
+                             button("Save", self.save, "primary", tooltip="Enter in a field, or Ctrl + S"))
+        acts = box(False, 8, self.remove_btn, spacer, self.save_btns)
+        acts.set_margin_top(12)
+        self.detail.append(acts)
+        self.show_save()
+
+    def show_save(self):
+        self.save_btns.set_visible(self.edited())
 
     def paint_windows(self):
         """The workspace's open windows in their Super + Q…P order. Drag a row (by anywhere on it) to its
         new place, or Alt + ↑ ↓ on the focused one (wsgroups place); a click focuses the window."""
         clear(self.win_box)
         wins = self.windows(self.sel)
-        self.win_box.append(rule_heading("Open windows", str(len(wins)), spaced=True))
+        self.win_box.append(rule_heading("Open windows", "drag to reorder" if len(wins) > 1 else "", spaced=True))
         if not wins:
-            self.win_box.append(label("No windows open here", "dim"))
+            self.win_box.append(label("Nothing is open here", "dim"))
             return
-        self.win_list = Reorder(lambda row, to: self.place(row.address, to), self.number, css_classes=["win-order"])
+        self.win_list = Reorder(lambda row, to: self.place(row.address, to), self.number, css_classes=["win-order", *(["card"] if MODERN else [])])
         self.win_list.set_activate_on_single_click(True)
         self.win_list.connect("row-activated", lambda _l, row: self.focus(row.address))
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)   # before the list's own ↑ ↓
         keys.connect("key-pressed", self.order_key)
         self.win_list.add_controller(keys)
         for i, w in enumerate(wins):
-            key = label("", "dim")
-            key.set_width_chars(7)
+            key = label("", "keycap" if MODERN else "accent", "win-key", xalign=0.5)
+            key.set_valign(Gtk.Align.CENTER)
             title = label(w["title"] or w["class"], ellipsize=True)
             title.set_hexpand(True)
             line = box(False, 12, label(G_DRAG, "dim", "drag-handle"), key, title,
-                       label(w["class"], "dim", ellipsize=True))
+                       label(app_names(w["class"]), "dim", ellipsize=True))
             line.set_hexpand(True)
             line.get_last_child().set_max_width_chars(16)
             line.get_last_child().set_width_chars(16)   # a column: the titles end in one place
             line.get_last_child().set_xalign(1.0)
-            row = Gtk.ListBoxRow(child=line, tooltip_text="Click to focus · drag (or Alt + \u2191\u2193) to reorder")
+            row = Gtk.ListBoxRow(child=line, tooltip_text="Super + this letter, in the window switcher (Super + X) · click to focus · drag (or Alt + \u2191\u2193) to reorder")
             row.address, row.index, row.key = w["address"], i, key
             row.set_cursor_from_name("grab")
             self.win_list.append(row)
@@ -325,7 +320,7 @@ class Workspaces(View):
     def number(self, rows):
         """Each window's key, by its place: while one is dragged they already say what they will be."""
         for i, row in enumerate(rows):
-            row.key.set_text(f"Super+{'QWERTYUIOP'[i]}" if i < 10 else "")
+            row.key.set_text("QWERTYUIOP"[i] if i < 10 else "")
 
     # ---- reordering: drag a row (uikit.Reorder), or Alt + ↑ ↓ ------------------------------------------
     def order_key(self, _ctl, keyval, _code, state):
@@ -432,7 +427,7 @@ class Workspaces(View):
             self.say(f"Not a valid class pattern: {f['cls']}", "bad")
             return
         self.groups = self.ws.groups()
-        self.groups[self.sel] = {"name": f["name"], "cls": f["cls"], "launch": f["launch"], "new": f["new"]}
+        self.groups[self.sel] = {**self.groups.get(self.sel, {}), "name": f["name"], "cls": f["cls"], "launch": f["launch"], "new": f["new"]}
         self.ws.write_conf(self.groups)
         self.reload(f"Saved workspace {self.sel % 10}")
 
@@ -522,7 +517,7 @@ def make(ws=None):
 
 
 def main(ws=None):
-    run(make(ws), "panels.workspaces", (900, 560))
+    run(make(ws), "panels.workspaces", (940, 680))
 
 
 if __name__ == "__main__":
