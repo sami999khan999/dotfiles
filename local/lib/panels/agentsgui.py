@@ -333,7 +333,10 @@ row.am-under-row:hover .am-card { background: alpha(#292e42, .5); } row.am-under
 .am-list > row.am-head-row.holds { background: #292e42; }
 .am-list > row.am-card-row.am-headed { margin: 0 0 1px 22px; }
 .am-headed .am-card, .am-under .am-card { padding: 0 7px; } .am-line { min-height: 28px; } .am-line .am-logo { opacity: .75; }
-.am-line-more { margin: -3px 0 6px 25px; } .am-under .am-card { margin-left: 0; }
+.am-line-more { margin: -3px 0 6px 25px; }
+.am-line button.am-kids { background: alpha(#3b4261, .5); padding: 0 3px 0 6px; font-weight: normal; margin: 0 -3px 0 0; }
+.am-list > row.am-under-row.am-headed, .am-list > row.am-under-row.am-headed:hover, .am-list > row.am-under-row.am-headed:selected { margin: 0 0 0 22px; border: none; }   /* (no border: the line down has no breaks) */
+.am-under .am-elbow { min-height: 14px; }
 .am-head-said { font-size: 12px; } .am-head-row:hover .am-head-said { opacity: 0; }
 .am-branch-line { margin-left: 15px; min-width: 12px; opacity: .3; }
 .am-rail { border-left: 1px solid #a9b1d6; }
@@ -1760,7 +1763,7 @@ class Agents(View):
             r.depth, r.group, r.of = t.get("depth", 0), t.get("group", 1), t["parent"] if t.get("depth") else None
             self.kid(r)
             for a in (a for a in mine if a.get("side")):   # as any thread's row
-                r = self.card_row(a, False, (), a is mine[-1] and not any(not k.get("side") for k in mine))
+                r = self.card_row(a, False, (), a is mine[-1] and not any(not k.get("side") for k in mine), head)
                 r.head = head
                 r.project, r.thread, r.fold, r.depth, r.group, r.of = t["project"], a["name"], None, 1, None, t["name"]
                 self.kid(r)
@@ -1880,11 +1883,11 @@ class Agents(View):
         return {**t, "name": f"{t['name']}@{a['id']}", "title": a.get("said") or a["title"], "state": a["state"], "parent": t["name"], "created": began,
                 "side": True, "agents": [], "queue": [], "note": "", "depth": 1, "group": 1}
 
-    def kids_button(self, t, mine):
+    def kids_button(self, t, mine, small=False):
         """On a thread's own row: how many agents it has under it; a click folds them."""
         on = sum(k["state"] in ("working", "busy") for k in mine)
         caret = gtkkit.icon("\uf054", "am-kids-caret", size=10)
-        words = f"{len(mine)} agent{'s' * (len(mine) != 1)}"
+        words = str(len(mine)) if small else f"{len(mine)} agent{'s' * (len(mine) != 1)}"
         b = Gtk.Button(child=box(False, 4, label(words), caret), css_classes=["flat", "am-kids", *(["on"] if on else [])],
                        valign=Gtk.Align.CENTER, tooltip_text=f"{len(mine)} agent{'s' * (len(mine) != 1)} it started"
                        + (f", {on} working" if on else ""))
@@ -1994,10 +1997,10 @@ class Agents(View):
         if headed or under:   # a line: whose agent, the title, what it's up to or its age; a second only for what's special
             mark = agent_mark(t["harness"])
             mark.set_valign(Gtk.Align.CENTER)
-            lines = [box(False, 9, mark, what, end, classes=("am-line",))]
-            if branch or extra or mine:
-                lines.append(box(False, 6, *([gtkkit.icon("\ue725", "am-card-icon", size=12)] if branch else []), label(" \u00b7 ".join([w for w in [branch, *extra] if w]), "am-thread-sub", ellipsize=True),
-                                 gap, *([self.kids_button(t, mine)] if mine else []), classes=("am-line-more",)))
+            lines = [box(False, 9, mark, what, *([self.kids_button(t, mine, True)] if mine else []), end, classes=("am-line",))]
+            if branch or extra:
+                lines.append(box(False, 6, *([gtkkit.icon("\ue725", "am-card-icon", size=12)] if branch else []),
+                                 label(" \u00b7 ".join([w for w in [branch, *extra] if w]), "am-thread-sub", ellipsize=True), classes=("am-line-more",)))
             if t.get("note"):
                 lines.append(label("\u270e " + t["note"], "am-note", "am-line-more", ellipsize=True))
         inner = box(True, 0, *lines, classes=("am-card",))
