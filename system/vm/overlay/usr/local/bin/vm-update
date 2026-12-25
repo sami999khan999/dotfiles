@@ -1,0 +1,5 @@
+#!/bin/sh
+# Super + Ctrl + U in the VM: update everything. The only thing its user may run as root.
+pacman -Syu
+printf "\nDone. Restart the VM if the kernel or Hyprland was updated. Enter closes this. "
+read -r _

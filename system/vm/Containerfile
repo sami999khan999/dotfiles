@@ -1,0 +1,48 @@
+# The isolated VM (system/vm): CachyOS + Hyprland with this desktop look and a browser, nothing else.
+# build.sh stages the context (stage.py: the look files) and turns the result into a disk. No secrets, no
+# account of the PC, no SSH server, no guest agent: nothing in it talks to the PC.
+FROM docker.io/cachyos/cachyos-v3:latest AS base
+# the image comes with two mirrors of one CDN: others after them, for when that is down
+RUN printf 'Server = https://%s/archlinux/$repo/os/$arch\n' mirrors.logal.dev mirrors.edge.kernel.org >> /etc/pacman.d/mirrorlist
+# the package cache is locked: two stages at once would write the same download and break it
+# pacman runs hooks (the kernel's, icon caches, users) only without network access, which a build container can't
+# take from them: allowed in a config of the build alone, so pacman in the VM keeps the protection
+RUN sed "s/^\[options\]/[options]\nDisableSandboxNetwork/" /etc/pacman.conf > /tmp/pacman.conf
+RUN --mount=type=cache,id=isolated-vm-pkg,sharing=locked,target=/var/cache/pacman/pkg pacman --config /tmp/pacman.conf -Syu --noconfirm
+
+# the bar tooltips plugin, compiled here so the VM needs no compiler
+FROM base AS bartips
+RUN --mount=type=cache,id=isolated-vm-pkg,sharing=locked,target=/var/cache/pacman/pkg pacman --config /tmp/pacman.conf -S --needed --noconfirm gcc pkgconf gtk3 gtk-layer-shell json-glib
+COPY home/.config/waybar/bartips /src
+RUN cd /src && gcc -shared -fPIC -O2 -o bartips.so bartips.c \
+    $(pkg-config --cflags --libs gtk+-3.0 gtk-layer-shell-0 json-glib-1.0) -lm
+
+# what turns the system into a bootable disk without root (disk.sh)
+FROM base AS tools
+RUN --mount=type=cache,id=isolated-vm-pkg,sharing=locked,target=/var/cache/pacman/pkg pacman --config /tmp/pacman.conf -S --needed --noconfirm limine mtools dosfstools e2fsprogs qemu-img
+COPY disk.sh /disk.sh
+
+FROM base AS system
+# the initramfs is made for the VM hardware, not for the PC it is built on
+RUN mkdir -p /etc/mkinitcpio.conf.d && printf "%s\n" \
+      "MODULES=(virtio_pci virtio_blk virtio_gpu ext4)" \
+      "HOOKS=(base systemd modconf fsck)" > /etc/mkinitcpio.conf.d/vm.conf
+RUN --mount=type=cache,id=isolated-vm-pkg,sharing=locked,target=/var/cache/pacman/pkg pacman --config /tmp/pacman.conf -S --needed --noconfirm \
+      base linux-cachyos mkinitcpio sudo networkmanager \
+      hyprland uwsm xdg-desktop-portal-hyprland xdg-desktop-portal-gtk waybar swaync swayosd awww \
+      gtk4 gtk4-layer-shell gtk-layer-shell json-glib python-gobject python-cairo adw-gtk-theme \
+      adwaita-icon-theme adwaita-fonts ttf-jetbrains-mono-nerd noto-fonts noto-fonts-emoji noto-fonts-cjk \
+      pipewire-pulse pipewire-audio wireplumber pamixer playerctl imagemagick jq libnotify \
+      kitty chromium \
+    && test -s /boot/vmlinuz-linux-cachyos && test -s /boot/initramfs-linux-cachyos.img && rm /tmp/pacman.conf
+ARG TZ=UTC
+RUN useradd -m -G wheel,video,input user && passwd -l user && passwd -l root \
+    && ln -sf /usr/share/zoneinfo/$TZ /etc/localtime \
+    && sed -i "s/^#en_US.UTF-8/en_US.UTF-8/" /etc/locale.gen && locale-gen && echo LANG=en_US.UTF-8 > /etc/locale.conf \
+    && systemctl enable NetworkManager systemd-timesyncd getty@tty1 \
+    && systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber \
+    && systemctl mask sshd.service systemd-networkd-wait-online NetworkManager-wait-online || true
+COPY overlay/ /
+COPY --chown=user:user home/ /home/user/
+COPY --from=bartips --chown=user:user /src/bartips.so /home/user/.config/waybar/bartips/bartips.so
+RUN chmod 440 /etc/sudoers.d/vm-update && chmod 755 /usr/local/bin/vm-update && fc-cache -f

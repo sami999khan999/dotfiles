@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Isolated VM
+Comment=A separate computer in a window, walled off from this one
+Exec=isolated-vm
+Icon=virt-manager
+Categories=System;
+Keywords=virtual;machine;sandbox;
+Actions=kill;
+
+[Desktop Action kill]
+Name=Kill and wipe: delete everything in it
+Exec=isolated-vm kill

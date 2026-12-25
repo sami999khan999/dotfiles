@@ -1,0 +1,16 @@
+<!-- The isolated VM's network: out to the internet through this PC's address, behind firewall.nft. No DNS from this
+     PC (the wall would block it): the VM asks Quad9 and Cloudflare itself. IPv4 only -->
+<network xmlns:dnsmasq='http://libvirt.org/schemas/network/dnsmasq/1.0'>
+  <name>isolated</name>
+  <forward mode='nat'/>
+  <bridge name='virbr-vm' stp='on' delay='0'/>
+  <dns enable='no'/>
+  <ip address='10.77.77.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='10.77.77.10' end='10.77.77.50'/>
+    </dhcp>
+  </ip>
+  <dnsmasq:options>
+    <dnsmasq:option value='dhcp-option=option:dns-server,9.9.9.9,1.1.1.1'/>
+  </dnsmasq:options>
+</network>

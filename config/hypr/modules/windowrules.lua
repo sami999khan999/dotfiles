@@ -145,6 +145,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.theme)$"
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.gallery)$" }, size = { 900, 660 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.overview)$" }, size = { 1200, 690 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.shortcuts)$" }, size = { 760, 600 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.backups)$" }, size = { 1000, 680 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.codesync)$" }, size = { 1040, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.settings)$" }, size = { 1000, 680 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.pair)$" }, size = { 680, 670 } })

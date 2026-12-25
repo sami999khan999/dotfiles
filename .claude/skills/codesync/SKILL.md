@@ -8,7 +8,10 @@ description: Operate, debug or change codesync, the background service that back
 `local/bin/codesync` (Python, stdlib only) runs as the systemd user service `codesync.service`.
 It watches the code folder with inotify (via libc/ctypes) and runs
 `rsync -rlt --delete --backup --backup-dir=<drive>/.code-trash/<date>` a few seconds after changes
-stop, plus a periodic full check. Overwritten/deleted files on the HDD go to `.code-trash/<date>/`,
+stop, plus a periodic full check. A sync after a change covers only the changed paths: `Watcher` collects
+them, `path_rules()` turns them into rsync includes with everything else excluded (so `--delete` can't reach it).
+A full one runs at start, every `full_every`, and when `Watcher.full` is set (events lost, an ignore file changed,
+a name no rule can hold). Folders holding a `CACHEDIR.TAG` (Rust's `target/`) are neither watched nor synced. Overwritten/deleted files on the HDD go to `.code-trash/<date>/`,
 cleaned after `trash_days`.
 
 ## Files
@@ -49,7 +52,7 @@ folder instead of mirroring a half-restored one as deletions.
 - **Never delete or write inside the backup folder or `.code-trash/` by hand**, except to remove
   test files you created yourself. The HDD is NTFS (`/dev/sdc1`); `/dev/sda` is Windows — don't touch.
 - Don't ignore generic folder names that some projects use for source: `build/`, `vendor/`, `out/`,
-  `target/` are deliberately not in the global list. Per-project ignores go in a `.syncignore`.
+  `target/` are deliberately not in the global list (Rust's is left out by its `CACHEDIR.TAG`). Per-project ignores go in a `.syncignore`.
 - `rsync --delete` never removes excluded files on the HDD (no `--delete-excluded`), so adding an
   ignore pattern leaves existing HDD copies alone. Keep it that way.
 - Safety checks in `problem()` (drive not mounted, empty source, not set up) must stay in front of

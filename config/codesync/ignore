@@ -40,8 +40,8 @@ venv/
 .ruff_cache/
 .tox/
 
-# ---- Rust / JVM / Dart   (Rust's target/ isn't listed: no Rust projects yet, and "target" is a
-#                           common source-folder name. Add `target/` to a Rust project's .syncignore.)
+# ---- Rust / JVM / Dart   (Rust's target/ isn't listed, "target" is a common source-folder name:
+#                           codesync leaves out any folder holding a CACHEDIR.TAG, which Rust puts there.)
 .gradle/
 .dart_tool/
 

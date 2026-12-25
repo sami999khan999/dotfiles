@@ -77,6 +77,38 @@ def block(title, *children):
     return box(True, 8, *([rule_heading(title)] if title else []), *children)
 
 
+def explain(st, c):
+    """One plain sentence under the status: what's going on and what happens next."""
+    return {
+        "ok": "Everything in the code folder is in the backup.",
+        "pending": f"Files changed. They're copied once you stop editing for {secs(c['quiet'])} "
+                   f"(at most {secs(c['max_wait'])} after the first change).",
+        "syncing": "Copying the changes to the backup now.",
+        "paused": "Syncing is paused. Changes are still noticed and copied when you resume.",
+        "restoring": "Copying the backup into the code folder.",
+        "off": "The codesync service isn't running, so nothing is being backed up "
+               "(start it with: codesync enable).",
+    }.get(st, "")
+
+
+def drive(name, path, disk):
+    """A drive: which, the folder on it, a bar of how full it is and what's free (disk None: it isn't there)."""
+    try:
+        total, used, free = shutil.disk_usage(disk) if disk else (0, 0, 0)
+    except OSError:
+        total = 0
+    folder = path_label(tilde(path), "setting-sub")
+    folder.set_hexpand(True)
+    line = box(False, 8, label(name), folder,
+               label(f"{cs.human(free)} free", "setting-sub") if total else label("Not connected", "red"))
+    if not total:
+        return line
+    pct = 100 * used / total
+    bar = Gtk.LevelBar(min_value=0, max_value=100, value=pct, hexpand=True, css_classes=["red"] if pct >= 92 else ["yellow"] if pct >= 80 else [],
+                       tooltip_text=f"{cs.human(used)} of {cs.human(total)} used")
+    return box(True, 6, line, bar)
+
+
 def by_sync(recent):
     """The recent changes as [(when, [(project, counts by op, its files, how many of git's own)])], newest first. A
     folder made or removed isn't told: its files say it."""
@@ -276,20 +308,6 @@ class CodeSync(View):
         if self.host and not getattr(self.host, "status_timer", 0):
             self.host.show_hints()   # the hints follow pause / resume, restore, a pending folder change
 
-    def explain(self, st):
-        """One plain sentence under the status: what's going on and what happens next."""
-        c = self.cfg
-        return {
-            "ok": "Everything in the code folder is in the backup.",
-            "pending": f"Files changed. They're copied once you stop editing for {secs(c['quiet'])} "
-                       f"(at most {secs(c['max_wait'])} after the first change).",
-            "syncing": "Copying the changes to the backup now.",
-            "paused": "Syncing is paused. Changes are still noticed and copied when you resume.",
-            "restoring": "Copying the backup into the code folder.",
-            "off": "The codesync service isn't running, so nothing is being backed up "
-                   "(start it with: codesync enable).",
-        }.get(st, "")
-
     def paint_left(self):
         clear(self.left)
         s, st = self.state, self.status_key()
@@ -297,7 +315,7 @@ class CodeSync(View):
         glyph, tone = {"ok": ("\uf00c", "green"), "pending": ("\uf017", "amber"), "syncing": ("\uf021", "accent"),
                        "paused": ("\uf04c", "amber"), "restoring": ("\uf021", "accent")}.get(st, ("\uf071", "red"))
         text = box(True, 3, label(words, "heading", *(["red"] if bad else [])),
-                   *([label(self.explain(st), "setting-sub", wrap=True)] if self.explain(st) else []))
+                   *([label(explain(st, self.cfg), "setting-sub", wrap=True)] if explain(st, self.cfg) else []))
         text.set_hexpand(True)
         state = block("", box(False, 14, uiframe.tile(glyph, "big", "sync-" + tone), text) if MODERN else text)
         if st in ("error", "restore") and s.get("detail"):
@@ -316,8 +334,8 @@ class CodeSync(View):
                                 ("Took", took(last["took"]))]))
         self.left.append(state)
 
-        self.left.append(block("Drives", self.drive("Code", cs.SRC, cs.SRC),
-                               self.drive("Backup", cs.DST, cs.MOUNT if os.path.ismount(cs.MOUNT) else None)))
+        self.left.append(block("Drives", drive("Code", cs.SRC, cs.SRC),
+                               drive("Backup", cs.DST, cs.MOUNT if os.path.ismount(cs.MOUNT) else None)))
 
         tot, t = s.get("totals") or {}, s.get("today", {})
         if t.get("date") != datetime.date.today().isoformat():
@@ -330,23 +348,6 @@ class CodeSync(View):
             left = int(full + self.cfg["full_every"] - time.time())
             rows.append(("Full check", f"in {secs(left)}" if left > 0 else "Now"))
         self.left.append(block("Backup", table(rows)))
-
-    def drive(self, name, path, disk):
-        """A drive: which, the folder on it, a bar of how full it is and what's free (disk None: it isn't there)."""
-        try:
-            total, used, free = shutil.disk_usage(disk) if disk else (0, 0, 0)
-        except OSError:
-            total = 0
-        folder = path_label(tilde(path), "setting-sub")
-        folder.set_hexpand(True)
-        line = box(False, 8, label(name), folder,
-                   label(f"{cs.human(free)} free", "setting-sub") if total else label("Not connected", "red"))
-        if not total:
-            return line
-        pct = 100 * used / total
-        bar = Gtk.LevelBar(min_value=0, max_value=100, value=pct, hexpand=True, css_classes=["red"] if pct >= 92 else ["yellow"] if pct >= 80 else [],
-                           tooltip_text=f"{cs.human(used)} of {cs.human(total)} used")
-        return box(True, 6, line, bar)
 
     def paint_right(self):
         clear(self.confirm)

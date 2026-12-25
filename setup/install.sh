@@ -182,6 +182,7 @@ Once on a new PC, to make it the same as the others (MANUAL.md "Bootstrap a new 
   pkexec ~/dotfiles/system/swap-setup.sh        SSD swapfile after zram
   pkexec ~/dotfiles/system/root-setup.sh        Chrome policy, LocalSend through the firewall, dev servers at normal priority + kept in RAM, snapshots listable + 10 kept, Docker closed to the network + its on/off switch, downloads over two networks, drive health + memory sticks for the bar (hwinfo), the 1.1.1.1 service, the data drive where it's attached
   pkexec ~/dotfiles/system/dokploy-setup.sh     Dokploy (deploy dashboard on localhost:23300), off at boot
+  system/vm/build.sh && sudo system/vm/install.sh   the isolated VM (optional: a walled-off CachyOS with a browser)
   warp-cli registration new                     1.1.1.1 (after root-setup.sh; asks you to accept Cloudflare's terms)
   codesync enable                               code backup (asks where the code is)
   sign in: VS Code Settings Sync, Chrome, claude / codex / opencode / agy

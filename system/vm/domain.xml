@@ -1,0 +1,59 @@
+<!-- The isolated VM. Left out on purpose, each a way between it and this PC: shared folders, the clipboard, dragging
+     files, USB, the guest agent, the graphics card, the microphone, a screen on a network port -->
+<domain type='kvm'>
+  <name>isolated</name>
+  <title>Isolated VM</title>
+  <memory unit='GiB'>3</memory>
+  <vcpu>2</vcpu>
+  <os>
+    <type arch='x86_64' machine='q35'>hvm</type>
+    <boot dev='hd'/>
+  </os>
+  <features>
+    <acpi/>
+    <apic/>
+  </features>
+  <cpu mode='host-passthrough' migratable='on'>
+    <feature policy='disable' name='vmx'/>
+  </cpu>
+  <clock offset='utc'>
+    <timer name='rtc' tickpolicy='catchup'/>
+    <timer name='pit' tickpolicy='delay'/>
+    <timer name='hpet' present='no'/>
+  </clock>
+  <on_poweroff>destroy</on_poweroff>
+  <on_reboot>restart</on_reboot>
+  <on_crash>destroy</on_crash>
+  <devices>
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='qcow2' discard='unmap'/>
+      <source file='/var/lib/libvirt/isolated/isolated.qcow2'/>
+      <target dev='vda' bus='virtio'/>
+    </disk>
+    <controller type='usb' model='none'/>
+    <interface type='network'>
+      <source network='isolated'/>
+      <model type='virtio'/>
+    </interface>
+    <input type='tablet' bus='virtio'/>
+    <input type='keyboard' bus='virtio'/>
+    <graphics type='spice'>
+      <listen type='none'/>
+      <clipboard copypaste='no'/>
+      <filetransfer enable='no'/>
+    </graphics>
+    <video>
+      <model type='virtio' heads='1'>
+        <resolution x='1366' y='768'/>
+      </model>
+    </video>
+    <sound model='ich9'>
+      <codec type='output'/>
+    </sound>
+    <audio id='1' type='spice'/>
+    <rng model='virtio'>
+      <backend model='random'>/dev/urandom</backend>
+    </rng>
+    <memballoon model='none'/>
+  </devices>
+</domain>

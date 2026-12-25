@@ -308,7 +308,7 @@ class Service:
                                  text=True).stdout
             for line in out.splitlines():
                 net = ipaddress.ip_interface(line.split()[3]).network
-                if net.is_private and net.prefixlen >= 22 and not line.split()[1].startswith(("docker", "br-", "veth")):
+                if net.is_private and net.prefixlen >= 22 and not line.split()[1].startswith(("docker", "br-", "veth", "virbr")):
                     nets.add(net)
         except (OSError, ValueError, IndexError):
             return

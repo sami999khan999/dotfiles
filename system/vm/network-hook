@@ -1,0 +1,5 @@
+#!/bin/sh
+# network-hook — libvirt runs it (/etc/libvirt/hooks/network) as a network starts: the isolated VM's wall goes up
+# first. If it can't, the exit code stops the network from starting: never a VM without its wall.
+[ "$1" = isolated ] && [ "$2" = start ] || exit 0
+exec nft -f /etc/libvirt/isolated-vm.nft

@@ -1030,6 +1030,7 @@ class Settings(View):
         self.heading(p, "Other panels")
         for title, sub, script in (("Sound", "Outputs, inputs, volume, app streams", "audiogui.py"),
                                    ("Network", "Connection, traffic, Wi-Fi", "netgui.py"),
+                                   ("Backups", "Code, old versions, system snapshots, GitHub (Super + Ctrl + H)", "backupsgui.py"),
                                    ("Code backup", "codesync: folders, timing, ignore list, restore", "syncgui.py"),
                                    ("Workspace groups", "Which app lives on which workspace", "wsgui.py"),
                                    ("Shortcuts", "Every keybind, searchable (Super + K)", "keysgui.py"),

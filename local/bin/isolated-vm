@@ -1,0 +1,19 @@
+#!/bin/sh
+# isolated-vm — the isolated virtual machine (system/vm; MANUAL.md "Isolated VM"): CachyOS with this look and a browser.
+#   isolated-vm          its window (asks for your password; ▶ starts it)
+#   isolated-vm kill     switch it off now and delete everything in it: the next start is a fresh one
+RESET=/usr/local/lib/dotfiles/isolated-vm-reset
+if [ ! -x "$RESET" ]; then
+  echo "not set up yet: ~/dotfiles/system/vm/build.sh, then sudo ~/dotfiles/system/vm/install.sh" >&2
+  notify-send "Isolated VM" "Not set up on this PC yet: system/vm/install.sh"
+  exit 1
+fi
+case "${1:-open}" in
+  open) exec virt-manager --connect qemu:///system --show-domain-console isolated ;;
+  kill)
+    said=$(pkexec "$RESET" 2>&1); code=$?
+    echo "$said"
+    [ $code = 126 ] || notify-send "Isolated VM" "$(echo "$said" | tail -1)"   # 126: the prompt was cancelled
+    exit $code ;;
+  *) sed -n '2,4s/^# *//p' "$0"; exit 1 ;;
+esac

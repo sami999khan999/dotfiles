@@ -29,6 +29,7 @@ pkexec ~/dotfiles/system/boot-splash.sh       # loading screen instead of boot t
 pkexec ~/dotfiles/system/swap-setup.sh        # SSD swapfile after zram (the root btrfs)
 pkexec ~/dotfiles/system/root-setup.sh        # Chrome policies (Memory Saver; our extension, Desktop Companion); dev servers at normal priority and kept in RAM; LocalSend and Mirror through the firewall; snapshots listable, 10 kept; Docker closed to the network + its on/off switch; downloads over two networks at once; the 1.1.1.1 service; the data drive, where it's attached
 pkexec ~/dotfiles/system/dokploy-setup.sh     # Dokploy (deploy dashboard, localhost:23300), off at boot
+system/vm/build.sh && sudo system/vm/install.sh   # optional: the isolated VM (needs Docker on, a few GB)
 warp-cli registration new                     # 1.1.1.1 (after root-setup.sh): accept Cloudflare's terms
 codesync enable                               # code backup (asks where the code is)
 gh auth login && projects clone               # every project back into ~/code, with its branches
@@ -358,10 +359,12 @@ Code lives on the SSD in `~/code` (fast); `codesync` copies every change to the 
   `/mnt/data/.code-trash/<date>/` first and kept 30 days.
 - Ignore list: `config/codesync/ignore` (`codesync ignore` opens it) — node_modules, .next, dist,
   .venv, caches… A project can add its own `.syncignore`. Ignored files are never copied and are left
-  untouched on the HDD.
+  untouched on the HDD. So are build caches: any folder holding a `CACHEDIR.TAG` (Rust's `target/`).
 - Safety: nothing runs if the HDD isn't mounted, and an empty `~/code` is never mirrored.
-- Besides the syncs after a change, a full one runs at start, after inotify loses track (an overflow),
-  and every 6 hours (`full_every`): rarely, so the HDD can spin down. Every 15 min instead on a PC out
+- A sync after a change looks only at the files that changed, so it takes seconds. Everything is compared
+  (a full check, minutes) at start, once a day (`full_every`), after inotify loses track (an overflow), when
+  the ignore list or a `.syncignore` changes, and on *Sync now* with nothing waiting: rarely, so the HDD can
+  spin down. Every 15 min instead on a PC out
   of inotify watches, where some folders aren't watched.
 - **Empty code folder, full backup** (new PC, wiped SSD, wrong folder picked): syncing holds, the
   icon turns amber and a notification says so. In the panel press `r` (or run `codesync restore`) to
@@ -1061,6 +1064,23 @@ isn't in them: only the system goes back. The last 10 are kept (5 updates, a pre
 kernel updates; snapper's daily cleanup deletes older ones. Listing them here and that limit need
 `system/root-setup.sh` once.
 
+## Backups
+
+`Super + Ctrl + H` (`panels/backupsgui.py`, its data `backuplib.py`): every backup of this PC. `↑↓` or `1`–`6` picks
+the page, `F5` reads it all again.
+
+- **Overview:** each backup, when it last ran and whether it's fine; what's worth a look (work that isn't on GitHub, a
+  folder of projects outside the code backup); the home folders no backup covers.
+- **Code:** codesync's copy of `~/code` on the HDD: sync now (`s`), pause (`p`), the drives. *All settings* opens Code Sync.
+- **Old versions:** what a sync replaced or deleted, by day. A click on a file shows its versions of every day. **Put
+  back** copies one into the code folder; if the file is still there it goes beside it, as `name (old 2026-12-24).ext`.
+  How long they're kept is set here too.
+- **System:** the snapshots of the system (snapper): take one (`n`; it stays until you delete it), delete one (twice),
+  the steps to go back. One marked important is never deleted here.
+- **GitHub:** the projects with uncommitted changes, stashes or commits that no remote has, as of the last fetch.
+- **Other copies:** what was copied by hand or by a tool (`*.old`, `*backup*` in the home folder…). One goes to the
+  Trash on a second click; one with git projects inside can't, their work may be nowhere else.
+
 ## Storage
 
 `Super + Ctrl + F` (`panels/storagegui.py`): the SSD and the HDD (which drive each is: its model, partition,
@@ -1307,6 +1327,7 @@ new one starts after each popup. Started at login; by hand: `panel --spare`. Wit
 | Bluetooth (`btgui.py`) | `Super + Ctrl + B`, waybar Bluetooth | your paired devices (Connect / Disconnect, battery, Forget on a second click) and the ones nearby: it scans while open (Stop looking / Look for devices), and Pair pairs, trusts and connects in one go. A device that shows a code (phone, keyboard) has it on the status line. The switch (`p`) turns Bluetooth on / off, unblocking rfkill if needed; `s` stops / starts the scan |
 | Shortcuts (`keysgui.py`) | `Super + K`, waybar keyboard icon | every shortcut, live from the config; type to fuzzy-search |
 | Projects (`projectsgui.py`) | workspace 5: `Super + Ctrl + P`, its workspace button | see Projects above |
+| Backups (`backupsgui.py`) | `Super + Ctrl + H`, Settings → Other panels | see Backups below |
 | Code Sync (`syncgui.py`) | waybar sync icon | see Code backup above |
 | Settings (`settingsgui.py`) | `Super + I`, waybar cog icon, "Settings" in Walker | see Settings panel below |
 | Notifications (`notifgui.py`) | `Super + .`, the bell beside the clock | see Notifications below |
@@ -1907,27 +1928,6 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   thread gets its own Chrome, started on its first browser call: headless (nothing on screen),
   1366×768, with a throwaway profile deleted when it closes, so it never sees your own Chrome's logins,
   tabs or cookies. To watch one click around, start the agent with `BROWSER_MCP_SHOW=1`.
-- **Terminals, like VS Code's:** the shown terminal takes the column's full height; a thin list at
-  its right names every terminal of the project (`+` in its header, or `Ctrl+Alt+T`, adds one).
-  Click a row (or `↑↓` `↵` in the list, `Ctrl+Alt+↑↓` anywhere) to show it; a long list scrolls
-  (the wheel, `↑ more` / `↓ more`). Split is separate: the split button (`Ctrl+Alt+D`) splits the
-  shown terminal in two, stacked, sharing the height evenly; the list shows each half as its own
-  row, joined by `┌ └`. The shown and the hovered row have their own split button (that terminal in
-  two) and a `×` that closes that terminal alone (one half of a split stays); `Ctrl+Alt+W` closes
-  the focused one; the last one closes the column. `─` in the header minimizes the column (`Ctrl+Alt+3`): its shells keep running,
-  `▸ terminals` in the status bar brings it back. Drag the border left of the list (or of the
-  column) to resize; both widths are remembered. Dragged narrower than its names, the list collapses to its
-  icons; the terminal itself stops at 20 columns. The shown terminal's row has the blue edge at its right, collapsed too.
-  `›` at the left of its header (beside the count of terminals) collapses it to just that (`‹` expands it back to its width; it stays
-  collapsed in every project until expanded). Each terminal is a window of the project's
-  `<project>·terms` session on the agents server (`local/lib/agentmux/termlist.py` is the list).
-- **Maximize a panel:** `Ctrl+Alt+Z` gives the focused panel (Projects, Threads, the thread, or the
-  terminals, which count as one with their list) the whole width; the others are hidden and the
-  status bar says `maximized`. `Ctrl+Alt+Z` again puts the layout back as it was (the widths aren't
-  touched). A focus key for another panel, or closing one, also puts it back first.
-- **Terminals are per project:** the column shows only in the projects where you opened it (`Ctrl+Alt+T`);
-  switching to another project hides it (its shells keep running) and brings it back when you return.
-- **Agents started before this** (straight in a kitty, not in tmux) show as `⚠ title`; Enter on
   Until that first call a thread holds only a tiny waiter (under 1 MB: `local/lib/agentmux/browserwait.c`), not the
   ~90 MB server. After 30 minutes without a browser call the server and its Chrome are stopped; the next call opens
   a new, empty browser (`BROWSER_MCP_IDLE_MIN` in the agent's environment changes the minutes, `0` = never).
@@ -1957,6 +1957,27 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   - How: a part of Desktop Companion (`local/lib/chrome/agents.js`; set up as under Downloads) and the program it talks to
     (`local/lib/mychrome/host.py`, started by Chrome and gone with it), which decides everything and which the agents reach
     over a socket. `agentmux hooks` gives it to the agents once the extension is installed (new threads have it).
+- **Terminals, like VS Code's:** the shown terminal takes the column's full height; a thin list at
+  its right names every terminal of the project (`+` in its header, or `Ctrl+Alt+T`, adds one).
+  Click a row (or `↑↓` `↵` in the list, `Ctrl+Alt+↑↓` anywhere) to show it; a long list scrolls
+  (the wheel, `↑ more` / `↓ more`). Split is separate: the split button (`Ctrl+Alt+D`) splits the
+  shown terminal in two, stacked, sharing the height evenly; the list shows each half as its own
+  row, joined by `┌ └`. The shown and the hovered row have their own split button (that terminal in
+  two) and a `×` that closes that terminal alone (one half of a split stays); `Ctrl+Alt+W` closes
+  the focused one; the last one closes the column. `─` in the header minimizes the column (`Ctrl+Alt+3`): its shells keep running,
+  `▸ terminals` in the status bar brings it back. Drag the border left of the list (or of the
+  column) to resize; both widths are remembered. Dragged narrower than its names, the list collapses to its
+  icons; the terminal itself stops at 20 columns. The shown terminal's row has the blue edge at its right, collapsed too.
+  `›` at the left of its header (beside the count of terminals) collapses it to just that (`‹` expands it back to its width; it stays
+  collapsed in every project until expanded). Each terminal is a window of the project's
+  `<project>·terms` session on the agents server (`local/lib/agentmux/termlist.py` is the list).
+- **Maximize a panel:** `Ctrl+Alt+Z` gives the focused panel (Projects, Threads, the thread, or the
+  terminals, which count as one with their list) the whole width; the others are hidden and the
+  status bar says `maximized`. `Ctrl+Alt+Z` again puts the layout back as it was (the widths aren't
+  touched). A focus key for another panel, or closing one, also puts it back first.
+- **Terminals are per project:** the column shows only in the projects where you opened it (`Ctrl+Alt+T`);
+  switching to another project hides it (its shells keep running) and brings it back when you return.
+- **Agents started before this** (straight in a kitty, not in tmux) show as `⚠ title`; Enter on
   one (or `a`) **adopts** it: `/exit`, then the same conversation resumes in tmux in that same kitty
   (`claude --resume <its session>`, found by its title). Only when you choose; it asks first.
 - Keys (no prefix; Ctrl+Alt so nothing clashes with Hyprland or Claude Code), all **remappable** in
@@ -2274,6 +2295,31 @@ moved off the installer's port 3000, which dev servers want).
   container beside it, with Funnel on (Tailscale's ACL: `tag:app` may Funnel and reach nothing else). The
   auth key lives in `~/.local/share/dokploy/tailscale-authkey` (not in git); Dokploy gets it as the app's
   `TS_AUTHKEY`. Nothing else of it is published: the network can't reach its ports (above).
+
+### Isolated VM
+
+A separate computer in a window: CachyOS and Hyprland with this desktop's look, Chromium and a terminal, nothing else.
+It can reach the internet and nothing of this PC or the home network; nothing can connect to it.
+
+- **Set up once per PC**, with Docker on: `system/vm/build.sh` (as you: makes the system, no questions asked, nothing
+  to install by hand), then `sudo system/vm/install.sh`. No BIOS change if virtualization is already on (`/dev/kvm`
+  exists).
+- **Open it:** Super + Space → *Isolated VM*, or `isolated-vm`; it asks for your password, then ▶ starts it. Closing the
+  window leaves it running: shut it down from inside (Super + Esc). It takes up to 3 GB of memory while on.
+- **Kill and wipe:** Super + Space → *Kill and wipe*, or `isolated-vm kill`. It asks for your password, switches the VM
+  off at once and deletes everything it ever stored: files, browser, cache, snapshots, log, its network address. The
+  next start is a fresh system. There's no undo.
+- **How that works:** the built system (`/var/lib/libvirt/isolated/base.qcow2`) is never written to; the VM writes to a
+  layer over it, which the wipe deletes (`system/vm/reset.sh`). The space is handed back to the SSD to erase; it isn't
+  overwritten, and memory the PC swapped out while the VM ran isn't scrubbed either.
+- **The wall** (`system/vm/firewall.nft`): its own nftables rules, ahead of ufw's and Docker's, loaded before its
+  network starts; if they can't load, the network doesn't start. No shared folders, clipboard, file dragging, USB,
+  microphone, graphics card or network screen (`domain.xml`). It shares this PC's public IP address. Your account isn't
+  in the `libvirt` group, so your own programs can't drive it without the password; root always can.
+- **Its look** is copied when it's built (`stage.py`), never shared: no accounts, projects, agents or user name. There's
+  no graphics card, so no blur, shadows or animations. Super + Ctrl + U in it updates it until the next wipe; for good,
+  run `build.sh` again, then `sudo system/vm/install.sh --replace`.
+- **Remove it:** `sudo system/vm/install.sh --remove`.
 
 ### Control Center (workspace 10)
 

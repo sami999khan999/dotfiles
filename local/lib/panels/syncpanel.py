@@ -56,7 +56,7 @@ def secs(n):
 SETTINGS = [
     ("quiet", "Sync when changes stop for", [1, 2, 3, 5, 10, 15, 30, 60], secs),
     ("max_wait", "…but wait at most", [10, 15, 30, 60, 120, 300, 600], secs),
-    ("full_every", "Full check every", [300, 600, 900, 1800, 3600, 7200, 21600], secs),
+    ("full_every", "Full check every", [300, 600, 900, 1800, 3600, 7200, 21600, 43200, 86400], secs),
     ("trash_days", "Keep old versions", [3, 7, 14, 30, 60, 90, 180, 365], lambda n: f"{n} days"),
 ]
 STATUS = {  # colour, dot, words

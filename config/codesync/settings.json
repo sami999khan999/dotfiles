@@ -1,6 +1,6 @@
 {
   "quiet": 60,
   "max_wait": 300,
-  "full_every": 21600,
+  "full_every": 86400,
   "trash_days": 30
 }

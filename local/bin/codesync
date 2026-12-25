@@ -20,10 +20,13 @@
   codesync bar        waybar module (one JSON line)
   codesync watch      the service itself: watch ~/code, sync after changes settle
 
-How it syncs: rsync mirrors the SSD onto the HDD. Files deleted or overwritten on the HDD are not
+How it syncs: rsync mirrors the SSD onto the HDD. After a change only the changed paths are looked at (inotify
+says which): the rest is excluded, and rsync never deletes what's excluded. Everything is compared (a full sync)
+at start, once a day, for `now` with nothing waiting, and when a change may have been missed. Files deleted or overwritten on the HDD are not
 lost: they are moved to /mnt/data/.code-trash/<date>/ and cleaned after trash_days days.
 Ignored files (~/.config/codesync/ignore, plus any .syncignore inside ~/code) are never copied, and
-if they already exist on the HDD they are left alone there.
+if they already exist on the HDD they are left alone there. So are build caches: folders holding a CACHEDIR.TAG,
+the standard mark for "made again when needed" (Rust's target/).
 
 An empty code folder next to a non-empty backup is never mirrored (that would empty the backup):
 the service holds with status "restore" until `codesync restore` fills the code folder back up.
@@ -31,7 +34,7 @@ the service holds with status "restore" until `codesync restore` fills the code 
 Timing lives in ~/.config/codesync/settings.json (the panel edits it; the service rereads it live).
 Live status for waybar and the panel: ~/.local/state/codesync.json.
 """
-import ctypes, datetime, fcntl, html, json, os, re, select, shutil, signal, struct, subprocess, sys, time
+import ctypes, datetime, fcntl, html, json, os, re, select, shutil, signal, struct, subprocess, sys, tempfile, time
 from fnmatch import fnmatch
 
 CONF_DIR = os.path.expanduser("~/.config/codesync")
@@ -78,8 +81,8 @@ RECENT = 200  # changed paths remembered for the panel
 DEFAULTS = {
     "quiet": 3,          # seconds without changes before syncing
     "max_wait": 30,      # ...but never wait longer than this while changes keep coming
-    "full_every": 21600, # a sync this often anyway, in case a change was missed (s): rarely, so the HDD can
-                         # spin down; one is also made at start and after inotify overflows (an event then)
+    "full_every": 86400, # compare everything this often, in case a change was missed (s): rarely, so the HDD
+                         # can spin down; also done at start and after inotify overflows (events lost)
     "trash_days": 30,    # keep deleted / overwritten versions this many days
 }
 
@@ -165,6 +168,30 @@ def rsync_filters():
     if os.path.exists(IGNORE):
         args.append(f"--exclude-from={IGNORE}")
     return args
+
+
+CACHE_TAG = "CACHEDIR.TAG"   # https://bford.info/cachedir/
+
+
+def is_cache(folder):
+    """A build cache by its own word: a CACHEDIR.TAG with the standard's signature."""
+    try:
+        with open(os.path.join(folder, CACHE_TAG), "rb") as f:
+            return f.read(43) == b"Signature: 8a477f597d28d172789f06886806bc55"
+    except OSError:
+        return False
+
+
+def cache_dirs(src):
+    """The build caches in src, relative to it (the service's Watcher keeps its own list)."""
+    skip, found = ignore_patterns()[0], []
+    for d, dirs, files in os.walk(src):
+        if CACHE_TAG in files and d != src and is_cache(d):
+            found.append(os.path.relpath(d, src))
+            dirs[:] = []
+        else:
+            dirs[:] = [x for x in dirs if not any(fnmatch(x, p) for p in skip)]
+    return found
 
 
 # ---- safety checks -------------------------------------------------------------------------------
@@ -257,11 +284,52 @@ def num(pattern, text):
     return int(m.group(1).replace(",", "")) if m else 0
 
 
-def mirror_cmd(src, dst):
-    """rsync that makes dst an exact copy of src; replaced/deleted files go to the trash folder."""
+def mirror_cmd(src, dst, caches=(), only=False):
+    """rsync that makes dst an exact copy of src; replaced/deleted files go to the trash folder.
+    only: just the paths whose path_rules() come on stdin."""
     day = datetime.date.today().isoformat()
     return ["rsync", "-rlt", "--delete", "--backup", f"--backup-dir={trash_of(dst)}/{day}",
-            "--itemize-changes", "--stats", *rsync_filters(), f"{src}/", f"{dst}/"]
+            "--itemize-changes", "--stats", *rsync_filters(),
+            *(f"--exclude=/{escaped(c)}/" for c in caches if nameable(c)),
+            *(["--include-from=-"] if only else []), f"{src}/", f"{dst}/"]
+
+
+def nameable(path):
+    """Can an rsync rule name it? One per line, and a backslash means different things with and without a
+    wildcard in the rule."""
+    return "\n" not in path and "\r" not in path and "\\" not in path
+
+
+def escaped(path):
+    return re.sub(r"([*?[])", r"\\\1", path)
+
+
+def shorten(paths, most=500):
+    """The same paths in fewer: none inside another; over `most`, the folders they share instead."""
+    def outer(ps):
+        kept = set()
+        for p in sorted(ps, key=lambda p: p.count("/")):
+            parts = p.split("/")
+            if not any("/".join(parts[:i]) in kept for i in range(1, len(parts))):
+                kept.add(p)
+        return kept
+    paths = outer(paths)
+    depth = max((p.count("/") + 1 for p in paths), default=1)
+    while len(paths) > most and depth > 1:
+        depth -= 1
+        paths = outer("/".join(p.split("/")[:depth]) for p in paths)
+    return paths
+
+
+def path_rules(paths):
+    """rsync rules, after the ignore rules, for these paths alone: the folders on the way to each, each with
+    all that's in it, and nothing else. What's left out is excluded, so --delete can't touch it."""
+    up, rules = set(), []
+    for p in sorted(paths):
+        parts = p.split("/")
+        up.update("/".join(parts[:i]) for i in range(1, len(parts)))
+        rules += [f"+ /{escaped(p)}", f"+ /{escaped(p)}/***"]
+    return os.fsencode("\n".join([f"+ /{escaped(d)}/" for d in sorted(up)] + rules + ["- *"]) + "\n")
 
 
 def parse_changes(out):
@@ -280,7 +348,7 @@ def preview(src, dst):
     """What mirroring src onto dst would do, without doing it: {"new", "updated", "removed"} counts,
     or {"error": …}. For the panel, before it switches folders."""
     src, dst = (os.path.abspath(os.path.expanduser(p)) for p in (src, dst))
-    r = subprocess.run([*mirror_cmd(src, dst), "-n"], capture_output=True, text=True)
+    r = subprocess.run([*mirror_cmd(src, dst, cache_dirs(src)), "-n"], capture_output=True, text=True)
     if r.returncode not in (0, 24):
         return {"error": (r.stderr.strip().splitlines() or [f"rsync exit {r.returncode}"])[-1]}
     changes = [(op, p) for op, p in parse_changes(r.stdout) if not p.endswith("/")]  # files, not folders
@@ -288,7 +356,30 @@ def preview(src, dst):
             "removed": sum(op == "-" for op, _ in changes)}
 
 
-def sync(reason="manual"):
+def run_rsync(cmd, rules, meanwhile):
+    """(exit code, output, errors). meanwhile() is called over and over while it runs: the service reads its
+    events there, or a long sync would overflow their queue."""
+    with tempfile.TemporaryFile() as rules_f, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        rules_f.write(rules)
+        rules_f.seek(0)
+        p = subprocess.Popen(cmd, stdin=rules_f, stdout=out, stderr=err)
+        try:
+            while meanwhile and p.poll() is None:
+                meanwhile()
+            p.wait()
+        finally:
+            if p.poll() is None:   # the service is being stopped
+                p.terminate()
+                p.wait()
+        for f in (out, err):
+            f.seek(0)
+        return p.returncode, out.read().decode(errors="replace"), err.read().decode(errors="replace")
+
+
+def sync(reason="manual", paths=None, caches=None, meanwhile=None):
+    """Mirror everything, or only paths (relative to SRC). True if it worked, "again" if files vanished
+    under it, False if not."""
+    full = paths is None
     why = problem()
     if why:
         log(f"skipped ({reason}): {why}")
@@ -302,24 +393,24 @@ def sync(reason="manual"):
         status("syncing", reason)
         os.makedirs(DST, exist_ok=True)
         start = time.time()
-        r = subprocess.run(mirror_cmd(SRC, DST), capture_output=True, text=True)
+        cmd = mirror_cmd(SRC, DST, cache_dirs(SRC) if caches is None else caches, only=not full)
+        code, out, err_out = run_rsync(cmd, b"" if full else path_rules(shorten(paths)), meanwhile)
         took = time.time() - start
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)
-    if r.returncode not in (0, 24):  # 24: a file vanished mid-sync — fine, the next sync catches up
-        lines = r.stderr.strip().splitlines()
+    if code not in (0, 24):  # 24: a file vanished mid-sync — fine, the next sync catches up
+        lines = err_out.strip().splitlines()
         # when the receiving side dies, the last line is only the sender's "Broken pipe" or
         # "rsync error: ..." trailer: show the first line that says what actually went wrong
         err = next((l for l in lines if not re.search(r"Broken pipe|^rsync error:|connection unexpectedly", l)),
-                   lines[-1] if lines else f"rsync failed (exit {r.returncode})")
+                   lines[-1] if lines else f"rsync failed (exit {code})")
         log(f"FAILED ({reason}): {err}" + "".join(f"\n  {l}" for l in lines[-15:]))
         save_state(last_error=err, last_error_at=time.time())
         status("error", err)
         return False
 
     now = time.time()
-    changes = parse_changes(r.stdout)
-    out = r.stdout
+    changes = parse_changes(out)
     totals = {"files": num(r"reg: ([\d,]+)", out), "dirs": num(r"dir: ([\d,]+)", out),
               "size": num(r"Total file size: ([\d,]+)", out)}
     sent = num(r"Total transferred file size: ([\d,]+)", out)
@@ -334,14 +425,14 @@ def sync(reason="manual"):
                  added=today["added"] + counts["+"], updated=today["updated"] + counts["~"],
                  deleted=today["deleted"] + counts["-"])
     recent = ([[now, op, p] for op, p in reversed(changes)] + state.get("recent", []))[:RECENT]
-    last = {"at": now, "reason": reason, "took": round(took, 2), "changes": len(changes), "bytes": sent,
+    last = {"at": now, "reason": reason, "took": round(took, 2), "changes": len(changes), "bytes": sent, "full": full,
             "added": counts["+"], "updated": counts["~"], "deleted": counts["-"]}
-    save_state(last_sync=now, last=last, today=today, totals=totals, recent=recent, last_error=None,
-               last_full=now)
+    save_state(last_sync=now, last=last, today=today, recent=recent, last_error=None,
+               **({"totals": totals, "last_full": now} if full else {}))   # a partial one counts only its paths
     status("ok")
-    log(f"synced ({reason}): {len(changes)} change(s), {sent} bytes in {took:.1f}s"
+    log(f"synced ({reason}{', everything' if full else ''}): {len(changes)} change(s), {sent} bytes in {took:.1f}s"
         + "".join(f"\n  {op} {p}" for op, p in changes[:20]) + ("\n  …" if len(changes) > 20 else ""))
-    return True
+    return "again" if code == 24 else True
 
 
 def clean_trash(days):
@@ -361,30 +452,43 @@ def clean_trash(days):
 # ---- inotify (via libc, no extra packages) -------------------------------------------------------
 IN_ATTRIB, IN_CLOSE_WRITE, IN_MOVED_FROM, IN_MOVED_TO = 0x4, 0x8, 0x40, 0x80
 IN_CREATE, IN_DELETE, IN_DELETE_SELF, IN_ISDIR, IN_Q_OVERFLOW = 0x100, 0x200, 0x400, 0x40000000, 0x4000
+IN_IGNORED = 0x8000   # a watch is gone (its folder deleted, or taken off)
 MASK = IN_ATTRIB | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_CREATE | IN_DELETE | IN_DELETE_SELF
 
 
 class Watcher:
+    """Watches every folder of root that isn't ignored, and collects what changed for the next sync."""
+
     def __init__(self, root):
         self.libc = ctypes.CDLL("libc.so.6", use_errno=True)
-        self.fd = self.libc.inotify_init1(os.O_CLOEXEC)
+        self.fd = self.libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
         if self.fd < 0:
             raise OSError(ctypes.get_errno(), "inotify_init1 failed")
-        self.paths = {}  # watch descriptor -> directory
+        self.root = root
+        self.paths = {}           # watch descriptor -> directory
         self.incomplete = False   # out of inotify watches: some folders unwatched
-        self.skip = ignore_patterns()[0]
+        self.changed = set()      # changed paths, relative to root
+        self.full = False         # a change may have been missed: the next sync compares everything
+        self.caches = set()       # build caches (CACHEDIR.TAG), relative to root: neither watched nor synced
+        self.ignore_seen = self.ignore_mtime()
+        self.skip, self.files = ignore_patterns()
         self.add_tree(root)
-        self.ignore_seen = None   # the ignore list's mtime when its file patterns were read
+
+    @staticmethod
+    def ignore_mtime():
+        try:
+            return os.stat(IGNORE).st_mtime
+        except OSError:
+            return 0
 
     def reread_ignore(self):
         """The ignore list takes effect without a restart (looked at once per batch of events, not per
-        event: an npm install is thousands)."""
-        try:
-            seen = os.stat(IGNORE).st_mtime
-        except OSError:
-            seen = 0
+        event: an npm install is thousands). What it no longer leaves out needs watching, and copying."""
+        seen = self.ignore_mtime()
         if seen != self.ignore_seen:
-            self.ignore_seen, self.files = seen, ignore_patterns()[1]
+            self.ignore_seen, self.full = seen, True
+            self.skip, self.files = ignore_patterns()
+            self.add_tree(self.root)
 
     def ignored(self, d, name):
         """An event not worth a sync: a file the ignore list leaves out (*.pyc, .DS_Store…), or one of
@@ -396,33 +500,112 @@ class Watcher:
     def skipped(self, name):
         return any(fnmatch(name, p) for p in self.skip)
 
+    def rel(self, path):
+        return os.path.relpath(path, self.root)
+
     def add_tree(self, top):
-        for d, dirs, _ in os.walk(top):
-            dirs[:] = [x for x in dirs if not self.skipped(x)]
+        todo = [top]
+        while todo:
+            d = todo.pop()
+            # watched before it's listed: a subfolder made in between is then in the list, an event, or both
             wd = self.libc.inotify_add_watch(self.fd, os.fsencode(d), MASK)
             if wd >= 0:
                 self.paths[wd] = d
             elif ctypes.get_errno() == 28:  # ENOSPC: out of watches
                 log("warning: inotify watch limit reached; relying on the periodic full sync")
-                self.incomplete = True
+                self.incomplete = self.full = True
                 return
+            try:
+                with os.scandir(d) as it:
+                    inside = [(e.name, e.is_dir(follow_symlinks=False)) for e in it]
+            except OSError:   # gone again, or not readable (rsync says so)
+                continue
+            if d != self.root and (CACHE_TAG, False) in inside and is_cache(d):
+                self.add_cache(d)
+                continue
+            todo += [os.path.join(d, name) for name, is_dir in inside if is_dir and not self.skipped(name)]
+
+    def add_cache(self, d):
+        self.caches.add(self.rel(d))
+        for wd, p in list(self.paths.items()):
+            if p == d or p.startswith(d + "/"):
+                self.libc.inotify_rm_watch(self.fd, wd)
+                del self.paths[wd]
+
+    def check_caches(self):
+        """A folder that's no longer a cache (its tag deleted; it isn't watched) is ordinary again."""
+        for c in list(self.caches):
+            d = os.path.join(self.root, c)
+            if not is_cache(d):
+                self.caches.discard(c)
+                self.note(c)
+                if os.path.isdir(d):
+                    self.add_tree(d)
+
+    def note(self, rel):
+        if nameable(rel):
+            self.changed.add(rel)
+        else:
+            self.full = True
 
     def read(self):
         """Handle waiting events; True if anything relevant changed."""
-        data, i, relevant = os.read(self.fd, 65536), 0, False
+        try:
+            data = os.read(self.fd, 65536)
+        except BlockingIOError:
+            return False
+        i, relevant = 0, False
         self.reread_ignore()
         while i < len(data):
             wd, mask, _, size = struct.unpack_from("iIII", data, i)
-            name = data[i + 16:i + 16 + size].rstrip(b"\0").decode(errors="replace")
+            name = os.fsdecode(data[i + 16:i + 16 + size].rstrip(b"\0"))
             i += 16 + size
-            if mask & IN_ISDIR and mask & (IN_CREATE | IN_MOVED_TO) and wd in self.paths:
-                if not self.skipped(name):
-                    self.add_tree(os.path.join(self.paths[wd], name))  # watch new folders too
-            if not name or not self.ignored(self.paths.get(wd, ""), name):
-                relevant = True
-            if mask & IN_DELETE_SELF:
+            if mask & IN_Q_OVERFLOW:   # events lost: anything may have changed, new folders unwatched
+                self.full = relevant = True
+                self.add_tree(self.root)
+                continue
+            d = self.paths.get(wd)
+            if mask & (IN_DELETE_SELF | IN_IGNORED):
                 self.paths.pop(wd, None)
-        return relevant
+            if d is None or not name:   # about a watched folder itself: its parent's event names it
+                continue
+            path = os.path.join(d, name)
+            rel = self.rel(path)
+            if mask & IN_ISDIR:
+                if self.skipped(name):
+                    continue
+                if mask & (IN_CREATE | IN_MOVED_TO):
+                    self.add_tree(path)  # watch new folders too
+                elif mask & (IN_DELETE | IN_MOVED_FROM):
+                    self.caches = {c for c in self.caches if c != rel and not c.startswith(rel + "/")}
+                if rel in self.caches:
+                    continue
+            elif name == CACHE_TAG and d != self.root and is_cache(d):
+                self.add_cache(d)
+                continue
+            elif self.ignored(d, name):
+                continue
+            elif name == ".syncignore":   # what it no longer leaves out was never copied
+                self.full = True
+            self.note(rel)
+            relevant = True
+        return relevant or self.full
+
+    def take(self):
+        """(everything?, paths): what the next sync has to look at; the collecting starts over."""
+        self.check_caches()
+        got = self.full, self.changed
+        self.full, self.changed = False, set()
+        return got
+
+    def give_back(self, full, paths):
+        """That sync didn't work: its paths wait for the next one."""
+        self.full |= full
+        self.changed |= paths
+
+    def meanwhile(self):
+        if select.select([self.fd], [], [], 0.2)[0]:
+            self.read()
 
 
 def watch():
@@ -451,10 +634,11 @@ def watch():
                 pass
     w = Watcher(SRC)
     save_state(watched=len(w.paths), started=time.time(), pid=os.getpid())
-    sync("start")
+    if not sync("start", caches=w.caches, meanwhile=w.meanwhile):
+        w.full = True
     last_full = last_clean = time.time()
     clean_trash(settings()["trash_days"])
-    pending_since = last_event = None
+    pending_since = last_event = last_full if w.full or w.changed else None   # changed while it ran, or it failed
     failures = 0
 
     while True:
@@ -496,12 +680,24 @@ def watch():
         elif not paused and now - last_full >= cfg["full_every"]:
             run = "periodic"
         if run:
-            if sync(run):
-                pending_since = last_event = None
-                last_full, failures = time.time(), 0
+            everything, paths = w.take()
+            everything |= run == "periodic" or not paths
+            done = sync(run, None if everything else paths, w.caches, w.meanwhile)
+            if done:
+                failures = 0
+                if everything:
+                    last_full = time.time()
+                elif done == "again":
+                    w.give_back(False, paths)
+                pending_since = last_event = time.time() if w.full or w.changed else None   # while it ran
+                if pending_since and not paused:
+                    status("pending", "changes waiting")
                 if paused:
                     status("paused")
             else:
+                w.give_back(everything, paths)
+                pending_since = pending_since or time.time()
+                last_event = last_event or pending_since
                 failures += 1
                 if failures == 3:
                     notify(f"Backup to the HDD is failing: {problem() or 'see codesync log'}", "critical")

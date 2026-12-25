@@ -61,6 +61,7 @@ bind("SUPER + CTRL + C",             panels .. "mirrorgui.py") -- Mirror: this s
 bind("SUPER + CTRL + J",             panels .. "downloadsgui.py") -- Downloads: what the download manager fetches (Chrome's downloads, pasted links); pause, resume, open
 bind("SUPER + CTRL + O",             panels .. "portsgui.py") -- Ports: what listens on this PC (dev servers, containers); open or stop it
 bind("SUPER + CTRL + F",             panels .. "storagegui.py") -- Storage: what fills the disks, and cleaning what can go (Docker, caches, Trash)
+bind("SUPER + CTRL + H",             panels .. "backupsgui.py") -- Backups: code, old versions, system snapshots, GitHub, other copies
 bind("SUPER + CTRL + U",             panels .. "updatesgui.py") -- Updates: what pacman / paru would update, what to watch, snapshots to go back to
 bind("SUPER + CTRL + Y",             panels .. "tokensgui.py") -- Tokens: every agent's token usage per project, per day and hour, model and account (synced between PCs)
 bind("SUPER + CTRL + K",             panels .. "envgui.py") -- .env files: every project's keys, what its example has that it lacks, synced encrypted to the other PC

@@ -126,6 +126,7 @@ libopenraw
 libsecret
 libva-intel-driver-irql
 libva-nvidia-driver
+libvirt
 linux-cachyos
 linux-cachyos-headers
 linux-cachyos-lts
@@ -193,6 +194,7 @@ python-packaging
 python-psycopg
 python-pymongo
 python-redis
+qemu-desktop
 qrencode
 realtime-privileges
 rebuild-detector
@@ -232,6 +234,7 @@ usb_modeswitch
 usbutils
 uv
 vim
+virt-manager
 vlc-plugins-all
 vte4
 vulkan-icd-loader

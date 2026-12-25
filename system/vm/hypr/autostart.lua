@@ -1,0 +1,11 @@
+-- What starts in the isolated VM: the bar, notifications, the volume display, the wallpaper, then the browser
+hl.on("hyprland.start", function ()
+    hl.exec_cmd("dbus-update-activation-environment --systemd --all")
+    hl.exec_cmd("systemctl --user start waybar.service")
+    hl.exec_cmd("systemctl --user start swaync.service")
+    hl.exec_cmd("uwsm app -- swayosd-server")
+    hl.exec_cmd("~/.local/bin/panel --spare")
+    hl.exec_cmd("~/.config/hypr/scripts/wallpaper.sh restore")
+    hl.exec_cmd("python3 ~/.local/lib/panels/settingslib.py restore")
+    hl.exec_cmd("uwsm app -- chromium")
+end)
