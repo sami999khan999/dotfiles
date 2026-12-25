@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # What the lock screen (locker.py) and the login screen (greeter.py) both show: the wallpaper blurred and
 # dimmed under an animation drawn in shaded characters (ANIMATIONS: the night ocean, ocean.py, the aurora,
-# aurora.py, or space, space.py), and a frosted-glass card with the clock, the date, who's logging in and the password field.
+# aurora.py, or space, space.py; in Modern the same scenes sharp, drawn by the graphics card, shaders.py), and a frosted-glass card with the clock, the date, who's logging in and the password field.
 # Prompt is the card's state, shared by every screen (one password, typed once, shown on each); the caller
 # only checks the password (PAM, greetd) and says how it went: busy(), failed(), passed().
 #
@@ -15,6 +15,7 @@ import pwd
 import subprocess
 import sys
 import time
+import traceback
 
 # GL, not GTK's default Vulkan: Vulkan flickers on this Haswell iGPU (see panels/gtkkit.py)
 os.environ.setdefault("GSK_RENDERER", "gl")
@@ -42,7 +43,8 @@ FONT = "JetBrainsMono Nerd Font 9"    # the animation's characters (their size i
 SHAKE = 0.45        # s the password field shakes after a wrong password
 CARD = (440, 372)   # the card in the middle (px)
 FIELD = 356         # the password field's width (px)
-BLUR = 16           # the card's frosted glass
+BLUR = 24 if STYLED else 16     # the card's frosted glass
+MOST = 1920 * 1080  # px a sharp scene is drawn in at most: a bigger screen's is scaled up
 RADIUS = 24 if STYLED else 0   # its corners
 FACES = "/var/lib/AccountsService/icons"   # the user's picture (system/greeter/install.sh puts it there)
 
@@ -84,21 +86,45 @@ class Field:
 
     def __init__(self, w, h, anim):
         self.size = w, h
+        self.sharp = STYLED
         self.start(anim)
 
     def start(self, anim):
         self.name = anim
         kind = ANIMATIONS[anim]
-        kind.soft = STYLED     # Modern: the same light without the characters (before it's made: space.py's grid differs)
-        self.anim = kind(*self.size, FONT, themelib.rgbf)
-        o = self.anim
-        self.grid = rect(0, 0, o.px, o.py)
         self.t0 = time.monotonic()
         self.made = 0.0
+        if STYLED and self.sharp:       # Modern: the scene itself, at the screen's full resolution
+            try:
+                self.start_sharp(anim)
+                return
+            except Exception:   # noqa: BLE001: no GL here, a shader this driver won't take: the light in cells instead
+                traceback.print_exc()
+                self.sharp = False
+        self.start_cells(kind)
+
+    def start_sharp(self, anim):
+        from shaders import Shaded
+        w, h = self.size
+        mons = Gdk.Display.get_default().get_monitors()
+        scale = max((mons.get_item(i).get_scale() for i in range(mons.get_n_items())), default=1)
+        scale = min(scale, math.sqrt(MOST / (w * h)))
+        old, self.anim = getattr(self, "anim", None), Shaded(anim, round(w * scale), round(h * scale), themelib.rgbf)
+        self.grid = rect(0, 0, w, h)
+        self.cur = self.textures()
+        if old:
+            old.close()
+
+    def start_cells(self, kind):
+        kind.soft = STYLED     # the same light without the characters (before it's made: space.py's grid differs)
+        self.anim = kind(*self.size, FONT, themelib.rgbf)
+        self.grid = rect(0, 0, self.anim.px, self.anim.py)
         self.cur = self.textures()
 
     def textures(self):
         o = self.anim
+        if self.sharp:
+            return None, o.frame(time.monotonic() - self.t0)
         mask, colour = o.frame(time.monotonic() - self.t0)
         kind = Gdk.MemoryFormat.R8G8B8A8 if mask else Gdk.MemoryFormat.R8G8B8A8_PREMULTIPLIED
         return (mask and Gdk.MemoryTexture.new(o.px, o.py, Gdk.MemoryFormat.A8, GLib.Bytes.new(mask), o.px),
@@ -109,7 +135,14 @@ class Field:
         now = time.monotonic()
         if now - self.made >= 1 / FPS - 0.004:
             self.made = now
-            self.cur = self.textures()
+            try:
+                self.cur = self.textures()
+            except Exception:   # noqa: BLE001: the graphics card gave up on it: in cells from here on
+                if not self.sharp:
+                    raise
+                traceback.print_exc()
+                self.sharp = False
+                self.start_cells(ANIMATIONS[self.name])
         return self.cur
 
     def step(self, by):
@@ -142,11 +175,16 @@ class Scene(Gtk.Widget):
         return GLib.SOURCE_CONTINUE
 
     def picture(self, snap, w, h, frame):
+        mask, colour = frame
+        if self.field.sharp:    # it fills the screen by itself; a smaller second one shows its middle
+            fw, fh = self.field.size
+            k = max(w / fw, h / fh)
+            snap.append_texture(colour, rect((w - fw * k) / 2, (h - fh * k) / 2, fw * k, fh * k))
+            return
         if self.bg:
             snap.append_texture(self.bg, rect(0, 0, w, h))
         else:
             snap.append_color(self.base, rect(0, 0, w, h))
-        mask, colour = frame
         if mask is None:     # soft: light only (cells.soften)
             snap.append_scaled_texture(colour, Gsk.ScalingFilter.LINEAR, self.field.grid)
             return
