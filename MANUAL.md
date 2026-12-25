@@ -1355,7 +1355,7 @@ password and press `Enter` (or click the arrow); `Esc` clears it; `Ctrl + ‚Üê/‚Ü
   moment.
 - **In space** (`space.py`; a wrong password turns each red for a moment):
   - *Nebula*, after web-lock's: clouds of gas folding slowly, stars twinkling through. A key sends a wave of light out.
-  - *Star warp*, web-lock's Starfield Warp (the same in Modern): flying through the stars. A key is a push forwards.
+  - *Star warp*, web-lock's Starfield Warp (in Modern the same stars, on black): flying through the stars. A key is a push forwards.
   - *Black hole*: its disk turns, its far side seen over and under the hole because the light bends round it (the
     rays are really traced), and so do the stars passing behind. A key makes the disk flare.
   - *Ringed planet*: it turns, its moon goes round, shooting stars pass. A key sends one.
