@@ -90,7 +90,7 @@ void main() {
   float m = max(c.r, max(c.g, c.b));
   c = mix(c, alert * m, min(red * 1.2, 1.) * .9);
   if (m > 1.) c = mix(c / m, vec3(1), min((m - 1.) * .45, .85));       // too bright: towards white, its hue last to go
-  c += (h1(gl_FragCoord.xy + fract(T)) - .5) / 200.;                  // no bands in the dark
+  c += (h1(gl_FragCoord.xy + fract(T)) - .5) / 200. * min(m * 60., 1.);                  // no bands in the dark
   o = vec4(c, 1);
 }
 """
@@ -120,15 +120,8 @@ vec3 scene(vec2 g) {
   return c * .85 + stars(g) * (1. - .45 * thick) * (1. + wave);
 }"""
 
-# web-lock's Starfield Warp (src/screens/builtin/canvas.ts), by its own numbers: the sky, then its stars over it
-SCENES["warp"] = """
-vec3 scene(vec2 g) {
-  // each of its frames lays 35% of the sky and a faint glow over the last one: what that settles at
-  float mid = clamp(1. - length(g - .5 * R) / (max(R.x, R.y) * .6), 0., 1.), a = .06 * mid;
-  vec3 c = (vec3(2, 3, 10) * .35 * (1. - a) + vec3(60, 80, 170) * a) / (1. - .65 * (1. - a));
-  c = max(c - vec3(1.4, 2.2, 5.) * smoothstep(1., .3, mid) - vec3(0, 0, 3), 0.);      // a canvas rounds down each time
-  return c / 255. * (1. + .3 * push);
-}"""
+# web-lock's Starfield Warp (src/screens/builtin/canvas.ts), its stars by its own numbers, on black
+SCENES["warp"] = "vec3 scene(vec2 g) { return vec3(0); }"
 
 # each star two triangles from its tail to its head, placed by the card itself: it comes nearer as `go` grows
 WARP_V = """
