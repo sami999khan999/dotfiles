@@ -32,7 +32,9 @@ from uiframe import card, mark, split, spread
 MODERN = themelib.style() != themelib.TERMINAL
 
 # a style's buttons: an icon for what a container is told, by the word they start with
-ACT_ICONS = {"Start": "\uf04b", "Stop": "\uf0c8", "Restart": "\uf021", "Pause": "\U000f03e4", "Resume": "\uf04b"}
+ACT_ICONS = {"Start": "\uf04b", "Stop": "\uf04d", "Restart": "\uf021", "Pause": "\U000f03e4", "Resume": "\uf04b", "Pull": "\uf019",
+             "Rebuild": "\U000f08ea", "Logs": "\uf15c", "Shell": "\uf120", "Run": "\uf04b", "Open": "\uf08e", "Folder": "\uf07b",
+             "VS": "\U000f0a1e", "Copy": "\uf0c5", "Delete": "\uf1f8"}
 TAB_NAMES = {"containers": "Containers", "images": "Images", "volumes": "Volumes", "networks": "Networks",
              "dokploy": "Apps"}   # the Dokploy window's one tab
 # the list's filter, per tab: (key, label); the first is everything
@@ -229,7 +231,7 @@ class Docker(View):
         self.heading = label("", "heading", ellipsize=True)
         self.state = label("", "dim", ellipsize=True)
         self.kv = Gtk.Grid(column_spacing=16, row_spacing=4)
-        self.kv.set_margin_top(12)
+        self.kv.set_margin_top(16 if MODERN else 12)
         self.actions = box(True, 6)   # set_actions: the main buttons, then a row of quieter ones
         self.actions.set_margin_top(16)
         if MODERN:   # the state as a pill beside the name, not a line under it
@@ -905,7 +907,7 @@ class Docker(View):
         """The divider under the details, as tall as they are, until it's dragged: then it stays put."""
         if self.split_dragged:
             return
-        width = self.top.get_width() or 600
+        width = (self.top.get_width() or 600) + self.top.get_margin_start() + self.top.get_margin_end()   # (measure counts them)
         need = self.top.measure(Gtk.Orientation.VERTICAL, width)[1]
         if need != self.split.get_position():
             self.split.set_position(need)
@@ -914,9 +916,15 @@ class Docker(View):
         for c in ("dim", "green", "amber", "red", "accent"):
             (self.state.add_css_class if c == cls else self.state.remove_css_class)(c)
 
-    def kv_rows(self, pairs):
+    @staticmethod
+    def takes(stats):
+        """What some containers take together: ("8.3%", "86.2 MB", "0.6%"), their CPU, memory and its share of the RAM."""
+        return (f"{sum(dp.percent(s['CPUPerc']) for s in stats):.1f}%", human(sum(size_bytes(s["MemUsage"].split("/")[0]) for s in stats)),
+                f"{sum(dp.percent(s['MemPerc']) for s in stats):.1f}%")
+
+    def kv_rows(self, pairs, tips={}, wrong=()):
         """The key / value grid: built again only when its keys change; every second it's just the
-        values' text."""
+        values' text. tips: key -> the whole story; wrong: the keys whose value needs you."""
         keys = [k for k, _ in pairs]
         if keys != getattr(self, "kv_keys", None):
             self.kv_keys = keys
@@ -928,10 +936,15 @@ class Docker(View):
                 self.kv_vals.append(label("", ellipsize=True, wrap=False))
                 self.kv_vals[-1].set_selectable(True)   # an ID, an IP, a path: copied from here
                 self.kv_vals[-1].set_can_focus(False)
+                self.kv_vals[-1].set_hexpand(True)   # the two columns share the width
                 self.kv.attach(self.kv_vals[-1], c + 1, i, 1, 1)
         for lab, (_, v) in zip(self.kv_vals, pairs):
             if lab.get_text() != v:
                 lab.set_text(v)
+        for lab, k in zip(self.kv_vals, keys):
+            if k in tips or lab.has_css_class("amber"):
+                lab.set_tooltip_text(tips.get(k))
+                (lab.add_css_class if k in wrong else lab.remove_css_class)("amber")
 
     def set_actions(self, sig, make):
         """The buttons, from make(): built only when what you can do changes, so an open Exec popover
@@ -945,15 +958,8 @@ class Docker(View):
         links, end = box(False, 2), box(False, 2)
         for b in make():
             b.set_focusable(False)   # Enter belongs to the list
-            if MODERN and not b.has_css_class("primary") and not b.has_css_class("flat"):
-                b.add_css_class("flat")
-                if isinstance(b, Gtk.MenuButton):   # Run…: its button inside is what has the frame
-                    b.set_has_frame(False)
-                b.add_css_class("quiet-act")   # still with the main ones, not the links
-            (end if b.has_css_class("delete") else links if b.has_css_class("flat") and not b.has_css_class("quiet-act")
-             else main).append(b)
-        if MODERN:   # one row: what to do, then the quieter links and Delete at its end; one main button, the
-            # others quiet, as Overview's (made so as they're sorted, above)
+            (end if b.has_css_class("delete") else links if b.has_css_class("flat") else main).append(b)
+        if MODERN:   # one row: what to do, then the quieter links and Delete at its end
             if not main.get_first_child():   # only links (a volume): at the left like any page's buttons
                 links.set_hexpand(True)
                 links.set_margin_start(-10)
@@ -1055,9 +1061,13 @@ class Docker(View):
         self.update()
 
     def act_button(self, text, fn, *cls, tooltip=None, busy=False):
-        if MODERN and text.startswith("Stop"):   # the filled button is for getting something going
+        if text.startswith("Stop"):   # the filled button is for getting something going
             cls = tuple(c for c in cls if c != "primary")
-        b = button(text, fn, *cls, tooltip=tooltip, icon=styled(ACT_ICONS.get(text.split()[0])))
+        glyph = styled(ACT_ICONS.get(text.split()[0]))
+        if glyph and "flat" in cls and "delete" not in cls:   # the links at the row's end: their icon, what they do on pointing
+            b = button("", fn, *cls, tooltip=tooltip or text, icon=glyph)
+        else:
+            b = button(text, fn, *cls, tooltip=tooltip, icon=glyph)
         b.set_sensitive(not busy)
         return b
 
@@ -1121,13 +1131,13 @@ class Docker(View):
             if (running or paused) and not task:
                 buttons.append(self.act_button("Resume" if paused else "Pause", lambda: self.container_action("p", c),
                                                tooltip="Freeze its processes, or let them go on (p)", busy=busy))
-            buttons.append(button("Logs", lambda: self.full_logs(c), tooltip="Full screen, following (l)"))
+            buttons.append(self.act_button("Logs", lambda: self.full_logs(c), tooltip="Full screen, following (l)"))
             if running:
-                buttons += [button("Shell", lambda: self.model.run_shell(c), tooltip="Its shell, in a terminal (e)"),
+                buttons += [self.act_button("Shell", lambda: self.model.run_shell(c), tooltip="Its shell, in a terminal (e)"),
                             self.exec_button(c)]
             if pp:
-                buttons.append(button("Open port", lambda: self.container_action("o", c), tooltip="o"))
-            buttons.append(button("Copy ID", lambda: self.copy(c["ID"], "ID"), "flat", tooltip="y"))
+                buttons.append(self.act_button("Open port", lambda: self.container_action("o", c), tooltip="o"))
+            buttons.append(self.act_button("Copy ID", lambda: self.copy(c["ID"], "ID"), "flat", tooltip="Copy its ID (y)"))
             if not task:
                 buttons.append(self.remove_button(c, busy))
             return buttons
@@ -1236,12 +1246,11 @@ class Docker(View):
         self.state.set_text(m.busy[p["ID"]] if busy else
                             f"{len(up)} of {len(group)} running" if up else "stopped")
         self.set_state_class("accent" if busy else "green" if len(up) == len(group) else "amber" if up else "dim")
-        pairs = [("Folder", workdir.replace(dp.HOME, "~") or "—"),
-                 ("Containers", f"{len(up)} running · {len(group) - len(up)} stopped")]
+        pairs = [("Folder", workdir.replace(dp.HOME, "~") or "—")]
         stats = [m.stats[c["ID"]] for c in up if c["ID"] in m.stats]
+        cpu, mem, ram = self.takes(stats)
         if stats:
-            pairs += [("CPU", f"{sum(dp.percent(s['CPUPerc']) for s in stats):.1f}%"),
-                      ("Memory", f"{sum(dp.percent(s['MemPerc']) for s in stats):.1f}% of RAM")]
+            pairs.append(("Using", f"{cpu} CPU · {mem} memory, {ram} of RAM"))
         pp = [f"{h} {c['short']}" for c in up for h, _, _ in dp.ports(c["Ports"])]
         if pp:
             pairs.append(("Ports", "  ".join(pp)))
@@ -1249,9 +1258,11 @@ class Docker(View):
             failed = [c["short"] for c in group if dp.status(c)[2].startswith("exited (")]
             pairs = [("Failed", ", ".join(failed) + ": see the logs")] if failed else []
         elif MODERN:   # what it takes altogether; the table under it has each container's
-            mem = sum(size_bytes(s["MemUsage"].split("/")[0]) for s in stats)
-            pairs = [("CPU", f"{sum(dp.percent(s['CPUPerc']) for s in stats):.1f}%"),
-                     ("Memory", human(mem))] if stats else []
+            pairs = []
+            if stats:
+                net = [sum(size_bytes(s["NetIO"].partition(" / ")[i]) for s in stats) for i in (0, 2)]
+                self.set_tiles([("CPU", cpu, "of one core" if float(cpu[:-1]) <= 100 else "several cores"),
+                                ("Memory", mem, f"{ram} of RAM"), ("Network", human(net[0]), f"in \u00b7 {human(net[1])} out")])
         if MODERN:
             self.where.set_text(workdir.replace(dp.HOME, "~") or "no folder")
             self.where.set_visible(True)
@@ -1270,7 +1281,7 @@ class Docker(View):
                                 tooltip="Pull newer images, then recreate what changed (U)"),
                 self.act_button("Rebuild", lambda: self.project_action("B", p), busy=busy or not has_files,
                                 tooltip="Build its images again, then recreate (B)")]),
-            button("Logs", lambda: self.project_logs(p["project"]), tooltip="Every container's logs, following (l)"),
+            self.act_button("Logs", lambda: self.project_logs(p["project"]), tooltip="Every container's logs, following (l)"),
             self.act_button("Folder", lambda: self.launch("python3", FILES, workdir), "flat", busy=not here,
                             tooltip="Open its folder in Files (F)"),
             self.act_button("VS Code", lambda: self.launch("code", workdir), "flat", busy=not here,
@@ -1316,32 +1327,43 @@ class Docker(View):
         self.state.set_text(m.busy[p["ID"]] if busy else "on" if ready else "starting…" if on else "off")
         self.set_state_class("accent" if busy else "green" if ready else "amber" if on else "dim")
         version = dash["image"].rpartition(":")[2].split("@")[0] if dash and ":" in dash["image"] else "—"
-        pairs = [("Dashboard", dp.dokployctl.URL + ("" if ready else "  (when it's on)")),
-                 ("Version", version),
-                 ("Services", "  ".join(f"{n} {s['running']}/{s['desired']}" for n, s in svcs.items() if s["core"]) or "—"),
-                 ("Router", f"Traefik {router['State'] if router else 'missing'} · ports 80, 443"),
-                 ("Apps", f"{len(apps)} deployed · {sum(1 for r, _ in apps.values() if r)} running" if apps else "none yet"),
-                 ("Data", dp.dokployctl.DATA)]
+        # its services by name, how many of each run only where some don't
+        own = "  ".join(n if s["running"] == s["desired"] else f"{n} {s['running']}/{s['desired']}" for n, s in svcs.items() if s["core"])
+        up = sum(1 for r, _ in apps.values() if r)
         stats = [m.stats[c["ID"]] for c in core if c["ID"] in m.stats and c["State"] == "running"]
-        if stats:
-            pairs += [("CPU", f"{sum(dp.percent(s['CPUPerc']) for s in stats):.1f}%"),
-                      ("Memory", f"{sum(dp.percent(s['MemPerc']) for s in stats):.1f}% of RAM")]
+        cpu, mem, ram = self.takes(stats)
         safe = all(os.path.exists(f) for f in GUARDS)
-        pairs += [("At boot", "off: starts only from here (or dokployctl up)" if safe else
-                   "may start with Docker: run system/root-setup.sh"),
-                  ("Network", "closed: its ports answer this PC only, apps go out through Tailscale" if safe else
-                   "open to the LAN: run system/root-setup.sh")]
-        self.kv_rows(pairs)
+        # what's rarely needed whole is in the tooltip: the lines stay short enough to read at once
+        pairs = [("Services", own or "\u2014"),
+                 ("Router", "Traefik on ports 80, 443" if router and router["State"] == "running" else
+                  f"Traefik {router['State'] if router else 'missing'}"),
+                 ("Reached from", "this PC only" if safe else "the whole network!"),
+                 ("At boot", "stays off" if safe else "may start with Docker!"),
+                 ("Version", version), ("Data", dp.dokployctl.DATA)]
+        fix = "\nTo change that: system/root-setup.sh"
+        tips = {"Reached from": "Its ports answer this PC only; the apps go out through Tailscale" if safe else "Its ports are open to the LAN" + fix,
+                "At boot": "It starts only from here, or with dokployctl up" if safe else "Docker may start it" + fix}
+        address = dp.dokployctl.URL + ("" if ready else "  (when it's on)")
+        if MODERN:
+            self.where.set_text(address)
+            self.where.set_visible(True)
+            self.set_tiles([("Apps", str(len(apps)), f"{up} running" if apps else "none deployed yet"),
+                            *([("CPU", cpu, "of one core" if float(cpu[:-1]) <= 100 else "several cores"), ("Memory", mem, f"{ram} of RAM")] if stats else [])])
+        else:
+            pairs = [("Dashboard", address), ("Apps", f"{len(apps)} deployed \u00b7 {up} running" if apps else "none yet"),
+                     *([("Using", f"{cpu} CPU \u00b7 {mem} memory, {ram} of RAM")] if stats else []), *pairs]
+        self.kv_rows(pairs, tips, () if safe else ("Reached from", "At boot"))
 
         def make():
-            return [self.act_button("Stop Dokploy" if on else "Start Dokploy", lambda: m.dokploy_switch(not on),
-                                    "primary", busy=busy, tooltip="Dokploy and its apps, on or off (s)"),
-                    self.act_button("Open dashboard", lambda: self.open_url(dp.dokployctl.URL), busy=not ready,
-                                    tooltip=dp.dokployctl.URL),
+            switch = self.act_button("Stop Dokploy" if on else "Start Dokploy", lambda: m.dokploy_switch(not on),
+                                     "primary", busy=busy, tooltip="Dokploy and its apps, on or off (s)")
+            dashboard = self.act_button("Open dashboard", lambda: self.open_url(dp.dokployctl.URL), *(("primary",) if on else ()),
+                                        busy=not ready, tooltip=dp.dokployctl.URL)
+            return [*((dashboard, switch) if on else (switch, dashboard)),   # what you'd do next comes first
                     self.act_button("Logs", self.dokploy_logs, busy=not on, tooltip="The dashboard's logs (l)"),
-                    button("Folder", lambda: self.launch("python3", FILES, dp.dokployctl.DATA), "flat",
-                           tooltip="Its data: /etc/dokploy"),
-                    button("Copy URL", lambda: self.copy(dp.dokployctl.URL, "URL"), "flat")]
+                    self.act_button("Folder", lambda: self.launch("python3", FILES, dp.dokployctl.DATA), "flat",
+                                    tooltip="Its data: /etc/dokploy"),
+                    self.act_button("Copy URL", lambda: self.copy(dp.dokployctl.URL, "URL"), "flat", tooltip="Copy the dashboard's address")]
         self.set_actions((p["ID"], on, ready, busy), make)
         self.lower_title.set_text("Its apps")
         seg = []
@@ -1381,8 +1403,8 @@ class Docker(View):
                             busy=busy or i["dangling"]),
             self.act_button("Run", lambda: self.run_image(i), busy=busy,
                             tooltip="Run it once in a terminal, removed when it ends (n)"),
-            button("Copy ID", lambda: self.copy(i["ref"] if not i["dangling"] else i["ID"], "name"), "flat",
-                   tooltip="y"),
+            self.act_button("Copy ID", lambda: self.copy(i["ref"] if not i["dangling"] else i["ID"], "name"), "flat",
+                            tooltip="Copy its name (y)"),
             self.remove_button(i, busy)])
         self.lower_title.set_text("Layers")
         layers = m.history.get(i["ID"])
@@ -1615,7 +1637,7 @@ class Docker(View):
 
         mb = Gtk.MenuButton(label="Run…", tooltip_text="Run a command in it (x)")
         if MODERN:   # a label as its child: no empty arrow box after it, a gap in the row of buttons
-            mb.set_child(Gtk.Label(label="Run…"))
+            mb.set_child(box(False, 8, icon(ACT_ICONS["Run"]), label("Run…"), classes=("button-content",)))
         mb.set_popover(pop)
         mb.set_create_popup_func(lambda b: popups.fit(b.get_popover()))
         self.exec_menu = mb
@@ -1763,8 +1785,8 @@ class Dokploy(Docker):
     def header_extra(self):
         self.prune_btn = button("", self.prune)   # nothing to sweep here: Dokploy deletes its own
         self.power_btn = button("", self.power, "flat")
-        return [self.power_btn, button("Open dashboard", lambda: self.open_url(dp.dokployctl.URL), "flat",
-                                       tooltip=dp.dokployctl.URL),
+        self.dash_btn = button("Open dashboard", lambda: self.open_url(dp.dokployctl.URL), "flat", tooltip=dp.dokployctl.URL)
+        return [self.power_btn, self.dash_btn,
                 button("Docker", lambda: self.bring_up("sami.docker"), "flat",
                        tooltip="Its window, next to this one on workspace 9")]
 
@@ -1785,6 +1807,10 @@ class Dokploy(Docker):
     def update(self):
         super().update()
         self.tabs["dokploy"].set_label(f"Apps {len(self.apps())}")
+        e, m = self.model.current(), self.model   # its own page has both as buttons, the card that shows while it's off too
+        here = not m.error and (m.docker_off or bool(self.card()) or bool(e) and e["ID"] == dp.PROJECT + dp.DOKPLOY)
+        for b in (self.power_btn, self.dash_btn):
+            b.set_visible(not here)
 
     def paint_prune(self):
         self.prune_btn.set_visible(False)

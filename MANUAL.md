@@ -2156,7 +2156,8 @@ The header sums it up: how many run and are stopped, what the images and volumes
   again, then recreate) from its compose files, Logs (all its containers in one stream), Folder (`F`, in
   Files) / VS Code (`C`), and **Delete all** (`d` twice:
   `docker compose -p NAME down`, its containers and network; volumes stay).
-  In the Modern style its page lists its containers as a table (state, CPU, memory, ports): a click on one opens it.
+  In the Modern style its page has what they take together (CPU, memory, network) as tiles and lists its containers as a
+  table (state, CPU, memory, ports): a click on one opens it. Folder, VS Code and Copy are icons at the row's end.
 - Container: `s` start/stop · `r` restart · `p` pause / resume · `l` logs · `e` shell · `x` run a command ·
   `o` open the first port · `y` copy its ID · `d` twice deletes it (stopped first if it runs). The details
   add its networks and IPs and its restart policy. The lower pane (`w` cycles, or a click) is its
@@ -2219,9 +2220,10 @@ moved off the installer's port 3000, which dev servers want).
   (`Enter`); while Docker is off, the same with **Start Docker**. The list comes back once it's on. An app scaled to 0 while Dokploy is off has no
   container after a reboot: its Swarm service is listed in its place (stopped, its logs from the service).
   The header says on / off, what runs and how many apps, with **Stop / Start Dokploy** (Start
-  Docker while Docker is off) and **Open dashboard**. Dokploy's details: its state, version, services,
-  apps, CPU / memory, whether this PC keeps it off at boot and closed to the network, and **Start / Stop
-  Dokploy**, **Open dashboard**, **Logs**.
+  Docker while Docker is off) and **Open dashboard**; with no app picked, those two are on Dokploy's own page instead:
+  its address, apps, CPU / memory, services, router, version, and whether this PC keeps it off at boot and closed to
+  the network (point at those two for the whole story; amber when `system/root-setup.sh` still has to be run), with
+  **Open dashboard**, **Stop Dokploy**, **Logs**, its folder and Copy URL.
 - Dokploy's things are switched and deleted by Dokploy: its own Swarm containers' Start / Stop is Dokploy's
   switch. An app's **Stop / Start** (`s`) scales its Swarm service to 0 and back and **Restart** (`r`) gives
   it a new container (`dokployctl stop | start | restart`): a plain `docker stop` would only be undone by
