@@ -237,6 +237,7 @@ class Databases(View):
         self.confirm = None      # (text, time): Run pressed once on a write the AI suggested
         self.only = ""           # the one kind of database shown ("": every kind)
         self.folded = set()      # groups (projects) shown as just their row
+        self.hits_folded = set() # the same while the filter has text: it opens every group with a match
         self.group = None        # the group picked in the list (its page on the right), or None
         self.docker_up = set()   # the Docker databases running ("docker" keys); the rest show dimmed
         self.docker_seen = False  # Docker answered once: what isn't in docker_up is stopped
@@ -266,7 +267,7 @@ class Databases(View):
                                 hexpand=True)
         if MODERN:
             self.filter.set_tooltip_text("On a Redis connection Enter looks through the server's keys")
-        self.filter.connect("changed", lambda *_: self.paint_tree())
+        self.filter.connect("changed", lambda *_: (self.hits_folded.clear(), self.paint_tree()))
         self.filter.connect("activate", lambda *_: self.scan_redis())
         self.kind = dropdown([("", "All types")] + [(k, f"{v[1]}  {v[0]}") for k, v in db.KINDS.items()], "",
                              lambda k: (setattr(self, "only", k), self.paint_tree()))
@@ -555,21 +556,28 @@ class Databases(View):
         text = self.filter.get_text().strip().lower()
         groups = self.groups()
         headed = any(p for p, _ in groups)
+        if text:
+            groups = [(p, hits) for p, conns in groups if (hits := self.matching(p, conns, text))]
         for i, (project, conns) in enumerate(groups):
             if headed:
                 self.add_group_row(project, conns, i == 0)
-                if project in self.folded:
+                if project in self.folds():
                     continue
             for c in conns:
                 cid = c["id"]
                 self.add_row((cid, ()), int(headed), c)
-                if (cid, ()) in self.open:
-                    self.add_kids(cid, (), 1 + headed, text)
+                inside = text and self.has_match(cid, (), text)
+                if inside or (cid, ()) in self.open:   # found by its own name: what's open in it stays whole
+                    self.add_kids(cid, (), 1 + headed, text if inside else "")
         if not groups:
-            hint = empty_row("\uf1c0", f"No {db.KINDS[self.only][0]} connections") if self.conns else \
+            hint = empty_row("\uf1c0", "Nothing matches") if text and self.conns else \
+                empty_row("\uf1c0", f"No {db.KINDS[self.only][0]} connections") if self.conns else \
                 empty_row("\uf1c0", "No connections yet", "+ Connection (n) adds one")
             hint.key, hint.group = None, None
             self.tree.append(hint)
+        if not keep and len(sel) < 2 and (self.group is not None or self.sel):   # the filter had hidden its row
+            keep = (self.group, None) if self.group is not None else \
+                (None, (self.sel[0], self.sel[1].path if self.sel[1] else ()))
         if keep and keep != (None, None):
             self.select_key(*keep)
         self.painting = False
@@ -578,6 +586,24 @@ class Databases(View):
         off = sum(bool(c.get("docker")) and c["docker"] not in self.docker_up for c in self.conns)
         if self.docker_seen:
             self.set_subtitle(f"{len(self.conns) - off} ready" + (f" \u00b7 {off} stopped" if off else ""))
+
+    def matching(self, project, conns, text):
+        """The connections the filter's text finds: all of a project's by its name, else those whose name, type
+        or address has it, or that hold something (already read) that does."""
+        if text in (project or "Other").lower():
+            return conns
+        return [c for c in conns if any(text in str(v).lower() for v in (
+                    c["name"], db.KINDS[c["kind"]][0], c.get("host") or "", c.get("ssh") or "", c.get("port") or "",
+                    c.get("endpoint") or "", os.path.basename(c.get("path") or "")))
+                or self.has_match(c["id"], (), text)]
+
+    def has_match(self, cid, path, text):
+        """Something under this place, as far as it was read, has the text in its name."""
+        return any(n.kind != "more" and (text in n.name.lower() or self.has_match(cid, n.path, text))
+                   for n in self.kids.get((cid, path), []))
+
+    def folds(self):
+        return self.hits_folded if self.filter.get_text().strip() else self.folded
 
     def add_group_row(self, project, conns, first):
         row = Gtk.ListBoxRow(css_classes=["db-group-row"] + (["first"] if first else []))
@@ -588,7 +614,7 @@ class Databases(View):
             f"{up} of {len(conns)} running" if up < len(conns) else f"{up} running"
         if MODERN and not docker:   # some aren't Docker's: whether those run isn't known
             note = str(len(conns))
-        fold = button(FOLD_GLYPHS[project not in self.folded], lambda: self.fold(row.group), "db-fold",
+        fold = button(FOLD_GLYPHS[project not in self.folds()], lambda: self.fold(row.group), "db-fold",
                       tooltip="collapse / expand (Enter)")
         fold.set_focusable(False)
         lead = (mark(project, "db-mark", *(() if up else ("faded",))) if MODERN and docker and project else
@@ -601,19 +627,20 @@ class Databases(View):
 
     def fold(self, project):
         """Enter / double-click on a group: show it as just its row, or open it again."""
-        self.folded ^= {project}
+        self.folds().symmetric_difference_update({project})
         self.paint_tree()
         if self.group == project:
             self.picked_group(project)
 
     def add_kids(self, cid, path, depth, text):
         for n in self.kids.get((cid, path), []):
-            # the filter shows matching leaves (and every folder, so a match deeper down stays reachable)
-            if text and n.leaf and text not in n.name.lower():
+            # filtered: what matches, and the folders on the way to it, opened
+            inside = text and self.has_match(cid, n.path, text)
+            if text and not inside and n.kind != "more" and text not in n.name.lower():
                 continue
             self.add_row((cid, n.path), depth, None, n)
-            if (cid, n.path) in self.open:
-                self.add_kids(cid, n.path, depth + 1, text)
+            if inside or (cid, n.path) in self.open:
+                self.add_kids(cid, n.path, depth + 1, text if inside else "")
 
     def add_row(self, key, depth, conn=None, node=None):
         row = Gtk.ListBoxRow()

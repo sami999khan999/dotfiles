@@ -652,7 +652,8 @@ or its workspace button. The program is `local/lib/panels/dbgui.py`; its drivers
   Esc leaves it. A group renamed to an existing group's name merges into it.
 - **The tree** (left): Enter or a double-click opens a connection (a green dot while connected), then
   schemas → tables and views, Redis keys (with their type), databases → collections, buckets → folders →
-  files. `/` filters what's listed (or, when the right side lists a schema's contents, searches those); on a Redis connection, Enter in the filter asks the server for keys
+  files. `/` filters the list: projects, connections (by name, type or address) and what was read inside them,
+  folded or not (or, when the right side lists a schema's contents, searches those); on a Redis connection, Enter in the filter asks the server for keys
   containing it. The dropdown under it shows one kind of database only (*All types* by default). Redis keys and S3 files come a page at a time: open *more* for the next.
 - **What's inside**: a schema, a Mongo database or an open connection of any kind shows what it holds on the
   right, as a grid with a search box: type to narrow it (`/` goes to the box), click a name to open it, or
