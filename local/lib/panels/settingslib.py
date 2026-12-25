@@ -654,7 +654,8 @@ def idle_stay_awake(on):
         spawn(f"{SCRIPTS}/toggle.sh", "idle")
 
 
-LOCK_ANIMATIONS = [("ocean", "Night ocean"), ("aurora", "Aurora"), ("random", "A different one each time")]
+LOCK_ANIMATIONS = [("ocean", "Night ocean"), ("aurora", "Aurora"), ("nebula", "Nebula"), ("warp", "Star warp"),
+                   ("blackhole", "Black hole"), ("planet", "Ringed planet"), ("random", "A different one each time")]
 
 
 def lock_animation_get():

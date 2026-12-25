@@ -77,7 +77,7 @@ class Settings(View):
             Section("Input & display", "night", "", "Night light",
                     "blue light temperature warm schedule evening hyprsunset", self.page_night),
             Section("Power & bar", "idle", "", "Idle & lock",
-                    "lock screen timeout screen off sleep stay awake hypridle animation ocean aurora moon", self.page_idle),
+                    "lock screen timeout screen off sleep stay awake hypridle animation ocean aurora moon space nebula stars warp black hole planet", self.page_idle),
             Section("Power & bar", "power", "", "Power profile",
                     "performance balanced power saver energy", self.page_power),
             Section("Power & bar", "notifications", "", "Notifications",

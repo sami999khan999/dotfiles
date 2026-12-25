@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # What the lock screen (locker.py) and the login screen (greeter.py) both show: the wallpaper blurred and
-# dimmed under an animation drawn in shaded characters (ANIMATIONS: the night ocean, ocean.py, or the aurora,
-# aurora.py), and a frosted-glass card with the clock, the date, who's logging in and the password field.
+# dimmed under an animation drawn in shaded characters (ANIMATIONS: the night ocean, ocean.py, the aurora,
+# aurora.py, or space, space.py), and a frosted-glass card with the clock, the date, who's logging in and the password field.
 # Prompt is the card's state, shared by every screen (one password, typed once, shown on each); the caller
 # only checks the password (PAM, greetd) and says how it went: busy(), failed(), passed().
 #
@@ -32,9 +32,11 @@ sys.path.insert(0, HERE)
 import themelib  # noqa: E402
 from aurora import Aurora  # noqa: E402
 from ocean import Ocean  # noqa: E402
+from space import BlackHole, Nebula, Planet, Warp  # noqa: E402
 from pwfield import FIELD_CSS, STYLED, Dots, Sweep, keycaps, rect, rgba, rounded  # noqa: E402  (the password field)
 
-ANIMATIONS = {"ocean": Ocean, "aurora": Aurora}     # Settings' choices, and "random": another each time
+# Settings' choices (settingslib.py LOCK_ANIMATIONS names them), and "random": another each time
+ANIMATIONS = {"ocean": Ocean, "aurora": Aurora, "nebula": Nebula, "warp": Warp, "blackhole": BlackHole, "planet": Planet}
 FPS = 30            # animation frames a second
 FONT = "JetBrainsMono Nerd Font 9"    # the animation's characters (their size is its grid)
 SHAKE = 0.45        # s the password field shakes after a wrong password
@@ -86,8 +88,9 @@ class Field:
 
     def start(self, anim):
         self.name = anim
-        self.anim = ANIMATIONS[anim](*self.size, FONT, themelib.rgbf)
-        self.anim.soft = STYLED     # Modern: the same light without the characters
+        kind = ANIMATIONS[anim]
+        kind.soft = STYLED     # Modern: the same light without the characters (before it's made: space.py's grid differs)
+        self.anim = kind(*self.size, FONT, themelib.rgbf)
         o = self.anim
         self.grid = rect(0, 0, o.px, o.py)
         self.t0 = time.monotonic()
