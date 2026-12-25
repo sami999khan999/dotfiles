@@ -26,7 +26,8 @@ from uikit import empty_row
 pj = pg.pj
 SUBJECT_MAX = 72        # past it the subject's count turns amber (git log's one-line view cuts it)
 CSS = diffview.CSS + """
-.commit-files { background: #16161e; border: 1px solid alpha(#3b4261, .7); }
+.commit-files { background: transparent; border: none; }
+.commit-filed { background: #16161e; border: 1px solid alpha(#3b4261, .7); }
 .commit-files > row { padding: 2px 8px; }
 .commit-files > row:selected { background: #292e42; }
 textview.commit-message, textview.commit-message text { background: #16161e; color: #c0caf5; }
@@ -35,7 +36,12 @@ textview.commit-message { padding: 6px 8px; }
 .commit-message-box { border: 1px solid alpha(#3b4261, .7); background: #16161e; }
 .count-over { color: #e0af68; }
 .commit-name { color: #c0caf5; } .commit-where { color: #565f89; font-size: 9pt; } .commit-title { color: #c0caf5; font-weight: 700; }
-.commit-files-head { padding: 0 9px; } .commit-asks { margin: 8px 9px; }
+.commit-files-head { padding: 3px 4px 3px 8px; border-bottom: 1px solid alpha(#3b4261, .7); }
+.commit-files-head entry { background: transparent; border-color: transparent; box-shadow: none; min-height: 26px; }
+.commit-tools { padding: 3px 9px 3px 3px; border-top: 1px solid alpha(#3b4261, .4); }
+.commit-tools dropdown > button { background: transparent; border-color: transparent; box-shadow: none; color: #a9b1d6; font-weight: normal; }
+.commit-tools dropdown > button:hover { background: #292e42; }
+ .commit-asks { margin: 8px 9px; }
 button.small { padding: 2px 10px; min-height: 0; }
 dropdown.model > button { min-width: 0; padding: 3px 10px; }
 /* Discard's question: a card over the dimmed panel, as the Projects panel's popups */
@@ -71,9 +77,10 @@ class Commit(View):
                                                                and (self.commit(not st & Gdk.ModifierType.SHIFT_MASK)
                                                                     or True)))
         self.message.add_controller(keys)
-        self.write = button("Write it for me", self.ai, "flat",
+        self.write = button("Write it for me", self.ai, "flat", "small", icon="\U000f0674",
                             tooltip="the model picked beside it writes it from the ticked files' changes "
                                     "(through opencode: the diff is sent to it)")
+        self.write_words = self.write.get_child().get_last_child()   # (set_label would take the icon with it)
         # the model: the one kept until opencode's list is in (asking it takes a moment)
         self.model = pj.ai_model()
         self.models = box(False, 0)
@@ -142,21 +149,23 @@ class Commit(View):
         self.asks.set_can_target(False)
         self.asks.set_halign(Gtk.Align.START)
         self.asks.set_valign(Gtk.Align.START)
-        message = Gtk.Overlay(child=scrolled(self.message, vexpand=False))
-        message.add_overlay(self.asks)
+        typed = Gtk.Overlay(child=scrolled(self.message, vexpand=False))
+        typed.add_overlay(self.asks)
+        typed.set_size_request(-1, 84)
+        # one box to write in: what helps writing is at its foot
+        message = box(True, 0, typed, box(False, 2, self.write, self.models, self.counter, classes=("commit-tools",)))
         self.buf.connect("changed", lambda b: self.asks.set_visible(b.get_char_count() == 0))
         message.add_css_class("commit-message-box")
-        message.set_size_request(-1, 96)
         self.counter.set_hexpand(True)
         self.go.set_hexpand(True)
         # from the top down as it's done: say it, commit it; under that what goes in, and GitHub's side at the foot
         self.on_github = label("", "dim", ellipsize=True)
         self.on_github.set_hexpand(True)
         file_list = scrolled(self.files)
-        file_list.add_css_class("files-frame")   # Modern's border: outside of what fades at the edges
-        left = box(True, 8, message, box(False, 4, self.write, self.models, self.counter), box(False, 8, self.go, self.just_commit),
-                   files_head, file_list, box(False, 6, self.on_github, self.sync, self.push))
-        files_head.set_margin_top(8)
+        filed = box(True, 0, files_head, file_list, classes=("files-frame", "commit-filed"))   # the list, under its head: one box
+        commits = box(False, 8, self.go, self.just_commit)
+        commits.set_margin_bottom(8)   # (what's committed, then what goes in it)
+        left = box(True, 10, message, commits, filed, box(False, 6, self.on_github, self.sync, self.push))
         left.set_size_request(380, -1)   # (the diff gets the rest)
         left.set_hexpand(False)
 
@@ -446,7 +455,7 @@ class Commit(View):
     def ai(self):
         files = self.chosen()
         self.write.set_sensitive(False)
-        self.write.set_label("Writing…")
+        self.write_words.set_text("Writing…")
 
         def go():
             ok, msg = pj.ai_message(self.rel, files, self.model)
@@ -455,7 +464,7 @@ class Commit(View):
 
     def written(self, ok, msg):
         self.write.set_sensitive(True)
-        self.write.set_label("Write it again" if ok else "Write it for me")
+        self.write_words.set_text("Write it again" if ok else "Write it for me")
         if ok:
             self.buf.set_text(msg)
         else:

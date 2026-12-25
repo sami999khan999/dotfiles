@@ -219,6 +219,9 @@ button.armed, button.flat.armed { background: var(--danger); border-color: var(-
 button.armed:hover, button.flat.armed:hover { background: mix(var(--danger), white, .18); border-color: mix(var(--danger), white, .18); color: var(--bg); }
 button.armed .icon, button.armed:hover .icon { color: var(--bg); }
 button:disabled { opacity: .5; }
+/* half of the accent under dark words can't be read: grey until it can be pressed */
+button.primary:disabled { opacity: 1; background: var(--hover); border-color: var(--hairline); box-shadow: none; color: var(--muted); }
+button.primary:disabled .icon { color: var(--muted); }
 /* pressed, it goes down one pixel. Never a scale: GTK then draws the letters at a size between two and cuts their edges */
 window.motion button:active, window.motion button.keyboard-activating { transform: translateY(1px); }
 window.motion spinbutton button:active, window.motion .tab:active, window.motion .segments button:active { transform: none; }
