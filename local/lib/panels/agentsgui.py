@@ -69,9 +69,11 @@ FILTERS = [("all", "All threads"), ("needs", "Needs you"), ("working", "Working"
 SORTS = [("manual", "Your order"), ("recent", "Newest first"), ("state", "By state"), ("name", "By name")]
 STATE_RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "idle": 4, "shell": 5}
 STEPS = "tool", "thinking"   # what gathers in a Steps line
-FOLD_MS = 170  # a project folding in the list
+FOLD_MS = 220  # a project folding in the list
+ROW_GAP, HEAD_GAP = (3, 10) if MODERN else (1, 8)   # px under a card, and under an open project's threads
 SIDE = 310     # the threads list
-HOME_LEAST = 620   # px of height a new thread's page needs for the card above its title
+HOME_TITLE = 90   # px of a new thread's page its title and the space over it take: the card stays above them
+CLOSED_FEW, CLOSED_HIGH = 4, 260   # closed threads a new thread's page lists; px of all of them, then they scroll
 CHAT_LEAST = 600   # px the chat keeps beside the card: with less, the card is a menu of the header's button
 TERMS_SHARE, TERMS_LEAST = .6, 180   # beside the terminals: the chat's part of the width, their own narrowest
 GRIP = 12      # px to hold on the line between the two
@@ -178,12 +180,23 @@ textview.chat-edit, textview.chat-edit text { background: none; color: #c0caf5; 
 .chat-divider-error { color: #f7768e; }
 .ask-card { background: #1a1b26; border: 1px solid #e0af68; padding: 12px 14px; margin: 0 24px 10px 24px; }
 .ask-icon { color: #e0af68; }
-.ask-title { font-weight: bold; color: #c0caf5; }
-.ask-option { padding: 6px 8px; }
-.ask-option:checked { background: #292e42; }
-.ask-radio, .ask-check { min-width: 12px; min-height: 12px; margin-top: 3px; border: 1px solid #565f89; }
-.ask-option:checked .ask-radio, .ask-option:checked .ask-check { background: #6b8fe0; border-color: #6b8fe0; }
-.ask-option-sub { color: #565f89; font-size: 12px; }
+.ask-title { font-size: 14px; font-weight: bold; color: #c0caf5; }
+.ask-card.ask-question { border-color: #3b4261; border-bottom: none; padding: 0 0 6px 0; margin-bottom: 0; }
+.ask-bar { padding: 4px 6px 0 6px; }
+button.ask-top { padding: 0 6px; min-height: 26px; background: none; font-weight: normal; }
+.ask-head, .ask-count { color: #a9b1d6; font-size: 12px; } .ask-head-more { color: alpha(#a9b1d6, .7); font-size: 12px; }
+.ask-caret { color: #a9b1d6; } .ask-question.folded .ask-caret { transform: rotate(180deg); } .ask-question.folded { padding-bottom: 4px; }
+button.ask-screen { min-width: 24px; min-height: 24px; padding: 0; color: #a9b1d6; }
+.ask-body { padding: 2px 6px 4px 6px; } .ask-asked { color: #c0caf5; padding: 0 6px 6px 6px; }
+button.ask-option { padding: 6px; font-weight: normal; background: none; }
+button.ask-option:hover { background: #292e42; }
+.ask-option-label { color: #a9b1d6; } .ask-option:hover .ask-option-label, .ask-option.on .ask-option-label { color: #c0caf5; }
+.ask-radio, .ask-check { min-width: 12px; min-height: 12px; margin-top: 3px; border: 1px solid #737aa2; }
+.ask-option.on .ask-radio { background: #1a1b26; border: 4px solid #6b8fe0; min-width: 6px; min-height: 6px; } .ask-option.on .ask-check { background: #6b8fe0; border-color: #6b8fe0; }
+.ask-option-sub { color: alpha(#a9b1d6, .7); font-size: 12px; }
+.ask-option .ask-key { background: alpha(#3b4261, .6); padding: 1px 5px; font-size: 11px; }
+.ask-tick { color: #1a1b26; font-size: 9px; min-width: 12px; opacity: 0; } .ask-option.on .ask-tick { opacity: 1; }
+.ask-preview { margin: 0 6px 6px 28px; } .ask-foot { padding: 4px 12px 4px 0; }
 .composer { margin: 0 24px 0 24px; border: 1px solid #3b4261; background: #1a1b26; padding: 12px 10px 10px 12px; }
 .composer textview { min-height: 44px; }
 .composer.focused { border-color: #565f89; }
@@ -223,9 +236,14 @@ button.am-terms-tab.active { color: #c0caf5; border-bottom-color: #6b8fe0; }
 .am-queue-glyph { color: #565f89; font-size: 12px; }
 .am-queue-text { color: #a9b1d6; }
 .am-closed { margin: 18px 24px 0 24px; }
-.am-closed-head { color: #565f89; font-size: 12px; margin-bottom: 4px; }
-.am-closed-row { padding: 6px 10px; border-top: 1px solid alpha(#3b4261, 0.7); }
-.am-pin { color: #565f89; }
+.am-closed-top { padding: 0 8px; min-height: 26px; } .am-closed-head { color: alpha(#a9b1d6, .7); font-size: 12px; }
+button.am-closed-more { min-height: 22px; padding: 0 6px; margin-right: -6px; font-size: 12px; font-weight: normal; color: #a9b1d6; }
+button.am-closed-row { min-height: 28px; padding: 0 8px; font-weight: normal; background: none; }
+button.am-closed-row:hover { background: #292e42; }
+.am-closed-row .am-logo { opacity: .75; } .am-closed-title { color: #a9b1d6; } .am-closed-row:hover .am-closed-title { color: #c0caf5; }
+.am-closed-age { color: alpha(#a9b1d6, .7); font-size: 12px; } .am-closed-again { color: #c0caf5; font-size: 12px; opacity: 0; }
+.am-closed-row:hover .am-closed-again, .am-closed-row:focus-visible .am-closed-again { opacity: 1; }
+.am-closed-row:hover .am-closed-age, .am-closed-row:focus-visible .am-closed-age { opacity: 0; }
 .am-list.moving row:hover button.am-more:not(.am-add) { opacity: 0; }   /* a row is being dragged: the ones it passes stay as they are */
 .am-list.moving row:hover .am-thread-age, .am-list.moving row:hover .am-count { opacity: 1; }
 .am-working { padding: 4px 24px 8px; }
@@ -308,9 +326,9 @@ button.am-copy { opacity: 0; min-height: 22px; min-width: 22px; padding: 0 4px; 
 .md-code:hover button.am-copy, overlay:hover > button.am-copy, button.am-copy:focus-visible { opacity: 1; }
 button.am-menu-item { padding: 4px 10px; }
 /* a thread's card in the list: its project, its title, its branch or account */
-.am-list > row.am-card-row { padding: 0; margin: 0 0 1px 0; border: 1px solid transparent; }
+.am-list > row.am-card-row { padding: 0; margin: 0; border: 1px solid transparent; }
 .am-list > row.am-card-row:selected { border-color: #3b4261; }
-.am-list > row.am-card-row.closing { margin: 0; }
+.am-list > row.am-space-row { padding: 0; margin: 0; border: none; min-height: 0; background: none; }
 .am-card { padding: 7px 8px 8px 8px; }
 .am-card-top { min-height: 20px; }
 .am-card-project { color: #a9b1d6; font-size: 12px; }
@@ -324,14 +342,13 @@ row.am-under-row:hover .am-card { background: alpha(#292e42, .5); } row.am-under
 .am-said { font-size: 12px; } .am-said-allow { color: #e0af68; }
 .am-list row:hover .am-said { opacity: 0; } .am-list.moving row:hover .am-said { opacity: 1; }
 .mark.am-mark.small { min-width: 16px; min-height: 16px; font-size: 8px; padding: 0; }
-.am-list > row.am-fold-row { padding: 0 8px; margin-top: 8px; min-height: 30px; border-top: 1px solid alpha(#3b4261, .7); }
+.am-list > row.am-fold-row { padding: 0 8px; margin-top: 3px; min-height: 30px; border-top: 1px solid alpha(#3b4261, .7); }
 .am-list > row.am-project-row { padding: 0 8px; margin: 0; }
-.am-list > row.am-head-row { padding: 0 8px 0 6px; margin: 8px 0 0 0; min-height: 30px; }   /* a project: a quiet line, its threads set in under its name */
-.am-list > row.am-head-row:first-child, .am-list > row.am-head-row:not(.open) { margin-top: 0; }
+.am-list > row.am-head-row { padding: 0 8px 0 6px; margin: 0; min-height: 30px; }   /* (the space under its threads: space()) a project: a quiet line, its threads set in under its name */
 .am-head-count { color: alpha(#a9b1d6, .6); font-size: 12px; }
 .am-head-row .am-kids-caret { transition: none; color: alpha(#a9b1d6, .6); } .am-head-row.open .am-kids-caret { transform: rotate(90deg); }
 .am-list > row.am-head-row.holds { background: #292e42; }
-.am-list > row.am-card-row.am-headed { margin: 0 0 1px 22px; }
+.am-list > row.am-card-row.am-headed { margin: 0 0 0 22px; }
 .am-headed .am-card, .am-under .am-card { padding: 0 7px; } .am-line { min-height: 28px; } .am-line .am-logo { opacity: .75; }
 .am-line-more { margin: -3px 0 6px 25px; }
 .am-line button.am-kids { background: none; padding: 0 2px 0 5px; font-weight: normal; margin: 0 -6px 0 0; color: alpha(#a9b1d6, .8); }
@@ -746,7 +763,7 @@ class Agents(View):
 
     def __init__(self):
         super().__init__()
-        self.conn, self.threads, self.projects, self.asks = None, [], [], {}
+        self.conn, self.threads, self.projects, self.asks, self.ask_cards = None, [], [], {}, {}
         self.current, self.items, self.rows, self.query = None, {}, {}, ""
         self.all_items, self.first, self.context, self.model, self.ctx_window = [], 0, 0, "", 0   # the items had, from id first on
         self.project = lib.read_state().get("project") or ""
@@ -770,6 +787,7 @@ class Agents(View):
         self.kids_quiet = set() # the threads whose agents are folded away because none worked, not by you
         self.kids_open = {}     # thread -> whether the agents under it show (not said: while one of them works)
         self.folded = set(lib.read_state().get("app_folded") or [])   # the projects folded in the list, kept for next time
+        self.spaces, self.curtains, self.sliding = [], {}, 0   # the space under each open project; what's sliding open or shut
         self.folded_now = set() # those folded while a search or a filter narrows it: all are open then at first
         self.unfolded = False   # the snoozed and shelved threads are shown, at the list's end
 
@@ -1010,6 +1028,9 @@ class Agents(View):
         self.side_late = False
         self.side_list = uikit.Reorder(self.dragged, units=self.dragged_among, done=self.drag_over,
                                        selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["am-list"])
+        press = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)   # a click leaves no keyboard ring on what it hit
+        press.connect("pressed", lambda *_: self.side_list.get_root().set_focus_visible(False))
+        self.side_list.add_controller(press)
         self.side_list.connect("row-activated", lambda _l, row: self.picked(row))
         # a thread waiting for you is said here whatever the list shows; a click (Ctrl+J) goes to it
         self.needs_btn = button("", self.next_needs, "flat", "am-needs", tooltip="Go to it (Ctrl+J)")
@@ -1106,7 +1127,7 @@ class Agents(View):
         agentchat.Mine.see = staticmethod(self.see)
         adj.connect("changed", self.grew)
         self.keep_from_end = None   # older messages put over what you read: the place to keep, as distance from the end
-        self.reopen = None   # the id of a step whose run was open
+        self.open_step = None   # the id of a step whose run was open
         self.made, self.make_tick = 0, 0   # all_items has its rows from here on; the rest between frames
         # (by where a wheel's click is going: on its first pixels away from the end it isn't there any more)
         adj.connect("value-changed", lambda a: setattr(self, "stick", self.glide.going() + a.get_page_size() >= a.get_upper() - 40))
@@ -1161,7 +1182,7 @@ class Agents(View):
         heads = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
         heads.add_widget(self.head)
         heads.add_widget(self.terms.strip)
-        self.heads = heads
+        self.level = heads   # (kept: a size group nobody holds is gone)
         self.stage = box(True, 0, self.head, talk)
         if MODERN:   # (uiframe.split puts everything beside the list on one card: here the terminals lie on the frame too)
             side.add_css_class("split-side")
@@ -1378,11 +1399,14 @@ class Agents(View):
         if not self.lifting and agentchat.image_spans(words):
             self.lifting = GLib.idle_add(self.lift_images)
         t = self.thread()
+        if empty and self.ask_box.get_first_child():
+            self.ask_box.get_first_child().waits = False
+        asked = self.answering()
         self.placeholder.set_visible(not words)
-        self.placeholder.set_text("" if not (t or self.project) else "Ask anything, @ files, / commands" if not t else
+        self.placeholder.set_text("Choose above, or write your own answer" if asked else "" if not (t or self.project) else "Ask anything, @ files, / commands" if not t else
                                   "Add to it while it works\u2026" if t["state"] == "working" else
                                   "Ask for a follow-up, @ files" if t.get("side") else "Ask for a follow-up, @ files, / commands")
-        stop = bool(t and t["state"] == "working" and empty)
+        stop = bool(t and t["state"] == "working" and empty and not asked)
         self.stop_btn.set_visible(stop)
         self.send_btn.set_visible(not stop)
         self.send_btn.set_sensitive(not empty)
@@ -1499,6 +1523,7 @@ class Agents(View):
         title.set_halign(Gtk.Align.CENTER)
         page = box(True, 10, title, self.home_sub, self.home_open, classes=("am-home",))
         page.set_valign(Gtk.Align.END)
+        self.closed_all = ""   # the project whose closed threads are all shown
         self.closed = box(True, 2, classes=("am-closed",))   # the project's closed threads, to reopen: under the box
         self.closed.set_vexpand(True)
         return page
@@ -1519,18 +1544,38 @@ class Agents(View):
         """The project's closed threads (agentmux's archive, newest first): each reopens its conversation."""
         while self.closed.get_first_child():
             self.closed.remove(self.closed.get_first_child())
-        items = lib.archived(self.project)[:4] if self.project else []
+        items = lib.archived(self.project) if self.project else []
         if not items:
             return
-        self.closed.append(label("Recently closed", "am-closed-head"))
-        for a in items:
-            what = f"{harness_name(a['harness'])} · closed {ago(a.get('closed', 0))}"
-            row = box(False, 10, box(True, 1, label(a.get("title") or "Untitled thread", "am-thread-title", ellipsize=True),
-                                     label(what, "am-thread-sub")),
-                      classes=("am-closed-row",))
-            row.get_first_child().set_hexpand(True)
-            row.append(button("Reopen", lambda sid=a["id"]: self.reopen(sid), "flat"))
-            self.closed.append(row)
+        head = box(False, 0, label("Recently closed", "am-closed-head"), classes=("am-closed-top",))
+        head.get_first_child().set_hexpand(True)
+        every = self.closed_all == self.project   # all of them, until you go to another project
+        if len(items) > CLOSED_FEW:
+            head.append(button("Show less" if every else f"Show all {len(items)}", self.more_closed, "flat", "am-closed-more"))
+        self.closed.append(head)
+        rows = box(True, 0)
+        for a in items if every else items[:CLOSED_FEW]:
+            title = label(a.get("title") or "Untitled thread", "am-closed-title", ellipsize=True)
+            title.set_hexpand(True)
+            aged, again = label(ago(a.get("closed", 0)), "am-closed-age", xalign=1.0), label("Reopen", "am-closed-again", xalign=1.0)
+            end = Gtk.Overlay(child=again)   # (pointed at, its age makes way for what a click does)
+            end.add_overlay(aged)
+            mark = agent_mark(a["harness"])
+            mark.set_valign(Gtk.Align.CENTER)
+            b = Gtk.Button(child=box(False, 10, mark, title, end), css_classes=["flat", "am-closed-row"],
+                           tooltip_text=f"{a.get('title') or 'Untitled thread'}\n{harness_name(a['harness'])} \u00b7 closed {ago(a.get('closed', 0))} ago")
+            b.connect("clicked", lambda _b, sid=a["id"]: self.reopen(sid))
+            rows.append(b)
+        if every:
+            rows = scrolled(rows)
+            rows.set_max_content_height(CLOSED_HIGH)
+            rows.set_propagate_natural_height(True)
+            rows.set_vexpand(False)
+        self.closed.append(rows)
+
+    def more_closed(self):
+        self.closed_all = "" if self.closed_all == self.project else self.project
+        self.paint_closed()
 
     def reopen(self, sid):
         """Back as a thread, by agentmux itself (in its project, on its account and worktree)."""
@@ -1717,7 +1762,7 @@ class Agents(View):
             return self.typed()
         self.side_sign = sign
         gtkkit.clear(lst)
-        self.rows, self.cards, self.heads = {}, [], {}
+        self.rows, self.cards, self.heads, self.spaces = {}, [], {}, []
         place = {p: i for i, p in enumerate(self.projects)}
         ts = [t for t in self.threads if t["project"] in place and t["kind"] == "agent" and self.matches(t)]
         # yours: the pinned ones first, then project by project in your order, each one's threads in theirs
@@ -1738,8 +1783,10 @@ class Agents(View):
                                          gtkkit.icon("\uf078" if self.unfolded else "\uf054", "am-caret", size=11)), css_classes=["am-fold-row"])
             r.project, r.thread, r.fold, r.of = None, None, True, None
             lst.append(r)
-            if self.unfolded:
-                self.list_threads(away, ts, asked, narrowed)
+            if self.unfolded or ("away",) in self.curtains:
+                self.list_threads(away, ts, asked, narrowed, away=True)
+        if self.curtains:   # (made again halfway: it goes on from there)
+            self.draw_curtains()
         self.select_side()
         if not lst.get_first_child():
             self.nothing(f"No thread or project matches \u201c{self.query}\u201d" if self.query else "No threads here now" if narrowed else
@@ -1749,27 +1796,31 @@ class Agents(View):
     def narrowed(self):
         return bool(self.query) or self.filter != "all"
 
-    def list_threads(self, some, ts, asked, narrowed, headed=False):
+    def list_threads(self, some, ts, asked, narrowed, headed=False, away=False):
         """headed: under a heading per project, that folds (the pinned ones stay over them; in another order the projects
         are mixed, and each card says its own)."""
         head = None
         ends = {k["parent"]: k["name"] for k in some if k.get("depth")}.values()   # each thread's last subthread
         for t in some:
             if headed and not t.get("depth"):
-                head = t["project"] if t.get("group") != 0 else None
+                was, head = head, t["project"] if t.get("group") != 0 else None
+                if head != was and (was or self.cards):   # (after the pinned ones too)
+                    self.space(was)
                 if head and head not in self.heads:
                     self.head_row(head, [k for k in some if k["project"] == head and k.get("group") != 0], asked)
             mine = [] if t.get("depth") else self.kids_of(t, ts, narrowed)
             r = self.card_row(t, t["name"] in asked, mine, t["name"] in ends, head)
-            r.head = head
+            r.head, r.away = head, away
             r.project, r.thread, r.fold = t["project"], t["name"], None
             r.depth, r.group, r.of = t.get("depth", 0), t.get("group", 1), t["parent"] if t.get("depth") else None
             self.kid(r)
             for a in (a for a in mine if a.get("side")):   # as any thread's row
                 r = self.card_row(a, False, (), a is mine[-1] and not any(not k.get("side") for k in mine), head)
-                r.head = head
+                r.head, r.away = head, away
                 r.project, r.thread, r.fold, r.depth, r.group, r.of = t["project"], a["name"], None, 1, None, t["name"]
                 self.kid(r)
+        if head:
+            self.space(head)
 
     def side_signature(self, asked):
         """All that the list shows, as text."""
@@ -1783,16 +1834,15 @@ class Agents(View):
         return lib.git_branch(self.folder_of(t), whole=True) if t.get("worktree") else ""
 
     def kid(self, row):
-        """A thread's row, its contents in a revealer: folded under the thread that started it, it slides away."""
-        shut = self.hidden(row)
+        """A thread's row, its contents behind a curtain: folded, with its project or under the thread that started it, it slides away."""
         inner = row.get_child()
         row.set_child(None)
-        row.slide = Gtk.Revealer(child=inner, transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
-                                 transition_duration=FOLD_MS, reveal_child=not shut)
+        row.slide = uikit.Curtain(inner)
         row.set_child(row.slide)
-        row.shut = shut
+        row.gap = 0 if row.of else 1 if row.head else ROW_GAP
+        row.set_margin_bottom(row.gap)
+        shut = row.shut = self.hidden(row)
         row.set_visible(not shut)
-        row.slide.connect("notify::child-revealed", lambda sl, _p: row.shut and not sl.get_child_revealed() and row.set_visible(False))
         self.cards.append(row)
         self.side_list.append(row)
         if row.thread and not shut:
@@ -1800,7 +1850,70 @@ class Agents(View):
 
     def hidden(self, row):
         """Folded away, with its project or under the thread that started it."""
-        return row.head in self.shut_projects() or bool(row.of) and not self.kids_open.get(row.of, True)
+        return row.head in self.shut_projects() or row.away and not self.unfolded or bool(row.of) and not self.kids_open.get(row.of, True)
+
+    def space(self, head):
+        """The space under a project's threads: a row of its own, so it folds and moves with them."""
+        r = Gtk.ListBoxRow(child=uikit.Curtain(box(False, 0)), css_classes=["am-space-row"], selectable=False, activatable=False,
+                           focusable=False, can_target=False)
+        r.slide = r.get_child()
+        r.slide.child.set_size_request(-1, HEAD_GAP)
+        r.project = r.thread = r.fold = r.of = r.group = None
+        r.head, r.gap, r.away, r.spacer = head, 0, False, True
+        r.shut = self.hidden(r)
+        r.set_visible(not r.shut)
+        self.spaces.append(r)
+        self.side_list.append(r)
+
+    # ---- folding: one edge moves over a project's rows (or a thread's agents, or what's put away), at an even pace ----
+    def slide(self, key, shut):
+        """key: ("head", project), ("kids", thread) or ("away",). Turned round halfway, it goes back from where it is."""
+        at = self.curtains[key][1] if key in self.curtains else 1.0 if shut else 0.0
+        self.curtains[key] = [at, at, 0.0 if shut else 1.0, None]
+        if not gtkkit.animations_on() or not self.side_list.get_mapped():
+            self.curtains.clear()
+            self.slid()
+        elif not self.sliding:
+            self.sliding = self.side_list.add_tick_callback(self.slide_on)
+        self.draw_curtains()
+
+    def slide_on(self, _w, clock):
+        now = clock.get_frame_time() / 1000
+        for key, c in list(self.curtains.items()):
+            c[3] = now if c[3] is None else c[3]
+            part = min(1, (now - c[3]) / FOLD_MS)
+            c[1] = c[0] + (c[2] - c[0]) * (1 - (1 - part) ** 3)
+            if part == 1:
+                del self.curtains[key]
+        self.draw_curtains()
+        if self.curtains:
+            return True
+        self.sliding = 0
+        self.slid()
+        return False
+
+    def slid(self):
+        if not self.unfolded and any(r.away for r in self.cards):   # put away again: no longer listed
+            GLib.idle_add(lambda: (setattr(self, "side_sign", None), self.paint_side()) and False)
+
+    def draw_curtains(self):
+        rows, seen = self.cards + self.spaces, {}
+        for key, (_a, at, _to, _t) in self.curtains.items():
+            if key[0] == "head":
+                under = [r for r in rows if r.head == key[1] and (not r.of or self.kids_open.get(r.of, True) or ("kids", r.of) in self.curtains)]
+            else:
+                under = [r for r in rows if (r.of == key[1] if key[0] == "kids" else r.away)]
+            tall = [r.slide.full() + r.gap for r in under]
+            edge = round(at * sum(tall))
+            for r, h in zip(under, tall):
+                seen[r] = min(seen.get(r, h), max(0, min(h, edge)))
+                edge -= h
+        for r in rows:
+            px = seen.get(r)
+            full = 0 if px is None else r.slide.full()
+            r.set_visible(not r.shut if px is None else px > 0)
+            r.slide.show(None if px is None or px >= full else px)
+            r.set_margin_bottom(r.gap if px is None else max(0, px - full))
 
     # ---- a project's heading: a click folds its threads ----
     def shut_projects(self):
@@ -1851,11 +1964,9 @@ class Agents(View):
             self.folded &= set(self.projects) | set(them)   # (a closed project's is forgotten)
             lib.update_state(app_folded=sorted(self.folded))
         for p in them:
-            if p in self.heads:
+            if p in self.heads and self.heads[p].shut != shut:
                 self.head_shut(self.heads[p], shut)
-        for r in self.cards:
-            if r.head in them and r.shut != self.hidden(r):
-                self.slide_row(r, not r.shut)
+                self.slide(("head", p), shut)
         self.fill_rows()
 
     # ---- the agents a thread started: its subthreads, and those Claude Code runs by itself ----
@@ -1914,20 +2025,15 @@ class Agents(View):
         on = self.kids_open[name] = not self.kids_open.get(name, True)
         self.kids_quiet.discard(name)
         (b.add_css_class if on else b.remove_css_class)("open")
-        for r in self.cards:
-            if r.of == name:
-                self.slide_row(r, not on)
+        self.slide(("kids", name), not on)
         self.fill_rows()
-
-    def slide_row(self, row, shut):
-        row.shut = shut
-        (row.add_css_class if shut else row.remove_css_class)("closing")
-        if not shut:
-            row.set_visible(True)
-        row.slide.set_reveal_child(not shut)
 
     def fill_rows(self):
         """Which rows show, after a fold."""
+        for row in self.cards + self.spaces:
+            row.shut = self.hidden(row)
+        if not self.curtains:
+            self.draw_curtains()
         self.rows = {row.thread: row for row in self.cards if not row.shut}
         self.side_sign = self.side_signature({a["thread"] for a in self.asks.values()})
         self.select_side()
@@ -2029,7 +2135,9 @@ class Agents(View):
     # ---- its order: a row dragged to another place (uikit.Reorder) ----
     def dragged_among(self, row):
         """What a thread moves among: those of its project beside it, as pinned as it is, handed out by the same thread.
-        agentmux's own order, as Move up / down (the projects' own: in Filter and sort)."""
+        agentmux's own order, as Move up / down."""
+        if row in self.heads.values():   # a project, by its heading: with its threads, among the others
+            return None if self.curtains else [[h, *(r for r in self.cards + self.spaces if r.head == p)] for p, h in self.heads.items()]
         if not row.thread or row.group is None:   # (Claude Code's own agents: in its order)
             return None
         if self.sort != "manual":
@@ -2052,6 +2160,16 @@ class Agents(View):
 
     def dragged(self, row, to):
         lst = self.side_list
+        if row in self.heads.values():
+            name, beside = row.project, lst.list[to][0].project
+            if name in self.projects and beside in self.projects:
+                rest = [p for p in self.projects if p != name]
+                at = rest.index(beside) + (to > lst.at)
+                self.move_project(name, at)
+                rest.insert(at, name)
+                self.projects = rest
+            lst.rest()
+            return self.paint_side()
         names = [u[0].thread for u in lst.list]
         name, beside, after = names[lst.at], names[to], to > lst.at
         by = {t["name"]: t for t in self.threads}
@@ -2256,6 +2374,12 @@ class Agents(View):
             return self.fold_projects(not row.shut, row.project)
         if row.fold:
             self.unfolded = not self.unfolded
+            if self.unfolded:
+                self.slide(("away",), False)
+                return self.paint_side()
+            for r in self.cards:
+                r.shut = self.hidden(r)
+            self.slide(("away",), True)
             return self.paint_side()
         if row.project != self.project and self.terms.get_visible():
             GLib.idle_add(lambda: self.terms.open() and False)
@@ -2751,7 +2875,7 @@ class Agents(View):
         row = next((self.items[i["id"]] for i in self.all_items[:n] if i["id"] in self.items), None)
         if row:
             self.keep_place()
-            self.reopen = self.all_items[n - 1]["id"] if row.opened() else None
+            self.open_step = self.all_items[n - 1]["id"] if row.opened() else None
             self.chat.drop(1)
             for i in self.all_items[:n]:
                 self.items.pop(i["id"], None)
@@ -2778,8 +2902,8 @@ class Agents(View):
             w.add(*steps)
             for i in steps:
                 self.items[i["id"]] = w
-            if self.reopen in self.items and self.items[self.reopen] is w:
-                self.reopen = None
+            if self.open_step in self.items and self.items[self.open_step] is w:
+                self.open_step = None
                 w.open(True)
         else:
             item = items[self.made]
@@ -2923,9 +3047,20 @@ class Agents(View):
     def paint_asks(self):
         while self.ask_box.get_first_child():
             self.ask_box.remove(self.ask_box.get_first_child())
+        for aid in [i for i, card in self.ask_cards.items() if card.ask != self.asks.get(i)]:   # (agentmuxd started again counts from 1 again)
+            self.ask_cards.pop(aid).stop_going()
         for aid, a in sorted(self.asks.items()):
             if a["thread"] == self.current:
-                self.ask_box.append(agentchat.AskCard(a, lambda ans, aid=aid: self.answer(aid, ans)))
+                if aid not in self.ask_cards:   # (kept: another question coming doesn't take back what's chosen in this one)
+                    card = self.ask_cards[aid] = agentchat.AskCard(a, lambda ans, aid=aid: self.answer(aid, ans))
+                    card.waits = bool(self.written())   # what was being written is a message, not its answer
+                self.ask_box.append(self.ask_cards[aid])
+        self.typed()
+
+    def answering(self):
+        """The question that what's written in the box answers (None: it's a message)."""
+        card = self.ask_box.get_first_child()
+        return card if card and card.ask["kind"] == "question" and not card.waits else None
 
     def answer(self, aid, ans):
         self.send({"op": "answer", "id": aid, "answer": ans})
@@ -2998,6 +3133,12 @@ class Agents(View):
 
     def send_text(self):
         text = self.written().strip()
+        card = self.answering()
+        if card:   # your own answer, or (nothing written) what's chosen
+            if not text:
+                return card.forward()
+            self.write("")
+            return card.say_own(text)
         if not text:
             return
         if self.current:
@@ -3148,8 +3289,11 @@ class Agents(View):
         return not self.current and bool(self.project) and self.stack.get_visible_child_name() == "home"
 
     def home_room(self):
-        """There the card is over the title and the box, which stay in the middle: it needs the height, too."""
-        return self.stage.get_width() - agentcard.ASIDE >= CHAT_LEAST and self.stage.get_height() >= HOME_LEAST
+        """There the card is in the corner over the title and the box, wherever what's under them leaves these: it must
+        end above the title, or there is room for it beside the box."""
+        wide, high = self.stage.get_width(), self.stack.get_height()
+        return wide >= COLUMN + 2 * agentcard.ASIDE or \
+            wide - agentcard.ASIDE >= CHAT_LEAST and high >= self.card.high() + HOME_TITLE
 
     def fit_card(self):
         """The card where there's room for it beside the chat; else its numbers and its branch in the header and under the box."""

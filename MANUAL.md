@@ -1993,6 +1993,9 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **Questions as cards.** Claude Code's permission prompts and questions come to the window while it's open
   (`agentmux ask`, a hook `agentmux hooks` installs: run that once on each PC); *Answer on its screen* hands one back.
   With no window open the agent shows its own dialog, as before. Nothing is ever answered for you.
+  A question is T3 Code's: over the box, one at a time (*2/3*, *Back*); a click on a choice, or `Alt+1` … `Alt+9`, goes on to the next, and
+  after the last one the answers go (several choices: tick them, then *Send*). Or write your own answer in the box and press `Enter`. What
+  you were already writing when it came stays a message. Its header folds it away.
 - **The box** is T3 Code's: what you write, then the agent (a thread: its model) and Send. Under it, a new thread's
   project, *New worktree* and account; a thread's account (its branch too while the card isn't shown), then a small meter each for its 5-hour limit, its week and its context (amber from 75%,
   red from 90%; point at them for when they reset, click the account or the limits for Accounts). There, a card has one line on who it is and a
@@ -2012,9 +2015,12 @@ what you send. Codex threads started here run on Codex's own app-server.
   branch would overwrite it, nothing is switched and you're told which files are in the way. The agent isn't told.
 - **The list** is grouped by project, in your order: a click on a project's heading folds its threads (kept for next time), and
   folded it says how many there are and the most pressing of what they're up to. Point at it for a new thread there and its
-  menu (⋯, or a right click: its terminals, its place, its picture, close, *Fold all projects*). While you search or filter, all are
+  menu (⋯, or a right click: its terminals, its place, its picture, close, *Fold all projects*). Drag it by its
+  heading to another place, its threads with it (Esc puts it back). While you search or filter, all are
   open at first. Opening a thread by a key or the search opens its project. Pinned threads stay over the projects; snoozed and shelved
   ones wait behind a line at the end. Any *Order* but *Your order* (*Filter and sort*) mixes the projects, each card then naming its own.
+- **A new thread's page** lists the project's recently closed threads under the box: a click on one reopens it, *Show all* lists the rest.
+  The card (branch, commit, changes) is in its corner where there's room; else the header's button opens it.
 - **A thread** is a line under its project: its agent's mark, its title, what it's up to (a ring while it works, a tick when done, words when it needs you or failed) or its age; a second line only for a branch of its
   own, what's queued or your note. The agents it started are a number beside its title: a click shows them under it, or folds them. A pinned one, or any in another order, is a card with its project and account.
   Until the agent has named a thread, its title is what you first asked there (*New thread* before that). The agents it started

@@ -373,6 +373,40 @@ def off(row, why):
     return row
 
 
+class Curtain(Gtk.Widget):
+    """Its child as seen down to an edge: show(px), None for all of it. What's below the edge is cut, the child itself
+    stays as it is; whoever has several moves one edge over all of them (agentsgui's projects fold so)."""
+    __gtype_name__ = "DotCurtain"
+
+    def __init__(self, child):
+        super().__init__(overflow=Gtk.Overflow.HIDDEN)
+        self.child, self.px = child, None
+        child.set_parent(self)
+
+    def show(self, px):
+        if px != self.px:
+            self.px = px
+            self.queue_resize()
+
+    def full(self):
+        return self.child.measure(Gtk.Orientation.VERTICAL, -1)[1]
+
+    def do_measure(self, way, size):
+        low, nat, _, _ = self.child.measure(way, size)
+        if way == Gtk.Orientation.VERTICAL and self.px is not None:
+            low = nat = min(nat, self.px)
+        return low, nat, -1, -1
+
+    def do_size_allocate(self, w, h, _base):
+        self.child.allocate(w, max(h, self.child.measure(Gtk.Orientation.VERTICAL, w)[0]), -1, None)
+
+    def do_dispose(self):
+        if self.child:
+            self.child.unparent()
+            self.child = None
+        Gtk.Widget.do_dispose(self)
+
+
 class Reorder(Gtk.ListBox):
     """A list whose rows are dragged to another place, by anywhere on them. The row itself is lifted onto a card
     (.lift-card) and follows the mouse, never leaving the list; the others move aside, so the gap is where it will land;
@@ -445,6 +479,9 @@ class Reorder(Gtk.ListBox):
         moving = {r for u in units for r in u}
         self.still, self.aside = [r for r in self.all if r not in moving], 0.0
         self.off = [0.0] * len(units)
+        # (a unit may end in a row that is only space, .spacer: moved with it, not part of what's lifted)
+        last = units[self.at][-1]
+        self.spare = last.get_height() if getattr(last, "spacer", False) else 0
         for r in units[self.at]:
             r.add_css_class("lifted")
         self.add_css_class("moving")   # (the row under the mouse isn't pointed at)
@@ -466,7 +503,7 @@ class Reorder(Gtk.ListBox):
 
     def place_card(self):
         r = self.list[self.at][0].compute_bounds(self)[1]
-        w, h = max(1, round(r.get_width())), max(1, round(self.tops[self.at][1]))
+        w, h = max(1, round(r.get_width())), max(1, round(self.tops[self.at][1] - self.spare))
         self.card.measure(Gtk.Orientation.HORIZONTAL, -1)
         self.card.measure(Gtk.Orientation.VERTICAL, w)
         self.card.allocate(w, h, -1, Gsk.Transform().translate(Graphene.Point().init(r.get_x(), r.get_y())))
@@ -648,7 +685,7 @@ class Reorder(Gtk.ListBox):
         if self.held:   # the gap it will land in
             r = self.list[self.at][0].compute_bounds(self)[1]
             shape, tint = Gsk.RoundedRect(), self.get_color()
-            shape.init_from_rect(Graphene.Rect().init(r.get_x(), r.get_y() + self.goals()[self.at], r.get_width(), self.tops[self.at][1]),
+            shape.init_from_rect(Graphene.Rect().init(r.get_x(), r.get_y() + self.goals()[self.at], r.get_width(), self.tops[self.at][1] - self.spare),
                                  8 if moves() else 0)
             tint.alpha *= .05
             snap.push_rounded_clip(shape)

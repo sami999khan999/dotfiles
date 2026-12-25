@@ -155,6 +155,14 @@ class Card(Gtk.Box):
             self.append(w)
         self.leaving = code, self.commit, self.changes   # what opens a window of its own
 
+    def high(self):
+        """px it takes with its margin, also while it's hidden (GTK says 0 then)."""
+        out, child = 28, self.get_first_child()   # its padding, its margin over it
+        while child:
+            out += child.measure(Gtk.Orientation.VERTICAL, -1)[1]
+            child = child.get_next_sibling()
+        return out
+
     @staticmethod
     def row(glyph, text, fn, tip):
         words, end = label(text, "am-info-words", ellipsize=True), box(False, 6, classes=("am-info-end",))

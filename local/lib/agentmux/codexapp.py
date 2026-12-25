@@ -311,7 +311,9 @@ class Server:
             out = {}
             for q in ask["input"]["questions"]:
                 chosen = picked.get(q["question"], "")
-                out[q["id"]] = {"answers": [c for c in chosen.split(", ") if c]}
+                parts, known = [c for c in chosen.split(", ") if c], {o["label"] for o in q["options"]}
+                # (your own words, or a choice with a comma in it, are one answer)
+                out[q["id"]] = {"answers": parts if len(parts) > 1 and set(parts) <= known else [chosen] if chosen else []}
             self.reply(rid, {"answers": out})
             return
         ok = isinstance(answer, dict) and answer.get("allow")

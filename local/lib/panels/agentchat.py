@@ -1222,6 +1222,7 @@ def keyed(text, key, fn, *classes):
 
 # ---- an agent's question ----------------------------------------------------------------------------
 READ_MS = 500
+GO_ON_MS = 200   # a choice is seen lit before the next question comes
 
 
 def reveal(text):
@@ -1240,14 +1241,22 @@ def whole(w, lines, chars):
     return box(True, 6, scroll, label(f"{lines:,} line{'s' * (lines != 1)}, {chars:,} characters: scroll to read all of it", "ask-long"))
 
 
+def children_of(w):
+    c = w.get_first_child()
+    while c:
+        yield c
+        c = c.get_next_sibling()
+
+
 class AskCard(Gtk.Box):
-    """A permission (Allow / Deny / In the terminal) or the agent's own question (a button per option).
+    """A permission (Allow / Deny / In the terminal) or the agent's own question.
     on_answer(answer) with the answer for the daemon: {"allow": bool} / {"answers": {question: label}} / None."""
 
     def __init__(self, ask, on_answer):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10,
                          css_classes=["ask-card", "ask-question" if ask["kind"] == "question" else "ask-allow"])
         # nothing for its first half second: a key or click meant for what was there before never answers it
+        self.going, self.waits = 0, False   # a choice about to go on; the box holds a message written before this came
         self.ask, self.on_answer, self.since = ask, on_answer, GLib.get_monotonic_time()
         self.set_can_target(False)
         GLib.timeout_add(READ_MS, lambda: self.set_can_target(True) or False)
@@ -1259,7 +1268,8 @@ class AskCard(Gtk.Box):
     def permission(self):
         item = {"name": self.ask.get("tool", ""), "input": self.ask.get("input") or {}}
         given, name = item["input"], item["name"]
-        self.append(box(False, 8, label("\uf071", "ask-icon"), label(f"Allow {reveal(name)}?", "ask-title")))
+        self.append(box(False, 8, icon("\U000f0582" if themelib.style() != themelib.TERMINAL else "\uf132", "ask-icon", size=16), label({"Bash": "Run this command?", "Read": "Read this file?"}.get(name) or
+                    ("Change this file?" if name in ("Edit", "MultiEdit", "Write", "Patch") else f"Allow {reveal(name)}?"), "ask-title")))
         why = given.get("description")
         if isinstance(why, str) and why.strip() and why != summary(item):
             self.append(label(reveal(why.strip()), "ask-why", wrap=True))
@@ -1282,7 +1292,7 @@ class AskCard(Gtk.Box):
         self.append(acts)
 
     def key(self, keyval):
-        """Alt+Y / Alt+N, or Alt+1…9 for an option of the (first) question: True if it was one."""
+        """Alt+Y / Alt+N, or Alt+1…9 for an option of the question shown: True if it was one."""
         fn = self.keys.get(chr(keyval).lower() if 0 < keyval < 128 else "")
         if fn and GLib.get_monotonic_time() - self.since > READ_MS * 1000:
             fn()
@@ -1293,54 +1303,124 @@ class AskCard(Gtk.Box):
         return [] if self.ask.get("terminal") is False else \
             [button("Answer on its screen", lambda: self.on_answer(None), "flat")]
 
+    # ---- the agent's own question, as T3 Code's: one at a time over the box, a click on a choice goes on ----
     def question(self):
-        self.picked, self.keys = {}, {}
-        qs = (self.ask.get("input") or {}).get("questions") or []
-        for q in qs:
-            self.append(box(False, 8, label("\uf128", "ask-icon"), label(q.get("question", ""), "ask-title", wrap=True)))
-            opts = box(True, 2)
-            for o in q.get("options") or []:
-                b = Gtk.ToggleButton(css_classes=["flat", "ask-option"])
-                dot = box(False, 0, classes=("ask-check" if q.get("multiSelect") else "ask-radio",))
-                dot.set_valign(Gtk.Align.START)
-                says = box(True, 2, label(o.get("label", ""), "ask-option-label", wrap=True),
-                           *([label(o["description"], "ask-option-sub", wrap=True)] if o.get("description") else []))
-                says.set_hexpand(True)
-                n = len(self.keys) + 1
-                if q is qs[0] and n < 10:
-                    self.keys[str(n)] = lambda b=b: b.set_active(not b.get_active())
-                b.set_child(box(False, 10, dot, says, *([label(f"Alt+{n}", "ask-key")] if q is qs[0] and n < 10 else [])))
-                b.get_child().get_last_child().set_valign(Gtk.Align.START)
-                b.connect("toggled", self.toggled, q, o.get("label", ""), opts)
-                opts.append(b)
-            self.append(opts)
-        # one question, one choice: a click on it answers (no Answer button to press as well)
-        self.at_once = len(qs) == 1 and not qs[0].get("multiSelect")
-        self.send = button("Answer", self.answer, "primary")
-        self.send.set_sensitive(False)
-        self.send.set_visible(not self.at_once)
-        self.append(box(False, 8, self.send, *self.terminal_button()))
+        self.set_spacing(0)
+        self.qs = (self.ask.get("input") or {}).get("questions") or []
+        self.at, self.given, self.own = 0, [[] for _ in self.qs], ["" for _ in self.qs]
+        self.top_said, self.top_more = label("", "ask-head", ellipsize=True), label("", "ask-head-more", ellipsize=True)
+        self.top_said.set_hexpand(False)
+        self.count = label("", "ask-count")
+        head = Gtk.Button(child=box(False, 8, self.top_said, self.top_more, self.count, icon("\uf078", "ask-caret", size=12)),
+                          css_classes=["flat", "ask-top"], hexpand=True, tooltip_text="Show or hide the question")
+        head.connect("clicked", lambda *_: self.fold(self.body.get_visible()))
+        screen = [] if self.ask.get("terminal") is False else \
+            [button("", lambda: self.on_answer(None), "flat", "ask-screen", tooltip="Answer on its screen", icon="\uea85")]
+        self.append(box(False, 2, head, *screen, classes=("ask-bar",)))
+        self.inner = box(True, 0, classes=("ask-body",))
+        self.scroll = Gtk.ScrolledWindow(child=self.inner, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=340)
+        self.back = button("Back", lambda: self.show_question(self.at - 1), "flat")
+        self.send = button("", self.forward, "primary")
+        self.foot = box(False, 8, self.back, self.send, classes=("ask-foot",))
+        self.foot.set_halign(Gtk.Align.END)
+        self.body = box(True, 0, self.scroll, self.foot)
+        self.append(self.body)
+        self.show_question(0)
 
-    def toggled(self, b, q, choice, opts):
-        text = q.get("question", "")
-        chosen = set(filter(None, self.picked.get(text, "").split(", ")))
-        if b.get_active():
-            if not q.get("multiSelect"):   # one choice: the others let go
-                child = opts.get_first_child()
-                while child:
-                    if child is not b and child.get_active():
-                        child.set_active(False)
-                    child = child.get_next_sibling()
-                chosen = set()
-            chosen.add(choice)
-        else:
-            chosen.discard(choice)
-        self.picked[text] = ", ".join(sorted(chosen))
-        qs = (self.ask.get("input") or {}).get("questions") or []
-        ready = all(self.picked.get(q.get("question", "")) for q in qs)
-        self.send.set_sensitive(ready)
-        if ready and self.at_once:
-            self.answer()
+    def fold(self, shut):
+        self.body.set_visible(not shut)
+        (self.add_css_class if shut else self.remove_css_class)("folded")
+        self.top_more.set_text(self.qs[self.at].get("question", "") if shut and self.qs else "")
 
-    def answer(self):
-        self.on_answer({"answers": dict(self.picked)})
+    def show_question(self, at):
+        self.stop_going()
+        self.at = at
+        while self.inner.get_first_child():
+            self.inner.remove(self.inner.get_first_child())
+        self.keys, self.choices = {}, []
+        q = self.qs[at] if self.qs else {}
+        self.top_said.set_text(q.get("header") or "Question")
+        self.count.set_text(f"{at + 1}/{len(self.qs)}" if len(self.qs) > 1 else "")
+        asked = label(inline(q.get("question", "")), "ask-asked", wrap=True, markup=True)
+        opts = box(True, 0, classes=("ask-options",))
+        self.inner.append(asked)
+        self.inner.append(opts)
+        for n, o in enumerate(q.get("options") or [], 1):
+            choice = o.get("label", "")
+            b = Gtk.Button(css_classes=["flat", "ask-option"])
+            dot = box(False, 0, *([icon("\uf00c", "ask-tick", size=11)] if q.get("multiSelect") else []), classes=("ask-check" if q.get("multiSelect") else "ask-radio",))
+            dot.set_valign(Gtk.Align.START)
+            says = box(True, 2, label(choice, "ask-option-label", wrap=True),
+                       *([label(o["description"], "ask-option-sub", wrap=True)] if o.get("description") not in (None, "", choice) else []))
+            for w in (asked, *children_of(says)):   # (a wrapped label asks for a part of the width only)
+                w.set_hexpand(True)
+                w.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            key = label(f"Alt+{n}", "ask-key") if n < 10 else None
+            if key:
+                key.set_valign(Gtk.Align.START)
+                self.keys[str(n)] = lambda c=choice: self.choose(c)
+            b.set_child(box(False, 10, dot, says, *([key] if key else [])))
+            b.connect("clicked", lambda _b, c=choice: self.choose(c))
+            self.choices.append((choice, b))
+            opts.append(b)
+            if isinstance(o.get("preview"), str) and o["preview"].strip():   # what that choice would look like
+                shown = reveal(o["preview"].strip("\n"))
+                pre = whole(code_block(shown), shown.count("\n") + 1, len(shown))
+                pre.add_css_class("ask-preview")
+                opts.append(pre)
+        self.scroll.get_vadjustment().set_value(0)
+        self.paint_choice()
+        self.fold(False)
+
+    def paint_choice(self):
+        """Which are chosen (none while you write your own), and what can be pressed."""
+        many, last = len(self.qs) > 1, self.at == len(self.qs) - 1
+        for c, b in self.choices:
+            on = c in self.given[self.at] and not self.own[self.at]
+            (b.add_css_class if on else b.remove_css_class)("on")
+        multi = bool(self.qs) and bool(self.qs[self.at].get("multiSelect"))
+        self.back.set_visible(self.at > 0)
+        self.send.set_label(("Send answers" if many else "Send answer") if last else "Next")
+        self.send.set_sensitive(bool(self.qs) and bool(self.given[self.at] or self.own[self.at]))
+        self.send.set_visible(many or multi)   # one question, one choice: a click on it is the answer
+        self.foot.set_visible(many or multi)
+
+    def choose(self, choice):
+        """A click or its key. One choice: it lights up a moment, then goes on (another one meanwhile takes its place)."""
+        q, had = self.qs[self.at], self.given[self.at]
+        self.own[self.at] = ""
+        if q.get("multiSelect"):
+            had.remove(choice) if choice in had else had.append(choice)
+            return self.paint_choice()
+        self.given[self.at] = [choice]
+        self.paint_choice()
+        self.stop_going()
+        self.going = GLib.timeout_add(GO_ON_MS, self.gone_on)
+
+    def gone_on(self):
+        self.going = 0
+        self.forward()
+        return False
+
+    def stop_going(self):
+        if self.going:
+            GLib.source_remove(self.going)
+            self.going = 0
+
+    def say_own(self, words):
+        """Your own words for the question shown, written in the message box."""
+        self.stop_going()
+        self.own[self.at] = words
+        self.forward()
+
+    def forward(self):
+        self.stop_going()
+        if not self.qs or not (self.given[self.at] or self.own[self.at]):
+            return
+        if self.at < len(self.qs) - 1:
+            return self.show_question(self.at + 1)
+        said = {}
+        for q, given, own in zip(self.qs, self.given, self.own):   # several: in the order they're listed
+            order = [o.get("label", "") for o in q.get("options") or []]
+            said[q.get("question", "")] = own or ", ".join(sorted(given, key=order.index))
+        self.on_answer({"answers": said})
