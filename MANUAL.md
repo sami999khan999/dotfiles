@@ -1324,7 +1324,7 @@ It's Cloudflare's client (`cloudflare-warp-bin`, the `warp-svc` system service) 
 
 `Super + Ctrl + L`, Lock in the power panel, or idle (Settings → Idle & lock) locks the screen with
 `local/bin/lockscreen` (hypridle's `lock_cmd`). It shows the wallpaper blurred and dimmed, an
-animation drawn in characters over it (the night ocean or the aurora), and a frosted-glass card with the clock, the date (always in English) and the password field. Type the
+animation drawn in characters over it (the night ocean, the aurora or one of four in space), and a frosted-glass card with the clock, the date (always in English) and the password field. Type the
 password and press `Enter` (or click the arrow); `Esc` clears it; `Ctrl + ←/→` switches the animation.
 
 - **Who:** your picture (or your initial) and name above the field.
@@ -1336,11 +1336,11 @@ password and press `Enter` (or click the arrow); `Esc` clears it; `Ctrl + ←/�
   10 min lockout*), green when it's right (the padlock opens). With more than one keyboard layout, a
   badge shows the active one (`US`, `DE`…). Under it: the keys (`Enter`, `Esc`, `Ctrl ←→` on key caps),
   *Checking…*, *Caps Lock is on*, or what went wrong.
-- **The animation:** Settings → Idle & lock → *Animation* picks it: *Night ocean*, *Aurora*, or *A
-  different one each time*. *Preview* locks for 8 seconds and unlocks by itself. On the lock screen,
+- **The animation:** Settings → Idle & lock → *Animation* picks it: *Night ocean*, *Aurora*, *Nebula*,
+  *Star warp*, *Black hole*, *Ringed planet*, or *A different one each time*. *Preview* locks for 8 seconds and unlocks by itself. On the lock screen,
   `Ctrl + ←` / `Ctrl + →` switches to the previous / next one, and that becomes the setting (unless
-  it's *A different one each time*). Both are shaded
-  in characters (` .·:-=+*#%@`, from dark to bright).
+  it's *A different one each time*). In Terminal they're shaded in characters (` .·:-=+*#%@`, from dark to
+  bright), in Modern they're soft light.
 - **The night ocean:** waves rolling in perspective under the moon, shaded like a 3D scene. Each
   character shows how much light the water sends back there: the moon's glint path, slopes turned to
   the moon or away from it, haze on the horizon. The moon crosses the sky: it rises from the sea on the
@@ -1351,6 +1351,12 @@ password and press `Enter` (or click the arrow); `Esc` clears it; `Ctrl + ←/�
   foot to violet at the top, rays shimmering, stars between them. A lake at the bottom mirrors it all,
   wavering. Each key makes the lights flare and ripples the lake. A wrong password turns them red for a
   moment.
+- **In space** (`space.py`; a wrong password turns each red for a moment):
+  - *Nebula*, after web-lock's: clouds of gas folding slowly, stars twinkling through. A key sends a wave of light out.
+  - *Star warp*, after web-lock's Starfield Warp: flying through the stars. A key is a push forwards.
+  - *Black hole*: its disk turns, its far side seen over and under the hole because the light bends round it (the
+    rays are really traced), and so do the stars passing behind. A key makes the disk flare.
+  - *Ringed planet*: it turns, its moon goes round, shooting stars pass. A key sends one.
 - **The login screen** is the same: the animation, the card, the password field (*Log in*), with
   suspend, restart and power off in the bottom-right corner. It's `greeter.py` beside the locker,
   logging in through greetd, inside noctalia-greeter's compositor; `system/greeter/install.sh` copies it
@@ -1361,7 +1367,7 @@ password and press `Enter` (or click the arrow); `Esc` clears it; `Ctrl + ←/�
 - **How it's drawn:** it's our own lock screen, `local/lib/lockscreen/locker.py`, drawing with `ui.py`
   (shared with the login screen). It uses GTK4 and the
   Wayland session-lock protocol through gtk4-layer-shell, with PAM through hyprlock's service. NumPy
-  draws the animation 30 times a second (`ocean.py`, `aurora.py`, sharing `cells.py`): every cell at
+  draws the animation 30 times a second (`ocean.py`, `aurora.py`, `space.py`, sharing `cells.py`): every cell at
   once, a few ms a frame. The ocean's sky is redrawn only when the moon moves, twice a second. The GPU colours the characters and blurs them under
   the card. Nothing is drawn while the screens are off.
 - **If it fails:** hyprlock is the safety net. If the locker can't lock, or dies while locked, the
