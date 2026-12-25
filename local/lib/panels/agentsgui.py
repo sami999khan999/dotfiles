@@ -97,7 +97,9 @@ CSS = """
 .am-keys-what { color: #a9b1d6; }
 .am-key { color: #c0caf5; background: #292e42; font-size: 12px; padding: 1px 7px; }
 button.am-keys-change { margin-top: 10px; padding: 4px 8px; color: #a9b1d6; }
-.am-shots { margin-bottom: 4px; }
+.am-file { border: 1px solid #3b4261; padding: 6px 6px 6px 10px; } .am-file-name { color: #c0caf5; font-size: 13px; } .am-file-where { color: alpha(#a9b1d6, .6); font-size: 11px; }
+button.am-file-off { min-width: 20px; min-height: 20px; padding: 0; color: #a9b1d6; }
+.composer.dropping { border: 1px dashed #6b8fe0; }
 button.am-shot { padding: 0; min-width: 0; min-height: 0; border: 1px solid #3b4261; background: none; }
 button.am-shot:hover { border-color: #6b8fe0; }
 button.am-shot-off { min-width: 20px; min-height: 20px; padding: 0; margin: 3px; background: #1a1b26; color: #c0caf5; border: none; font-size: 11px; }
@@ -855,7 +857,7 @@ class Agents(View):
                 self.starting = False
             if was.get("page") in ("accounts", "settings"):
                 getattr(self, was["page"])()
-            self.text.get_buffer().set_text(was.get("text") or "")
+            self.write(was.get("text") or "")
             if was.get("terms"):
                 self.toggle_terms()
             return False
@@ -1249,13 +1251,20 @@ class Agents(View):
         keys.connect("key-pressed", self.composer_key)
         self.text.add_controller(keys)
         focus = Gtk.EventControllerFocus()
-        wrap = box(True, 6, classes=("composer",))
+        wrap = self.composer_box = box(True, 10, classes=("composer",))
         focus.connect("enter", lambda *_: wrap.add_css_class("focused"))
         focus.connect("leave", lambda *_: wrap.remove_css_class("focused"))
         self.text.add_controller(focus)
-        drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)   # files dropped in: their paths
-        drop.connect("drop", lambda _d, files, *_: self.attach([f.get_path() for f in files.get_files()]) or True)
-        self.text.add_controller(drop)
+        def dropped(_d, files, *_at):
+            wrap.remove_css_class("dropping")
+            self.attach([f.get_path() for f in files.get_files()])
+            return True
+        for w in (self.text, wrap):   # files dropped anywhere in the box (the text would take one as its own words)
+            drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+            drop.connect("drop", dropped)
+            w.add_controller(drop)
+        drop.connect("enter", lambda *_: wrap.add_css_class("dropping") or self.typed() or Gdk.DragAction.COPY)
+        drop.connect("leave", lambda *_: wrap.remove_css_class("dropping") or self.typed())
         # in the box, at the right: who gets it (a new thread's agent, a thread's model). Under the box: where (the
         # project, a worktree of its own) and as whom (the account), or how full the thread's context and limits are
         self.agent_pick = Pick(self.menu, "The agent", agent_mark)
@@ -1303,17 +1312,18 @@ class Agents(View):
         self.placeholder = label("", "am-placeholder", ellipsize=True)
         self.placeholder.set_valign(Gtk.Align.START)
         self.placeholder.set_can_target(False)
-        # as tall as what's written, up to about ten lines, then it scrolls
+        # as tall as what's written, up to about fifteen lines, then it scrolls
         grow = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
-                                  max_content_height=210, child=self.text)
+                                  max_content_height=280, child=self.text)
         field = Gtk.Overlay(child=grow)
         field.add_overlay(self.placeholder)
         away = Gtk.GestureClick()   # a click anywhere in the box writes in it
         away.connect("released", lambda *_: self.text.grab_focus())
         wrap.add_controller(away)
-        self.shots, self.shot_row = [], box(False, 8, classes=("am-shots",))   # the images that go with it, as pictures
-        self.shot_row.set_visible(False)
-        wrap.append(self.shot_row)
+        # what goes with it: the images as pictures, the other files as small cards (many: the row scrolls)
+        self.shots, self.files, self.shot_row = [], [], box(False, 8, classes=("am-shots",))
+        self.shot_room = Gtk.ScrolledWindow(vscrollbar_policy=Gtk.PolicyType.NEVER, child=self.shot_row, visible=False)
+        wrap.append(self.shot_room)
         wrap.append(field)
         clip = button("", self.pick_files, "flat", "am-more", tooltip="Attach files or images (or paste one: Ctrl+V)",
                       icon="\uf0c6")
@@ -1322,7 +1332,7 @@ class Agents(View):
         wrap.append(box(False, 6, clip, space, self.agent_pick, self.model_pick, self.effort_pick, self.stop_btn, self.send_btn))
         self.agent_picked(self.home_agent)
         self.complete = agentcomplete.Completer(self.text, wrap, self.complete_context)
-        # the strip never sets the chat's width: short of room its meters lose their bars, then the branch goes
+        # the strip never sets the chat's width: short of room the resets go, the meters' bars, then the branch
         room = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vscrollbar_policy=Gtk.PolicyType.NEVER, child=self.strip)
         self.strip_room = room.get_hadjustment()
         self.strip_room.connect("notify::page-size", lambda *_: GLib.idle_add(self.fit_strip))
@@ -1337,7 +1347,10 @@ class Agents(View):
             w = w.get_next_sibling()
         bars = [m.get_first_child().get_next_sibling() for m in meters]
         branch = bool(self.thread() and self.on_branch.get_text()) and not self.card.get_visible()
-        for with_bars, with_branch in ((True, True), (False, True), (False, False)):
+        backs = [w for m in meters[1:] if (w := m.get_last_child()).has_css_class("am-meter-name")]
+        for with_back, with_bars, with_branch in ((True, True, True), (False, True, True), (False, False, True), (False, False, False)):
+            for w in backs:
+                w.set_visible(with_back)
             for bar in bars:
                 bar.set_visible(with_bars)
             self.branch.set_visible(branch and with_branch)
@@ -1349,13 +1362,15 @@ class Agents(View):
         return self.current or f"new {self.project}"
 
     def written(self):
-        """What would be sent: the images' paths, then the words."""
+        """What would be sent: the paths of what goes with it, then the words (a /command first: it's only one there)."""
         buf = self.text.get_buffer()
         words = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
-        return " ".join([f"'{p}'" if " " in p else p for p in self.shots] + ([words] if words else []))
+        paths = [f"'{p}'" if " " in p else p for p in self.shots + self.files]
+        return " ".join([words.rstrip(), *paths] if words.startswith("/") and paths else paths + ([words] if words else []))
 
     def write(self, text):
         self.shots, words = agentchat.split_images(text)
+        self.files, words = agentchat.split_files(words)
         self.text.get_buffer().set_text(words)
         self.paint_shots()
 
@@ -1384,11 +1399,22 @@ class Agents(View):
             over = Gtk.Overlay(child=shot, valign=Gtk.Align.CENTER)
             over.add_overlay(off)
             self.shot_row.append(over)
-        self.shot_row.set_visible(bool(self.shots))
+        for p in self.files:
+            off = button("", lambda p=p: self.drop_shot(p), "flat", "am-file-off", tooltip="Take it out", icon="\uf00d")
+            # (its middle left out when long, so the card is as wide as its words and the kind of file still shows)
+            name, where = (w if len(w) <= 28 else w[:15] + "\u2026" + w[-12:] for w in (
+                os.path.basename(p.rstrip("/")) or p, agentpickgui.tilde(os.path.dirname(p.rstrip("/")))))
+            card = box(False, 8, gtkkit.icon("\uf07b" if os.path.isdir(p) else "\uf15b", size=16), box(True, 0, label(name, "am-file-name"), label(where, "am-file-where")), off,
+                       classes=("am-file",))
+            card.set_valign(Gtk.Align.CENTER)
+            card.set_hexpand(False)
+            card.set_tooltip_text(p)
+            self.shot_row.append(card)
+        self.shot_room.set_visible(bool(self.shots or self.files))
         self.typed()
 
     def drop_shot(self, path):
-        self.shots.remove(path)
+        (self.shots if path in self.shots else self.files).remove(path)
         self.paint_shots()
         self.text.grab_focus()
 
@@ -1412,7 +1438,7 @@ class Agents(View):
             self.ask_box.get_first_child().waits = False
         asked = self.answering()
         self.placeholder.set_visible(not words)
-        self.placeholder.set_text("Choose above, or write your own answer" if asked else "" if not (t or self.project) else "Ask anything, @ files, / commands" if not t else
+        self.placeholder.set_text("Drop to attach" if self.composer_box.has_css_class("dropping") else "Choose above, or write your own answer" if asked else "" if not (t or self.project) else "Ask anything, @ files, / commands" if not t else
                                   "Add to it while it works\u2026" if t["state"] == "working" else
                                   "Ask for a follow-up, @ files" if t.get("side") else "Ask for a follow-up, @ files, / commands")
         stop = bool(t and t["state"] == "working" and empty and not asked)
@@ -2835,7 +2861,7 @@ class Agents(View):
         if time.time() - at > 60:
             wins = self.limits_of(*key)
             # an account's own two; agy has one per group of models: the fullest
-            shown = [("week" if w[0] == "weekly" else w[0], w[1]) for w in (wins if len(wins) < 3 else [max(wins, key=lambda w: w[1])])]
+            shown = [("week" if w[0] == "weekly" else w[0], w[1], agentpickgui.until(w[2]).rpartition(" \u00b7 ")[2] if w[1] >= 90 and w[2] else "") for w in (wins if len(wins) < 3 else [max(wins, key=lambda w: w[1])])]
             tip = "\n".join(f"{w[0]}: {round(w[1])}% used" + (f", resets {agentpickgui.until(w[2])}" if w[2] else "") for w in wins)
             self.usage_seen[key] = (time.time(), shown, tip)
         self.usage_label.set_visible(bool(shown))
@@ -2843,10 +2869,13 @@ class Agents(View):
         if shown != getattr(self, "usage_now", None):
             self.usage_now = shown
             gtkkit.clear(self.usage_box)
-            for name, pct in shown:
+            for name, pct, back in shown:
                 whole, bar, words = self.meter(name)
                 self.fill_meter(bar, words, pct)
+                if back:   # nearly used up: when there's more
+                    whole.append(label(f"resets {back}", "am-meter-name"))
                 self.usage_box.append(whole)
+            GLib.idle_add(self.fit_strip)
 
     @staticmethod
     def meter(name):
@@ -3125,15 +3154,14 @@ class Agents(View):
 
     # ---- sending ---------------------------------------------------------------------------------
     def attach(self, paths):
-        """Files go in as their paths (each agent reads an image or a file it's given by path)."""
-        paths = [p for p in paths if p]
-        if not paths:
-            return
-        buf = self.text.get_buffer()
-        at = buf.get_iter_at_mark(buf.get_insert())
-        before = buf.get_text(buf.get_start_iter(), at, False)
-        quoted = [f"'{p}'" if " " in p else p for p in paths]
-        buf.insert(at, ("" if not before or before[-1].isspace() else " ") + " ".join(quoted) + " ")
+        """Files go with the message as their paths (each agent reads an image or a file it's given by path): shown
+        over the words, an image as its picture."""
+        for p in paths:
+            if p:
+                to = self.shots if agentchat.image_spans(f"'{p}'") else self.files
+                if p not in to:
+                    to.append(p)
+        self.paint_shots()
         self.text.grab_focus()
 
     def pick_files(self):

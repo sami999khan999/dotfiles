@@ -280,6 +280,18 @@ def split_images(text):
     return [p for _, _, p in spans], words
 
 
+FILE = re.compile(r"\s*(?:'(/[^'\n]+)'|(/[^\s/']+/\S+))(?:\s|$)")
+
+
+def split_files(text):
+    """(paths, the words without them) of the files a message starts with, as attaching writes them."""
+    paths = []
+    while (m := FILE.match(text)) and os.path.exists(m[1] or m[2]):
+        paths.append(m[1] or m[2])
+        text = text[m.end():]
+    return paths, text
+
+
 def picture(path, width, height, least=48):
     """The image at most width x height (a long thin one: its middle, `least` across); a click opens it. None if
     it can't be read."""
