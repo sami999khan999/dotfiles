@@ -5,7 +5,9 @@
 # to filter, ↑/↓ and Enter (or a double click) open it with the chosen one, Esc or Cancel don't.
 import os
 
-from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, label, scrolled
+from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, label, scrolled, themelib
+
+MODERN = True   # one layout in every style
 
 G_OPEN = ""
 CSS = """
@@ -26,6 +28,7 @@ def app_info(app_id):
 
 class OpenWith(View):
     title, icon = "Open with", G_OPEN
+    framed = False   # Modern: the filter is on the window, the apps on their page (uiframe.stacked)
     interval = 0
     css = CSS
     hints = [("Enter", "open"), ("↑/↓", "choose"), ("type", "filter"), ("Esc", "cancel")]
@@ -61,9 +64,14 @@ class OpenWith(View):
         bar = box(False, 8, label(f"Apps for {what}" if what else "Apps for this file", "dim", ellipsize=True),
                   button("Cancel", self.cancel, "flat"), button("Open", self.choose, "primary"),
                   classes=("choose-bar",))
-        page = box(True, 10, self.filter, scrolled(self.list), bar)
-        for side in ("top", "bottom", "start", "end"):
-            getattr(page, f"set_margin_{side}")(14)
+        if MODERN:
+            from uiframe import stacked
+            self.filter.add_css_class("choose-filter")
+            page = stacked(self.filter, box(True, 0, scrolled(self.list), bar, classes=("choose-page",)))
+        else:
+            page = box(True, 10, self.filter, scrolled(self.list), bar)
+            for side in ("top", "bottom", "start", "end"):
+                getattr(page, f"set_margin_{side}")(14)
         GLib.idle_add(lambda: self.filter.grab_focus() and False)
         return page
 

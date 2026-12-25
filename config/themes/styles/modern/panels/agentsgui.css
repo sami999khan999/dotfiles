@@ -70,8 +70,8 @@ button.am-shot:hover { border-color: alpha(var(--text), .3); }
 button.am-shot-off { border-radius: 999px; background: alpha(black, .65); color: #fff; margin: 4px; }
 button.am-shot-off .icon { color: #fff; }
 button.am-shot-off:hover { background: var(--danger); }
-/* the list, the chat and the terminals side by side, a hairline between two */
-.win-card.am-stage { margin: 0; padding-top: 0; border: none; border-left: 1px solid var(--hairline); border-radius: 0; box-shadow: none; }
+/* the list on the window, the chat and the terminals on one page, a hairline between these two */
+.win-card.am-main { margin-top: 12px; }   /* (no title bar over it) */
 .am-terms { padding: 0 4px 6px 0; }
 .am-terms-line { background: var(--hairline); min-width: 1px; margin-top: 0; }
 window.panel paned.am-body > separator:not(:hover) { background: none; background-image: none; border: none; box-shadow: none; }

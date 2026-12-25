@@ -15,12 +15,13 @@
 import importlib.machinery, importlib.util, os, shutil, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, label, rule_heading, run, scrolled
+from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, label, rule_heading, run, scrolled, themelib
 
 _loader = importlib.machinery.SourceFileLoader("projects", os.path.expanduser("~/.local/bin/projects"))
 pj = importlib.util.module_from_spec(importlib.util.spec_from_loader("projects", _loader))
 _loader.exec_module(pj)
 
+MODERN = True   # one layout in every style
 CSS = """
 .setup-page { padding: 14px 22px 14px 22px; }
 .setup-row entry { padding: 6px 10px; }
@@ -55,6 +56,11 @@ class RunSetup(View):
         self.fill(pj.run_setup(self.rel))
         return box(True, 0, scrolled(self.page), self.foot)
 
+    @staticmethod
+    def part(*rows):
+        """A section's rows, as what to put under its heading: on a card in Modern."""
+        return [box(True, 0, *rows, classes=("card",))] if MODERN else rows
+
     def fill(self, st):
         """The form for a setup (pj.run_setup's: saved, or found in the folder)."""
         clear(self.page)
@@ -72,9 +78,9 @@ class RunSetup(View):
         self.env.connect("changed", lambda e: self.mark(e, e.get_text().strip()))
         self.mark(self.env, self.env.get_text().strip())
         # a section of its own, there only with a compose file to pass it to
-        self.env_row = box(True, 6, rule_heading("Env file", "passed to docker compose", spaced=True),
-                           box(False, 8, self.env, self.spacer(), classes=("setup-row",)))
-        for w in (self.no_compose, self.compose_rows, self.env_row):
+        self.env_row = box(True, 6, rule_heading("Env file", "" if MODERN else "passed to docker compose", spaced=True),
+                           *self.part(box(False, 8, self.env, self.spacer(), classes=("setup-row",))))
+        for w in (*self.part(self.no_compose, self.compose_rows), self.env_row):
             self.page.append(w)
         for f in st["compose"]:
             self.add_compose(f)
@@ -83,8 +89,8 @@ class RunSetup(View):
         self.page.append(self.heading("Dev commands", "+ command", lambda: self.add_command("", "", "", focus=True)))
         self.no_cmds = label("No commands", "dim", "setup-none")
         self.cmd_rows = box(True, 6)
-        self.page.append(self.no_cmds)
-        self.page.append(self.cmd_rows)
+        for w in self.part(self.no_cmds, self.cmd_rows):
+            self.page.append(w)
         for c in st["commands"]:
             self.add_command(c["name"], c.get("dir", ""), c["cmd"])
         self.cmds_changed()

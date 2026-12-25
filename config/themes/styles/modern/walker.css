@@ -1,14 +1,15 @@
 /* Modern: walker (the quick clipboard, the symbols), after everything in its style.css (`theme` puts this at the end of
-   current/walker.css, in the theme's colours). As our own launcher: one solid rounded surface, no blur. */
+   current/walker.css, in the theme's colours). As our own popups (gtk.css): the search
+   on the window, what it found on the darker page under it. */
 * {
   font-family: 'Geist', 'Adwaita Sans', 'JetBrainsMono Nerd Font';
   font-size: 14px;
 }
 
 .box-wrapper {
-  background: #1a1b26;
+  background: #16161e;
   backdrop-filter: none;
-  border: 1px solid alpha(#c0caf5, 0.13);
+  border: 1px solid alpha(#c0caf5, 0.08);
   border-radius: 16px;
   padding: 12px;
 }
@@ -16,8 +17,17 @@
 .search-container {
   background: alpha(#c0caf5, 0.04);
   border: 1px solid alpha(#c0caf5, 0.13);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 9px 13px;
+  margin: 0;
+}
+
+.content-container {
+  background: #0e0e13;
+  border: 1px solid alpha(#c0caf5, 0.08);
+  border-radius: 10px;
+  margin-top: 10px;
+  padding: 6px;
 }
 
 .search-container:focus-within {

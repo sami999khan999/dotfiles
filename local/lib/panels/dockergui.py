@@ -29,7 +29,7 @@ from gtkkit import (Gdk, GLib, Gtk, Pango, View, box, button, clear, hypr_socket
                     themelib, wrap_box)
 from uiframe import card, mark, split, spread
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 
 # a style's buttons: an icon for what a container is told, by the word they start with
 ACT_ICONS = {"Start": "\uf04b", "Stop": "\uf04d", "Restart": "\uf021", "Pause": "\U000f03e4", "Resume": "\uf04b", "Pull": "\uf019",
@@ -44,7 +44,7 @@ FILTERS = {"containers": (("all", "All"), ("running", "Running"), ("stopped", "S
            "networks": (("all", "All"), ("used", "In use"), ("unused", "Unused"))}
 FILTERS["dokploy"] = FILTERS["containers"]
 # the list's columns, per tab (the name first): (title, width), as cols() draws the rows
-COLUMNS = {"containers": (("CPU", -6), ("MEM", -6), ("PORT", -7), ("", -9)),
+COLUMNS = {"containers": (("CPU", -6), ("MEM", -6), ("PORT", -10)),
            "images": (("SIZE", -10), ("CREATED", -14)),
            "volumes": (("USED BY", 18), ("SIZE", -10)),
            "networks": (("DRIVER", 8), ("SUBNET", 16), ("#", -3))}
@@ -287,7 +287,7 @@ class Docker(View):
                                  wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=20, right_margin=20,
                                  top_margin=6, bottom_margin=10)
         buf = self.text.get_buffer()
-        for name, props in {"dim": {"foreground": recolor("#565f89")}, "red": {"foreground": recolor("#f7768e")},
+        for name, props in {"dim": {"foreground": recolor("#737aa2")}, "red": {"foreground": recolor("#f7768e")},
                             "accent": {"foreground": recolor("#6b8fe0")}, "sub": {"foreground": recolor("#a9b1d6")},
                             "green": {"foreground": recolor("#9ece6a")}, "amber": {"foreground": recolor("#e0af68")},
                             "bold": {"weight": Pango.Weight.BOLD}}.items():
@@ -688,7 +688,8 @@ class Docker(View):
             line.prepend(d)
             line.set_spacing(10)
         for text, width, cls in tail:
-            lab = label(text, *cls, xalign=1.0 if width < 0 else 0.0, ellipsize=True)
+            short = abs(width) <= 12   # a number's column keeps its width, so the rows line up; a longer text gives way
+            lab = label(text, *cls, xalign=1.0 if width < 0 else 0.0, ellipsize=not short)
             lab.set_hexpand(False)
             lab.set_width_chars(abs(width))
             lab.set_max_width_chars(abs(width))
@@ -785,8 +786,7 @@ class Docker(View):
         state = "unhealthy" if bad else words if words != "running" else ""
         if MODERN and state == "healthy":   # the green dot says it, on every running row
             state = ""
-        return self.cols(c["short"], (cpu, -6, ()), (mem, -6, ()), (port, -12 if MODERN else -7, ("dim",)),
-                         (state, -9, ("red",) if bad else ("dim",)), dot=dot)
+        return self.cols(c["short"], (cpu, -6, ()), (mem, -6, ()), (state or port, -10, ("red",) if bad else ("dim",)), dot=dot)
 
     def on_select(self, _list, row):
         if getattr(self, "building", False) or row is None or not row.eid:

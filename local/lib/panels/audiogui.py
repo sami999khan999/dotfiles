@@ -29,7 +29,7 @@ WHAT = {"sink": "sink", "source": "source", "input": "sink-input"}   # pactl's w
 TUI = os.path.expanduser("~/.config/hypr/scripts/tui.sh")
 
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 G_LOUD, G_MUTED = "\U000f057e", "\U000f0581"
 G_KIND = {"sink": "\U000f04c3", "source": "\U000f036c", "input": "\U000f0387"}
 
@@ -73,7 +73,7 @@ class Audio(View):
         self.list.connect("row-activated", lambda _l, row: self.act("ENTER", row.key))
         wrap = box(True, 0, self.list)
         for edge in ("start", "end"):
-            getattr(wrap, f"set_margin_{edge}")(8 if not MODERN else 0 if self.compact else 22)
+            getattr(wrap, f"set_margin_{edge}")(8 if not MODERN else 0 if self.compact else 24)
         wrap.set_margin_bottom(12)
         wrap.set_margin_top(12 if not self.compact else 0 if MODERN else 4)
         self.refresh()

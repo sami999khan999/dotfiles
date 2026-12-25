@@ -4,7 +4,7 @@
 # project list (local/bin/projects), nothing is fetched and nothing is changed: syncing and committing are the
 # Projects panel's (projectsgui.py).
 # The first panel drawn for the Modern style, after DevFlow's app: a frame that holds the sidebar, and a rounded
-# stage whose edge opens into the current page's row. Its charts and frame are the reusable parts (uiframe.py).
+# stage. Its charts and frame are the reusable parts (uiframe.py).
 #
 #   Ctrl K  search     ↑ ↓  the pages     Alt ←  back     F5  read again     Ctrl M  minimize     Esc  close
 import datetime, importlib.machinery, importlib.util, os, subprocess, sys, threading, time
@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 os.environ.setdefault("DOTFILES_STYLE", "modern")   # it has no Terminal version (yet)
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, icon, label, run, scrolled
+from gtkkit import Stays, Gdk, GLib, Gtk, View, box, button, icon, label, run, scrolled
 from uikit import pages, search, segments
 from uiframe import Bars, Frame, Ring, Year, card, mark, nav_list, nav_row, nav_title, spread, stat, tile, titled
 
@@ -417,7 +417,7 @@ class Overview(View):
                        fact("\uf274", "Busiest day", count(within[busiest], "commit") if busiest else "None yet", nice(busiest, True) if busiest else ""),
                        fact("\uea62", "Projects worked on", str(len({c.rel for c in self.data.commits if c.mine and c.day >= since})), "In the last year"))
         facts.set_margin_top(6)
-        return card(titled("Your year", f"{count(total, 'commit')} on {count(len(within), 'day')}" if self.data.read_at else "Reading"), Year(days), facts)
+        return card(titled("Your year", Stays(f"{count(total, 'commit')} on {count(len(within), 'day')}" if self.data.read_at else "Reading")), Year(days), facts)
 
     def list_page(self, status):
         """Every project, or a status's: the last one worked on first. The sidebar's search narrows it."""

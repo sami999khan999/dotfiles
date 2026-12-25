@@ -10,7 +10,7 @@ import os, re, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import popups
-from gtkkit import (Gdk, GLib, Gtk, Pango, View, backdrop_setting, panel_opacity, box, button, clear, dropdown, label,
+from gtkkit import (note, hushed, Stays, Gdk, GLib, Gtk, Pango, View, backdrop_setting, box, button, clear, dropdown, label,
                     rule_heading, run, scrolled, setting_row, slider, spin, styled, switch, themelib)
 from uikit import carded, choice, pages, style_choice
 from uiframe import Frame, nav_list, nav_row
@@ -19,12 +19,16 @@ import settingslib as S
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 THUMBS = os.path.expanduser("~/.cache/settings-thumbs")
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 
 
 class Section:
     def __init__(self, group, key, icon, title, words, build):
         self.group, self.key, self.icon, self.title, self.words, self.build = group, key, icon, title, words, build
+
+
+# headings that only repeat their page's title: not shown in Modern
+SAID = {"Pick one", "Profile", "Where and how long", "Bar", "The ten workspaces", "Other panels", "This PC"}
 
 
 class Settings(View):
@@ -216,7 +220,10 @@ class Settings(View):
 
     @staticmethod
     def heading(page, text, spaced=True):
-        page.append(rule_heading(text, spaced=spaced))
+        head = rule_heading(text, spaced=spaced)
+        if hushed(text) and text in SAID:   # still where its card starts (uikit.carded)
+            head.set_visible(False)
+        page.append(head)
 
     def launch(self, *cmd):
         S.spawn(*cmd)
@@ -254,10 +261,7 @@ class Settings(View):
                              switch(on, lambda v: self.panels("backdrop", v))))
         p.append(setting_row("Panel darken", "How much darker the screen gets behind a panel",
                              slider(0, 0.8, 0.05, darken, lambda v: self.panels("darken", v), fmt="{:.0%}")))
-        p.append(setting_row("Panel opacity", "How solid a panel's own background is: lower shows more of the "
-                             "blur behind it",
-                             slider(0.3, 1.0, 0.05, panel_opacity(), lambda v: self.panels("opacity", v), fmt="{:.0%}")))
-        p.append(label("Changes show from the next panel you open.", "setting-sub", wrap=True))
+        note(p, "Changes show from the next panel you open.")
         self.heading(p, "Shadow")
         p.append(setting_row("Window shadow", None,
                              switch(g("decoration:shadow:enabled"), self.hypr("decoration:shadow:enabled"))))
@@ -330,7 +334,7 @@ class Settings(View):
                              choice([("fill", "Fill"), ("fit", "Fit"), ("center", "Centre"), ("tile", "Tile")],
                                       S.wallpaper_mode(),
                                       lambda v: (S.wallpaper_set(mode=v), self.done("settings.json")))))
-        p.append(setting_row("Wallpaper folder", S.WALLS.replace(S.HOME, "~"),
+        p.append(setting_row("Wallpaper folder", Stays(S.WALLS.replace(S.HOME, "~")),
                              button("Open folder", lambda: self.launch("xdg-open", S.WALLS))))
 
     def load_thumb(self, path, pic):
@@ -356,7 +360,7 @@ class Settings(View):
         t = S.theme_get()
         self.heading(p, "Colours")
         name = themelib.load(themelib.active())["name"]
-        p.append(setting_row("Colour theme", f"{name} · the bar, terminals, panels, notifications, borders (Super + Shift + T)",
+        p.append(setting_row("Colour theme", Stays(name if hushed(name) else f"{name} · the bar, terminals, panels, notifications, borders (Super + Shift + T)"),
                              button("Choose…", self.pick_theme)))
         if len(themelib.styles()) > 1:
             p.append(setting_row("Panel style", "Terminal: square and monospace. Modern: rounded windows to move and minimize. "
@@ -416,7 +420,7 @@ class Settings(View):
                 up = button("↑", lambda i=i: save(layouts[:i - 1] + [layouts[i], layouts[i - 1]] + layouts[i + 1:]), "flat",
                             tooltip="Move up (the first one is used at login)")
                 up.set_sensitive(i > 0)
-                holder.append(setting_row(names.get(code, code), "default" if i == 0 else code, up, rm))
+                holder.append(setting_row(names.get(code, code), Stays("default" if i == 0 else code), up, rm))
         show()
         add = dropdown([("", "Add a layout…")] + [(c, f"{d} ({c})") for c, d in S.xkb_layouts()], "",
                        lambda v: v and v not in layouts and save(layouts + [v]), search=True)
@@ -460,13 +464,13 @@ class Settings(View):
         """Press a key or a mouse button in the box (side buttons too), pick what it should do, Add.
         settingslib turns the list into hl.bind() calls (settings.json -> settings.lua)."""
         self.heading(p, "Press a key or a mouse button")
-        p.append(label("Click the box, then press what you want to map: a key (with Ctrl, Shift, Alt or Super "
-                       "if you like) or a mouse button, the side buttons included.", "setting-sub", wrap=True))
+        note(p, "Click the box, then press what you want to map: a key (with Ctrl, Shift, Alt or Super "
+                       "if you like) or a mouse button, the side buttons included.")
         caught = {}   # the last press: {"key", "mods"}
         what = label("Click here, then press a key or a button", "dim", xalign=0.5)
         what.add_css_class("readout-small")
-        note = label("", "setting-sub", xalign=0.5, wrap=True)
-        cap = box(True, 6, what, note, classes=("capture",))
+        says = label("", "setting-sub", xalign=0.5, wrap=True)
+        cap = box(True, 6, what, says, classes=("capture",))
         p.append(cap)
         taken = {self.norm(k): d for _, rows in keys.sections() for k, d in rows}
 
@@ -476,13 +480,13 @@ class Settings(View):
             what.set_text(S.remap_label(r))
             if key in ("mouse:272", "mouse:273") and not mods:
                 caught.clear()
-                note.set_text("The left and right buttons can't be mapped on their own (with Ctrl, Alt… they can)")
+                says.set_text("The left and right buttons can't be mapped on their own (with Ctrl, Alt… they can)")
             else:
                 caught.clear()
                 caught.update(r)
                 used = taken.get(self.norm(S.remap_label(r)))
                 mine = next((m for m in S.remaps() if S.remap_combo(m) == S.remap_combo(r)), None)
-                note.set_text(S.remap_combo(r) + (f"  ·  already: {used}" if used else "")
+                says.set_text(S.remap_combo(r) + (f"  ·  already: {used}" if used else "")
                               + (f"  ·  mapped to {S.REMAP_LABEL.get(mine['action'])}: Add replaces it" if mine else ""))
             refresh_add()
 
@@ -497,7 +501,7 @@ class Settings(View):
             if on:
                 what.add_css_class("dim")
                 what.set_text("Listening… press a key or a mouse button (Esc: stop)")
-                note.set_text("")
+                says.set_text("")
         tap = Gtk.GestureClick(button=Gdk.BUTTON_PRIMARY)
         tap.connect("released", lambda *_: arm(True) if not armed["on"] else None)
         cap.add_controller(tap)
@@ -559,8 +563,8 @@ class Settings(View):
         self.heading(p, "Mappings")
         holder = box(True, 0)
         p.append(holder)
-        p.append(label("A mapped key or button does only this, in every app: mapping the side buttons takes "
-                       "Back / Forward from the browser.", "setting-sub", wrap=True))
+        note(p, "A mapped key or button does only this, in every app: mapping the side buttons takes "
+                       "Back / Forward from the browser.")
 
         def save_list(new):
             self.done("settings.json → modules/settings.lua", S.remaps_set(new))
@@ -577,7 +581,7 @@ class Settings(View):
             if not maps:
                 holder.append(label("Nothing mapped yet", "dim"))
             for m in maps:
-                holder.append(setting_row(S.remap_label(m), S.remap_describe(m),
+                holder.append(setting_row(S.remap_label(m), Stays(S.remap_describe(m)),
                                           button("Remove", lambda m=m: save_list([x for x in S.remaps() if x != m]), "flat")))
             refresh_add()
         draw()
@@ -901,9 +905,8 @@ class Settings(View):
         ws = wsgui.load_wsgroups()
         mons = [m["name"] for m in S.monitors() if not m.get("disabled")]
         self.heading(p, "The ten workspaces")
-        p.append(label("Super + Ctrl + 1…0 goes to one and opens its app; Super + X, then Super + Q…P "
-                       "picks among its windows. ↑ ↓ reorder them: open windows, the bar icon and the screen go along.",
-                       "setting-sub", wrap=True))
+        note(p, "Super + Ctrl + 1…0 goes to one and opens its app; Super + X, then Super + Q…P "
+                       "picks among its windows. ↑ ↓ reorder them: open windows, the bar icon and the screen go along.")
         holder = box(True, 0)
         p.append(holder)
         editing = {"ws": None}
@@ -1013,7 +1016,7 @@ class Settings(View):
                 controls.append(button("Close" if editing["ws"] == n else "Edit",
                                        lambda n=n: (editing.update(ws=None if editing["ws"] == n else n), draw()),
                                        "flat"))
-                row = setting_row(title, sub, *controls)
+                row = setting_row(title, Stays(sub), *controls)
                 icon = label((g or {}).get("icon") or " ", "ws-icon")
                 row.prepend(icon)
                 holder.append(row)
@@ -1023,8 +1026,8 @@ class Settings(View):
         tidy = button("Move open windows to their workspaces", lambda: self.say(f"{ws.tidy()} window(s) moved"), "flat")
         p.append(box(False, 0, tidy, classes=("setting",)))
         if len(mons) <= 1:
-            p.append(label("With more than one screen, each workspace gets a screen to live on here "
-                           "(remembered per PC).", "setting-sub", wrap=True))
+            note(p, "With more than one screen, each workspace gets a screen to live on here "
+                           "(remembered per PC).")
 
     def page_more(self, p):
         self.heading(p, "Other panels")

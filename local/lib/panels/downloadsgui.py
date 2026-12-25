@@ -10,7 +10,7 @@
 import gc, json, os, socket, subprocess, sys, threading, time, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import themelib
+from gtkkit import hushed, themelib
 from gtkkit import (Gdk, GLib, Gtk, PanelApp, View, box, button, clear, collect, label, rule_heading, scrolled,
                     switch)
 
@@ -167,7 +167,7 @@ class Row:
         text = STATE_TEXT.get(st, st)
         if st == "complete" and it.get("path") and not os.path.exists(it["path"]):
             text = "done  ·  the file is gone"
-            if themelib.style() != themelib.TERMINAL:   # nothing left to open: not a green success
+            if True:   # nothing left to open: not a green success
                 text = "file gone"
                 self.state.set_css_classes(["dim"])
         if st in MOVING and total:
@@ -216,6 +216,10 @@ class Downloads(View):
                          label("Chrome's downloads come here, or paste a link above.", "dim", xalign=0.5),
                          classes=("empty",))
         self.empty.set_margin_top(60)
+        about = self.empty.get_last_child()
+        if hushed(about.get_text()):
+            about.set_visible(False)
+            self.empty.set_tooltip_text(about.get_text())
         lists = box(True, 8, self.moving_head, self.moving, self.done_head, self.done, self.empty)
         self.nets_note = label("", "dim")
         self.nets_head = rule_heading("Networks")

@@ -80,6 +80,31 @@ def style():
     return _style
 
 
+LAID = os.path.join(STYLES, "modern")   # the stylesheets of the one layout, which Terminal squares (squared())
+
+
+def panel_css(name, sid=None):
+    """A stylesheet of the panels' one layout (gtk.css, panels/<module>.css), in the style's look: Modern's as it is
+    written, Terminal's the same with square corners and its own font, then terminal/<name> over it."""
+    if (sid or style()) != TERMINAL:
+        return style_text(name, sid)
+    text = ""
+    for path, dress in ((os.path.join(LAID, name), squared), (os.path.join(STYLES, TERMINAL, name), str)):
+        try:
+            with open(path) as f:
+                text += dress(f.read()) + "\n"
+        except OSError:
+            pass
+    return text
+
+
+def squared(css):
+    """Terminal's look of a stylesheet: no round corners, and the monospaced font. That one is wider: a step smaller."""
+    css = re.sub(r"(border(?:-(?:top|bottom)-(?:left|right))?-radius|--r(?:-small|-card)?): [^;]+;", r"\1: 0;", css)
+    css = re.sub(r"font-size: ([\d.]+)px", lambda m: f"font-size: {max(float(m[1]) * .93, 8):.3g}px", css)
+    return re.sub(r'font-family: "(?:Geist|Adwaita Sans)"[^;]*;', 'font-family: "JetBrainsMono Nerd Font";', css)
+
+
 def style_text(name, sid=None):
     """A file of a style (the active one), "" when it has none: Terminal never has any."""
     sid = sid or style()
@@ -104,18 +129,18 @@ def style_files(sid=None):
     """What a style depends on (absolute): the choice, its folders (a file added or gone) and its files."""
     out = [os.path.join(STYLES, "active")]
     sid = sid or style()
-    if sid != TERMINAL:
-        for folder, _dirs, names in sorted(os.walk(os.path.join(STYLES, sid))):
+    for one in dict.fromkeys(("modern", sid)):   # Terminal's stylesheets are made from Modern's
+        for folder, _dirs, names in sorted(os.walk(os.path.join(STYLES, one))):
             out += [folder] + [os.path.join(folder, n) for n in sorted(names)]
     return out
 
 
 def mapping(tid):
     """{Tokyo Night hex: this theme's hex} (6 digits, lower case, no #), for the colours that differ."""
-    if tid == BASE:
-        return {}
     try:
         base, new = load(BASE)["colors"], load(tid)["colors"]
+        if tid == BASE:   # the files are written in its colours; "shown": those it shows otherwise
+            new = {**new, **load(BASE).get("shown", {})}
     except (OSError, ValueError, KeyError):
         return {}
     return {base[r].lower(): new[r].lower() for r in base if r in new and base[r].lower() != new[r].lower()}

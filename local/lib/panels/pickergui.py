@@ -85,6 +85,8 @@ class Picker(fg.Files):
 
     def build(self):
         page = super().build()
+        if fg.MODERN:   # the page's border and margins take their room from it, so the dialog isn't wider
+            self.filter.set_size_request(170, -1)
         bits = []
         if self.mode == "save":
             self.name_entry = Gtk.Entry(text=self.name, hexpand=True)

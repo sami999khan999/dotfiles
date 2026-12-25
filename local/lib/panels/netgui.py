@@ -43,7 +43,7 @@ def graph(values, height=34, colour=ACCENT):
     return area
 
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 
 
 class Network(View):

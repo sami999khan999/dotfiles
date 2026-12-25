@@ -345,6 +345,7 @@ class Canvas(Gtk.Widget):
 
 class Images(View):
     title, icon = "Images", G_IMAGE
+    edge = "clip"   # Modern: the picture up to the page's border
     interval = 0
     css = CSS
     hints = [("\u2190/\u2192", "previous / next"), ("+/\u2212", "zoom"), ("0", "fit"), ("r", "rotate"),

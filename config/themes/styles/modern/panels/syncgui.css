@@ -1,9 +1,12 @@
 /* Code Sync (syncgui.py) in Modern */
 .sync-side { margin: 12px 14px; }
+.sync-part { padding: 8px 4px 14px 4px; }
+.sync-part + .sync-part { border-top: 1px solid var(--hairline); padding-top: 18px; }
 .sync-bar { padding: 14px 20px 10px 20px; }
 .sync-page { padding: 2px 20px 18px 20px; }
 .sync-page > row { padding: 0; }
 .sync-page.cards > row.in { padding: 10px 14px; }
+.sync-page > .card { padding: 8px 6px; }
 .sync-step { min-width: 26px; padding: 0; }
 .sync-file { font-size: 12.5px; }
 button.sync-more { color: var(--accent-text); font-size: 12px; font-weight: 500; }

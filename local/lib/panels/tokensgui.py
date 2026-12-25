@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.expanduser("~/.local/lib/tokens"))
 import gi
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import PangoCairo
-from gtkkit import (Gdk, GLib, Graphene, Gtk, Pango, View, box, button, clear, dropdown, label, recolor, rgbf,
+from gtkkit import (hushed, Gdk, GLib, Graphene, Gtk, Pango, View, box, button, clear, dropdown, label, recolor, rgbf,
                     rule_heading, run, scrolled)
 import themelib   # on the path through gtkkit
 import uikit
@@ -161,7 +161,7 @@ class BarChart(Gtk.DrawingArea):
                 y -= bh
         every = max(math.ceil(48 / slot), 1)   # a label needs ~48 px
         for i in range(n - 1, -1, -every):     # from the newest back, so today always has one
-            text(cr, self.slots[i][0], (i + 0.5) * slot, h - self.BOTTOM + 3, "#565f89", 0.5)
+            text(cr, self.slots[i][0], (i + 0.5) * slot, h - self.BOTTOM + 3, "#737aa2", 0.5)
         if 0 <= self.hover < n and sum(self.slots[self.hover][2].values()):
             self.draw_info(cr, w, slot)
 
@@ -228,7 +228,7 @@ class Axis(Gtk.DrawingArea):
         plot_h = h - BarChart.BOTTOM - BarChart.TOP
         for i in range(int(top / step) + 1):
             y = round(h - BarChart.BOTTOM - i * step / top * plot_h) + 0.5
-            text(cr, tl.human(i * step), w - 8, y - 7, "#565f89", 1.0)
+            text(cr, tl.human(i * step), w - 8, y - 7, "#737aa2", 1.0)
 
 
 def chart(slots, order, colours, page):
@@ -293,9 +293,9 @@ class Heatmap(Gtk.DrawingArea):
         top = max(max(row) for row in self.grid) or 1
         accent, track = rgbf("#6b8fe0"), rgbf("#292e42")
         for hr in (0, 6, 12, 18):
-            text(cr, f"{hr:02d}", self.LEFT + hr * cw, 0, "#565f89")
+            text(cr, f"{hr:02d}", self.LEFT + hr * cw, 0, "#737aa2")
         for d in range(7):
-            text(cr, WEEKDAYS[d], 0, self.TOPM + d * ch + (ch - 13) / 2, "#565f89")
+            text(cr, WEEKDAYS[d], 0, self.TOPM + d * ch + (ch - 13) / 2, "#737aa2")
             for hr in range(24):
                 v = self.grid[d][hr]
                 x, y = self.LEFT + hr * cw + 1, self.TOPM + d * ch + 1
@@ -402,7 +402,12 @@ class Tokens(View):
         self.content.set_margin_bottom(16)
         # what a new range or split changes is drawn again; the split's buttons stay, so the keyboard does too
         self.top, self.picks, self.body = box(True, 0), box(False, 0), box(True, 0)
-        for part in (self.top, self.picks, self.body):
+        self.split, main = self.body, self.picks
+        if True:   # Modern: the choice, its chart and its table on one card, the rest on theirs (sheet())
+            self.split = box(True, 0)
+            main = self.split_card = box(True, 0, self.picks, self.split, classes=("card",))
+            main.set_margin_top(14)
+        for part in (self.top, main, self.body):
             self.content.append(part)
         self.scroller = scrolled(self.content)
         self.scroller.set_hexpand(True)
@@ -522,6 +527,7 @@ class Tokens(View):
 
     def paint(self):
         clear(self.top)
+        clear(self.split)
         clear(self.body)
         rs = self.load()
         if self.detail:
@@ -532,7 +538,7 @@ class Tokens(View):
             head.set_margin_top(6)
             head.set_margin_bottom(12)
             self.top.append(head)
-        self.picks.set_visible(bool(rs))
+        self.split_card.set_visible(bool(rs))
         if not rs:
             what = "this project" if self.detail else "the agents"
             self.body.append(label(f"No tokens from {what} in this range yet. Usage is read from Claude Code, "
@@ -556,7 +562,7 @@ class Tokens(View):
             self.per.set_hexpand(True)
             self.picks.append(self.segments)
             self.picks.append(self.per)
-            self.picks.set_margin_top(22)
+            self.picks.set_margin_top(0)
             self.picks.set_margin_bottom(10)
         self.per.set_text("tokens per hour" if self.days == 1 else "tokens per day")
 
@@ -599,7 +605,7 @@ class Tokens(View):
             row.append(cell)
         for cell in list(row)[-3:]:
             cell.set_margin_start(-12)   # closer together than the three main figures
-        self.top.append(row)
+        self.top.append(box(True, 0, row, classes=("card",)))
 
     @staticmethod
     def rates(rs, *fields):
@@ -641,13 +647,13 @@ class Tokens(View):
         """The bars, and under them what they're split by: a row each, the biggest first, its dot the bars'
         colour (so no legend). The first `limit` rows; "N more" shows the rest, kept per kind."""
         order, colours, file_under = series(rs, kind)
-        self.body.append(chart(self.slots(rs, file_under, order), order, colours, self.scroller))
+        self.split.append(chart(self.slots(rs, file_under, order), order, colours, self.scroller))
         parts = {k: (v, tl.total(v)) for k, v in tl.group(rs, key_of(kind)).items()}
         names = sorted(parts, key=lambda k: -parts[k][1]["work"])
         top = max(parts[names[0]][1]["work"], 1)
         head = self.columns([("", 0, ""), ("tokens", 8, ""), ("cost", 10, ""), ("last used", 10, "")], head=True)
         head.set_margin_top(14)
-        self.body.append(head)
+        self.split.append(head)
         opens = kind == "project"
         lst = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE if opens else Gtk.SelectionMode.NONE)
         shown = names if kind in self.unfolded else names[:limit]
@@ -671,12 +677,12 @@ class Tokens(View):
             lst.append(row)
         if opens:
             lst.connect("row-activated", lambda _l, row: self.open(shown[row.get_index()]))
-        self.body.append(lst)
+        self.split.append(lst)
         if len(names) > limit:
             b = button("Show less" if kind in self.unfolded else f"{len(names) - limit} more", lambda: self.unfold(kind), "flat")
             b.set_halign(Gtk.Align.START)
             b.set_margin_top(4)
-            self.body.append(b)
+            self.split.append(b)
 
     def unfold(self, kind):
         self.unfolded ^= {kind}
@@ -689,8 +695,16 @@ class Tokens(View):
             grid[t.tm_wday][t.tm_hour] += tl.work(r)
         heat = Heatmap()
         heat.set_data(grid)
-        self.body.append(rule_heading("When", "by hour and weekday", spaced=True))
-        self.body.append(heat)
+        self.body.append(rule_heading("When", "" if hushed("by hour and weekday") else "by hour and weekday", spaced=True))
+        self.sheet().append(heat)
+
+    def sheet(self):
+        """What a section's rows go in: a card in Modern, the page itself in Terminal."""
+        if False:
+            return self.body
+        card = box(True, 0, classes=("card",))
+        self.body.append(card)
+        return card
 
     def columns(self, cells, head=False):
         """A table row: the first cell takes the room, the numbers are fixed width, right-aligned."""
@@ -705,10 +719,11 @@ class Tokens(View):
 
     def paint_sessions(self, rs):
         sessions = tl.group(rs, lambda r: (r["pc"], r["session"], r["harness"]))
-        self.body.append(rule_heading("Sessions", f"{len(sessions)}, newest first", spaced=True))
+        self.body.append(rule_heading("Sessions", f"{len(sessions)}" + ("" if hushed("newest first") else ", newest first"), spaced=True))
         heads = [("started", 0, ""), ("agent", 14, ""), ("account", 12, ""), ("model", 22, ""),
                  ("tokens", 9, ""), ("cost", 10, ""), ("last", 9, "")]
-        self.body.append(self.columns(heads, head=True))
+        sheet = self.sheet()
+        sheet.append(self.columns(heads, head=True))
         lst = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         newest = sorted(sessions.items(), key=lambda kv: -max(r["hour"] for r in kv[1]))
         for (pc, _sid, harness), srs in newest[:60]:
@@ -722,9 +737,9 @@ class Tokens(View):
                                      (model[:22], 22, "dim"), (tl.human(t["work"]), 9, "bold"),
                                      (tl.money(t["cost"]), 10, ""),
                                      (ago(max(r["hour"] for r in srs) * 3600 + 3599), 9, "dim")]))
-        self.body.append(lst)
+        sheet.append(lst)
         if len(newest) > 60:
-            self.body.append(label(f"and {len(newest) - 60} older", "dim"))
+            sheet.append(label(f"and {len(newest) - 60} older", "dim"))
 
 
 def make():

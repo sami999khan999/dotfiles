@@ -16,14 +16,16 @@ import os, re, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (Gdk, GLib, Gtk, Pango, View, backdrop_setting, box, button, clear, dropdown, label, recolor, run,
-                    scrolled, window_blur)
+                    scrolled, themelib, window_blur)
 import projectsgui as pg
 import diffview
 import fileicons
+import uiframe
 from diffview import kind
 from uikit import empty_row
 
 pj = pg.pj
+MODERN = True   # one layout in every style
 SUBJECT_MAX = 72        # past it the subject's count turns amber (git log's one-line view cuts it)
 CSS = diffview.CSS + """
 .commit-files { background: transparent; border: none; }
@@ -51,6 +53,7 @@ button.danger-fill { background: alpha(#f7768e, .16); color: #f7768e; }
 button.danger-fill:hover { background: alpha(#f7768e, .26); }
 """
 class Commit(View):
+    framed = False   # Modern: the message and the files are on the window, the diff on its page (uiframe.split)
     icon = ""   # as the Projects panel
     interval = 0
     css = CSS
@@ -185,9 +188,15 @@ class Commit(View):
         right = box(True, 10, box(False, 8, self.diff_title, self.diff_where, self.hops, self.discard, self.whole),
                     box(True, 0, diffview.framed(self.diff), classes=("diff-box",)))
         right.set_hexpand(True)
-        page = box(False, 18, left, right)
-        for edge in ("start", "end", "top", "bottom"):
-            getattr(page, f"set_margin_{edge}")(18)
+        if MODERN:
+            for w, edges in ((left, (16, 14, 4, 10)), (right, (16, 16, 14, 16))):
+                for edge, px in zip(("start", "end", "top", "bottom"), edges):
+                    getattr(w, f"set_margin_{edge}")(px)
+            page = uiframe.split(left, box(True, 0, right))
+        else:
+            page = box(False, 18, left, right)
+            for edge in ("start", "end", "top", "bottom"):
+                getattr(page, f"set_margin_{edge}")(18)
         self.update()
         if self.rows:
             self.files.select_row(next((r for r in self.rows if r.path == self.pick), self.rows[0]))

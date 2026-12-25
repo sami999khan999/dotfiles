@@ -15,6 +15,7 @@ from gi.repository import Pango
 from gtkkit import GLib, Gtk, View, box, button, icon, label, run, scrolled
 import themelib   # after gtkkit, which knows where it is
 import uikit
+from uiframe import stacked
 
 CSS = """
 .ask-page { padding: 18px 24px 14px 24px; }
@@ -22,7 +23,7 @@ CSS = """
 .ask-said { background: alpha(#c0caf5, .04); border: 1px solid alpha(#3b4261, .7); padding: 8px 12px; }
 """
 WAIT_MS = 600      # before a button can be pressed
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 # how long a site is allowed for: the answer's word, its name, what it means
 LONG = [("once", "Once", "Until it goes to another site."),
         ("session", "This session", "Until this agent's session ends."),
@@ -125,7 +126,7 @@ class Ask(View):
         self.arm()
         area = scrolled(page)
         area.set_propagate_natural_height(True)
-        return box(True, 0, head, area, foot)
+        return stacked(head, box(True, 0, area, foot, classes=("edge",)))
 
     def plain_address(self):
         """Is the address only the site, which the title says already?"""

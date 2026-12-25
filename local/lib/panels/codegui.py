@@ -19,7 +19,7 @@ import diffview
 import fileicons
 import uikit
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 SIDE = 290              # the folders' width
 MOST = 20000            # files listed at most (a folder that isn't git's)
 BIG = 3 << 20           # bytes of a file shown

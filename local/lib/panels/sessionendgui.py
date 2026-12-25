@@ -93,6 +93,7 @@ class SessionEnd(View):
     interval = 0
     css = CSS
     backdrop = False
+    edge = True      # the list has its own margins
 
     def __init__(self, action):
         super().__init__()

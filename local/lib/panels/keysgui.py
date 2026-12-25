@@ -13,7 +13,7 @@ import keys
 import themelib   # on the path through gtkkit
 from uikit import empty_row
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 
 
 def marked(text, hits, color):
@@ -34,6 +34,7 @@ def marked(text, hits, color):
 
 class Shortcuts(View):
     title, subtitle = "Shortcuts", "every keybind, live from the config"
+    framed = False   # Modern: the search is on the window, the keys on their page (uiframe.stacked)
     interval = 5.0   # binds.lua / apps.conf are re-read this often
     hints = [("type", "fuzzy search"), ("↑↓ PgUp PgDn", "scroll"), ("Esc", "clear / close")]
     css = """
@@ -74,8 +75,13 @@ class Shortcuts(View):
         self.scroll = scrolled(self.list)
         self.scroll.set_margin_top(6)
 
-        page = box(True, 0, top, self.scroll)
-        if not self.compact:
+        if MODERN and not self.compact:
+            from uiframe import stacked
+            top.add_css_class("keys-search")
+            page = stacked(top, box(True, 0, self.scroll, classes=("keys-page",)))
+        else:
+            page = box(True, 0, top, self.scroll)
+        if not self.compact and not MODERN:
             for edge in ("start", "end", "top", "bottom"):
                 getattr(page, f"set_margin_{edge}")(18)
         self.data = keys.sections()

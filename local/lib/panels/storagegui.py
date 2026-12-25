@@ -16,8 +16,9 @@ import functools, json, os, re, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, icon, label, level, rule_heading, run, scrolled, themelib
+from gtkkit import hushed, Gdk, GLib, Gtk, View, box, button, clear, icon, label, level, rule_heading, run, scrolled, themelib
 
+MODERN = True   # one layout in every style
 HOME = os.path.expanduser("~")
 CODE = f"{HOME}/code"
 CACHE = f"{HOME}/.cache"
@@ -219,7 +220,7 @@ class Storage(View):
         self.body = box(True, 0)
         page = box(True, 14, self.disks, box(False, 12, note, self.all_b, classes=("summary",)), scrolled(self.body))
         for edge in ("top", "start", "end", "bottom"):
-            getattr(page, f"set_margin_{edge}")(18)
+            getattr(page, f"set_margin_{edge}")(24 if MODERN and edge in ("start", "end") else 18)
         self.paint_disks()
         self.measure_all()
         return page
@@ -307,6 +308,14 @@ class Storage(View):
                 card.append(label(self.drives[mount], "item-where", ellipsize=True))
             self.disks.append(card)
 
+    def rows(self):
+        """Where rows that belong together go: in Modern a card of their own on the page."""
+        if not MODERN:
+            return self.body
+        card = box(True, 0, classes=("card", "group"))
+        self.body.append(card)
+        return card
+
     def paint(self):
         clear(self.body)
         busy = any(s is None for s in self.sizes.values())
@@ -324,20 +333,27 @@ class Storage(View):
                                  "Click Clean twice. The Trash holds your own files: look before you empty it."
                                  if self.sizes.get("trash") else "Click Clean twice. Programs make what they need again."
                                  if places else "every place below is already empty")
+        how = self.total_note.get_text()
+        if hushed(how) and how.startswith("Click"):   # Clean's own tooltips say it
+            self.total_note.set_text("")
+            self.all_b.set_tooltip_text(how)
+        self.total_note.set_visible(bool(self.total_note.get_text()))
         self.all_b.set_visible(bool(total) or busy)
         self.all_b.set_sensitive(bool(total) and not busy and not self.cleaning)
         biggest = max([s for s in self.sizes.values() if s] or [1])
         if not busy:   # the biggest first, once they're all known: rows don't move while they're measured
             todo.sort(key=lambda it: -(self.sizes.get(it[0]) or 0))
+        rows = self.rows() if todo else None
         for key, title, what, how, paths in todo:
-            self.body.append(self.item_row(key, title, what, how, paths, biggest))
+            rows.append(self.item_row(key, title, what, how, paths, biggest))
             if key in self.open and key in ("node-modules", "cache"):
                 for name, sub_paths, bytes_, note in self.lists.get(key) or []:
-                    self.body.append(self.sub_row(key, name, sub_paths, bytes_, note))
+                    rows.append(self.sub_row(key, name, sub_paths, bytes_, note))
         if done:
             self.body.append(rule_heading("Already clean", str(len(done)), spaced=True))
+            rows = self.rows()
             for _key, title, *_ in done:
-                self.body.append(box(False, 10, (icon if themelib.style() != themelib.TERMINAL else label)("\uf00c", "green"), label(title, "dim", ellipsize=True),
+                rows.append(box(False, 10, (icon if MODERN else label)("\uf00c", "green"), label(title, "dim", ellipsize=True),
                                      label("0 B", "dim"), classes=("done-row",)))
 
     def item_row(self, key, title, what, how, paths, biggest):
@@ -350,8 +366,8 @@ class Storage(View):
         fold.set_focusable(False)
         fold.set_valign(Gtk.Align.CENTER)   # not as tall as the row
         # what it is and what cleaning it means; where it is on disk in the tooltip, how it's cleaned in Clean's
-        text = box(True, 2, label(title, "item-title"), label(what, "dim", wrap=True))
-        text.set_tooltip_text("\n".join(" · ".join(x for x in (p.replace(HOME, "~"), self.disk_of(p)) if x) for p in paths))
+        text = box(True, 2, label(title, "item-title"), *([] if hushed(what) else [label(what, "dim", wrap=True)]))
+        text.set_tooltip_text((what + "\n" if hushed(what) else "") + "\n".join(" · ".join(x for x in (p.replace(HOME, "~"), self.disk_of(p)) if x) for p in paths))
         text.set_hexpand(True)
         text.set_valign(Gtk.Align.CENTER)
         size_l = label("measuring…" if size is None else human(size), "item-size", xalign=1.0)

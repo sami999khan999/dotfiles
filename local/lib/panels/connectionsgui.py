@@ -150,7 +150,7 @@ def read_detail(uuid):
     return d
 
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 
 
 class Connections(View):
@@ -886,7 +886,7 @@ class Connections(View):
         st = (c or {}).get("state")
         f["title"].set_text(self.item_name(item) if k != "host" else self.state["host"])
         if k == "host":
-            status = "The hostname"
+            status = "" if MODERN else "The hostname"
         elif k == "hidden":
             status = "One that doesn't show its name: type it to join"
         else:
@@ -909,7 +909,10 @@ class Connections(View):
                 if why and not c:
                     bits.append(why)
             status = " · ".join(bits)
-        f["status"].set_text(status)
+        about = MODERN and k == "hidden"   # not a state: the title's tooltip
+        f["title"].set_tooltip_text(status if about else None)
+        f["status"].set_text("" if about else status)
+        f["status"].set_visible(bool(f["status"].get_text()))
         for cls in ("green", "amber", "dim"):
             f["status"].remove_css_class(cls)
         f["status"].add_css_class("amber" if busy or st == "activating" else "green" if st == "activated" else "dim")

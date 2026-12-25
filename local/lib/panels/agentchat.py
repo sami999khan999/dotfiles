@@ -584,11 +584,11 @@ def edit_diff(item):
 
 def diff_widget(lines, most=TOOL_LINES):
     shown = lines[:most]
-    colour = {"+": "#9ece6a", "-": "#f7768e", "@": "#565f89", " ": "#a9b1d6"}
+    colour = {"+": "#9ece6a", "-": "#f7768e", "@": "#737aa2", " ": "#a9b1d6"}
     markup = "\n".join(f'<span foreground="{recolor(colour[s])}">{GLib.markup_escape_text((s if s in "+-" else " ") + " " + t)}</span>'
                        for s, t in shown)
     if len(lines) > len(shown):
-        markup += f'\n<span foreground="{recolor("#565f89")}">… {len(lines) - len(shown)} more lines</span>'
+        markup += f'\n<span foreground="{recolor("#737aa2")}">… {len(lines) - len(shown)} more lines</span>'
     w = label("", "mono", markup=False)
     w.set_markup(markup)
     w.set_selectable(True)
@@ -946,7 +946,7 @@ class Rail(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["chat-rail"], visible=False)
         self.view, self.glide, self.adj = view, glide, glide.adj
         self.column = column   # the chat's widest, and its own margin: the dashes stay inside what's left of it
-        self.margin, self.LONG = (48, 24) if themelib.style() != themelib.TERMINAL else (24, 18)
+        self.margin, self.LONG = 48, 24
         self.turns, self.tops, self.at, self.old = [], None, None, True
         self.before = button("", lambda: self.step(-1), "flat", "chat-rail-step", tooltip="Previous message", icon="\uf077")
         self.after = button("", lambda: self.step(1), "flat", "chat-rail-step", tooltip="Next message", icon="\uf078")

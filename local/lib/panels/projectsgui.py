@@ -28,14 +28,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, View, backdrop_setting, window_blur, box, button, clear, dropdown, icon, label, recolor, rgbf, rule_heading, wrap_box,
+from gtkkit import (Stays, Gdk, Gio, GLib, Gtk, Pango, View, backdrop_setting, window_blur, box, button, clear, dropdown, icon, label, recolor, rgbf, rule_heading, wrap_box,
                     run, scrolled, setting_row, styled, switch, themelib)
-from uiframe import card, mark, split
-from uikit import carded, empty, empty_row, failed, loading
+from uiframe import card, mark, split, tile
+from uikit import beside, carded, empty, empty_row, failed, field, form_head, loading, part, tiles
 from keys import fuzzy
 import envgui
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 from keysgui import marked
 
 _loader = importlib.machinery.SourceFileLoader("projects", os.path.expanduser("~/.local/bin/projects"))
@@ -951,7 +951,7 @@ class Projects(View):
             if not rels:
                 continue
             group = f"{BY_STATUS}/{key or 'none'}"
-            name, colour = STATUS.get(key, ("No status", "#565f89"))
+            name, colour = STATUS.get(key, ("No status", "#737aa2"))
             out.append(("group", group, 0, (name, colour, len(rels))))
             if group not in self.folded:
                 out += [("project", r, 0, "where") for r in rels]
@@ -1050,7 +1050,7 @@ class Projects(View):
             parent = os.path.dirname(p.rel)
             if parent and os.path.basename(parent).replace("-", "_") in p.name.replace("-", "_"):   # housefind/housefind_1
                 parent = os.path.dirname(parent)
-            name = text = label((f"<span foreground='{recolor('#565f89')}'>{GLib.markup_escape_text(parent)}/</span>"
+            name = text = label((f"<span foreground='{recolor('#737aa2')}'>{GLib.markup_escape_text(parent)}/</span>"
                                  if parent else "") + GLib.markup_escape_text(p.name), markup=True, ellipsize=True)
             name.set_ellipsize(Pango.EllipsizeMode.START)   # a long path loses its start, never the name
         elif match and match != "pinned":   # a search's: the folder is the row above
@@ -1226,7 +1226,8 @@ class Projects(View):
         if has_git:
             return
         if p.kind == "local":
-            says = empty(G_LOCAL, "Not in git yet", "Only this SSD and the HDD backup have it. Put it in git and push it to keep it safe.")
+            says = empty(G_LOCAL, "Not in git yet", Stays("Only this SSD and the HDD backup have it") if MODERN else
+                         "Only this SSD and the HDD backup have it. Put it in git and push it to keep it safe.")
         else:
             clear(self.chips)
             self.chips.append(label("Not cloned", "state", "dim"))
@@ -1622,14 +1623,14 @@ class Projects(View):
             when = label(b["date"], "dim", ellipsize=True)
             when.set_max_width_chars(1)
             when.set_hexpand(True)
-            wide = (230, 150, 170, 110) if MODERN else (140, 130, 96, 96)
+            wide = (180, 128, 140, 96) if MODERN else (140, 130, 96, 96)
             line = box(False, 8, label("●" if b["head"] else "", "accent", "pj-glyph"), column(name, wide[0]),
                        column(label(text, "state", cls), wide[1]), column(up, wide[2]), column(when, wide[3]))
             if MODERN:
                 against, acls, tip = against_main(b)
                 vs = label(against, acls)
                 vs.set_tooltip_text(tip or None)
-                line.insert_child_after(column(vs, 130), line.get_first_child().get_next_sibling().get_next_sibling())
+                line.insert_child_after(column(vs, 104), line.get_first_child().get_next_sibling().get_next_sibling())
             line.append(box(False, 0))
             line.get_last_child().set_hexpand(True)   # the buttons go to the right end
             if not b["head"]:
@@ -1757,7 +1758,7 @@ class Projects(View):
         self.card.set_size_request(min(width, max(win_w - 80, 360)), -1)   # never wider than the panel
         self.content.add_css_class("blurred")
         clear(self.card)
-        self.card.append(para(title, "dialog-title"))
+        self.card.append(para(title, "dialog-title") if isinstance(title, str) else title)
         for w in widgets:
             self.card.append(w)
         self.dim.set_visible(True)
@@ -1875,6 +1876,9 @@ class Projects(View):
         here = folders.index(os.path.dirname(p.rel)) if os.path.dirname(p.rel) in folders else 0
         tree.select_row(tree.get_row_at_index(here))
         update()
+        if MODERN:
+            return self.open_dialog(self.move_head(p), *self.move_form(p, tree, scroll, new_dir, name, where), *([busy] if busy else []),
+                                    self.dialog_buttons(move_btn), focus=tree, handlers=handlers)
         self.open_dialog(f"Move {p.name}", para(f"from {tilde(p.path)}", "dim"), scroll,
                          box(False, 10, label("New folder", "form-label"), new_dir),
                          box(False, 10, label("Name", "form-label"), name),
@@ -1882,6 +1886,29 @@ class Projects(View):
                          *([busy] if busy else []),
                          para("Its HDD backup copy moves with it (codesync), and the list records it.", "dim"),
                          self.dialog_buttons(move_btn), focus=tree, handlers=handlers)
+
+    def move_head(self, p):
+        """Modern's Move: whose it is, as on its page: the mark, the name, what comes along."""
+        words = para(f"Move {p.name}", "dialog-title")
+        words.set_tooltip_text("Its HDD backup copy moves with it (codesync), and the list records it")
+        words.set_valign(Gtk.Align.CENTER)
+        words.set_hexpand(True)
+        return box(False, 14, mark(p.rel, "big"), words)
+
+    def move_form(self, p, tree, scroll, new_dir, name, where):
+        """Where to (the tree), then the name and a new folder side by side, then the way it goes: from, to."""
+        tree.add_css_class("move-tree")
+        new_dir.set_placeholder_text("e.g. archive")
+        fields = beside(field("Name", name), field("New folder inside it", new_dir, optional=True))
+        way = Gtk.Grid(column_spacing=14, row_spacing=6, css_classes=["move-way"])
+        for i, (word, w) in enumerate((("From", para(tilde(p.path), "sub")), ("To", where))):
+            way.attach(label(word, "setting-sub"), 0, i, 1, 1)
+            w.set_hexpand(True)
+            way.attach(w, 1, i, 1, 1)
+        parts = (field("Folder", scroll), fields, way)
+        for w in parts[:2]:   # a field keeps room for its help under it: the last needs none
+            w.set_margin_top(8)
+        return parts
 
     def ask_commit(self, path=None):
         """Commit: its own popup (commitgui.py), like every other panel; the live look sees the result.
@@ -2120,6 +2147,8 @@ class Projects(View):
         self.private_switch = switch(True, lambda on: self.new_preview())
         self.preview = label("", "dim", wrap=True)
         self.create_btn = button("Create", self.create, "primary")
+        if MODERN:
+            return self.build_new_modern()
 
         for e in (self.new_name, self.new_folder, self.new_url):
             e.set_hexpand(False)
@@ -2148,6 +2177,48 @@ class Projects(View):
         page.set_valign(Gtk.Align.START)
         return scrolled(page)   # a hidden page's height counts too: it made the whole window taller than the screen
 
+    def build_new_modern(self):
+        """The page's whole width: what to start from as tiles, then the project beside GitHub and what Create makes."""
+        head = form_head("New project", "A folder in ~/code with git in it", button("Cancel", self.leave_page, "flat"), self.create_btn)
+        self.template_box = box(False, 0)
+        self.template_row = field("Template", self.template_box)
+        self.url_row = field("URL", self.new_url)
+        self.repo_row = field("Repo", self.repo_box, "One of yours that isn't here yet")
+        self.folder_row2 = field("New folder", self.new_folder, "Made in ~/code")
+        self.name_row = field("Name", self.new_name, "Also its folder's name")
+        fields = part(self.template_row, self.url_row, self.repo_row, self.name_row,
+                     field("Folder", self.folder_box, "Where in ~/code it goes"), self.folder_row2)
+        self.gh_repo_row = setting_row("Create a GitHub repo", "and push the first commit to it", self.gh_switch)
+        self.owner_row = setting_row("Owner", "your account, or an organisation you're in", self.owner_box)
+        self.private_row = setting_row("Private", "only you, and who you invite, can see it", self.private_switch)
+        for w in (self.gh_repo_row, self.owner_row, self.private_row):
+            w.get_first_child().set_valign(Gtk.Align.CENTER)
+        self.gh_head = box(True, 0, self.gh_repo_row, self.owner_row, self.private_row, classes=("card", "group"))   # hidden whole when it clones
+        self.goes = label("", "new-goes", ellipsize=True)
+        lines = box(True, 2, self.goes, self.preview)
+        lines.set_hexpand(True)
+        makes = box(False, 12, tile("\uf07b"), lines, classes=("card", "new-makes"))
+        makes.set_tooltip_text("What Create makes")
+        return scrolled(box(True, 20, head, self.start_box, beside(fields, box(True, 20, self.gh_head, makes), spacing=20)))
+
+    def start_tiles(self, templates):
+        """Modern's Start from: a tile each, the chosen one outlined. Template only when ~/code/templates has one."""
+        self.template = templates[0] if templates else ""
+        clear(self.template_box)
+        if templates:
+            pick = dropdown([(t, t) for t in templates], self.template,
+                            lambda t: (setattr(self, "template", t), self.pick_start(f"t:{t}")))
+            pick.set_hexpand(True)
+            self.template_box.append(pick)
+
+        def chosen(key):
+            self.pick_start(f"t:{self.template}" if key == "template" else key)
+            (self.new_url if key == "clone" else self.new_name).grab_focus()
+        tiles([("empty", "\uf067", "Empty", "A README and git"),
+               *([("template", "\uf0c5", "Template", "A copy of one of yours")] if templates else []),
+               ("github", "\uf0ed", "Clone from GitHub", "A repo of yours"),
+               ("clone", "\uf0c1", "Clone a URL", "Any git repo")], "empty", chosen, into=self.start_box)
+
     def show_new(self):
         if self.busy or not os.path.exists(pj.LIST):
             return
@@ -2168,10 +2239,14 @@ class Projects(View):
                            and any(fs for _, _, fs in os.walk(f"{tdir}/{n}"))) if os.path.isdir(tdir) else []
         self.start = "empty"
         clear(self.start_box)
-        self.start_box.append(dropdown([("empty", "Empty (README + git)")]
-                                       + [(f"t:{t}", f"Template: {t}") for t in templates]
-                                       + [("github", "Clone from GitHub"), ("clone", "Clone a URL")], "empty",
-                                       self.pick_start))
+        if MODERN:
+            self.start_tiles(templates)
+            self.folder_box.get_first_child().set_hexpand(True)
+        else:
+            self.start_box.append(dropdown([("empty", "Empty (README + git)")]
+                                           + [(f"t:{t}", f"Template: {t}") for t in templates]
+                                           + [("github", "Clone from GitHub"), ("clone", "Clone a URL")], "empty",
+                                           self.pick_start))
         self.repos = None             # the GitHub repos not in the list, asked once "Clone from GitHub" is picked
         self.repo = None
         self.owner = None   # not known yet
@@ -2200,6 +2275,7 @@ class Projects(View):
                                              for r in repos], "",
                                           lambda url: (setattr(self, "repo", next((r for r in repos if r["url"] == url), None)),
                                                        self.new_preview()), search=True))
+            self.repo_box.get_first_child().set_hexpand(MODERN)
         else:
             self.repo_box.append(label("every repo of yours is in the list already, or gh isn't logged in "
                                        "(gh auth login)", "amber", wrap=True))
@@ -2220,7 +2296,7 @@ class Projects(View):
                                            lambda o: (setattr(self, "owner", o), self.new_preview())))
         else:
             self.owner = ""
-            self.owner_box.append(label("gh isn't logged in (gh auth login): no GitHub repo", "amber"))
+            self.owner_box.append(label("gh isn't logged in (gh auth login): no GitHub repo", "amber", wrap=MODERN))
             self.gh_switch.set_active(False)
         self.new_preview()
         return False
@@ -2255,14 +2331,19 @@ class Projects(View):
         if problem:
             self.preview.set_text(f"Give it {problem} to create it." if problem != "a repo" else "Pick a repo to clone it.")
         elif exists:
-            self.preview.set_text(f"~/code/{rel} already exists.")
+            self.preview.set_text("It already exists: another name, or another folder." if MODERN else f"~/code/{rel} already exists.")
         else:
             gh = self.gh_switch.get_active() and self.owner
             what = ((f"{self.repo['name']}, " if self.start == "github" else "") + "cloned with every branch" if cloning else
                     f"GitHub: {self.owner}/{name}, {'private' if self.private_switch.get_active() else 'public'}"
                     if gh else "asking GitHub who you are…" if self.gh_switch.get_active() and self.owner is None else
                     "on this PC only, no GitHub repo")
-            self.preview.set_text(f"Creates ~/code/{rel} · {what}")
+            self.preview.set_text(what[0].upper() + what[1:] if MODERN else f"Creates ~/code/{rel} · {what}")
+        if MODERN:
+            self.template_row.set_visible(self.start.startswith("t:"))
+            self.new_name.set_placeholder_text((pj.repo_name(self.clone_url()) if self.clone_url() else "the repo's own") if cloning else "my-app")
+            self.goes.set_text(f"~/code/{rel}" if name else f"~/code/{folder}/…" if folder else "~/code/…")
+            self.preview.set_css_classes(["amber"] if exists else ["setting-sub"])
         waiting = not cloning and self.gh_switch.get_active() and self.owner is None   # it would skip the repo asked for
         self.create_btn.set_sensitive(not problem and not exists and not waiting and not self.busy)
 
@@ -2449,7 +2530,7 @@ class Projects(View):
                 folder, _, name = e["path"].rpartition("/")
                 spin.set_visible(False)
                 line = box(False, 10, mark(e["path"], "pj-mark"),
-                           label((f"<span foreground='{recolor('#565f89')}'>{GLib.markup_escape_text(folder)}/</span>"
+                           label((f"<span foreground='{recolor('#737aa2')}'>{GLib.markup_escape_text(folder)}/</span>"
                                   if folder else "") + GLib.markup_escape_text(name), markup=True), st, spin)
             else:
                 line = box(False, 10, spin, label(e["path"]), st)

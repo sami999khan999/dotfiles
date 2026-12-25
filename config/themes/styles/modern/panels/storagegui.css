@@ -9,7 +9,9 @@
 .disk .green, .disk .amber { color: var(--text); }
 .summary { padding: 4px 0 2px 0; border-bottom: none; }
 .total, .total.none { font-size: 22px; font-weight: 600; color: var(--text); }
-.item { padding: 10px 0; border-bottom: none; border-top: 1px solid var(--hairline); }
+/* on a card: a line between the rows, none over the first */
+.item { padding: 10px 16px 10px 10px; border-bottom: none; border-top: 1px solid var(--hairline); }
+.item:first-child { border-top: none; }
 .item-title { font-weight: 500; }
 .item-where { color: var(--quiet); font-size: 12px; }
 .item .open, .sub-row .open { color: var(--accent-text); font-size: 12px; font-weight: 400; padding: 0 5px; min-height: 20px; border: none; box-shadow: none; }
@@ -18,8 +20,11 @@
 .share trough { background: var(--selected); border-radius: 99px; min-height: 4px; }
 .share block { border-radius: 99px; min-height: 4px; }
 .share block.filled { background: var(--accent); }
-.sub-row { padding: 4px 0 4px 38px; }
+.sub-row { padding: 4px 16px 4px 48px; }
+.sub-row:last-child { padding-bottom: 10px; }
 .sub-row button { min-height: 26px; padding: 0 9px; }
 .fold { box-shadow: none; color: var(--quiet); min-width: 24px; min-height: 24px; padding: 0; border-radius: 6px; }
 .fold:hover { background: var(--hover); color: var(--text); }
-.done-row { padding: 5px 0 5px 4px; }
+.done-row { padding: 7px 16px; }
+.done-row:first-child { padding-top: 11px; }
+.done-row:last-child { padding-bottom: 11px; }

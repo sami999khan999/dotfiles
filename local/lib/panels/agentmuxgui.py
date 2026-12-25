@@ -9,13 +9,13 @@ import os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, label, rule_heading, run, scrolled, setting_row, switch
+from gtkkit import note, hushed, Stays, Gdk, GLib, Gtk, View, box, button, label, rule_heading, run, scrolled, setting_row, switch
 from gtkkit import themelib
 import uiframe, uikit
 import keys
 import lib
 
-MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
+MODERN = True   # one layout in every style
 AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 DEFAULT_KEYS = {a: k for a, _, _, k in lib.ACTIONS}
 DEFAULT_OPTS = {o: d for o, _, _, d in lib.OPTIONS}
@@ -84,7 +84,7 @@ class Section:
 
 class AgentmuxSettings(View):
     framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
-    title, subtitle = "agentmux", "settings"
+    title, subtitle = "agentmux", Stays("settings")
     icon = "\U000f06a9"
     interval = 0
     hints = [("type", "search"), ("↑↓", "sections"), ("click a shortcut", "record a new one"), ("Esc", "close")]
@@ -181,7 +181,9 @@ class AgentmuxSettings(View):
         s = row.section
         if s.key not in self.pages:
             content = box(True, 0, label(s.title, "page-title"), classes=("settings-page",))
-            if s.note:   # what the page is for, under its name
+            if hushed(s.note):
+                content.get_first_child().set_tooltip_text(s.note)
+            elif s.note:   # what the page is for, under its name
                 content.append(label(s.note, "setting-sub", "page-note", wrap=True))
             s.build(content)
             uikit.carded(content)
@@ -329,8 +331,7 @@ class AgentmuxSettings(View):
         p.append(self.option_row("notify-error", "Error", "An agent stopped on an error (API, crash)"))
         p.append(self.option_row("notify-exited", "Agent quit", "The agent closed and its thread is a shell again"))
         if not self.app_keys:
-            p.append(label("Never for the thread you're looking at. Clicking one opens its thread.", "setting-sub",
-                           wrap=True))
+            note(p, "Never for the thread you're looking at. Clicking one opens its thread.")
 
     def page_projects(self, p):
         p.append(rule_heading("Opening a project"))

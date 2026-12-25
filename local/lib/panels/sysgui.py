@@ -33,7 +33,7 @@ import portsgui, sysmon, themelib, usage
 
 HISTORY = 60          # samples kept for the graphs (× INTERVAL = 90 s)
 HOT = 85              # percent: from here a number turns red
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 TABS = ["Overview", "Apps", "Processes", "Storage", "Ports"]
 TAB_ICONS = {"Overview": "\U000f029a", "Apps": "\uf009", "Processes": "\uf03a", "Storage": "\uf0a0", "Ports": "\U000f0200"}
 CODE = os.path.expanduser("~/code")
@@ -41,7 +41,7 @@ ACCENT, TRACK = rgbf("#6b8fe0"), rgbf("#292e42")
 RED = rgbf("#f7768e")
 LEVEL_RGB = {"green": rgbf("#9ece6a"), "yellow": rgbf("#e0af68"),
              "red": RED}  # gtkkit.level() classes, for bars drawn with cairo
-if themelib.style() != themelib.TERMINAL:
+if True:
     LEVEL_RGB["green"] = ACCENT   # as the other bars there: colour only for a warning
 GPU_FIELDS = ["name", "driver_version", "utilization.gpu", "memory.used", "memory.total", "temperature.gpu",
               "power.draw", "power.limit", "clocks.gr", "clocks.max.gr", "clocks.mem", "fan.speed", "pstate"]
@@ -509,7 +509,7 @@ class System(View):
 
     @property
     def css(self):   # the Control Center's card has no Ports page, and shares its CSS with the other cards
-        return CSS if self.compact else portsgui.CSS + themelib.style_text("panels/portsgui.css") + CSS
+        return CSS if self.compact else portsgui.CSS + themelib.panel_css("panels/portsgui.css") + CSS
 
     @property
     def subtitle(self):
@@ -560,8 +560,8 @@ class System(View):
     @property
     def tile_footer(self):
         one, five, procs = sysmon.load()
-        return recolor(f"<span foreground='#565f89'>load </span><span foreground='#c0caf5'>{one}</span>"
-                       f"<span foreground='#565f89'> · {five}   {procs} processes</span>")
+        return recolor(f"<span foreground='#737aa2'>load </span><span foreground='#c0caf5'>{one}</span>"
+                       f"<span foreground='#737aa2'> · {five}   {procs} processes</span>")
 
     # ---- layout ----------------------------------------------------------------------------------
     def build(self):
@@ -725,7 +725,7 @@ class System(View):
             bar.add_css_class(level(value))
             pct.add_css_class(level(value))
             pct.set_text(f"{value:.0f}%")
-            detail.set_text(text)
+            detail.set_text(re.sub(r" (\w+)( / .* \1)$", r"\2", text))   # "7.4 / 15.5 GB": the unit once
         biggest = max((m for _, (_, m) in apps[:1]), default=1)
         for (name_l, cpu_l, bar, size_l), (name, (c, m)) in zip(self.app_rows, apps):
             name_l.set_text(name if "·" in name else name[:1].upper() + name[1:])   # a thread keeps its name
@@ -805,7 +805,7 @@ class System(View):
             factory = Gtk.SignalListItemFactory()
             factory.connect("setup", lambda _f, item, right=right, dim=dim, width=width:
                             item.set_child(label("", *(["dim"] if dim else []), xalign=1.0 if right else 0.0,
-                                                 ellipsize=not width or (not right and themelib.style() != themelib.TERMINAL))))
+                                                 ellipsize=not width or not right)))
             factory.connect("bind", self.bind_cell, text)
             factory.connect("unbind", self.unbind_cell)
             col = Gtk.ColumnViewColumn(title=title, factory=factory, expand=not width)

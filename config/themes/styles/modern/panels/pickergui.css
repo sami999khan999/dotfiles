@@ -1,5 +1,6 @@
 /* The file picker (pickergui.py) in Modern: Files, with a bar to choose */
-.files-side > row { padding: 6px 10px; }
+.files-side { padding: 0 8px; }
+.files-side > row { padding: 7px 10px; }
 .files-side > row.place-head { padding: 14px 10px 4px 10px; }
 .place-head-text { color: var(--quiet); font-weight: 500; font-size: 12px; }
 .place-glyph, .file-icon { color: var(--text-2); }
@@ -11,7 +12,14 @@
 .files columnview rubberband { background: alpha(var(--accent), .14); border: 1px solid var(--accent); border-radius: 4px; }
 .prompt { padding: 10px 2px 0 2px; }
 .info { color: var(--quiet); font-size: 12px; }
+/* the toolbar and the details, as in filesgui.css (the picker's service loads only this file) */
+.files-bar { padding-bottom: 10px; border-bottom: 1px solid var(--hairline); }
+.pathbar { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r); margin: 0 6px; padding: 0 4px; }
+.pathbar:hover { border-color: alpha(var(--text), .20); }
 .files-details { border-left: 1px solid var(--hairline); }
+.details-glyph { background: var(--field); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px 18px; margin: 4px 0 6px 0; }
+.files-details grid { margin-top: 8px; }
+.files-details grid > label { padding: 5px 0; }
 .details-name { color: var(--text); font-weight: 600; }
 .details-key { color: var(--quiet); }
 .details-val { color: var(--text-2); }
@@ -19,4 +27,6 @@
 .choose-list > row { padding: 9px 12px; }
 .app-name { font-weight: 500; color: var(--text); }
 .app-default { color: var(--accent-text); font-size: 12px; }
-.choose-bar { border-top: 1px solid var(--hairline); padding-top: 12px; }
+.choose-filter { margin: 2px 12px 10px 12px; }
+.choose-page { padding: 8px 8px 0 8px; }
+.choose-bar { border-top: 1px solid var(--hairline); padding: 12px 8px; }

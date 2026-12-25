@@ -1,6 +1,13 @@
-/* Ask about a database (dbaskgui.py) in Modern */
-.ask-msg { border-bottom: none; padding-bottom: 18px; }
-.ask-you, .ask-ai { color: var(--quiet); font-size: 12px; font-weight: 500; }
-.ask-looked { color: var(--quiet); font-size: 12px; }
+/* Ask about a database (dbaskgui.py) in Modern: the System agent's window (sysagentgui.css), and its own two */
+.ag-msg { border-bottom: none; padding-bottom: 18px; }
+.ag-you, .ag-ai { color: var(--quiet); font-size: 12px; font-weight: 500; }
+.ag-looked, .ag-source { color: var(--quiet); font-size: 12px; }
+.ag-code, .ag-table { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r); padding: 10px 14px; }
+.ag-code { font-size: 12.5px; color: var(--text); }
+.ag-h { color: var(--text); font-weight: 600; }
+.ag-mark { color: var(--quiet); }
+.ag-th { color: var(--quiet); font-size: 12px; font-weight: 500; }
+button.ag-copy { min-height: 24px; padding: 0 8px; color: var(--quiet); font-size: 12px; }
+.ag-log .notice { padding: 28px 90px; }
 .ask-about { color: var(--quiet); }
 button.ask-use { min-height: 26px; padding: 0 9px; font-size: 14px; }

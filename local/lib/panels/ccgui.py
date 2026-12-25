@@ -23,7 +23,7 @@ import uiframe
 TILES = [("wsgui", 0, 0, 3), ("sysgui", 3, 0, 3),
          ("keysgui", 0, 1, 2), ("audiogui", 2, 1, 2), ("netgui", 4, 1, 2)]
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 CSS = """
 .cc-card { border: 1px solid alpha(#3b4261, .9); padding: 10px 14px 8px 14px; }
 .cc-card.focused { border-color: #6b8fe0; }
@@ -70,7 +70,10 @@ class ControlCenter(View):
         self.focus(self.current)
         GLib.idle_add(self.settle, grid)
         if MODERN:   # a dashboard, after Overview: a greeting over the cards, the bigger windows a click away
-            grid.set_margin_top(0)
+            for edge in ("start", "end", "top", "bottom"):   # the same room on every side of the page
+                getattr(grid, f"set_margin_{edge}")(8)
+            grid.set_row_spacing(8)
+            grid.set_column_spacing(8)
             self.hello, self.today = label("", "title"), label("", "setting-sub")
             self.greet()
             self.today.set_valign(Gtk.Align.BASELINE_CENTER)
@@ -84,7 +87,7 @@ class ControlCenter(View):
                        classes=("stage-head", "cc-head"))
             for w in list(head)[1:]:
                 w.set_valign(Gtk.Align.CENTER)
-            return box(True, 0, head, grid, classes=("cc-dash",))
+            return uiframe.stacked(head, box(True, 0, grid, classes=("cc-page",)))
         return grid
 
     def greet(self):

@@ -15,8 +15,9 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import endsync
-from gtkkit import Gdk, GLib, Gtk, View, box, button, icon, label, rule_heading, run, scrolled
+from gtkkit import Gdk, GLib, Gtk, View, box, button, icon, label, rule_heading, run, scrolled, themelib
 
+MODERN = True   # one layout in every style
 _loader = importlib.machinery.SourceFileLoader("projects", os.path.expanduser("~/.local/bin/projects"))
 pj = importlib.util.module_from_spec(importlib.util.spec_from_loader("projects", _loader))
 _loader.exec_module(pj)
@@ -37,7 +38,6 @@ button.tile { background: alpha(#c0caf5, .04); border: 1px solid alpha(#3b4261, 
 button.tile:hover { background: alpha(#c0caf5, .08); }
 button.tile:focus-visible, button.tile:focus { background: #292e42; border-color: alpha(#6b8fe0, .55); }
 button.tile label.tile-icon { font-size: 22pt; color: #a9b1d6; }
-button.tile:focus label.tile-icon { color: #6b8fe0; }
 button.tile .tile-key { color: #e0af68; font-size: 9pt; }
 button.tile.armed { background: alpha(#f7768e, .16); border-color: #f7768e; }
 button.tile.armed .tile-icon, button.tile.armed .tile-name { color: #f7768e; }
@@ -136,6 +136,7 @@ def uptime():
 
 class Power(View):
     floats = False   # picked from and gone: over its backdrop in every style
+    edge = True      # its own margins are enough round the tiles
     icon = "\U000f0425"   # nf-md-power
     title = "System"
     interval = 0
@@ -167,6 +168,14 @@ class Power(View):
         self.note = label("", "dim", xalign=0.5)
         page = box(True, 14, row, self.note)
         page.set_valign(Gtk.Align.CENTER)
+        if MODERN:   # the tiles in the middle, the note under them without moving them
+            page.remove(row)
+            page.remove(self.note)
+            page = Gtk.Overlay(child=row)
+            row.set_valign(Gtk.Align.CENTER)
+            self.note.set_valign(Gtk.Align.END)
+            self.note.set_halign(Gtk.Align.CENTER)
+            page.add_overlay(self.note)
         page.set_vexpand(True)
         self.warning = box(True, 0)
         self.stack = Gtk.Stack(vexpand=True)
@@ -174,7 +183,7 @@ class Power(View):
         self.stack.add_named(self.warning, "warning")
         for w in (page, self.warning):
             for edge in ("start", "end", "top", "bottom"):
-                getattr(w, f"set_margin_{edge}")(18)
+                getattr(w, f"set_margin_{edge}")(12 if MODERN and edge in ("top", "bottom") else 18)   # the page's border takes some
         GLib.idle_add(lambda: self.tiles["l"].grab_focus() and False)
         return self.stack
 

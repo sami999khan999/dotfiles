@@ -98,7 +98,7 @@ class Numbers(GtkSource.GutterRendererText):
     def __init__(self):
         super().__init__(xpad=0, xalign=0, ypad=LEAD, alignment_mode=GtkSource.GutterRendererAlignmentMode.FIRST)
         self.lines, self.wide, self.tints = [], 3, {}   # tints: {sign: colour}
-        self.quiet, self.colours = recolor("#565f89"), {"+": recolor(GREEN), "\u2212": recolor(RED), "\u258e": recolor(AMBER)}
+        self.quiet, self.colours = recolor("#737aa2"), {"+": recolor(GREEN), "\u2212": recolor(RED), "\u258e": recolor(AMBER)}
 
     def fill(self, lines):
         """lines: [(number or None, sign)], one per line of the buffer."""

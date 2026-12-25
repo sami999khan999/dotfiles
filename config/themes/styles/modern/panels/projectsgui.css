@@ -48,3 +48,8 @@ button.pj-tool.danger:hover .icon { color: var(--danger); }
 /* the clone run (Clone missing): each project as in the list */
 .clones > row { padding: 7px 8px; }
 .clones .mark.pj-mark { min-width: 24px; min-height: 24px; border-radius: 7px; font-size: 10px; }
+/* Move: a form, not lines of label and field */
+window.panel .folders.move-tree > row { margin-right: 0; padding: 6px 10px; }   /* as far from the box at the right as at the left */
+.move-way { background: var(--field); border: 1px solid var(--hairline); border-radius: var(--r); padding: 11px 14px; }
+.new-makes { padding: 12px 14px; }   /* New project's "Creates" */
+.new-goes { font-weight: 600; }

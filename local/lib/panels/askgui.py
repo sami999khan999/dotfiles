@@ -16,7 +16,7 @@ import asklib
 import projectsgui as pg
 
 pj = pg.pj
-MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
+MODERN = True   # one layout in every style
 HERE = os.path.dirname(os.path.abspath(__file__))
 TRASH = "\uf014"
 CSS = """

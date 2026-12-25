@@ -21,7 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, icon, label, rule_heading, run, scrolled, themelib
 from uikit import empty, loading
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
+ROWS = ("card", "group") if MODERN else ()   # rows that belong together: in Modern on a card
 
 TERM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "termgui.py")
 NEWS = "https://archlinux.org/feeds/news/"
@@ -272,8 +273,8 @@ class Updates(View):
         rest = [u for u, w in watch if not w]
         if flagged:
             order = [what for _p, what, _t in WATCH] + ["Python"]
-            self.upd_page.append(rule_heading("After the update", "click one for its packages", spaced=bool(fresh)))
-            rows = box(True, 0)
+            self.upd_page.append(rule_heading("After the update", "" if MODERN else "click one for its packages", spaced=bool(fresh)))
+            rows = box(True, 0, classes=ROWS)
             for what in sorted(flagged, key=order.index):
                 todo, us = flagged[what]
                 rows.append(self.group_row(what, todo, us))
@@ -282,7 +283,8 @@ class Updates(View):
             self.upd_page.append(rows)
         if rest:
             self.upd_page.append(rule_heading("Everything else" if flagged else "Packages", spaced=bool(flagged)))
-            rows = box(True, 0, self.group_row(f"{len(rest)} package{'s' * (len(rest) != 1)}", "Nothing to do after.", rest, "rest"))
+            rows = box(True, 0, self.group_row(f"{len(rest)} package{'s' * (len(rest) != 1)}", "Nothing to do after.", rest, "rest"),
+                       classes=ROWS)
             if "rest" in self.open_groups:
                 rows.append(self.short_list(rest))
             self.upd_page.append(rows)
@@ -354,7 +356,7 @@ class Updates(View):
                                             f"#{r['after']}" if r["after"] else ""))
             lst.append(row)
         self.snap_page.append(rule_heading("If an update breaks something"))
-        steps = box(True, 6)
+        steps = box(True, 6, classes=("card",) if MODERN else ())
         for i, step in enumerate(("Restart, and choose “Arch Linux snapshots” in the boot menu.",
                                   "Start the “before” snapshot of that update, and check that things work.",
                                   "Open btrfs-assistant → Snapper, restore that snapshot, and restart."), 1):
@@ -363,12 +365,16 @@ class Updates(View):
             n = label(f"{i}", "accent", "bold", "numbers")
             n.set_valign(Gtk.Align.START)
             steps.append(box(False, 12, n, text))
-        steps.append(label("Your own files stay as they are: only the system goes back.", "dim", wrap=True))
+        says = "Your own files stay as they are: only the system goes back."
+        if MODERN:
+            steps.set_tooltip_text(says)
+        else:
+            steps.append(label(says, "dim", wrap=True))
         self.snap_page.append(steps)
-        self.snap_page.append(rule_heading("Snapshots", "one before and one after every change", spaced=True))
+        self.snap_page.append(rule_heading("Snapshots", "" if MODERN else "one before and one after every change", spaced=True))
         head = line("When", "What changed", "Before", "After", "dim")
         head.add_css_class("snap-head")
-        self.snap_page.append(box(True, 0, head, lst))
+        self.snap_page.append(box(True, 0, head, lst, classes=(*ROWS, "snaps") if MODERN else ()))
 
     def paint_actions(self):
         clear(self.actions)

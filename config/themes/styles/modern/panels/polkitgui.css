@@ -1,7 +1,7 @@
 /* The password question (polkitgui.py) in Modern: laid out as an agent's question (mychromegui.css) */
-.auth-body { padding: 8px 20px 12px 20px; }
-.auth-command, .auth-details { background: var(--field); border: 1px solid var(--hairline); border-radius: var(--r); padding: 10px 14px; }
+.auth-body { padding: 16px 16px 12px 16px; }
+.auth-command, .auth-details { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 10px 14px; }
 .lock-card .field { margin: 0; border-radius: var(--r); }
-.auth-foot { padding: 12px 20px; border-top: 1px solid var(--hairline); }
+.auth-foot { padding: 12px 16px; border-top: 1px solid var(--hairline); }
 .auth-foot > button { min-width: 56px; }
 .auth-foot > button.flat { margin-left: -13px; min-width: 0; }   /* its words in line with the page */

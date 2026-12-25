@@ -27,7 +27,7 @@ from uikit import empty
 import closedlib
 import sessionlib
 
-MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
+MODERN = True   # one layout in every style
 
 
 def drawn(glyph, *classes):
@@ -90,6 +90,7 @@ def ws_label(ws, groups):
 
 
 class Setups(View):
+    subtitle = "work environments, opened in one go"
     framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
     icon = ICON
     title = "Setups"
@@ -121,7 +122,8 @@ class Setups(View):
             [("Enter", "open"), ("r", "record"), ("n", "new"), ("a", "add"), ("u", "update"), ("F2", "rename"),
              ("Del", "delete"), ("Esc", "close")]
         self.hints = self.normal_hints
-        self.subtitle = "open again what was open before?" if login else "work environments, opened in one go"
+        if login:
+            self.subtitle = "open again what was open before?"
 
     # ---- data --------------------------------------------------------------------------------------------
     def session_items(self):
@@ -259,7 +261,8 @@ class Setups(View):
                 self.renaming.get_parent().remove(self.renaming)
             head.append(self.renaming)
         else:
-            head.append(label(name, "display" if MODERN else "bold", ellipsize=True))
+            # the list beside it says when the last session ended
+            head.append(label(name.split(" · ")[0] if self.selected == LAST else name, "display", ellipsize=True))
             head.get_last_child().set_hexpand(True)
         if self.opening:
             open_b = button("Stop", self.stop, "primary", tooltip="Nothing more opens; what's open stays")
@@ -290,10 +293,18 @@ class Setups(View):
             self.paint_empty([ws for ws in names if ws not in used], not items)
         if self.selected == LAST and (self.session or {}).get("threads"):
             self.detail.append(rule_heading("Agent threads", str(len(self.session["threads"])), spaced=True))
-            self.detail.append(box(False, 10, drawn("\U000f167a", "end-glyph"), label("agentmux", "sub"),
+            self.sheet().append(box(False, 10, drawn("\U000f167a", "end-glyph"), label("agentmux", "sub"),
                                    label(", ".join(self.session["threads"]), "dim", ellipsize=True),
                                    label("back with agentmux", "dim", xalign=1.0), classes=("end-row",)))
         self.mark_open()
+
+    def sheet(self):
+        """What a list of windows goes in: a card in Modern, the page itself in Terminal."""
+        if not MODERN:
+            return self.detail
+        card = box(True, 0, classes=("card", "setup-sheet"))
+        self.detail.append(card)
+        return card
 
     # ---- Recently closed ---------------------------------------------------------------------------------
     def paint_closed(self):
@@ -304,18 +315,19 @@ class Setups(View):
         head.append(button("Clear", self.forget_closed, "flat", tooltip="Forget these windows"))
         head.append(button("Reopen last", lambda: self.reopen(self.closed[0]), "primary", tooltip="Enter, or Super + Z anywhere"))
         self.detail.append(head)
+        sheet = self.sheet()
         for group in self.closed:
             when = time.strftime("%H:%M", time.localtime(group[0]["at"]))
             if len(group) > 1:
                 line = box(False, 10, label(f"{len(group)} windows closed together · {when}", "accent"), classes=("pick-row",))
                 line.get_last_child().set_hexpand(True)
                 line.append(button("Reopen all", lambda g=group: self.reopen(g), "flat"))
-                self.detail.append(line)
+                sheet.append(line)
             for entry in group:
                 item = entry["item"]
                 detail = label(item.get("detail", ""), "dim", ellipsize=True)
                 detail.set_hexpand(True)
-                self.detail.append(box(False, 10, drawn(item_glyph(item, self.groups), "end-glyph"), label(shown_name(item), "sub"),
+                sheet.append(box(False, 10, drawn(item_glyph(item, self.groups), "end-glyph"), label(shown_name(item), "sub"),
                                        detail, label(f"{ws_label(item['workspace'], self.groups)} · {when}", "dim"),
                                        button("Reopen", lambda e=entry: self.reopen([e]), "flat"), classes=("end-row",)))
 
@@ -486,6 +498,7 @@ class Setups(View):
         self.detail.append(head)
         items = sessionlib.capture()
         self.detail.append(rule_heading("Open windows", f"{len(items)}", spaced=True))
+        sheet = self.sheet()
         last_ws = None
         for item in items:
             if item["workspace"] != last_ws:
@@ -494,19 +507,20 @@ class Setups(View):
                 line = box(False, 10, label(ws_label(last_ws, self.groups), "accent"), classes=("pick-row",))
                 line.get_last_child().set_hexpand(True)
                 line.append(button(f"Add the workspace ({len(same)})", lambda w=same: self.add(w), "flat"))
-                self.detail.append(line)
+                sheet.append(line)
             line = box(False, 10, drawn(item_glyph(item, self.groups), "end-glyph"), label(shown_name(item), "sub"),
                        label(item.get("detail", ""), "dim", ellipsize=True), classes=("end-row",))
             line.get_last_child().set_hexpand(True)
             line.append(button("Add", lambda it=item: self.add([it]), "flat"))
-            self.detail.append(line)
+            sheet.append(line)
         self.detail.append(rule_heading("Apps", spaced=True))
+        sheet = self.sheet()
         for cls, name, argv in self.known_apps():
             line = box(False, 10, label(name, "sub"), label(" ".join(argv), "dim", ellipsize=True),
                        classes=("end-row",))
             line.get_last_child().set_hexpand(True)
             line.append(button("Add", lambda c=cls, n=name, a=argv: self.add([sessionlib.app_item(c, n, a)]), "flat"))
-            self.detail.append(line)
+            sheet.append(line)
 
     def known_apps(self):
         """The apps this desktop knows how to start: the workspace groups' and the app hotkeys' (apps.conf)."""

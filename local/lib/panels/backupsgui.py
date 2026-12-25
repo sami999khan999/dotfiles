@@ -14,7 +14,7 @@
 import datetime, json, os, signal, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, dropdown, icon, label, rule_heading, run, scrolled, setting_row, themelib
+from gtkkit import hushed, Stays, Gdk, GLib, Gtk, View, box, button, clear, dropdown, icon, label, rule_heading, run, scrolled, setting_row, themelib
 import backuplib as B
 import syncgui, uiframe
 from syncgui import REASON, STATUS, drive, explain, path_label, plural, took
@@ -23,7 +23,7 @@ from uikit import busy, confirm, empty, failed, item, loading, search
 from updatesgui import in_words, when
 
 cs = B.cs
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 HERE = os.path.dirname(os.path.abspath(__file__))
 G = {"overview": "\U000f0498", "code": "\U000f04e6", "old": "\uf1da", "system": "\uf108", "github": "\uf0c2", "copies": "\uf1b3"}
 NAMES = {"overview": "Overview", "code": "Code", "old": "Old versions", "system": "System", "github": "GitHub", "copies": "Other copies"}
@@ -332,7 +332,7 @@ class Backups(View):
         if g:
             risk, local = len(g["risk"]), len(g["local"])
             safe, total = g["total"] - risk, g["total"] + local
-            parts = [("All of it there", safe, GREEN, "green"), ("Work only here", risk, AMBER, "amber"), ("No repo", local, RED, "red")]
+            parts = [("All there", safe, GREEN, "green"), ("Work only here", risk, AMBER, "amber"), ("No repo", local, RED, "red")]
             parts = [p for p in parts if p[1]]
             ring = uiframe.Ring([p[:3] for p in parts], f"{100 * safe // max(total, 1)}%", "on GitHub", total)
             line = box(False, 20, ring, legend(*((n, v, c) for n, v, _hex, c in parts)))
@@ -363,7 +363,8 @@ class Backups(View):
 
     def page_code(self):
         s = self.state
-        about = [label(explain(self.st, self.cfg), "sub", wrap=True)]
+        says = explain(self.st, self.cfg)
+        about = [] if hushed(says) else [label(says, "sub", wrap=True)]
         if self.st in ("error", "restore") and s.get("detail"):
             about.append(label(s["detail"], "red", wrap=True))
         last, tot, today = s.get("last"), s.get("totals") or {}, s.get("today") or {}
@@ -526,7 +527,7 @@ class Backups(View):
         rows = [(p, [named(uiframe.mark(p), p), quiet(not_there(why))]) for p, why in g["risk"]]
         rows += [(p, [named(uiframe.mark(p), p), quiet("No GitHub repo at all")]) for p in g["local"]]
         if not rows:
-            return [go], [empty(G["github"], "Everything is on GitHub", f"All {g['total']} projects, with every commit.")], None
+            return [go], [empty(G["github"], "Everything is on GitHub", Stays(f"All {g['total']} projects, with every commit."))], None
         total = g["total"] + len(g["local"])
         cards = [uiframe.spread(number("All of it there", f"{total - len(rows)}", f"of {plural(total, 'project')}"),
                                 number("Work only here", f"{len(g['risk'])}", "Not committed or not pushed", "amber" if g["risk"] else ""),

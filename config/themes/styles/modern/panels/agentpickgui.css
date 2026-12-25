@@ -10,6 +10,7 @@
 .pick-tag { color: var(--text-2); background: alpha(var(--text), .07); border-radius: 99px; padding: 1px 8px; font-size: 12px; }
 button.pick-here { min-height: 28px; padding: 0 12px; }
 .crumbs button { min-height: 26px; padding: 0 7px; }
+.acct-side.split-side { margin: 4px 10px 10px 10px; }
 .acct-side > row { border-left: none; padding: 9px 12px; margin-bottom: 6px; }
 .acct-side > row:selected { background: var(--selected); }
 /* an account on a card, as a floating window's content (Projects, Overview): the selected one an accent edge, no fill */

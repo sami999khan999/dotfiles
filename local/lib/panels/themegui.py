@@ -10,13 +10,13 @@
 import math, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, label, run
+from gtkkit import hushed, Gdk, GLib, Gtk, View, box, button, label, run
 
 from gtkkit import themelib
 from uikit import style_choice
 
 THEME = os.path.expanduser("~/.local/bin/theme")
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 W, H = 290, 168   # a preview at least: three themes share the window's width, more scroll
 CSS = """
 .theme-card { border: 1px solid alpha(#3b4261, .7); padding: 10px; }
@@ -156,10 +156,14 @@ class Themes(View):
         about.set_max_width_chars(1)   # as wide as the preview, on as many lines as it takes
         about.set_valign(Gtk.Align.START)
         about.set_vexpand(True)
+        about.set_visible(not hushed(data.get("description")))
         strip = Gtk.DrawingArea(content_width=len(STRIP) * 20, content_height=10, halign=Gtk.Align.START)
-        strip.set_draw_func(self.draw_strip, data["colors"])
+        colors = {**data["colors"], **data.get("shown", {})}
+        strip.set_draw_func(self.draw_strip, colors)
         strip.set_margin_top(8)
-        card = box(True, 2, sketch(data["colors"]), top, about, strip, classes=("theme-card",))
+        card = box(True, 2, sketch(colors), top, about, strip, classes=("theme-card",))
+        if not about.get_visible():
+            card.set_tooltip_text(data["description"])
         click = Gtk.GestureClick()
         click.connect("pressed", lambda _g, n, *_: self.click(i, n))
         card.add_controller(click)

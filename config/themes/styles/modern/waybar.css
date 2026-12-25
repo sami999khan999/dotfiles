@@ -6,7 +6,7 @@
    @define-color. */
 @define-color modern   #1a1b26;   /* its being there tells bartips the style (dress.c) */
 @define-color bg       #16161e;
-@define-color card     #1a1b26;
+@define-color card     #16161e;   /* the panels' window colour: one card, one line (gtk.css) */
 @define-color selected #292e42;
 @define-color quiet    mix(#737aa2, #a9b1d6, 0.15);
 @define-color bright   #7aa2f7;
@@ -142,7 +142,7 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 .bartip-card, .bartip-card * { font-size: 13px; }   /* the cards keep their own size */
 .bartip-card {
   background: @card;
-  border: 1px solid alpha(#c0caf5, 0.13);
+  border: 1px solid @hairline;
   border-radius: 12px;
   padding: 12px 14px;
   margin: 2px 14px 18px 14px;   /* room for the shadow */
@@ -196,4 +196,4 @@ window#waybar.bottom { border-bottom: none; border-top: 1px solid @hairline; }
 .bartip-cal .out { color: alpha(@quiet, 0.45); }
 .bartip-cal .today { color: @onaccent; font-weight: 600; }
 
-tooltip { background: @card; border: 1px solid alpha(#c0caf5, 0.13); border-radius: 6px; }
+tooltip { background: @card; border: 1px solid @hairline; border-radius: 6px; }

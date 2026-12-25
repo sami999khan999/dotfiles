@@ -66,7 +66,7 @@ def friendly(err):
     return next((say for key, say in ERRORS if key in text), text.split(": ")[-1])
 
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 
 
 class Bluetooth(View):
@@ -287,7 +287,7 @@ class Bluetooth(View):
         self.list.connect("row-activated", lambda _l, row: getattr(row, "path", None) and self.act(row.path))
         wrap = box(True, 0, self.list)
         for edge in ("start", "end"):
-            getattr(wrap, f"set_margin_{edge}")(22 if MODERN else 20)
+            getattr(wrap, f"set_margin_{edge}")(24 if MODERN else 20)
         wrap.set_margin_top(8)
         wrap.set_margin_bottom(12)
         self.load()

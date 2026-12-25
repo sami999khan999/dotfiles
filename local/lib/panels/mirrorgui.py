@@ -18,7 +18,7 @@
 import json, os, secrets, subprocess, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import (Gdk, GLib, Gtk, View, box, button, clear, dropdown, label, qr, run,
+from gtkkit import (tip, hushed, Stays, Gdk, GLib, Gtk, View, box, button, clear, dropdown, label, qr, run,
                     scrolled, setting_row, switch)
 import uikit
 
@@ -200,7 +200,7 @@ class Mirror(View):
         if p:
             cls = "green" if p.get("live") else "red" if p["step"].startswith("Stopped") else "amber"
             what = ("In the Phone window: the mouse and keyboard control it" if p.get("live") else p["step"])
-            row = setting_row("Over " + ("USB" if p["how"] == "usb" else "Wi-Fi"), what,
+            row = setting_row("Over " + ("USB" if p["how"] == "usb" else "Wi-Fi"), Stays(what),
                               button("Stop", self.stop_phone, "danger", tooltip="x"))
             row.get_first_child().get_last_child().add_css_class(cls)
             self.phone_box.append(row)
@@ -214,8 +214,11 @@ class Mirror(View):
             "Over USB", "Plug it in and allow USB debugging. Leave “Always allow” off, so the phone keeps nothing",
             button("Connect", self.connect_usb, tooltip="u")))
         self.phone_box.append(self.debugging())
-        self.phone_box.append(label("Every session uses a new key, thrown away at the end. Android still lists a Wi-Fi pairing "
-                                    "under Paired devices until you forget it.", "setting-sub", "below", wrap=True))
+        more = "Every session uses a new key, thrown away at the end. Android still lists a Wi-Fi pairing under Paired devices until you forget it."
+        if hushed(more):
+            tip(self.phone_box.get_first_child(), more)
+        else:
+            self.phone_box.append(label(more, "setting-sub", "below", wrap=True))
 
     def pair_card(self, name, password):
         self.addr = Gtk.Entry(placeholder_text="IP address : port", css_classes=["pair-entry"])

@@ -14,7 +14,9 @@
 import ast, json, math, operator, os, re, subprocess, sys, time, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, Gio, GLib, Gtk, View, box, label, run, scrolled
+from gtkkit import Gdk, Gio, GLib, Gtk, View, box, label, run, scrolled, themelib
+
+MODERN = True   # one layout in every style
 
 USAGE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "launcher.json")
 SEARCH = "https://www.google.com/search?q="
@@ -151,6 +153,7 @@ def match(q, name, also, about):
 
 class Launcher(View):
     floats = False   # picked from and gone: over its backdrop in every style
+    framed = False   # Modern: the search is on the window, the list on its page (uiframe.stacked)
     title, icon = "Apps", G_LOGO
     interval = 0
     css = CSS
@@ -177,6 +180,9 @@ class Launcher(View):
         self.scroller = scrolled(self.list)
         self.fill()
         GLib.idle_add(lambda: self.search.grab_focus() and False)
+        if MODERN:
+            from uiframe import stacked
+            return stacked(self.search, box(True, 0, self.scroller, classes=("launch-page",)))
         return box(True, 0, self.search, self.scroller)
 
     def leave_text(self):

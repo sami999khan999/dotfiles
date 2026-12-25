@@ -24,6 +24,7 @@ from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk, Pango
 
 # The colour theme (local/bin/theme): everything here is written in Tokyo Night's colours and goes
 # through recolor() (CSS, markup, cairo colours via rgbf), which does nothing while Tokyo Night is active.
+import re
 import sys
 # beside this file, not ~/.local/lib: a git worktree's panels use the worktree's own
 LIB = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -33,13 +34,16 @@ import popups
 import tips
 from themelib import recolor, rgbf
 
-if themelib.style() != themelib.TERMINAL:
+if True:
     _AMBER = "#e0af68"   # needs a look, softly: most themes' own is a loud yellow. Here, so charts and dots have it too
 
     def calm():
-        """The theme's amber leaning to its red, mostly its grey."""
+        """The theme's amber leaning to its red, softened with a neutral grey: the more, the louder that amber is (a theme's
+        own grey can be blue, and blue with amber is pink)."""
         amber, red, grey = (themelib.rgbf(c) for c in (_AMBER, "#f7768e", "#a9b1d6"))
-        return "#" + "".join(f"{round(255 * ((a * .6 + r * .4) * .4 + g * .6)):02x}" for a, r, g in zip(amber, red, grey))
+        loud, grey = 1 - min(amber) / max(amber), sum(grey) / 3
+        lean, soft = .4 * loud, .6 * loud
+        return "#" + "".join(f"{round(255 * ((a * (1 - lean) + r * lean) * (1 - soft) + grey * soft)):02x}" for a, r in zip(amber, red))
 
     _CALM = calm()
 
@@ -222,14 +226,37 @@ def hint_markup(pairs):
     """Key hints as markup: keys bright, what they do dim, " · " between."""
     esc = GLib.markup_escape_text
     return recolor("<span foreground='#3b4261'> · </span>".join(
-        f"<span foreground='#c0caf5'>{esc(k)}</span> <span foreground='#565f89'>{esc(v)}</span>" for k, v in pairs))
+        f"<span foreground='#c0caf5'>{esc(k)}</span> <span foreground='#737aa2'>{esc(v)}</span>" for k, v in pairs))
 
 
 def level(pct):
     """The colour class of a load or fill percentage. In a style colour is kept for what needs a look: most of a
     working PC sits between 60 and 80 %."""
-    amber, red = (60, 85) if themelib.style() == themelib.TERMINAL else (80, 92)
+    amber, red = 80, 92
     return "green" if pct < amber else "yellow" if pct < red else "red"
+
+
+class Stays(str):
+    """A line that says how something is now (a state, a path, a count), not what it's for: it stays in view in a style
+    of its own, where an explanation is only the tooltip (hushed)."""
+
+
+def hushed(text):
+    return bool(text) and not isinstance(text, Stays)
+
+
+def tip(w, text):
+    """text in w's tooltip, after what it already says."""
+    w.set_tooltip_text("\n".join(x for x in (w.get_tooltip_text(), text) if x))
+    return w
+
+
+def note(page, text):
+    """A paragraph about what was last added to page: under it in Terminal, its tooltip in a style of its own."""
+    if hushed(text):
+        tip(page.get_last_child(), text)
+    else:
+        page.append(label(text, "setting-sub", wrap=True))
 
 
 def rule_heading(title, right="", spaced=False):
@@ -389,15 +416,11 @@ def fading_lines(text, lines, *classes):
     """Text of at most so many lines. What doesn't fit ends in "…" in Terminal, and fades out in a style."""
     w = label(text, *classes, wrap=True)
     w.set_wrap_mode(Pango.WrapMode.WORD_CHAR)   # a path or URL has no spaces to wrap at: break inside it
-    if themelib.style() != themelib.TERMINAL:
-        return CutLines(w, lines)
-    w.set_ellipsize(Pango.EllipsizeMode.END)   # set_lines only counts with it
-    w.set_lines(lines)
-    return w
+    return CutLines(w, lines)
 
 
 def label(text="", *classes, xalign=0.0, ellipsize=False, wrap=False, markup=False):
-    fades = ellipsize and not wrap and themelib.style() != themelib.TERMINAL
+    fades = ellipsize and not wrap
     w = CutLabel(xalign=xalign) if fades else Gtk.Label(xalign=xalign)
     w.set_markup(text) if markup else w.set_text(text)
     for c in classes:
@@ -448,7 +471,13 @@ def icon(glyph, *classes, size=16):
     """An icon, named by its Nerd Font glyph (icons.json). Terminal draws the glyph; a
     style with icons of its own (styles/<id>/icons.json: glyph → file in icons/) draws that, in the text's colour."""
     if not icon_name(glyph):
-        return label(glyph, "icon", *classes, xalign=0.5)
+        w = label(glyph, "icon", *classes, xalign=0.5)
+        w.set_size_request(size, -1)   # a glyph is as wide as it's drawn: the words after it line up
+        if size > 16:
+            attrs = Pango.AttrList()
+            attrs.insert(Pango.attr_size_new_absolute(size * Pango.SCALE))
+            w.set_attributes(attrs)
+        return w
     w = Gtk.Image(pixel_size=size, css_classes=["icon", *classes])
     draw_icon(w, glyph)
     return w
@@ -469,7 +498,7 @@ def button(text, on_click, *classes, tooltip=None, icon=None):
     """A button. Its kind is a class: "primary" (the one main action), none (the others), "flat" (quiet), and
     "danger" with either; "small" for one in a row. icon: a glyph before the text; with no text, a square button
     (give it a tooltip: that's its name)."""
-    if text in ARROWS and themelib.style() != themelib.TERMINAL:   # an arrow written as a letter: a style has it drawn
+    if text in ARROWS:   # an arrow written as a letter: a style has it drawn
         text, icon = "", ARROWS[text]
     if icon and not text:
         b = Gtk.Button(child=_glyph(icon), css_classes=["icon-only"])
@@ -491,14 +520,14 @@ _glyph = icon   # button()'s own icon= hides the name
 
 def styled(value):
     """value in a style of its own, None in Terminal: what only a style's button has (its icon=)."""
-    return value if themelib.style() != themelib.TERMINAL else None
+    return value
 
 
 class Slides(Gtk.Box):
     """A row of choices (.chips, .segments) in a style of its own: what marks the chosen one is drawn here, under the
     buttons, in the row's CSS `color`, and slides to the next one chosen."""
     __gtype_name__ = "DotSlides"
-    TIME, RADIUS = 220_000, 6   # µs; --r-small
+    TIME, RADIUS = 220_000, 0 if themelib.style() == themelib.TERMINAL else 6   # µs; --r-small
 
     def __init__(self, **kw):
         super().__init__(**kw)
@@ -557,7 +586,7 @@ class Slides(Gtk.Box):
 
 
 def box(vertical=False, spacing=0, *children, classes=()):
-    kind = Slides if themelib.style() != themelib.TERMINAL and {"chips", "segments"} & set(classes) else Gtk.Box
+    kind = Slides if {"chips", "segments"} & set(classes) else Gtk.Box
     b = kind(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL, spacing=spacing)
     for c in classes:
         b.add_css_class(c)
@@ -569,12 +598,15 @@ def box(vertical=False, spacing=0, *children, classes=()):
 def setting_row(title, sub, *controls):
     """A settings line: title with a dim explanation under it, the control(s) at the right."""
     text = box(True, 1, label(title, "setting-title"), classes=())
-    if sub:
+    about = sub if hushed(sub) else None
+    if sub and not about:
         text.append(label(sub, "setting-sub", wrap=True))
-    elif themelib.style() != themelib.TERMINAL:   # one line: level with a taller control
+    else:   # one line: level with a taller control
         text.set_valign(Gtk.Align.CENTER)
     text.set_hexpand(True)
     row = box(False, 14, text, classes=("setting",))
+    if about:
+        tip(row, about)
     for c in controls:
         c.set_valign(Gtk.Align.CENTER)
         row.append(c)
@@ -612,19 +644,15 @@ def switch(active, on_change):
 def dropdown(options, current, on_change, search=False):
     """options: [(value, text)]. on_change(value) when the user picks one. "name\tcount": the count at the row's end."""
     values = [v for v, _ in options]
-    if themelib.style() == themelib.TERMINAL:
-        options = [(v, t.replace("\t", "  ")) for v, t in options]
     dd = Gtk.DropDown.new_from_strings([t for _, t in options])
     if current in values:
         dd.set_selected(values.index(current))
-    if themelib.style() != themelib.TERMINAL:
-        search = search or len(options) > 7
+    search = search or len(options) > 7
     if search:   # long lists (time zones, keyboard layouts): type to filter
         dd.set_enable_search(True)
         dd.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
         dd.set_search_match_mode(Gtk.StringFilterMatchMode.SUBSTRING)
-    if themelib.style() != themelib.TERMINAL:
-        _dress_dropdown(dd)   # after the search: setting its expression puts GTK's own rows back
+    _dress_dropdown(dd)   # after the search: setting its expression puts GTK's own rows back
 
     def picked(w, _p):
         i = w.get_selected()
@@ -882,10 +910,9 @@ class FadeTable(Gtk.ScrolledWindow):
 
 
 def scrolled(child, vexpand=True):
-    styled = themelib.style() != themelib.TERMINAL
-    table = styled and isinstance(child, Gtk.ColumnView)
+    table = isinstance(child, Gtk.ColumnView)
     s = (FadeTable if table else Gtk.ScrolledWindow)(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=vexpand)
-    if styled and not isinstance(child, Gtk.Scrollable):
+    if not isinstance(child, Gtk.Scrollable):
         child = FadeViewport(child=child)   # GTK would put a plain one around it
     s.set_child(child)
     return s
@@ -916,10 +943,9 @@ def panel_module(view):
 def stylesheet(extra="", panel=""):
     """The CSS of a panel in the active style and theme: the style's base, the panel's own (extra), then what
     the style changes in that panel (panels/<panel>.css). One text, parsed once."""
-    base = themelib.style_text("gtk.css") or CSS + tips.CSS + popups.CSS
-    # the panel's background at its setting's opacity, after the base so it wins over the .85 there
-    opacity = f"window.panel {{ background: alpha(#16161e, {panel_opacity():.2f}); }}\n"
-    return recolor(base + opacity + extra + (themelib.style_text(f"panels/{panel}.css") if panel else ""))
+    base = themelib.panel_css("gtk.css")
+    extra = re.sub(r"(?<![-\w])color: #565f89", "color: #737aa2", extra)   # words: that grey is too dark to read in some themes
+    return recolor(base + extra + (themelib.panel_css(f"panels/{panel}.css") if panel else ""))
 
 
 def install_css(extra="", panel=""):
@@ -952,6 +978,8 @@ class View:
     floats = True            # Modern: a window to move, resize and minimize, over a desktop that stays in use (ViewHost.
                              # windowed). False for what's picked from and gone: the launcher, the power menu…
     framed = True            # False: its build() draws its own surface instead of getting the window's card
+    edge = False             # True: what's on that card goes up to its edges (a viewer); "clip": cut at its round corners
+                             # too (a picture, never what scrolls: clipping makes that slow)
     fits = 0                 # Modern: this wide, and as tall as what it shows (a question: ViewHost.fit), not the size rule's
     on_change = None         # set by the Control Center: call after updating without refresh() (its card's header)
 
@@ -1019,7 +1047,7 @@ class View:
     def set_subtitle(self, text):
         """Change the line next to the title (only in the panel's own window; tiles have none)."""
         if self.host and self.host.view is self:
-            self.host.subtitle_label.set_text(text)
+            self.host.subtitle_label.set_text("" if self.host.title_tip(text) else text)
 
     def close(self):
         """Done with the panel (after "go to workspace", focusing a window…): closes a popup,
@@ -1058,12 +1086,6 @@ def animations_on():
         return json.load(open(HYPR_SETTINGS)).get("hypr", {}).get("animations:enabled", True) not in (False, "false", 0)
     except (OSError, ValueError):
         return True
-
-
-def panel_opacity():
-    """How solid a panel's own background is (Appearance → Panels → Panel opacity): lower lets more of
-    the blur behind it show through."""
-    return max(0.3, min(float(panels_settings().get("opacity", 0.85)), 1.0))
 
 
 def blur_settings():
@@ -1206,11 +1228,16 @@ class ViewHost:
     windowed = False   # a floating window (View.floats): set by PanelApp, a dialog or a workspace app isn't one
     filled = False     # a workspace app in a style: the same frame, filling its workspace (nothing to minimize or close)
 
+    def title_tip(self, text):
+        """True when text is what the panel is for (its class's own subtitle), not how things are now: the title's tooltip."""
+        return hushed(text) and text == getattr(type(self.view), "subtitle", None)
+
     def window_bar(self, extra):
         """A floating window's title bar, after DevFlow's: drag it to move the window, double-click it to fill
         the screen. Hyprland does the moving, and the resizing at the edges (resize_on_border)."""
         name = label(self.view.title, "win-title")
         name.set_hexpand(False)
+        name.set_tooltip_text(self.view.subtitle if self.title_tip(self.view.subtitle) else None)
         self.subtitle_label.set_xalign(0)
         self.subtitle_label.set_hexpand(True)
         tools = box(False, 2, button("", self.minimize, "flat", icon="\uf068", tooltip="Minimize (Ctrl+M)"),
@@ -1258,14 +1285,15 @@ class ViewHost:
     def build_window(self, application, size):
         self.win = Gtk.ApplicationWindow(application=application, title=self.view.title, decorated=False)
         self.win.add_css_class("panel")
-        modern = themelib.style() != themelib.TERMINAL
-        if modern and animations_on():
+        modern = True
+        if themelib.style() != themelib.TERMINAL and animations_on():
             self.win.add_css_class("motion")   # the only windows a style may animate anything in
         self.win.set_default_size(*size)
 
         lead = box(False, 10, *([icon(self.view.icon, "head-icon")] if self.view.icon else []),
                    label(self.view.title, "title"))
-        self.subtitle_label = label(self.view.subtitle, "dim", xalign=1.0, ellipsize=True)
+        about = self.view.subtitle if self.title_tip(self.view.subtitle) else ""
+        self.subtitle_label = label("" if about else self.view.subtitle, "dim", xalign=1.0, ellipsize=True)
         extra = self.view.header_extra()
         close = button("Close", self.win.close, "flat", tooltip="Esc")
         # the header's buttons never take the focus: GTK gives a new window's focus to its first focusable
@@ -1287,8 +1315,10 @@ class ViewHost:
         self.status.set_visible(self.view.footer)
         body = self.view.build_modern() if modern and self.view.build_modern else self.view.build()
         body.set_vexpand(True)
-        if framed and self.view.framed:
-            body = box(True, 0, body, classes=("win-card",))
+        if modern and self.view.framed and (framed or self.view.header):   # a popup's too: the same page in every window
+            body = box(True, 0, body, classes=("win-card", *(("edge",) if self.view.edge else ())))
+            if self.view.edge == "clip":
+                body.set_overflow(Gtk.Overflow.HIDDEN)
         self.show_hints()
         self.outer = box(True, 0, *([head] if self.view.header or framed else []), body, self.status)
         self.over = over = Gtk.Overlay(child=self.outer)
@@ -1324,7 +1354,7 @@ class ViewHost:
     def fit(self):
         """The window as tall as its view (View.fits). Hyprland sizes every panel by a rule, so the rule says it: a
         named one, each time in place of the last. Called again when what's shown changes while it's open."""
-        if not self.view.fits or themelib.style() == themelib.TERMINAL:
+        if not self.view.fits:
             return
         w = self.view.fits
         h = min(self.outer.measure(Gtk.Orientation.VERTICAL, w)[1], self.TALLEST)
@@ -1664,8 +1694,7 @@ class PanelApp(ViewHost, Gtk.Application):
             else:
                 self.win.close() if self.toggle else self.win.present()
             return
-        styled = themelib.style() != themelib.TERMINAL
-        self.windowed, self.filled = styled and self.toggle and self.view.floats, styled and not self.toggle
+        self.windowed, self.filled = self.toggle and self.view.floats, not self.toggle
         install_css(self.view.css, panel_module(self.view))
         self.backdrop = self.make_backdrop() if self.toggle and self.view.backdrop and not self.windowed else None
         self.build_window(self, self.size)
@@ -1718,7 +1747,7 @@ class AppWindow(ViewHost):
             return
         self.view = self.make()
         self.view.host = self
-        self.filled = themelib.style() != themelib.TERMINAL
+        self.filled = True
         self.build_window(self.app, self.size)
         # its own class (window rules, workspaces.conf), though one process: the toplevel's app id, set on
         # map too, as GTK sets the application's again then (on realize alone it stayed sami.docker)

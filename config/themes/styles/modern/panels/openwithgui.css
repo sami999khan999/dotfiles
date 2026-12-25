@@ -2,4 +2,6 @@
 .choose-list > row { padding: 9px 12px; }
 .app-name { font-weight: 500; color: var(--text); }
 .app-default { color: var(--accent-text); font-size: 12px; }
-.choose-bar { border-top: 1px solid var(--hairline); padding-top: 12px; }
+.choose-filter { margin: 2px 12px 10px 12px; }
+.choose-page { padding: 8px 8px 0 8px; }
+.choose-bar { border-top: 1px solid var(--hairline); padding: 12px 8px; }

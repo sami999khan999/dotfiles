@@ -4,3 +4,5 @@
 .keycap { background: alpha(var(--text), .06); border: 1px solid var(--field-line); border-radius: 5px; padding: 1px 7px; font-size: 12px;
           font-weight: 500; color: var(--text-2); }
 .cc-card .keys-list .amber { color: var(--quiet); }
+.keys-search { margin: 2px 16px 10px 12px; }
+.keys-page { padding: 8px 6px 0 14px; }

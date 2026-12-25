@@ -12,7 +12,7 @@ from collections import OrderedDict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (Gdk, Gio, GLib, Graphene, Gtk, PanelApp, View, box, button, clear, collect, label, rgbf,
-                    scrolled)
+                    scrolled, themelib)
 import gi
 gi.require_version("Gsk", "4.0")
 gi.require_version("Poppler", "0.18")
@@ -21,6 +21,7 @@ from gi.repository import Gsk, Poppler
 import cairo
 
 HOME = os.path.expanduser("~")
+MODERN = True   # one layout in every style
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state", "documents", "state.json")
 FILES = f"{HOME}/.local/lib/panels/filesgui.py"
 FILES_KEPT = 300             # files whose page and zoom are remembered
@@ -142,6 +143,7 @@ class Page(Gtk.Widget):
 
 class Documents(View):
     title, icon = "Documents", G_DOC
+    framed = False   # Modern: the outline is on the window, the pages on their card (uiframe.split)
     interval = 0
     css = CSS
     hints = [("Space/PgDn", "next page"), ("+/−", "zoom"), ("w", "fit width"), ("z", "fit page"),
@@ -232,12 +234,19 @@ class Documents(View):
         drop.connect("drop", lambda _t, files, _x, _y: self.open([f.get_path() for f in files.get_files()
                                                                   if f.get_path()]) or True)
         self.scroll.add_controller(drop)
-        self.body = box(True, 0, box(False, 0, self.outline, self.scroll), self.prompt)
+        if MODERN:
+            from uiframe import split
+            self.stage = box(True, 0, self.scroll, self.prompt, classes=("edge",))
+            self.body = split(self.outline, self.stage)
+        else:
+            self.body = box(True, 0, box(False, 0, self.outline, self.scroll), self.prompt)
         self.panes()
         return self.body
 
     def panes(self):
         self.outline.set_visible(self.state["outline"] and not self.full and self.outline_list.get_first_child() is not None)
+        if MODERN:   # alone, the page has the window's margin at the left too
+            (self.stage.add_css_class if self.outline.get_visible() else self.stage.remove_css_class)("split-stage")
 
     def chrome(self, on):
         """The header and the hint line (hidden in fullscreen)."""

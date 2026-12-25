@@ -8,7 +8,7 @@
 import json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import (GLib, Gtk, Pango, View, box, button, dropdown, icon, label, rule_heading, run, scrolled, setting_row,
+from gtkkit import (hushed, GLib, Gtk, Pango, View, box, button, dropdown, icon, label, rule_heading, run, scrolled, setting_row,
                     slider, spin, switch, themelib, wrap_box)
 import uiframe
 from uikit import Reorder, actions, busy, carded_rows, confirm, empty, failed, field, group, item, loading, off, pages, password, readonly, search, segments, text_area
@@ -39,6 +39,9 @@ def row(*widgets):
     return r
 
 
+WIDE = -1   # Modern: as wide as the page
+
+
 def disabled(w):
     w.set_sensitive(False)
     return w
@@ -50,8 +53,10 @@ def card(*children):
 
 def example(title, note, *widgets):
     """A component in one use: what it is, when to use it, and it."""
-    c = card(box(True, 2, label(title, "bold"), label(note, "setting-sub", wrap=True)), Gtk.Box(height_request=2), row(*widgets))
-    c.set_size_request(760, -1)
+    head = box(True, 2, label(title, "bold"), *([] if hushed(note) else [label(note, "setting-sub", wrap=True)]))
+    head.set_tooltip_text(note if hushed(note) else None)
+    c = card(head, Gtk.Box(height_request=2), row(*widgets))
+    c.set_size_request(WIDE, -1)
     return c
 
 
@@ -59,6 +64,7 @@ class Gallery(View):
     title = "Gallery"
     icon = "\U000f03d8"   # palette
     subtitle = "components, with made-up data"
+    framed = False   # Modern: the list is on the window, the page on its card (uiframe.split)
     interval = 0
     hints = [("↑↓", "pages"), ("Tab", "the next control"), ("Esc", "close")]
     css = CSS + "".join(f".swatch-{role} {{ background: #{hexa}; }}\n"
@@ -89,10 +95,11 @@ class Gallery(View):
                 body = box(True, 12, label(name, "heading"), *getattr(self, fill)())
                 body.set_margin_start(24)
                 body.set_margin_end(24)
-                body.set_margin_top(8)
+                body.set_margin_top(20)
                 body.set_margin_bottom(24)
                 body.set_size_request(560, -1)
-                body.set_halign(Gtk.Align.START)
+                if False:
+                    body.set_halign(Gtk.Align.START)
                 self.stack.add_named(scrolled(body), name)
                 if name == start or chosen is None:
                     chosen = r
@@ -105,6 +112,10 @@ class Gallery(View):
         side.select_row(chosen)
         left = box(True, 0, side, classes=("side",))
         left.set_size_request(200, -1)
+        if True:
+            side.set_margin_start(10)
+            side.set_margin_end(8)
+            return uiframe.split(left, box(True, 0, self.stack))
         return box(False, 0, left, self.stack)
 
     def colours(self):
@@ -138,7 +149,7 @@ class Gallery(View):
                        box(True, 3, box(False, 8, label("my-project", "bold"), label("main", "mono", "dim"), label("●  Running", "green")),
                            label("Started 2 hours ago. Uses 1.2 GB of memory, a little more than last week.", "setting-sub")),
                        box(False, 16, label("Done", "green"), label("Waiting", "amber"), label("Failed", "red"), label("A link", "accent")))
-        scale.set_size_request(760, -1)
+        scale.set_size_request(WIDE, -1)
         def narrow(text, *classes, end=False):
             w = label(text, *classes, ellipsize=True)
             if end:
@@ -241,7 +252,7 @@ class Gallery(View):
                         setting_row(LONG, "And an explanation long enough to wrap onto a second line when the window is "
                                     "as narrow as it gets on a small screen, which it does here.", button("Change…", nothing))))
         for g in groups:
-            g.set_size_request(760, -1)
+            g.set_size_request(WIDE, -1)
         return groups
 
     def lists(self):

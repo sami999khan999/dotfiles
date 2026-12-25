@@ -16,7 +16,7 @@ import datetime, json, os, shutil, signal, subprocess, sys, threading, time
 from fnmatch import fnmatch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, clear, label, rule_heading, run, scrolled
+from gtkkit import Stays, tip, hushed, Gdk, GLib, Gtk, Pango, View, box, button, clear, label, rule_heading, run, scrolled
 import uiframe
 from uikit import carded_rows, empty, pages, segments
 from gtkkit import themelib
@@ -24,7 +24,7 @@ import syncpanel
 from syncpanel import CODESYNC, FOLDERPICK, SETTINGS, load_codesync, secs, tilde, tree_size
 
 cs = syncpanel.cs
-MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
+MODERN = True   # one layout in every style
 STATUS = {  # words, and whether it's a problem (shown in red)
     "ok": ("Up to date", False),
     "pending": ("Changes waiting", False),
@@ -71,9 +71,9 @@ def took(n):
 
 
 def block(title, *children):
-    """A part of the left side: a card in Modern, under a ruled heading in Terminal (title "": only its lines)."""
+    """A part of the left side: on the window itself in Modern, under a ruled heading in Terminal (title "": only its lines)."""
     if MODERN:
-        return uiframe.card(*([label(title, "bold")] if title else []), *children, spacing=10)
+        return box(True, 10, *([label(title, "bold")] if title else []), *children, classes=("sync-part",))
     return box(True, 8, *([rule_heading(title)] if title else []), *children)
 
 
@@ -86,8 +86,8 @@ def explain(st, c):
         "syncing": "Copying the changes to the backup now.",
         "paused": "Syncing is paused. Changes are still noticed and copied when you resume.",
         "restoring": "Copying the backup into the code folder.",
-        "off": "The codesync service isn't running, so nothing is being backed up "
-               "(start it with: codesync enable).",
+        "off": Stays("The codesync service isn't running, so nothing is being backed up "
+                     "(start it with: codesync enable)."),
     }.get(st, "")
 
 
@@ -282,10 +282,13 @@ class CodeSync(View):
                     controls = [button("Edit" if key == "i" else "Open", lambda k=key: self.act(k), tooltip=key)]
                 sub = label(WORDS[key][1], "setting-sub", ellipsize=True)
                 words = box(True, 1, label(WORDS[key][0], "setting-title"), sub)
+                sub.set_visible(not hushed(WORDS[key][1]))
                 words.set_hexpand(key not in ("src", "dst"))
                 for w in controls:
                     w.set_valign(Gtk.Align.CENTER)
                 row = Gtk.ListBoxRow(child=box(False, 10, words, *controls))
+                if hushed(WORDS[key][1]):
+                    tip(row, WORDS[key][1])
                 row.key = key
                 self.opts.append(row)
                 self.opt_rows[key], self.opt_values[key], self.opt_subs[key] = row, value, sub
@@ -315,7 +318,10 @@ class CodeSync(View):
         glyph, tone = {"ok": ("\uf00c", "green"), "pending": ("\uf017", "amber"), "syncing": ("\uf021", "accent"),
                        "paused": ("\uf04c", "amber"), "restoring": ("\uf021", "accent")}.get(st, ("\uf071", "red"))
         text = box(True, 3, label(words, "heading", *(["red"] if bad else [])),
-                   *([label(explain(st, self.cfg), "setting-sub", wrap=True)] if explain(st, self.cfg) else []))
+                   *([label(explain(st, self.cfg), "setting-sub", wrap=True)] if explain(st, self.cfg) and not hushed(explain(st, self.cfg)) else []))
+        if hushed(explain(st, self.cfg)):
+            text.set_tooltip_text(explain(st, self.cfg))
+            text.set_valign(Gtk.Align.CENTER)
         text.set_hexpand(True)
         state = block("", box(False, 14, uiframe.tile(glyph, "big", "sync-" + tone), text) if MODERN else text)
         if st in ("error", "restore") and s.get("detail"):
@@ -360,7 +366,7 @@ class CodeSync(View):
                 value.set_text(next(fmt for k, _t, _c, fmt in SETTINGS if k == key)(self.cfg[key]))
         if self.measured:
             self.opt_subs["i"].set_text(f"What isn't backed up · {cs.human(sum(v[3] for v in self.folders.values()))} now")
-        self.note.set_text(self.busy or {"folders": f"{tilde(cs.SRC)}, biggest first", "settings": "Saved as you change them"}.get(self.page, ""))
+        self.note.set_text(self.busy or ("" if MODERN else {"folders": f"{tilde(cs.SRC)}, biggest first", "settings": "Saved as you change them"}.get(self.page, "")))
 
         if self.page == "changes":
             self.redraw("changes", (self.state.get("recent", []), sorted(self.unfolded)), self.paint_changes)
@@ -426,7 +432,7 @@ class CodeSync(View):
                              [(name, [label(name, ellipsize=True), share(size), cs.human(size), label(f"{f:,}", "dim", xalign=1.0),
                                       label(cs.human(skip) if skip else "—", "dim", xalign=1.0)])
                               for name, (f, _d, size, skip) in ordered])
-        self.sizes.append(body)
+        self.sizes.append(box(True, 0, body, classes=("card",)) if MODERN else body)
 
     def paint_confirm(self):
         p, pv = self.proposal, self.proposal["preview"]

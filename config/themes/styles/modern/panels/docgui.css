@@ -1,5 +1,5 @@
 /* Documents (docgui.py) in Modern */
-.outline-pane { border-right: 1px solid var(--hairline); padding: 6px; }
+.outline-pane list { padding: 0 6px 6px 6px; }
 .outline-pane row { padding: 5px 10px; }
 .outline-pane row:selected { background: var(--selected); }
 .canvas-msg { color: var(--quiet); }

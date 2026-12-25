@@ -11,11 +11,12 @@
 import gc, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, Gio, GLib, Gtk, PanelApp, View, box, button, clear, collect, label, recolor, scrolled
+from gtkkit import Gdk, Gio, GLib, Gtk, PanelApp, View, box, button, clear, collect, label, recolor, scrolled, themelib
 import libmpv
 from captions import Captions
 
 HOME = os.path.expanduser("~")
+MODERN = True   # one layout in every style
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state", "videos")
 STATE = os.path.join(STATE_DIR, "state.json")
 SHOTS = f"{HOME}/Pictures/Screenshots"   # where screenshot.sh puts the screen's
@@ -97,6 +98,7 @@ def path_short(p):
 
 class Videos(View):
     title, icon = "Videos", G_MOVIE
+    edge = "clip"   # Modern: the picture up to the page's border
     interval = 0
     css = CSS
     hints = [("Space", "play / pause"), ("←/→", f"{SEEK_SMALL} s"), ("↑/↓", "volume"),
@@ -286,7 +288,7 @@ class Videos(View):
 
     def gl_render(self, area, _ctx):
         if not self.picture:   # music: the background, not the video before it
-            libmpv.fill(recolor("#16161e"))
+            libmpv.fill(recolor("#0e0e13" if MODERN else "#16161e"))   # Modern: the page it lies on
             return True
         s = area.get_scale_factor()
         self.player.render(libmpv.bound_framebuffer(), area.get_width() * s, area.get_height() * s)
@@ -748,7 +750,7 @@ class Videos(View):
         subs = [t for t in self.tracks if t.get("type") == "sub"]
         if subs:
             rows.append(("Subtitles", f"{len(subs)} track" + ("s" if len(subs) > 1 else "")))
-        dim = recolor("#565f89")
+        dim = recolor("#737aa2")
         self.info_label.set_markup("\n".join(
             f"<span foreground='{dim}'>{k:<10}</span>{GLib.markup_escape_text(v)}" for k, v in rows))
 

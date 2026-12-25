@@ -11,7 +11,7 @@
 import json, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import (Gdk, Gtk, View, box, button, dropdown, label, rgbf, rule_heading, run, scrolled,
+from gtkkit import (Stays, Gdk, Gtk, View, box, button, dropdown, label, rgbf, rule_heading, run, scrolled,
                     setting_row, switch, themelib)
 from uikit import carded, empty
 
@@ -51,7 +51,7 @@ def write_conf(share, side):
                 f"share = {share:.3f}\nside = {side}\n")
 
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 SHOW = [("none", "Side by side"), ("term", "Kitty full width"), ("code", "VS Code full width")]
 SIDES = [("left", "Left"), ("right", "Right")]
 
@@ -65,6 +65,7 @@ class Pair(View):
     .pair-page { padding: 6px 26px 20px 22px; }
     .pair-preview { margin: 10px 0 4px 0; }
     .preset { padding: 5px 10px; min-width: 0; }
+    button.preset.on { background: #292e42; }
     """
 
     def __init__(self, address):
@@ -119,7 +120,7 @@ class Pair(View):
         self.scale_handler = self.scale.connect("value-changed", lambda w: self.set_share(w.get_value() / 100, slider=True))
         self.value = label("", "sub", xalign=1.0)
         self.value.set_width_chars(5)
-        self.width_row = setting_row("Width", " ", box(False, 8, self.scale, self.value))
+        self.width_row = setting_row("Width", Stays(" "), box(False, 8, self.scale, self.value))
         self.code_note = self.width_row.get_first_child().get_last_child()   # its dim line: VS Code's px
         page.append(self.width_row)
         self.presets = {}
@@ -181,7 +182,7 @@ class Pair(View):
         self.code_note.set_text(f"VS Code gets {code_px} px; it can't draw narrower than {CODE_MIN_PX} "
                                 "(its title bar)")
         for p, b in self.presets.items():
-            (b.add_css_class if round(self.share * 100) == p else b.remove_css_class)("primary")
+            (b.add_css_class if round(self.share * 100) == p else b.remove_css_class)("on")
         self.quiet = True
         self.show_dd.set_selected([k for k, _ in SHOW].index(self.full))
         self.side_dd.set_selected([k for k, _ in SIDES].index(self.side))

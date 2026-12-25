@@ -23,7 +23,7 @@ def load_wsgroups():
     return wsgroups
 
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 G_DRAG = "\U000f01dd"   # a window row's grip (nf-md-drag)
 CSS = """
 .win-order > row { padding: 6px 8px; }
@@ -108,7 +108,7 @@ class Workspaces(View):
 
         self.detail = box(True, 0)
         for edge in ("start", "end", "top", "bottom"):
-            getattr(self.detail, f"set_margin_{edge}")(20)
+            getattr(self.detail, f"set_margin_{edge}")(24 if MODERN and edge in ("start", "end") else 20)
         self.paint_rows()
         start = self.active if 1 <= self.active <= 10 else 1
         self.list.select_row(self.rows[start])
@@ -289,7 +289,7 @@ class Workspaces(View):
         new place, or Alt + ↑ ↓ on the focused one (wsgroups place); a click focuses the window."""
         clear(self.win_box)
         wins = self.windows(self.sel)
-        self.win_box.append(rule_heading("Open windows", "drag to reorder" if len(wins) > 1 else "", spaced=True))
+        self.win_box.append(rule_heading("Open windows", "drag to reorder" if len(wins) > 1 and not MODERN else "", spaced=True))
         if not wins:
             self.win_box.append(label("Nothing is open here", "dim"))
             return

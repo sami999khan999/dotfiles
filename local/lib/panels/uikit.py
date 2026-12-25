@@ -22,7 +22,7 @@
 #   Reorder(moved, order, units)  a list whose rows are dragged to another place: the row is lifted, the others make room
 import math, os, subprocess
 
-from gtkkit import Gdk, GLib, Graphene, Gsk, Gtk, animations_on, box, button, dropdown, icon, label, rule_heading, themelib
+from gtkkit import hushed, Gdk, GLib, Graphene, Gsk, Gtk, animations_on, box, button, dropdown, icon, label, rule_heading, themelib
 
 BUSY_AFTER = 500   # ms: anything quicker shows no spinner (it would only flash)
 
@@ -112,9 +112,12 @@ def field(title, control, help=None, optional=False):
     name = box(False, 6, label(title, "field-title"))
     if optional:
         name.append(label("optional", "setting-sub"))
+    about = help if hushed(help) else None
+    help = None if about else help
     note = label(help or "", "setting-sub", wrap=True)
     under = Gtk.Revealer(child=note, reveal_child=bool(help), transition_duration=150 if moves() else 0)
     f = box(True, 6, name, control, under, classes=("field",))
+    f.set_tooltip_text(about)
     control.update_property([Gtk.AccessibleProperty.LABEL], [title])
 
     def error(text):
@@ -196,7 +199,7 @@ def segments(options, current, on_change):
 
 
 def choice(options, current, on_change):
-    if themelib.style() != themelib.TERMINAL and 2 <= len(options) <= 4 and sum(len(t) for _v, t in options) <= 28:
+    if 2 <= len(options) <= 4 and sum(len(t) for _v, t in options) <= 28:
         return segments(options, current, on_change)
     return dropdown(options, current, on_change)
 
@@ -211,10 +214,12 @@ def item(lead, title, sub=None, *controls):
     return row
 
 
-def _notice(lead, title, text, buttons, *classes):
+def _notice(lead, title, text, buttons, *classes, about=None):
     lead.set_halign(Gtk.Align.CENTER)
     b = box(True, 4, lead, label(title, "bold", xalign=0.5, wrap=True), *([label(text, "setting-sub", xalign=0.5, wrap=True)] if text else []),
             classes=("notice", *classes))
+    if about:
+        b.set_tooltip_text(about)
     if buttons:
         row = box(False, 8, *buttons)
         row.set_halign(Gtk.Align.CENTER)
@@ -226,7 +231,9 @@ def _notice(lead, title, text, buttons, *classes):
 
 
 def empty(glyph, title, text=None, *buttons):
-    return _notice(icon(glyph, "notice-icon", size=28), title, text, buttons)
+    """text: Stays(…) when it's a reason; what it only explains is the tooltip in Modern."""
+    about = text if hushed(text) else None
+    return _notice(icon(glyph, "notice-icon", size=28), title, None if about else text, buttons, about=about)
 
 
 def empty_row(glyph, title, text=None, *buttons):
@@ -265,8 +272,6 @@ def carded(page):
     """Modern: what follows each rule_heading() goes into one card, a line between the rows. Text right after the
     heading explains the group and stays above its card; text after the last row stays below it. Terminal: as it was.
     The rows stay the same widgets, so a page that fills or changes them later doesn't notice."""
-    if themelib.style() == themelib.TERMINAL:
-        return page
     card, last = None, None
     for w in list(page):
         if w.has_css_class("rule-head"):
@@ -301,8 +306,6 @@ def carded(page):
 
 def grouped(page):
     """Modern: setting rows that follow each other in a page without headings go into one card. After every repaint."""
-    if themelib.style() == themelib.TERMINAL:
-        return
     card = None
     for w in list(page):
         if not w.has_css_class("setting"):
@@ -317,8 +320,6 @@ def grouped(page):
 
 def carded_rows(lst):
     """Modern: in a list whose headings are rows, the rows under each heading look like one card. After every rebuild."""
-    if themelib.style() == themelib.TERMINAL:
-        return
     lst.add_css_class("cards")
     rows = list(lst)
 
@@ -354,13 +355,66 @@ def group(title, *rows, note=None):
     for r in rows:   # a title without an explanation: level with a taller control
         r.get_first_child().set_valign(Gtk.Align.CENTER)
     rows = box(True, 0, *rows, classes=("card", "group"))
-    head = box(True, 2, rule_heading(title), *([label(note, "setting-sub", wrap=True)] if note else []))
+    head = box(True, 2, rule_heading(title), *([label(note, "setting-sub", wrap=True)] if note and not hushed(note) else []))
+    head.set_tooltip_text(note if hushed(note) else None)
     return box(True, 8, head, rows)
+
+
+def form_head(title, sub, *buttons):
+    """A form page's head: what it makes or changes, its buttons at the right end, the main one last. sub: Stays(…) for
+    where it goes; an explanation is the title's tooltip."""
+    note = label("" if hushed(sub) else sub, "setting-sub", ellipsize=True)
+    note.set_visible(bool(note.get_text()))
+    note.connect("notify::label", lambda w, _p: w.set_visible(bool(w.get_text())))
+    words = box(True, 2, label(title, "heading", "display"), note)
+    words.set_hexpand(True)
+    words.set_valign(Gtk.Align.CENTER)
+    words.set_tooltip_text(sub if hushed(sub) else None)
+    for b in buttons:
+        b.set_valign(Gtk.Align.CENTER)
+    head = box(False, 8, words, *buttons)
+    head.note = note   # what came of a button (a test) can take its place
+    return head
+
+
+def tiles(options, current, on_change, into=None):
+    """A form's first choice, as tiles over its whole width. options: [(value, glyph, title, sub)]."""
+    row, first = into or box(False, 12), None
+    row.set_spacing(12)
+    row.set_homogeneous(True)
+    for value, glyph, title, sub in options:
+        pic = Gtk.CenterBox(center_widget=icon(glyph), css_classes=["fact"], valign=Gtk.Align.CENTER)
+        b = Gtk.ToggleButton(child=box(False, 12, pic, label(title, "bold", ellipsize=True)), active=value == current, group=first,
+                             css_classes=["choice-tile"], tooltip_text=sub)
+        first = first or b
+        b.connect("toggled", lambda w, v=value: w.get_active() and on_change(v))
+        row.append(b)
+    return row
+
+
+def beside(*widgets, spacing=14):
+    """Equal widths next to each other, from the top: a form's columns (spacing 20), two short fields in one line."""
+    row = box(False, spacing, *widgets)
+    row.set_homogeneous(True)
+    for w in widgets:
+        w.set_valign(Gtk.Align.START)
+    return row
+
+
+def part(*fields):
+    """A form's fields that belong together, on a card. No heading: their names say it."""
+    return box(True, 14, *fields, classes=("card", "form-card"))
 
 
 def off(row, why):
     """A row that can't be used now: its controls off, and the reason in place of the explanation."""
     text = row.get_first_child()
+    if hushed(why):   # (what it explained is no use while it's off)
+        row.set_tooltip_text(why)
+        row.add_css_class("off")
+        for c in list(row)[1:]:
+            c.set_sensitive(False)
+        return row
     old = text.get_first_child().get_next_sibling()
     if old:
         text.remove(old)

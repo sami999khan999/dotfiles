@@ -41,13 +41,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dbagent
 import dbdiagram
 import dblib as db
-from gtkkit import Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, icon, label, recolor, run, scrolled, styled, themelib
+from gtkkit import tip, hushed, Stays, Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, icon, label, recolor, run, scrolled, styled, themelib
 from uiframe import mark, split, tile
-from uikit import empty, empty_row, failed, loading
+from uikit import beside, empty, empty_row, failed, field, form_head, loading, part, tiles
 from gi.repository import GObject
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 drawn = icon if MODERN else label   # Terminal's icons are glyphs in the text
 
 INDENT = 16
@@ -59,6 +59,7 @@ GLYPHS = {"schema": "", "database": "", "folder": "", "bucket": "", 
           "view": "", "collection": "", "object": "", "more": "…"}
 KEY_GLYPH = ""   # a Redis key (its type is the dim note)
 # a form's empty fields: what goes in them
+HINTS = {"tls": "yes or no", "endpoint": "empty: AWS"}   # Modern: in the field itself
 EXAMPLES = {"host": "localhost", "user": "postgres", "sslmode": "prefer", "region": "us-east-1", "path": "~/data/app.db"}
 CSS = """
 .db-tree > row { padding: 3px 10px; }
@@ -431,7 +432,7 @@ class Databases(View):
                                     top_margin=6, bottom_margin=8, left_margin=14, right_margin=8)
         self.rowview.add_css_class("rowview")
         buf = self.rowview.get_buffer()
-        buf.create_tag("key", foreground=recolor("#565f89"), pixels_above_lines=8)
+        buf.create_tag("key", foreground=recolor("#737aa2"), pixels_above_lines=8)
         rs = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, visible=False, css_classes=["row-side"])
         rs.set_child(self.rowview)
         self.rowpane = rs   # shown while a row is selected
@@ -866,8 +867,9 @@ class Databases(View):
         what = f"{len(conns)} database{'s' * (len(conns) != 1)}"
         if docker:
             up = sum(c["docker"] in self.docker_up for c in docker)
-            what += f" · {up} running in Docker" if up else " · stopped: start the project in Docker to open them"
+            what += f" · {up} running in Docker" if up else " · stopped" if MODERN else " · stopped: start the project in Docker to open them"
         self.state.set_text(what)
+        self.state.set_tooltip_text("Start the project in Docker to open them" if what.endswith("stopped") else None)
         self.query_box.set_visible(False)
         self.results.set_visible(False)
         self.previewpane.set_visible(False)
@@ -1097,11 +1099,15 @@ class Databases(View):
         page = box(True, 10)
         for edge in ("top", "start", "end", "bottom"):
             getattr(page, f"set_margin_{edge}")(24)
-        page.append(label("Edit key" if node else "New key", "heading"))
-        page.append(label(c["name"], "dim"))
+        if not MODERN:
+            page.append(label("Edit key" if node else "New key", "heading"))
+            page.append(label(c["name"], "dim"))
         grid = Gtk.Grid(column_spacing=14, row_spacing=8)
+        lines = []
 
         def line(text, widget, r):
+            if MODERN:
+                return lines.append(field(text, widget))
             grid.attach(label(text, "form-label"), 0, r, 1, 1)
             widget.set_hexpand(True)
             grid.attach(widget, 1, r, 1, 1)
@@ -1121,11 +1127,28 @@ class Databases(View):
 
             def typed(t):
                 state["type"] = t
-                how.set_text(db.Redis.NEW_KEY[t])
+                how.set_text(db.Redis.NEW_KEY[t].replace("its value", "value") if MODERN else db.Redis.NEW_KEY[t])
             line("Type", dropdown([(t, t) for t in db.Redis.NEW_KEY], "string", typed), 2)
-            grid.attach(box(True, 2, label("Value", "form-label"), how), 0, 3, 1, 1)
-            grid.attach(vs, 1, 3, 1, 1)
-        page.append(grid)
+            if not MODERN:
+                grid.attach(box(True, 2, label("Value", "form-label"), how), 0, 3, 1, 1)
+                grid.attach(vs, 1, 3, 1, 1)
+        if MODERN and node:
+            page.append(part(beside(*lines)))
+        elif MODERN:   # what it is beside what's in it
+            vs.set_size_request(-1, 217)
+            ghost = Gtk.Overlay(child=vs)   # what goes in it, until something does
+            how.set_css_classes(["dim"])
+            how.set_can_target(False)
+            how.set_valign(Gtk.Align.START)
+            how.set_margin_start(13)
+            how.set_margin_top(9)
+            how.set_wrap(True)
+            how.set_text("value")
+            ghost.add_overlay(how)
+            value.get_buffer().connect("changed", lambda b: how.set_visible(not b.get_char_count()))
+            page.append(beside(part(*lines), part(ghost), spacing=20))
+        else:
+            page.append(grid)
 
         def save():
             n = name.get_text().strip()
@@ -1151,10 +1174,15 @@ class Databases(View):
                 self.fetch_kids(cid, (), then=lambda: self.select_key(None, (cid, (n,))))
             self.job(cid, lambda d: d.new_key(n, state["type"], v, secs), made)
         self.save_form = save
-        buttons = box(False, 8, button("Save", save, "primary", tooltip="Ctrl+Enter"),
-                      button("Cancel", lambda: self.stack.set_visible_child_name("browse"), "flat", tooltip="Esc"))
-        buttons.set_margin_top(8)
-        page.append(buttons)
+        buttons = [button("Save", save, "primary", tooltip="Ctrl+Enter"),
+                   button("Cancel", lambda: self.stack.set_visible_child_name("browse"), "flat", tooltip="Esc")]
+        if MODERN:
+            page.set_spacing(20)
+            page.prepend(form_head("Edit key" if node else "New key", Stays(c["name"]), *reversed(buttons)))
+        else:
+            buttons = box(False, 8, *buttons)
+            buttons.set_margin_top(8)
+            page.append(buttons)
         self.form_page.append(page)
         GLib.idle_add(lambda: name.grab_focus() and False)
 
@@ -1210,6 +1238,9 @@ class Databases(View):
             grid.set_margin_top(14)
             self.home.append(grid)
         off = [p for p, conns in self.groups() if self.stopped(conns)]
+        if MODERN and off:   # the list has them, marked stopped
+            tip(self.home.get_first_child(), f"Stopped: {', '.join(off)}. Their databases show here once the project runs in Docker")
+            off = []
         text = (f"Stopped: {', '.join(off)}. Their databases show here once the project runs in Docker." if off else
                 "" if ready else "Add a connection with n, or start a project's databases in Docker.")
         if text:
@@ -1804,7 +1835,7 @@ class Databases(View):
                 f.connect("bind", lambda _f, item, i=i: item.get_child().set_text(
                     _short(item.get_item().cells[i]) if i < len(item.get_item().cells) else ""))
                 col = Gtk.ColumnViewColumn(title=title, factory=f, resizable=True)
-                col.set_expand(len(r.columns) <= 3)
+                col.set_expand(len(r.columns) <= 3 or MODERN)   # Modern: they share what the page has left
                 self.table.append_column(col)
         self.rowview.get_buffer().set_text("")
         keys = r.keys if r.keys is not None else [None] * len(r.rows)
@@ -2003,8 +2034,9 @@ class Databases(View):
         for edge in ("top", "start", "end", "bottom"):
             getattr(page, f"set_margin_{edge}")(24)
         title = f"Edit {len(keys)} {e.noun}s" if many else f"Edit {e.noun}" if keys else f"New {e.noun}"
-        page.append(label(title, "heading"))
-        page.append(label(f"{c['name']} · {where}", "dim", ellipsize=True))
+        if not MODERN:
+            page.append(label(title, "heading"))
+            page.append(label(f"{c['name']} · {where}", "dim", ellipsize=True))
         hint = e.many if many else e.hint
         if hint:
             page.append(label(("Sets " if many and not e.json else "") + hint + (" — the rest stay as they are."
@@ -2031,6 +2063,14 @@ class Databases(View):
                 fields.append(ff)
                 note = "computed" if f.fixed else f"default {f.default}" if not keys and f.default else f.type
                 name = box(True, 2, label(f.name, "form-label", ellipsize=True), label(note, "form-type", ellipsize=True))
+                if MODERN:   # two columns of fields, each under its name
+                    head = box(False, 8, label(f.name, "field-title", ellipsize=True), label(note, "setting-sub", ellipsize=True))
+                    head.get_first_child().set_hexpand(False)
+                    head.set_tooltip_text(f"{f.name}  {note}")
+                    alone = len(e.fields) == 1 or many and e.files
+                    grid.attach(box(True, 6, head, box(False, 8, ff.widget, *([ff.null] if ff.null else [])), classes=("field",)),
+                                0 if alone else r % 2, r // 2, 2 if alone else 1, 1)
+                    continue
                 name.set_valign(Gtk.Align.START)
                 name.set_hexpand(False)   # the text boxes get the width: a long type / default is cut instead
                 for w in (name.get_first_child(), name.get_last_child()):
@@ -2040,11 +2080,20 @@ class Databases(View):
                 grid.attach(ff.widget, 1, r, 1, 1)
                 if ff.null:
                     grid.attach(ff.null, 2, r, 1, 1)
+            if MODERN:
+                grid.set_column_homogeneous(True)
+                grid.set_column_spacing(20)
+                grid.set_row_spacing(14)
+                for cls in ("card", "form-card"):
+                    grid.add_css_class(cls)
             page.append(grid)
             first = next((ff.view for ff in fields if ff.view.get_sensitive()), None)
             if not keys:
-                page.append(label("Fields left as they are aren't written: the database fills them (its default, "
-                                  "or NULL).", "dim", wrap=True))
+                says = "Fields left as they are aren't written: the database fills them (its default, or NULL)."
+                if hushed(says):
+                    grid.set_tooltip_text(says)
+                else:
+                    page.append(label(says, "dim", wrap=True))
 
         def save():
             if e.json:
@@ -2057,6 +2106,13 @@ class Databases(View):
             self.job(pg.cid, lambda d: d.update(pg.path, keys, values) if keys else d.insert(pg.path, values),
                      lambda msg: self.changed_rows(pg, msg))
         self.save_form = save   # Ctrl+Enter (key())
+        if MODERN:
+            page.set_spacing(16)
+            page.prepend(form_head(title, Stays(f"{c['name']} · {where}"), *([button(
+                "Replace with a file…", lambda: self.replace_file(pg.cid, pg.path[0], keys[0], pg),
+                tooltip="upload a file from this PC in its place: same name, new contents")] if e.files and len(keys) == 1 else []),
+                button("Cancel", lambda: self.stack.set_visible_child_name("browse"), "flat", tooltip="Esc"),
+                button("Save", save, "primary", tooltip="Ctrl+Enter")))
         buttons = box(False, 8, button("Save", save, "primary", tooltip="Ctrl+Enter"),
                       button("Cancel", lambda: self.stack.set_visible_child_name("browse"), "flat", tooltip="Esc"))
         if e.files and len(keys) == 1:   # one file: its contents can be replaced by one from this PC
@@ -2064,7 +2120,8 @@ class Databases(View):
             buttons.append(button("Replace with a file…", lambda: self.replace_file(pg.cid, pg.path[0], keys[0], pg),
                                   tooltip="upload a file from this PC in its place: same name, new contents"))
         buttons.set_margin_top(8)
-        page.append(buttons)
+        if not MODERN:
+            page.append(buttons)
         self.form_page.append(page)
         if first:
             GLib.idle_add(lambda: first.grab_focus() and False)
@@ -2185,29 +2242,36 @@ class Databases(View):
         page = box(True, 10)
         for edge in ("top", "start", "end", "bottom"):
             getattr(page, f"set_margin_{edge}")(24)
-        page.set_size_request(620, -1)
-        page.set_halign(Gtk.Align.START)   # fields to read across, not as wide as the window
-        page.append(label("Edit connection" if c else "New connection", "heading"))
+        if not MODERN:
+            page.set_size_request(620, -1)
+            page.set_halign(Gtk.Align.START)   # fields to read across, not as wide as the window
+            page.append(label("Edit connection" if c else "New connection", "heading"))
         fields = {}
-        grid = Gtk.Grid(column_spacing=14, row_spacing=8)
+        grid = box(True, 0) if MODERN else Gtk.Grid(column_spacing=14, row_spacing=8)
+        lines = []   # Modern: (label, widget), laid out by connection_cards once they're all there
 
         def line(text, widget, r):
-            grid.attach(label(text, "form-label"), 0, r, 1, 1)
             widget.set_hexpand(True)
+            if MODERN:
+                return lines.append((text, widget))
+            grid.attach(label(text, "form-label"), 0, r, 1, 1)
             grid.attach(widget, 1, r, 1, 1)
 
         def paint(kind):
+            typed = {k: fields[k].get_text() for k in ("name", "project") if k in fields and MODERN}   # kept when the type changes
             while grid.get_first_child():
                 grid.remove(grid.get_first_child())
             fields.clear()
+            lines.clear()
             name = Gtk.Entry(text=c["name"] if c else "", placeholder_text="e.g. shop (prod)")
             fields["name"] = name
-            if kinds:
+            if kinds and not MODERN:
                 line("Type", kinds, -1)
             line("Name", name, 0)
             known = sorted({x.get("project") for x in self.conns if x.get("project")}, key=str.lower)
             project = Gtk.Entry(text=(c or {}).get("project", "") or (self.group or ""),
-                                placeholder_text="its group in the list" + (f", e.g. {known[0]}" if known else ""))
+                                placeholder_text=(f"e.g. {known[0]}" if known else "its group") if MODERN else
+                                "its group in the list" + (f", e.g. {known[0]}" if known else ""))
             fields["project"] = project
             line("Project (optional)", project, 1)
             r = 2
@@ -2224,9 +2288,12 @@ class Databases(View):
                 e.set_text(str(value))
                 if key in EXAMPLES and not is_secret:
                     e.set_placeholder_text(EXAMPLES[key])
+                if MODERN and key in HINTS:
+                    e.set_placeholder_text(HINTS[key])
                 fields[key] = e
                 if key == "path":
                     pick = button("Choose…", lambda e=e: self.choose_file(e), "flat")
+                    e.set_hexpand(MODERN)
                     line(text, box(False, 8, e, pick), r)
                 else:
                     line(text, e, r)
@@ -2236,12 +2303,17 @@ class Databases(View):
                 fields["ssh"] = ssh
                 line("SSH tunnel (optional)", ssh, r)
             state["kind"] = kind
+            if MODERN:
+                for k, text in typed.items():
+                    fields[k].set_text(text)
+                grid.append(self.connection_cards(lines))
 
         state = {"kind": kind}
-        kinds = None if c else dropdown([(k, v[0]) for k, v in db.KINDS.items()], kind, paint)
+        kinds = None if c else tiles([(k, v[1], v[0], None) for k, v in db.KINDS.items()], kind, paint) if MODERN else \
+            dropdown([(k, v[0]) for k, v in db.KINDS.items()], kind, paint)
+        self.test_note = label("", "dim", wrap=True)
         paint(kind)
         page.append(grid)
-        self.test_note = label("", "dim", wrap=True)
 
         def collect():
             k = state["kind"]
@@ -2300,6 +2372,21 @@ class Databases(View):
             threading.Thread(target=go, daemon=True).start()
 
         self.save_form = save
+        if MODERN:
+            if c:
+                self.forget_btn = button("Delete connection", lambda: self.forget(c), "danger", tooltip="click twice")
+            head = form_head("Edit connection" if c else "New connection",
+                             f"Passwords and keys stay in the keyring. It closes after {db.IDLE // 60} minutes unused",
+                             *([self.forget_btn] if c else []), button("Cancel", lambda: self.stack.set_visible_child_name("browse"), "flat", tooltip="Esc"),
+                             button("Test", test), button("Save", save, "primary", tooltip="Ctrl+Enter"))
+            self.test_note = head.note   # Test's answer, always in sight
+            page.set_spacing(20)
+            page.prepend(head)
+            if kinds:
+                page.insert_child_after(kinds, head)
+            self.form_page.append(page)
+            GLib.idle_add(lambda: fields["name"].grab_focus() and False)
+            return
         buttons = box(False, 8, button("Save", save, "primary"), button("Test", test),
                       button("Cancel", lambda: self.stack.set_visible_child_name("browse"), "flat", tooltip="Esc"))
         if c:
@@ -2313,6 +2400,27 @@ class Databases(View):
                           f"use it and closes after {db.IDLE // 60} minutes unused.", "dim", wrap=True))
         self.form_page.append(page)
         GLib.idle_add(lambda: fields["name"].grab_focus() and False)
+
+    @staticmethod
+    def connection_cards(lines):
+        """Modern: the connection's fields by what they're about, in two columns. lines: [(label, widget)]."""
+        made = {}
+        for text, w in lines:
+            short, _, more = text.partition(" (")
+            made[short] = field(short, w, optional=more == "optional)")
+        take = lambda *names: [made[n] for n in names if n in made]
+        pairs = lambda *names: [beside(*w) if len(w) > 1 else w[0]] if (w := take(*names)) else []
+        address = part(*take("URL", "Connection string", "File", "Endpoint"), *pairs("Host", "Port"),
+                       *pairs("Region", "Bucket"), *take("Database", "Database number"))
+        sign = take("User", "Password", "Access key", "Secret key")
+        secure = take("SSL mode", "TLS", "SSH tunnel")
+        # beside two lines (MongoDB) the name and the project take two as well
+        left = [part(*(take if "Connection string" in made else pairs)("Name", "Project"))]
+        right = [part(*sign)] if sign else []
+        (left if sign else right).append(address)   # only an address (a file, MongoDB's string): beside the name
+        if secure:
+            right.append(part(*secure))
+        return beside(box(True, 20, *left), box(True, 20, *right), spacing=20)
 
     def form_key(self, _c, keyval, _code, state):
         if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and state & Gdk.ModifierType.CONTROL_MASK and self.save_form:

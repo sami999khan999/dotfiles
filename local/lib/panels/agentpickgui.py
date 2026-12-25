@@ -37,7 +37,7 @@ except (ImportError, ValueError):
     Vte = None
 from keys import fuzzy
 import themelib
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 from keysgui import marked
 import agentlogos, lib, uiframe, uikit
 
@@ -142,7 +142,7 @@ class Picker(View):
     interval = 0
     placeholder = "type to filter"
     find_box = False    # the search line in a box of its own look, with its icon
-    above_first = False   # above() starts with a setting row (Modern: the page starts higher)
+    framed = False      # Modern: the search on the window, the list on its page (uiframe.stacked)
 
     def __init__(self):
         super().__init__()
@@ -163,14 +163,26 @@ class Picker(View):
         find = self.search
         if self.find_box:
             find = box(False, 8, icon("\uf002", "dim", size=15), self.search, classes=("pick-find",))
+        page = self.laid_out(find)
+        self.paint()
+        GLib.idle_add(lambda: self.focus_list() and False)   # once the window is up
+        return page
+
+    def laid_out(self, find):
+        if MODERN:
+            top = box(True, 0, *self.above(), find)
+            for edge, px in (("start", 16), ("end", 16), ("top", 2), ("bottom", 10)):
+                getattr(top, f"set_margin_{edge}")(px)
+            for edge, px in (("start", 8), ("end", 0), ("top", 0), ("bottom", 8)):   # (the page has 8 on top, the scrollbar's room is at the right)
+                getattr(self.scroll, f"set_margin_{edge}")(px)
+            return uiframe.stacked(top, box(True, 0, self.scroll))
+        return self.one_page(find)
+
+    def one_page(self, find):   # the search and the list together
         page = box(True, 0, *self.above(), find, self.scroll)
         page.set_hexpand(True)   # also with the search hidden
         for edge in ("start", "end", "top", "bottom"):
             getattr(page, f"set_margin_{edge}")(18)
-        if MODERN and self.above_first:   # a setting row up top has padding of its own: no gap under the title
-            page.set_margin_top(2)
-        self.paint()
-        GLib.idle_add(lambda: self.focus_list() and False)   # once the window is up
         return page
 
     def focus_list(self):
@@ -271,7 +283,6 @@ class Harness(Picker):
     icon = "\U000f06a9"
     hints = [("Enter", "start"), ("↑↓", "move"), ("Esc", "cancel")]
     # Modern: each agent its letters on a square of its colour (the same ✳ on every row told them apart by name only)
-    above_first = True
     MARKS = {"claude": ("CC", "amber"), "codex": ("CX", "green"), "opencode": ("OC", "blue"), "agy": ("AG", "violet")}
 
     def __init__(self):
@@ -473,6 +484,8 @@ class Account(Picker):
         if self.host:
             self.host.show_hints()
 
+    laid_out = Picker.one_page   # the search with the cards it filters; the agents are the list on the window
+
     def build(self):
         page = super().build()
         self.list.add_css_class("accounts")
@@ -486,7 +499,12 @@ class Account(Picker):
         self.refresh()
         self.watch()
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
-        self.stack.add_named(box(False, 0, self.side, page), "cards")
+        self.own = MODERN and not self.embedded   # Modern: a page of its own (in the app it's on the app's)
+        if self.own:   # level with the agents, and as far from the page's right edge (the scrollbar has room of its own)
+            page.set_margin_top(6)
+            page.set_margin_end(10)
+        cards = uiframe.split(self.side, box(True, 0, page)) if self.own else box(False, 0, self.side, page)
+        self.stack.add_named(cards, "cards")
         return self.stack
 
     def paint_side(self):
@@ -770,7 +788,7 @@ class Account(Picker):
         old = self.stack.get_child_by_name("login")
         if old:
             self.stack.remove(old)
-        self.stack.add_named(page, "login")
+        self.stack.add_named(box(True, 0, page, classes=("win-card",)) if self.own else page, "login")
         self.stack.set_visible_child_name("login")
         self.login_pid = None
         term.spawn_async(Vte.PtyFlags.DEFAULT, lib.HOME, argv + ["--no-wait"], None, GLib.SpawnFlags.DEFAULT,
@@ -1247,7 +1265,7 @@ class Queue(View):
 
     def paint(self):
         clear(self.list)
-        self.note.set_text(f"{len(self.items)} queued, oldest first: a click edits one" if self.items else
+        self.note.set_text(f"{len(self.items)} queued" + ("" if MODERN else ", oldest first: a click edits one") if self.items else
                            "Nothing queued.")
         for i, text in enumerate(self.items):
             edit = button(text.replace("\n", " ⏎ "), lambda i=i: self.edit(i), "flat")
@@ -1303,11 +1321,17 @@ class Rename(View):
         self.subtitle = f"{lib.project_name(t['project'])} #{name.rsplit(lib.SEP, 1)[-1]}" if t else name
         self.current = lib.read_state().get("names", {}).get(name, "")
 
+    def explain(self, page):
+        if MODERN:
+            page.get_last_child().set_visible(False)
+            self.entry.set_tooltip_text(page.get_last_child().get_text())
+
     def build(self):
         self.entry = Gtk.Entry(text=self.current, placeholder_text=self.agent_title, hexpand=True)
         self.entry.connect("activate", lambda *_: self.save())
-        note = label("Empty: back to the agent's own title.", "dim")
+        note = label("Empty: back to the agent's own title.", "dim")   # the field's tooltip in Modern (explain)
         page = box(True, 10, self.entry, note)
+        self.explain(page)
         for edge in ("start", "end", "top", "bottom"):
             getattr(page, f"set_margin_{edge}")(18)
         GLib.idle_add(lambda: self.entry.grab_focus() and False)
@@ -1335,6 +1359,7 @@ class Note(Rename):
         self.entry.set_placeholder_text(f"About {self.agent_title}")
         self.entry.set_max_length(120)
         page.get_last_child().set_text("Shown under its name in Threads. Empty: no note.")
+        self.explain(page)
         return page
 
     def save(self):

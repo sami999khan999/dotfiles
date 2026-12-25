@@ -175,10 +175,11 @@ class LSend(View):
 
         self.offline = empty(G_SEND, "LocalSend isn't running", "Start it to send files to the phone, and get what it sends.",
                              button("Start it", self.start_service, "primary"))
-        self.body = box(False, 0, left, right) if themelib.style() == themelib.TERMINAL else uiframe.split(left, right)
+        self.body = uiframe.split(left, right)
         self.stack = Gtk.Stack()
         self.stack.add_named(self.body, "main")
-        self.stack.add_named(self.offline, "offline")
+        offline = box(True, 0, self.offline, classes=("win-card",))
+        self.stack.add_named(offline, "offline")
         self.fill_picked()
         self.connect()
         # not the message box, which GTK would give the keys to: y answers a request, r looks again
@@ -276,9 +277,10 @@ class LSend(View):
             self.target = devices[0]["fingerprint"]
         for d in devices:
             name = label(d["alias"], "dev-name", ellipsize=True)
-            sub = label(f"{d['model'] or d['type']}  ·  {d['ip']}", "dim", ellipsize=True)
+            sub = label(d["model"] or d["type"], "dim", ellipsize=True)
             row = Gtk.ListBoxRow(child=box(False, 8, label(TYPE_GLYPH.get(d["type"], G_PHONE), "dev-glyph"),
                                            box(True, 2, name, sub)))
+            row.set_tooltip_text(d["ip"])
             row.fingerprint = d["fingerprint"]
             self.dev_list.append(row)
             if d["fingerprint"] == self.target:

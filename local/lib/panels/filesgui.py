@@ -11,13 +11,13 @@
 import gc, grp, json, os, pwd, shutil, stat, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, draw_icon, icon, label, scrolled, styled, themelib
+from gtkkit import Stays, Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, draw_icon, icon, label, scrolled, styled, themelib
 from uiframe import split
 from uikit import empty
 from gi.repository import GdkPixbuf, GObject, Graphene
 
 HOME = os.path.expanduser("~")
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state", "files", "state.json")
 G_FOLDER, G_FILE, G_LINK = "\uf07b", "\uf15b", "\uf0c1"
 G_HOME, G_DRIVE, G_ROOT, G_UP = "\uf015", "\uf0a0", "\uf0a0", "\uf062"
@@ -305,21 +305,16 @@ class Files(View):
         self.paint_places()
         GLib.idle_add(lambda: self.go(self.start, remember=False) and False)
         self.info.set_visible(not self.manages)   # else beside the title: the path is in the bar already
-        if self.host.filled:
+        if MODERN:   # Files, and the file picker's dialog: the places on the window, the files on the page
             self.framed = False
             side.set_margin_top(0)
             self.details.set_margin_top(0)
-            # the path as an address bar, the toolbar over a line; the details a card of their own beside the list's
+            # the path as an address bar, the toolbar over a line; the details on the same page, past a line
             self.crumb_scroll.add_css_class("pathbar")
             bar.add_css_class("files-bar")
-            self.details.remove_css_class("files-details")
-            for c in ("win-card", "details-card"):
-                self.details.add_css_class(c)
-            stage = box(True, 0, main)   # the card around the page's margins, not inside them
+            stage = box(False, 0, main, self.details)   # the card around the page's margins, not inside them
             stage.set_hexpand(True)
-            page = split(side, stage)
-            page.append(self.details)
-            return page
+            return split(side, stage)
         return box(False, 0, side, main, self.details)
 
     def cell_setup(self, _f, item, kind):
@@ -691,11 +686,11 @@ class Files(View):
         clear(self.empty_note)
         if not n:
             if self.problem:
-                note = empty("\uf071", "This folder can't be opened", self.problem)
+                note = empty("\uf071", "This folder can't be opened", Stays(self.problem))
             elif q:
                 note = empty("\uf002", f"Nothing matches “{q}”", "Esc clears the filter")
             elif other > 0:
-                note = empty(G_FOLDER, "Nothing to choose here", f"{plural(other, 'file')} of other types")
+                note = empty(G_FOLDER, "Nothing to choose here", Stays(f"{plural(other, 'file')} of other types"))
             elif hidden:
                 note = empty(G_FOLDER, "Only hidden files here", f"Ctrl+H shows {'it' if hidden == 1 else f'all {hidden}'}")
             else:
@@ -1059,7 +1054,7 @@ class Files(View):
 
     def details_head(self, glyph, cls, name):
         g = icon(glyph, "details-glyph", size=44) if MODERN else label(glyph, "details-glyph", cls, xalign=0.5)
-        if self.host.filled:   # Modern draws the icon in a square: only as wide as it
+        if MODERN:   # it draws the icon in a square: only as wide as it
             g.set_halign(Gtk.Align.CENTER)
         n = label(name, "details-name", wrap=True, xalign=0.5)
         n.set_selectable(True)

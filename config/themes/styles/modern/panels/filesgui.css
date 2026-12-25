@@ -23,9 +23,8 @@ window.panel .files columnview > header > button { color: var(--text-2); }
 .files-bar { padding-bottom: 10px; border-bottom: 1px solid var(--hairline); }
 .pathbar { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r); margin: 0 6px; padding: 0 4px; }
 .pathbar:hover { border-color: alpha(var(--text), .20); }
-/* the details: a card of their own, the icon in a square, the facts a line each */
-.details-card { padding-top: 0; margin-left: 0; }
-.details-glyph { background: var(--field); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px 18px; margin: 4px 0 6px 0; }
+/* the details: beside the list on the same page, the icon in a square, the facts a line each */
+.details-glyph { background: var(--field); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 14px 18px; margin: 4px 0 6px 0; }
 .details-name { font-size: 14px; }
-.details-card grid { margin-top: 8px; }
-.details-card grid > label { padding: 5px 0; }
+.files-details grid { margin-top: 8px; }
+.files-details grid > label { padding: 5px 0; }

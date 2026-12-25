@@ -12,7 +12,7 @@ from gtkkit import themelib
 import uiframe, uikit
 import sysagentlib as lib
 
-MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
+MODERN = True   # one layout in every style
 TRASH = ""
 CSS = """
 .ag-log { padding: 4px 2px; }
@@ -209,7 +209,7 @@ class SysAgent(View):
         self.paint_models(lib.cached_models())   # last time's list, then opencode's own
         self.go = button("Ask", self.send, "primary", tooltip="Enter")
         # Modern: the question, the model and Ask in one rounded card, as T3 Code's composer
-        main = box(True, 10, self.scroller, box(False, 8, self.entry, self.models, self.go,
+        main = self.main = box(True, 10, self.scroller, box(False, 8, self.entry, self.models, self.go,
                                                 classes=("composer",) if MODERN else ()))
         main.set_hexpand(True)
         for edge in ("start", "end", "top", "bottom"):

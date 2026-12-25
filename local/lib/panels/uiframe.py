@@ -1,8 +1,8 @@
 # uiframe.py — the Modern style's bigger parts, after DevFlow's app (overviewgui.py uses them all):
 #
-#   Frame(sidebar, stage)      a lighter frame with the sidebar, and a rounded stage; point_at(row) opens the
-#                              stage's edge into that row of the sidebar (the current page's), sliding there
-#                              nav: its list, whose selected row that is, also as it scrolls (nav_list(), nav_row())
+#   Frame(sidebar, stage)      a lighter frame with the sidebar, and a rounded stage
+#                              nav: its list, scrolled to the row that's chosen (nav_list(), nav_row())
+#   split(side, stage)         a list on the window, the page on its card;  stacked(top, page) the same, one over the other
 #   Bars(colour, words)        a bar chart: .set([(label, tooltip's title, value)])
 #   Ring(parts, big, small, whole)   parts of a whole, [(name, value, colour)], a number in its middle
 #   Year(days)                 a year of days ({date: number}), darker to brighter
@@ -21,10 +21,8 @@
 # changes. Colours are Tokyo Night's, through recolor. Every chart says its exact values in a tooltip.
 import datetime, math
 
-from gtkkit import Gdk, GLib, Graphene, Gsk, Gtk, Pango, box, button, icon, label, recolor, scrolled
-from uikit import moves
+from gtkkit import themelib, hushed, Gdk, GLib, Graphene, Gsk, Gtk, Pango, box, button, icon, label, recolor, scrolled
 
-SLIDE = 180_000   # µs, the current row's change of place
 
 
 def frame_rgba():
@@ -44,11 +42,18 @@ def rgba(colour, alpha=1.0):
     return c
 
 
+def hairline_rgba():
+    """The page's line: --hairline, as .win-card's in each style's gtk.css."""
+    return rgba("#3b4261", .7) if themelib.style() == themelib.TERMINAL else rgba("#c0caf5", .08)
+
+
 def rect(x, y, w, h):
     return Graphene.Rect().init(x, y, w, h)
 
 
 def rounded(builder, x, y, w, h, r, square_foot=False):
+    if themelib.style() == themelib.TERMINAL:
+        r = 0
     shape, zero, r = Gsk.RoundedRect(), Graphene.Size().init(0, 0), Graphene.Size().init(r, r)
     shape.init(rect(x, y, w, h), r, r, *((zero, zero) if square_foot else (r, r)))
     builder.add_rounded_rect(shape)
@@ -63,13 +68,23 @@ def split(side, stage):
     return box(False, 0, side, stage)
 
 
+def stacked(top, page):
+    """A popup in a style: top (the search, the question) on the window, page (the list, the answers) on its card under
+    it (its view says framed = False, as for split)."""
+    page.add_css_class("win-card")
+    page.add_css_class("stack-page")
+    page.set_vexpand(True)
+    return box(True, 0, top, page)
+
+
 def card(*children, spacing=12):
     return box(True, spacing, *children, classes=("card", "big"))
 
 
 def titled(title, sub, *right):
     """A card's head: its name, a quieter line under it, what can be done at the right."""
-    names = box(True, 2, label(title, "bold"), *([label(sub, "setting-sub", ellipsize=True)] if sub else []))
+    names = box(True, 2, label(title, "bold"), *([label(sub, "setting-sub", ellipsize=True)] if sub and not hushed(sub) else []))
+    names.set_tooltip_text(sub if hushed(sub) else None)
     names.set_hexpand(True)
     for w in right:
         w.set_valign(Gtk.Align.START)
@@ -234,31 +249,23 @@ class _FrameLayout(Gtk.LayoutManager):
 
 class Frame(Gtk.Box):
     __gtype_name__ = "ModernFrame"
-    SIDE, TOP, GAP, R, TAB_R = 224, 2, 6, 10, 10   # TOP: the window's title bar is above it
+    SIDE, TOP, GAP, R = 224, 0, 12, 0 if themelib.style() == themelib.TERMINAL else 10   # TOP: as .win-card's, right under the title bar
 
     def __init__(self, side, stage, nav=None, width=SIDE):
         super().__init__(layout_manager=_FrameLayout())
         self.side, self.stage, self.wide = side, stage, width
-        view = nav.get_ancestor(Gtk.ScrolledWindow) if nav else None
-        # a list with nothing over it starts below the stage's round corner: the first row's curve ran into it
-        first = bool(view) and view in (side, side.get_first_child())
-        for edge, px in (("start", 12), ("top", self.TOP + self.R + self.TAB_R if first else 6), ("bottom", 16)):
+        for edge, px in (("start", 12), ("top", 6), ("bottom", self.GAP)):
             getattr(side, f"set_margin_{edge}")(px)
         for edge, px in (("top", self.TOP), ("bottom", self.GAP), ("end", self.GAP)):
             getattr(stage, f"set_margin_{edge}")(px)
         self.append(side)
         self.append(stage)
-        self.row, self.at, self.start, self.began, self.tick = None, None, 0, 0, 0
-        self.view = None   # what the rows scroll in: the opening is cut at its edges, as they are
-        if nav:
+        self.view = nav.get_ancestor(Gtk.ScrolledWindow) if nav else None   # what the rows scroll in
+        if self.view:
             nav.connect("row-selected", self.selected)
-            self.view = nav.get_ancestor(Gtk.ScrolledWindow)
-            if self.view:
-                self.view.get_vadjustment().connect("value-changed", lambda *_: self.queue_draw())
 
     def selected(self, _nav, row):
-        self.point_at(row)
-        if row and self.view:   # chosen by a search or a key, it may be further down than what shows
+        if row:   # chosen by a search or a key, it may be further down than what shows
             GLib.idle_add(self.into_view, row)
 
     def into_view(self, row):
@@ -270,65 +277,15 @@ class Frame(Gtk.Box):
                 a.set_value(a.get_value() + (under if under > 0 else -over))
         return False
 
-    def point_at(self, row):
-        """row: the sidebar's widget for the current page (None: the page has none, the edge is closed)."""
-        self.row, self.start, self.began = row, self.at, 0
-        if self.at is not None and row and moves() and not self.tick:
-            self.tick = self.add_tick_callback(self.slide)
-        self.queue_draw()
-
-    def slide(self, _w, clock):
-        now = clock.get_frame_time()
-        self.began = self.began or now
-        self.queue_draw()
-        if now - self.began < SLIDE:
-            return True
-        self.tick = self.start = self.began = 0
-        return False
-
-    def place(self):
-        """The current row's (top, height), on its way there while it slides."""
-        ok, b = self.row.compute_bounds(self) if self.row else (False, None)
-        if not ok or not b.get_height():
-            return None, 0
-        y = b.get_y()
-        if self.tick and self.start is not None:
-            t = min((self.get_frame_clock().get_frame_time() - self.began) / SLIDE, 1) if self.began else 0
-            y = self.start + (y - self.start) * (1 - (1 - t) ** 3)
-        return y, b.get_height()
-
     def do_snapshot(self, snap):
         w, h = self.get_width(), self.get_height()
         snap.append_color(frame_rgba(), rect(0, 0, w, h))
-        path = Gsk.PathBuilder()
-        left, r = self.wide, self.TAB_R
-        rounded(path, left, self.TOP, w - left - self.GAP, h - self.TOP - self.GAP, self.R)
-        stage = stage_rgba()
-        snap.append_fill(path.to_path(), Gsk.FillRule.WINDING, stage)
-        self.at, tall = self.place()
-        if self.at is not None:
-            y, x, end = self.at, 12, left + 1   # a pixel into the stage: no seam
-            # the curves only as big as the straight edge between the row and the stage's round corners
-            over = max(0, min(r, y - self.TOP - self.R))
-            under = max(0, min(r, h - self.GAP - self.R - y - tall))
-            tab = Gsk.PathBuilder()
-            tab.move_to(end, y - over)
-            tab.line_to(left, y - over)
-            tab.arc_to(left, y, left - over, y)              # the edge curves out into the row…
-            tab.line_to(x + r, y)
-            tab.arc_to(x, y, x, y + r)
-            tab.line_to(x, y + tall - r)
-            tab.arc_to(x, y + tall, x + r, y + tall)
-            tab.line_to(left - under, y + tall)
-            tab.arc_to(left, y + tall, left, y + tall + under)   # …and back
-            tab.line_to(end, y + tall + under)
-            tab.close()
-            ok, seen = self.view.compute_bounds(self) if self.view else (False, None)
-            if ok:
-                snap.push_clip(rect(0, seen.get_y() - r, end, seen.get_height() + 2 * r))
-            snap.append_fill(tab.to_path(), Gsk.FillRule.WINDING, stage)
-            if ok:
-                snap.pop()
+        left, wide, tall = self.wide, w - self.wide - self.GAP, h - self.TOP - self.GAP
+        page, line = Gsk.PathBuilder(), Gsk.PathBuilder()
+        rounded(page, left, self.TOP, wide, tall, self.R)
+        snap.append_fill(page.to_path(), Gsk.FillRule.WINDING, stage_rgba())
+        rounded(line, left + .5, self.TOP + .5, wide - 1, tall - 1, self.R)   # on the middle of a pixel: one pixel wide
+        snap.append_stroke(line.to_path(), Gsk.Stroke.new(1), hairline_rgba())
         Gtk.Box.do_snapshot(self, snap)
 
 

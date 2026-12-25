@@ -1,5 +1,5 @@
 /* Code (codegui.py) in Modern; the code itself is in gtk.css (commit-diff) */
-.split-stage { padding: 12px 14px 14px 14px; margin: 0 0 6px 6px; }
+.split-stage { padding: 12px 14px 14px 14px; margin: 0 0 12px 12px; }
 .split-side.code-side { border: none; padding: 8px 12px 8px 12px; }
 .code-tree > row { min-height: 24px; padding: 0 8px 0 4px; border-radius: 5px; }
 window.panel textview.commit-diff { font-size: 14px; }

@@ -11,7 +11,7 @@
 import json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gio, GLib, Gtk, box, button, label, run, switch
+from gtkkit import hushed, Gio, GLib, Gtk, box, button, label, run, switch
 import dbagent
 import dblib as db
 import sysagentgui
@@ -38,12 +38,11 @@ class DbAsk(sysagentgui.SysAgent):
 
     def build(self):
         content = super().build()
-        main = content.get_last_child()   # the conversation and the question line
         self.sees = switch(bool(self.conn and self.conn.get("ai_data")), self.set_data)
         self.sees_note = label("", "ask-about", wrap=True)
         self.sees_note.set_hexpand(True)
         top = box(False, 10, label("AI sees data", "ask-about"), self.sees, self.sees_note)
-        main.prepend(top)
+        self.main.prepend(top)   # over the conversation
         self.paint_sees()
         if not self.conn:
             self.entry.set_sensitive(False)
@@ -54,8 +53,10 @@ class DbAsk(sysagentgui.SysAgent):
 
     def paint_sees(self):
         on = bool(self.conn and self.conn.get("ai_data"))
-        self.sees_note.set_text("on: it can read rows and values, and they go to the model" if on else
+        says = ("on: it can read rows and values, and they go to the model" if on else
                                 "off: it sees names, types, indexes and counts, never rows or values")
+        self.sees_note.set_text("" if hushed(says) else says)
+        self.sees_note.get_parent().set_tooltip_text(says[0].upper() + says[1:] if hushed(says) else None)
 
     def set_data(self, on):
         """This connection's "AI sees data", kept with it (connections.json, this PC only)."""

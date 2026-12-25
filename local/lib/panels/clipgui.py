@@ -16,10 +16,11 @@ import json, os, re, subprocess, sys, threading, time
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, clear, icon, label, run, scrolled
+from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, clear, icon, label, run, scrolled, themelib
 from uikit import empty, failed, loading, search
 from gi.repository import GdkPixbuf
 
+MODERN = True   # one layout in every style
 ICON = "\U000f0a38"   # nf-md-clipboard_text_outline
 PIN = "\U000f0403"    # nf-md-pin
 GLYPH = {"text": "\U000f09a8", "image": "\U000f0976", "link": "\U000f0339"}   # text, image_outline, link_variant
@@ -174,6 +175,7 @@ def paste_later():
 
 class Clipboard(View):
     floats = False   # picked from and gone: over its backdrop in every style
+    framed = False   # Modern: the search and the list are on the window, the item on its page (uiframe.split)
     icon = ICON
     title = "Clipboard"
     interval = 0
@@ -235,7 +237,12 @@ class Clipboard(View):
         self.none = box(True, 0)   # the one page of the states with nothing to list
         self.stack = Gtk.Stack(vexpand=True, hhomogeneous=False, vhomogeneous=False)
         self.stack.add_named(self.none, "none")
-        self.stack.add_named(box(False, 0, left, right), "list")
+        if MODERN:
+            from uiframe import split
+            self.none.add_css_class("win-card")
+            self.stack.add_named(split(left, right), "list")
+        else:
+            self.stack.add_named(box(False, 0, left, right), "list")
         self.tools.set_visible(False)
         self.none.append(loading("Reading the history"))
         self.reload()

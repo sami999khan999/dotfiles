@@ -2,7 +2,6 @@
 .split-side.devices { padding: 14px 12px 12px 12px; }
 .devices list > row { border-left: none; padding: 10px 12px; }
 .dev-glyph { color: var(--quiet); font-size: 18px; }
-.devices list > row:selected .dev-glyph { color: var(--accent-text); }
 .dev-name { font-weight: 500; }
 .dev-empty .big, .drop-empty .big { color: var(--muted); }
 .pane, .split-stage.pane { padding: 14px 24px; }

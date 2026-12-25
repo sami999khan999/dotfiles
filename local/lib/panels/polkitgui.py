@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (LIB, Gdk, Gio, GLib, Gtk, Pango, View, ViewHost, box, button, collect, dropdown, icon, install_css, label,
                     scrolled)
 import themelib   # after gtkkit, which knows where it is
+from uiframe import stacked
 import gi
 gi.require_version("Polkit", "1.0")
 gi.require_version("PolkitAgent", "1.0")
@@ -43,7 +44,7 @@ CSS = """
 .auth-details { background: alpha(#c0caf5, .03); border: 1px solid alpha(#3b4261, .7); padding: 8px 12px; }
 .lock-card .field { margin: 4px 3px 0 3px; }   /* room for its glow */
 """
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 SHAKE = 0.45   # s the field shakes after a wrong password (as on the lock screen)
 
 
@@ -124,11 +125,11 @@ class Auth(View):
         col.append(self.make_field())
 
         self.more = box(True, 4, classes=("auth-details",))
-        self.more.append(label(f"<span foreground='#565f89'>action</span>  {GLib.markup_escape_text(self.action_id)}",
+        self.more.append(label(f"<span foreground='#737aa2'>action</span>  {GLib.markup_escape_text(self.action_id)}",
                                markup=True, wrap=True))
         for k, v in sorted(self.details.items()):
             if k not in HIDDEN:
-                self.more.append(label(f"<span foreground='#565f89'>{GLib.markup_escape_text(k)}</span>  "
+                self.more.append(label(f"<span foreground='#737aa2'>{GLib.markup_escape_text(k)}</span>  "
                                        f"{GLib.markup_escape_text(v)}", markup=True, wrap=True))
         self.more_area = scrolled(self.more)
         self.more_area.set_visible(False)
@@ -184,7 +185,8 @@ class Auth(View):
         self.show()
         area = scrolled(page)
         area.set_propagate_natural_height(True)
-        return box(True, 0, head, area, foot)
+        page = box(True, 0, area, foot, classes=("edge",))
+        return stacked(head, page)
 
     def asks_for(self):
         """The title: what the password is for. polkit's own sentence for a command repeats

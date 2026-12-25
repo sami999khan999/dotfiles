@@ -62,7 +62,7 @@ import uikit
 APP_ID = "agentmux.app"   # not sami.*: `theme` stops those and opens their workspace's app; this one follows by itself
 QUIET = APP_ID.replace(".", "\\.")   # as a class rule matches it (wsgroups.lua openQuietly)
 RESUME = f"{lib.RUN}/app-resume.json"   # what the window showed, for the one that takes its place
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 STATE_GLYPH = {"needs": ("\uf071", "red"), "error": ("\uf00d", "red"), "working": ("\uf110", "green"),
                "done": ("\uf00c", "accent"), "idle": ("\uf111", "dim"), "shell": ("\uf120", "dim")}
@@ -78,7 +78,7 @@ HOME_TITLE = 90   # px of a new thread's page its title and the space over it ta
 CLOSED_FEW, CLOSED_HIGH = 4, 260   # closed threads a new thread's page lists; px of all of them, then they scroll
 CHAT_LEAST = 600   # px the chat keeps beside the card: with less, the card is a menu of the header's button
 TERMS_SHARE, TERMS_LEAST = .6, 180   # beside the terminals: the chat's part of the width, their own narrowest
-PLAN_SHARE, PLAN_LEAST = .46, 380   # and beside a plan
+PLAN_SHARE, PLAN_LEAST = .47, 380   # and beside a plan (Modern: its page is narrower by its edges)
 GRIP = 12      # px to hold on the line between the two
 ROWS, KEPT = 260, 160   # following a thread, its oldest rows go past ROWS, down to KEPT ("Show earlier" has them)
 SLICE = .006   # s: older messages are made this long at a time, between two frames
@@ -1258,10 +1258,6 @@ class Agents(View):
         heads.add_widget(self.plan.strip)
         self.level = heads   # (kept: a size group nobody holds is gone)
         self.stage = box(True, 0, self.head, talk)
-        if MODERN:   # (uiframe.split puts everything beside the list on one card: here the terminals lie on the frame too)
-            side.add_css_class("split-side")
-            for c in ("win-card", "split-stage", "am-stage"):
-                self.stage.add_css_class(c)
         self.body = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, start_child=self.stage, css_classes=["am-body"], end_child=self.beside,
                               resize_start_child=True, shrink_start_child=False, resize_end_child=True,
                               shrink_end_child=False, vexpand=True)
@@ -1292,6 +1288,10 @@ class Agents(View):
         self.grip.add_controller(twice)
         self.main = box(True, 0, over, classes=("am-main",))
         self.main.set_hexpand(True)
+        if MODERN:   # as uiframe.split: the list on the window; the chat, the terminals and a plan on one page beside it
+            side.add_css_class("split-side")
+            for c in ("win-card", "split-stage"):
+                self.main.add_css_class(c)
 
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self.key_pressed)
@@ -3576,7 +3576,7 @@ class Agents(View):
             module = gtkkit.panel_module(view)
             if module not in self.page_css:   # once per panel, also when its page is made again
                 css = Gtk.CssProvider()
-                css.load_from_string(recolor(view.css + (themelib.style_text(f"panels/{module}.css") or "")))
+                css.load_from_string(recolor(view.css + themelib.panel_css(f"panels/{module}.css")))
                 Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
                                                           Gtk.STYLE_PROVIDER_PRIORITY_USER + 2)   # over gtkkit's, as in its own window
                 self.page_css.add(module)

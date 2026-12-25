@@ -1,9 +1,9 @@
 /* Modern: the volume / brightness / media pop-up, after everything in config/swayosd/style.css (`theme` puts this at
    the end of current/swayosd.css, in the theme's colours). */
 window {
-  background-color: #1a1b26;
-  border: 1px solid alpha(#c0caf5, 0.13);
-  border-radius: 14px;
+  background-color: #16161e;   /* the panels' window colour, line and card corners (gtk.css) */
+  border: 1px solid alpha(#c0caf5, 0.08);
+  border-radius: 12px;
   padding: 2px 8px;
 }
 

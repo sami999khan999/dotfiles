@@ -2,7 +2,7 @@
 .video-msg { color: var(--quiet); font-size: 16px; }
 .osd, .video-info { background: alpha(var(--bg), .85); border: 1px solid var(--field-line); border-radius: var(--r); }
 .caption { border-radius: var(--r-small); }
-.controls { background: var(--bg); border-top: 1px solid var(--hairline); padding: 6px 14px; }
+.controls { background: transparent; border-top: 1px solid var(--hairline); padding: 6px 14px; }
 .controls .ctl { border: none; box-shadow: none; color: var(--text-2); min-height: 28px; font-size: 16px; }
 .controls .ctl.on { color: var(--accent-text); }
 .controls .play { color: var(--text); font-size: 18px; }
@@ -17,3 +17,4 @@
 .list-pane row.playing .num { color: var(--accent-text); }
 .list-pane row.playing .name { color: var(--text); font-weight: 500; }
 window.panel.full { background: var(--bg); }
+window.panel.full .controls { background: var(--bg); }   /* over the picture there */

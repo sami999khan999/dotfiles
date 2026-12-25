@@ -1,0 +1,15 @@
+/* The Terminal style's own, over the shared layout (../modern/gtk.css, its corners squared and its font changed by
+   themelib.squared): blue headings on a rule, blue glyphs, lines a little stronger than Modern's. No style.json: this isn't
+   a style to choose, it's what "terminal" adds. */
+window.panel { --hairline: alpha(#3b4261, .7); --field-line: alpha(#3b4261, .95); }
+window.panel, popover { font-family: "JetBrainsMono Nerd Font"; }
+.bold, .setting-title, .field-title, button { font-weight: 600; }
+.win-title, .head .title { font-weight: 700; }
+.head-icon, .icon.head-icon { color: var(--accent); }
+.rule-title, .section { color: var(--accent-text); font-weight: 700; }
+.rule { min-height: 1px; background: var(--hairline); }
+label.icon { color: var(--accent-text); }
+button label.icon, button:hover label.icon { color: inherit; }
+button.primary label.icon { color: var(--on-accent); }
+switch, switch slider, scale trough, scale slider { border-radius: 0; }
+scale slider { min-width: 12px; min-height: 12px; }

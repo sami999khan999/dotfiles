@@ -22,7 +22,7 @@ import usage
 import uiframe
 from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, dropdown, icon, label, run, scrolled, themelib
 from uikit import empty_row
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 
 CODE = os.path.expanduser("~/code")
 HOME = os.path.expanduser("~")
@@ -182,9 +182,12 @@ class Ports(View):
             self.search.set_placeholder_text("Search ports, programs, projects")
             self.summary.set_margin_bottom(14)
         self.summary.set_visible(MODERN and not self.embedded)
-        page = box(True, 0, self.summary, tools, scrolled(self.list), self.hidden_note)
+        rows = scrolled(self.list)
+        if MODERN:   # the rows on a card
+            rows = box(True, 0, rows, classes=("files-frame",))
+        page = box(True, 0, self.summary, tools, rows, self.hidden_note)
         for edge in ("top", "start", "end", "bottom"):
-            getattr(page, f"set_margin_{edge}")(16)
+            getattr(page, f"set_margin_{edge}")(24 if MODERN and edge in ("start", "end") else 16)
         self.list.connect("row-selected", lambda *_: self.paint_actions())
         if self.embedded:
             return page
@@ -309,7 +312,7 @@ class Ports(View):
             (b.add_css_class if key == self.only else b.remove_css_class)("on")
         n = {k: sum(i["kind"] == k for i in self.rows) for k in ("dev", "docker")}
         # Modern: the tiles have the counts; the title says what the panel is for
-        self.set_subtitle("what's listening, by what it is" if MODERN else
+        self.set_subtitle("" if MODERN else
                           f"{len(self.rows)} listening · {n['dev']} dev · {n['docker']} docker")
         if MODERN and not self.embedded:
             self.paint_summary(n)

@@ -19,11 +19,14 @@ import os, sys, threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
 from gtkkit import Gdk, GLib, Gtk, Pango, View, box, button, clear, dropdown, label, run, scrolled
+from gtkkit import themelib
 import diffview
 import lib
+import uiframe
 
 CODE = os.path.expanduser(os.environ.get("PROJECTS_ROOT", "~/code"))   # Commit's projects folder (bin/projects ROOT)
 ARM_SECONDS = 3
+MODERN = True   # one layout in every style
 CSS = diffview.CSS + """
 .diff-files { background: #16161e; border: 1px solid alpha(#3b4261, .7); }
 .diff-files > row { padding: 3px 8px; }
@@ -50,6 +53,7 @@ def base_branch(path):
 
 
 class AgentDiff(View):
+    framed = False        # Modern: the files are on the window, the diff on its page (uiframe.split)
     icon = "\U000f08aa"   # file-compare
     interval = 0
     css = CSS
@@ -101,9 +105,15 @@ class AgentDiff(View):
         self.diff_title = box(False, 8, classes=("diff-head",))
         right = box(True, 10, self.diff_title, box(True, 0, diffview.framed(self.diff), classes=("diff-box",)))
         right.set_hexpand(True)
-        page = box(False, 18, left, right)
-        for edge in ("start", "end", "top", "bottom"):
-            getattr(page, f"set_margin_{edge}")(18)
+        if MODERN:
+            for w, edges in ((left, (16, 14, 4, 10)), (right, (16, 16, 14, 16))):
+                for edge, px in zip(("start", "end", "top", "bottom"), edges):
+                    getattr(w, f"set_margin_{edge}")(px)
+            page = uiframe.split(left, box(True, 0, right))
+        else:
+            page = box(False, 18, left, right)
+            for edge in ("start", "end", "top", "bottom"):
+                getattr(page, f"set_margin_{edge}")(18)
         if not self.path:
             self.summary.set_text("That thread isn't running.")
         else:

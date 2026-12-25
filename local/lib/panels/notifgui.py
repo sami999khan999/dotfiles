@@ -122,7 +122,7 @@ def app_window(app):
     return min(found, key=lambda c: c["focusHistoryID"])["address"] if found else None
 
 
-MODERN = themelib.style() != themelib.TERMINAL
+MODERN = True   # one layout in every style
 
 
 class Notifications(View):

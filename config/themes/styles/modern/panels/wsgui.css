@@ -5,7 +5,7 @@
 .win-order.card { padding: 4px; margin-top: 8px; }
 .win-order > row { border-radius: var(--r); }
 .ws-list > row { padding: 5px 10px; min-height: 0; }
-.ws-lead { color: var(--text-2); } .ws-lead.here { color: var(--accent-text); } .ws-lead.none, .ws-none { color: var(--quiet); }
+.ws-lead { color: var(--text-2); } .ws-lead.here { color: var(--text); } .ws-lead.none, .ws-none { color: var(--quiet); }
 .win-order > row.lifted .drag-handle { color: var(--text); }
 .drag-handle { color: var(--muted); }
 .ws-list { padding: 0 8px; }

@@ -1,11 +1,12 @@
 /* A project's Run setup (runsetupgui.py) in Modern */
 .setup-page { padding: 16px 24px; }
+.setup-page > .card, .setup-page > box > .card { padding: 14px; }
 .setup-row entry { padding: 0 11px; }
 .setup-row entry.missing { border-color: var(--danger); }
 .setup-x { border: none; box-shadow: none; color: var(--quiet); }
 .setup-x:hover { color: var(--danger); }
 .setup-add { min-height: 26px; padding: 0 9px; }
-.setup-need { background: alpha(var(--warning), .10); border: none; border-radius: var(--r); padding: 12px 14px; }
+.setup-need { background: alpha(var(--warning), .10); border: 1px solid alpha(var(--warning), .4); border-radius: var(--r-card); padding: 12px 14px; }
 .setup-need .setup-act { min-height: 26px; padding: 0 9px; }
 .setup-need .env-path { font-weight: 600; }
 .setup-foot { border-top: 1px solid var(--hairline); margin: 0 24px; padding: 12px 0; }

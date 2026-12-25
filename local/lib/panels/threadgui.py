@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "agentmux"))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "theme"))
-from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, label, rgbf, run, scrolled
+from gtkkit import hushed, Gdk, GLib, Gtk, View, box, button, clear, label, rgbf, run, scrolled
 import lib
 
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hypr"))
@@ -300,14 +300,14 @@ class ThreadDetails(View):
             words.set_hexpand(True)
             words.set_tooltip_text(f"{sha} {subject}")
             return box(False, 10, words, label(when(at), "td-sub"), classes=("td-row",))
-        note = f"since it started, anyone's \u00b7 +{g['added']:,} \u2212{g['removed']:,}"
+        note = ("" if hushed("whose") else "since it started, anyone's \u00b7 ") + f"+{g['added']:,} \u2212{g['removed']:,}"
         return self.listed("commits", "Commits", note, [lambda c=c: row(*c) for c in g["commits"]])
 
     def prompts(self, d):
         if not d["prompts"]:
             return None
         newest = list(reversed(d["prompts"][-60:]))
-        return self.listed("prompts", "Prompts", "newest first", [lambda p=p: self.prompt_row(d, *p) for p in newest])
+        return self.listed("prompts", "Prompts", "" if hushed("newest first") else "newest first", [lambda p=p: self.prompt_row(d, *p) for p in newest])
 
     def prompt_row(self, d, at, text):
         words = label(" ".join(text.split())[:400], wrap=True)

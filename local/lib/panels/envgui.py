@@ -25,7 +25,7 @@ _loader = importlib.machinery.SourceFileLoader("projects", os.path.expanduser("~
 pj = importlib.util.module_from_spec(importlib.util.spec_from_loader("projects", _loader))
 _loader.exec_module(pj)
 
-MODERN = themelib.style() != themelib.TERMINAL   # a style of its own
+MODERN = True   # one layout in every style
 EYE = ("\uf06e", "\uf070")   # nf-fa-eye / eye_slash: show a value, hide it again
 STATE_CLASS = {"synced": "green", "changed here": "amber", "newer there": "amber", "not synced": "amber",
                "only there": "amber", "both changed": "red", "": "dim"}
@@ -61,10 +61,10 @@ def project_state(rel):
 class EnvEditor:
     """One project's .env files as widgets, with their actions: the .env panel's right side and the Projects
     panel's .env tab. say(msg, kind): the host's status line; changed(rel): after a write or a sync, so the
-    host loads the project again."""
+    host loads the project again. cards: a card for each file (the .env panel in Modern), else a line between them."""
 
-    def __init__(self, say, changed):
-        self.say, self.changed = say, changed
+    def __init__(self, say, changed, cards=False):
+        self.say, self.changed, self.cards = say, changed, cards
         self.edits = {}   # (rel, file) -> {key: (Gtk.Entry, value read)} of the shown project
 
     def banner(self, done):
@@ -73,9 +73,11 @@ class EnvEditor:
             return None
         first = not os.path.isdir(pj.ENV_DIR)
         b = box(True, 8, classes=("env-banner",))
-        b.append(label("Set the passphrase the copies are encrypted with" + (
+        b.append(label("Set the passphrase" + (", the same on both PCs" if first else ", the other PC's") if MODERN else "Set the passphrase the copies are encrypted with" + (
             " (new: the other PC needs the same one)" if first else " (the one you set on the other PC)") +
             ". It stays in this PC's keyring.", wrap=True))
+        if MODERN:
+            b.set_tooltip_text("What the copies are encrypted with. It stays in this PC's keyring")
         one = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text="passphrase", hexpand=True)
         two = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text="again", hexpand=True)
 
@@ -93,11 +95,16 @@ class EnvEditor:
         b.append(box(False, 8, one, *([two] if first else []), button("Set", go, "primary")))
         return b
 
+    def look(self, first):
+        """A file's block: its classes."""
+        return ("card", "env-card") if self.cards else ("env-file",) + (("first",) if first else ())
+
     def view(self, rel, status, examples):
         """The project's files (status: its env_status rows) and the examples with no .env beside them."""
         self.edits = {}
-        page = box(True, 4)
-        page.set_margin_end(14)   # the eyes clear of the scrollbar (an overlay: it widens over them on hover)
+        page = box(True, 12 if self.cards else 4)
+        page.set_margin_top(8 if self.cards else 0)
+        page.set_margin_end(0 if self.cards else 14)   # the eyes clear of the scrollbar (an overlay: it widens over them on hover); a card's padding does it
         path = f"{pj.ROOT}/{rel}"
         first = True
         for st in status:
@@ -109,7 +116,7 @@ class EnvEditor:
             head = box(False, 10, label(target, "env-path"), label(f"no such file · {ex} has {n} keys", "sub"),
                        label(""), button("Create from the example", lambda ex=ex, t=target: self.create(rel, ex, t), "primary"))
             head.get_last_child().get_prev_sibling().set_hexpand(True)
-            page.append(box(True, 6, head, classes=("env-file",) + (("first",) if first else ())))
+            page.append(box(True, 6, head, classes=self.look(first)))
             first = False
         if first:
             page.append(empty("\uf084", "No .env files here", "There's no .env.example to make one from either"))
@@ -130,7 +137,7 @@ class EnvEditor:
             acts.append(button("Save", lambda: self.save(st["project"], f), "flat", tooltip="Ctrl+S"))
         head = box(False, 10, label(f, "env-path"), label(STATE_WORDS[state], STATE_CLASS[state]), label(""), *acts)
         head.get_first_child().get_next_sibling().get_next_sibling().set_hexpand(True)
-        block = box(True, 8, head, classes=("env-file",) + (("first",) if first else ()))
+        block = box(True, 8, head, classes=self.look(first))
         if not here:
             return block
         grid = Gtk.Grid(column_spacing=12, row_spacing=4, css_classes=["env-grid"])
@@ -217,7 +224,7 @@ class EnvFiles(View):
     def __init__(self):
         super().__init__()
         self.status, self.examples, self.sel = [], {}, None
-        self.editor = EnvEditor(self.say, lambda rel: self.load(keep=rel))
+        self.editor = EnvEditor(self.say, lambda rel: self.load(keep=rel), cards=MODERN)
 
     def header_extra(self):
         self.sync_btn = button("Sync", self.sync, "flat", tooltip="s: push what changed here, pull what's newer there")
@@ -239,7 +246,7 @@ class EnvFiles(View):
         page = uiframe.split(box(False, 0, left), box(False, 0, right)) if MODERN else box(False, 18, left, right)
         for w in (left, right) if MODERN else (page,):   # Modern: inside the frame and the card
             for edge in ("top", "start", "end", "bottom"):
-                getattr(w, f"set_margin_{edge}")(12 if w is left else 16)
+                getattr(w, f"set_margin_{edge}")(12 if w is left else 20 if w is right else 16)
         self.load()
         GLib.idle_add(lambda: self.list.grab_focus() and False)
         return page
