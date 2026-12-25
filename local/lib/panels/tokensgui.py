@@ -3,16 +3,17 @@
 # harness, account and PC, from every harness's own logs (tokenlib.py; nothing here calls a model).
 # Running it again closes it.
 #
-#   top       the range's totals: work (input + cache writes + output), output, cache reads (counted
-#             apart: they're most of every raw count), the API-price cost (a subscription pays none of
-#             it), sessions
-#   Daily     a bar per day (per hour for Today), stacked by project, harness, model, account or PC
-#   When      hour × weekday: when the tokens are spent; beside it the split by the other kinds
-#   Projects  every project in the range; Enter (or a click) opens it: its own days, models and sessions
+#   top       what the range comes to: the API-price cost (a subscription pays none of it), tokens (work:
+#             input + cache writes + output), sessions; at the right, small, the four kinds of tokens
+#             (cache reads counted apart: they're most of every raw count)
+#   chart     a bar per day (per hour for Today), split by project, agent, model or account: one choice,
+#             for the bars and the table under them, whose dots are the bars' legend
+#   table     that split, the biggest first; a project's row (Enter or a click) opens it: its own days, sessions
+#   When      hour × weekday: when the tokens are spent
 #
-#   1–5  range (today, 7 / 30 / 90 days, all)   g  stack by   F5  read the logs again, sync
+#   1–5  range (today, 7 / 30 / 90 days, all)   g  split by   F5  read the logs again, sync
 #   Backspace  back from a project   Esc  close
-# Opens with the range, stacking and PC last picked (~/.local/state/tokens/panel.json), on what the db has,
+# Opens with the range, split and PC last picked (~/.local/state/tokens/panel.json), on what the db has,
 # then reads what's new in the logs and syncs with the other PCs (in a
 # thread), and draws again.
 import json, math, os, sys, threading, time
@@ -23,27 +24,26 @@ import gi
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import PangoCairo
 from gtkkit import (Gdk, GLib, Graphene, Gtk, Pango, View, box, button, clear, dropdown, label, recolor, rgbf,
-                    rule_heading, run, scrolled, wrap_box)
+                    rule_heading, run, scrolled)
 import themelib   # on the path through gtkkit
+import uikit
 import tokenlib as tl
 
 RANGES = [(1, "Today"), (7, "7 days"), (30, "30 days"), (90, "90 days"), (0, "All time")]
-GROUPS = [("project", "Stack by project"), ("harness", "Stack by harness"), ("model", "Stack by model"),
-          ("account", "Stack by account")]
-SERIES = ("#6b8fe0", "#9ece6a", "#e0af68", "#bb9af7", "#7dcfff", "#ff9e64", "#73daca")
+GROUPS = [("project", "Projects"), ("harness", "Agents"), ("model", "Models"), ("account", "Accounts")]
+SERIES = ("#6b8fe0", "#bb9af7", "#7dcfff", "#9ece6a", "#e0af68")   # few, the calm ones first: the rest is "other"
 OTHER = "#565f89"
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 ROUND = themelib.style() != themelib.TERMINAL   # Modern: its own font, rounded marks, small gaps
 FONT = "Geist 8.5" if ROUND else "JetBrainsMono Nerd Font 8"
 INFO_FONT = "Geist 10" if ROUND else "JetBrainsMono Nerd Font 10"   # the hovered bar's breakdown: a size up from the axes
-# what was picked (range, stack by, PC), so the panel opens the way it was left
+# what was picked (range, split, PC), so the panel opens the way it was left
 CHOICES = os.path.expanduser("~/.local/state/tokens/panel.json")
 
 CSS = """
-.stat { padding: 10px 14px; border: 1px solid alpha(#3b4261, .7); background: alpha(#292e42, .35); }
 .stat-name { color: #565f89; font-size: 9pt; }
-.stat-sub { color: #565f89; font-size: 9pt; }
-.legend { font-size: 9pt; color: #a9b1d6; }
+.kind-value { color: #a9b1d6; }
+.dot { color: #565f89; font-size: 8pt; }
 /* the table's headings: the same font as its rows (so the fixed-width columns line up), dim,
    indented as a list row is */
 .col-head { padding: 2px 12px; }
@@ -52,7 +52,6 @@ CSS = """
 .share block { min-height: 3px; border: none; }
 .share block.empty { background: transparent; }
 .share block.filled { background: #6b8fe0; }
-.split-row { padding: 2px 0; }
 .empty-note { color: #565f89; padding: 40px 0; }
 """
 
@@ -142,7 +141,7 @@ class BarChart(Gtk.DrawingArea):
             cr.rectangle(0, y, w, 1)
             cr.fill()
         slot = w / n
-        bw = max(slot * 0.72, 1)
+        bw = max(min(slot * 0.72, 56), 1)   # (a week's seven would be slabs)
         if 0 <= self.hover < n:
             cr.set_source_rgba(*rgbf("#292e42"), 0.6)
             cr.rectangle(self.hover * slot, self.TOP, slot, plot_h)
@@ -330,7 +329,7 @@ def series(rs, kind):
     """The biggest few of a split, each with its colour; the rest become "other"."""
     totals = {k: sum(tl.work(r) for r in v) for k, v in tl.group(rs, key_of(kind)).items()}
     names = sorted((k for k in totals if totals[k]), key=lambda k: -totals[k])
-    keep = names if len(names) <= len(SERIES) else names[:len(SERIES) - 1]
+    keep = names if len(names) <= len(SERIES) else names[:len(SERIES)]
     colours = {k: SERIES[i] for i, k in enumerate(keep)}
     if len(keep) < len(names):
         colours["other"] = OTHER
@@ -352,7 +351,7 @@ class Tokens(View):
     subtitle = "every agent's usage, per project"
     interval = 0
     css = CSS
-    hints = [("1–5", "range"), ("g", "stack by"), ("Enter", "open project"), ("F5", "update"), ("Esc", "close")]
+    hints = [("1–5", "range"), ("g", "split by"), ("Enter", "open project"), ("F5", "update"), ("Esc", "close")]
 
     def __init__(self):
         super().__init__()
@@ -367,14 +366,13 @@ class Tokens(View):
         except (OSError, ValueError, AttributeError):
             pass
         self.detail = None     # a project's name while it's shown
-        self.unfolded = set()  # the splits (harness, model…) showing all their rows
+        self.unfolded = set()  # the splits (project, model…) showing all their rows
         self.busy = False
 
     # ---- the window ----
     def header_extra(self):
         self.range_dd = dropdown(RANGES, self.days, lambda v: self.set_range(v))
-        self.kind_dd = dropdown(GROUPS, self.kind, lambda v: self.set_kind(v))
-        out = [self.range_dd, self.kind_dd]
+        out = [self.range_dd]
         pcs = self.pcs()
         if self.pc not in pcs:   # a PC no longer in the db: all of them
             self.pc = ""
@@ -402,6 +400,10 @@ class Tokens(View):
             getattr(self.content, f"set_margin_{side}")(20)
         self.content.set_margin_top(14)
         self.content.set_margin_bottom(16)
+        # what a new range or split changes is drawn again; the split's buttons stay, so the keyboard does too
+        self.top, self.picks, self.body = box(True, 0), box(False, 0), box(True, 0)
+        for part in (self.top, self.picks, self.body):
+            self.content.append(part)
         self.scroller = scrolled(self.content)
         self.scroller.set_hexpand(True)
         self.paint()
@@ -459,6 +461,13 @@ class Tokens(View):
         self.remember()
         self.paint()
 
+    def kinds(self):
+        """What can be split by: an open project isn't split by project."""
+        return [g for g in GROUPS if not (self.detail and g[0] == "project")]
+
+    def split_by(self):
+        return "model" if self.detail and self.kind == "project" else self.kind
+
     def set_pc(self, pc):
         self.pc = pc
         self.remember()
@@ -466,7 +475,7 @@ class Tokens(View):
 
     def open(self, project):
         self.detail = project
-        self.hints = [("Backspace", "all projects"), ("1–5", "range"), ("g", "stack by"), ("Esc", "close")]
+        self.hints = [("Backspace", "all projects"), ("1–5", "range"), ("g", "split by"), ("Esc", "close")]
         self.host.show_hints()
         self.paint()
         self.scroller.get_vadjustment().set_value(0)
@@ -485,8 +494,9 @@ class Tokens(View):
             self.range_dd.set_selected([v for v, _t in RANGES].index(ranges[keyval]))   # → set_range
             return True
         if keyval == Gdk.KEY_g:
-            kinds = [k for k, _t in GROUPS]
-            self.kind_dd.set_selected((kinds.index(self.kind) + 1) % len(kinds))
+            kinds = [k for k, _t in self.kinds()]
+            buttons = list(self.segments)
+            buttons[(kinds.index(self.split_by()) + 1) % len(kinds)].set_active(True)   # → set_kind
             return True
         if keyval == Gdk.KEY_F5:
             self.reload()
@@ -511,67 +521,85 @@ class Tokens(View):
             return []
 
     def paint(self):
-        clear(self.content)
+        clear(self.top)
+        clear(self.body)
         rs = self.load()
         if self.detail:
             back = button("← All projects", lambda: self.back(), "flat")
             back.set_halign(Gtk.Align.START)
-            self.content.append(back)
+            self.top.append(back)
             head = label(self.detail, "heading")
             head.set_margin_top(6)
-            head.set_margin_bottom(12)   # off the stat boxes under it
-            self.content.append(head)
+            head.set_margin_bottom(12)
+            self.top.append(head)
+        self.picks.set_visible(bool(rs))
         if not rs:
             what = "this project" if self.detail else "the agents"
-            self.content.append(label(f"No tokens from {what} in this range yet. Usage is read from Claude Code, "
-                                      "Codex, opencode and Antigravity's own logs as they're written.",
-                                      "empty-note", wrap=True, xalign=0.5))
+            self.body.append(label(f"No tokens from {what} in this range yet. Usage is read from Claude Code, "
+                                   "Codex, opencode and Antigravity's own logs as they're written.",
+                                   "empty-note", wrap=True, xalign=0.5))
             return
-        self.paint_stats(rs)
-        kind = "model" if self.detail and self.kind == "project" else self.kind
-        self.paint_daily(rs, kind)
-        self.paint_when(rs, kind)
+        self.paint_totals(rs)
+        self.paint_picks()
+        self.paint_split(rs, self.split_by())
         if self.detail:
             self.paint_sessions(rs)
-        else:
-            self.paint_projects(rs)
+        self.paint_when(rs)
 
-    def paint_stats(self, rs):
+    def paint_picks(self):
+        """The one choice of the page, over the chart: made again only when what can be picked changes."""
+        if getattr(self, "picks_for", None) != self.kinds():
+            self.picks_for = self.kinds()
+            clear(self.picks)
+            self.segments = uikit.segments(self.picks_for, self.split_by(), lambda v: self.set_kind(v))
+            self.per = label("", "dim", xalign=1.0)
+            self.per.set_hexpand(True)
+            self.picks.append(self.segments)
+            self.picks.append(self.per)
+            self.picks.set_margin_top(22)
+            self.picks.set_margin_bottom(10)
+        self.per.set_text("tokens per hour" if self.days == 1 else "tokens per day")
+
+    def paint_totals(self, rs):
         t = tl.total(rs)
         cost = tl.money(t["cost"])
         if t["cost"] is not None and t["unpriced"]:
             cost += "+"
         w1h, of = t["cache_write_1h"], t["cost_of"]
-        priced = t["cost"] is not None
 
         def spent(kind):
-            return tl.money(of[kind]) if priced else "no price"
-        # (name, figure, under it, tooltip), in plain words: what was read, what was written, what the
-        # cache saved and gave back; each with what it cost, the details in the tooltip
+            return f"\n{tl.money(of[kind])} at API prices." if t["cost"] is not None else "\nNo price."
         thought = f"\n{tl.human(t['reasoning'])} of it thinking." if t["reasoning"] else ""
         long_cache = f"\n{tl.human(w1h)} of it kept for an hour (dearer than 5 minutes)." if w1h else ""
         unpriced = f"\n{tl.human(t['unpriced'])} tokens have no price (Codex, Antigravity)." if t["unpriced"] else ""
-        stats = [("Read", tl.human(t["input"]), spent("input"),
-                  "New text the model read: your messages, tool results." + self.rates(rs, "input")),
-                 ("Written", tl.human(t["output"]), spent("output"),
-                  "What the model wrote: replies, code, tool calls, thinking." + thought + self.rates(rs, "output")),
-                 ("Saved to cache", tl.human(t["cache_write"]), spent("cache_write"),
-                  "Text stored so later turns can reuse it (the conversation so far, files)." + long_cache
-                  + self.rates(rs, "cache_write_5m", "cache_write_1h")),
-                 ("Read from cache", tl.human(t["cache_read"]), spent("cache_read"),
-                  "The stored text read back on each turn: the cheapest kind." + self.rates(rs, "cache_read")),
-                 ("Cost", cost, "at API prices",
-                  "What this would cost at API prices: a subscription pays none of it." + unpriced + "\n"
-                  f"Prices checked {tl.prices().get('checked', '?')} ({tl.prices().get('source', '')}).")]
-        row = box(False, 10)
-        for name, value, sub, tip in stats:
-            # the caption gives way (… and the tooltip) rather than widen the window past its size rule
-            cell = box(True, 2, label(name.capitalize() if ROUND else name.upper(), "stat-name"), label(value, "readout"),
-                       label(sub, "stat-sub", ellipsize=True), classes=("stat",))
-            cell.set_hexpand(True)
+        row = box(False, 36)
+        for name, value, tip in (
+                ("Cost at API prices", cost, "What this would cost at API prices: a subscription pays none of it."
+                 + unpriced + f"\nPrices checked {tl.prices().get('checked', '?')} ({tl.prices().get('source', '')})."),
+                ("Tokens", tl.human(t["work"]), "Read, written and saved to cache. What's read back from the cache is "
+                 "counted apart: it's most of the raw count, at a tenth of the price or less."),
+                ("Sessions", str(t["sessions"]), "Conversations with an agent in this range.")):
+            cell = box(True, 0, label(value, "readout"), label(name, "stat-name"))
             cell.set_tooltip_text(tip)
             row.append(cell)
-        self.content.append(row)
+        row.append(Gtk.Box(hexpand=True))
+        # the kinds, in plain words and small: what each cost and its rates are in its tooltip
+        for name, value, tip in (
+                ("Read", t["input"], "New text the model read: your messages, tool results." + spent("input")
+                 + self.rates(rs, "input")),
+                ("Written", t["output"], "What the model wrote: replies, code, tool calls, thinking." + thought
+                 + spent("output") + self.rates(rs, "output")),
+                ("Saved to cache", t["cache_write"], "Text stored so later turns can reuse it (the conversation so "
+                 "far, files)." + long_cache + spent("cache_write") + self.rates(rs, "cache_write_5m", "cache_write_1h")),
+                ("Read from cache", t["cache_read"], "The stored text read back on each turn: the cheapest kind."
+                 + spent("cache_read") + self.rates(rs, "cache_read"))):
+            cell = box(True, 2, label(tl.human(value), "kind-value", xalign=1.0), label(name, "stat-name", xalign=1.0))
+            cell.set_valign(Gtk.Align.END)
+            cell.set_tooltip_text(tip)
+            row.append(cell)
+        for cell in list(row)[-3:]:
+            cell.set_margin_start(-12)   # closer together than the three main figures
+        self.top.append(row)
 
     @staticmethod
     def rates(rs, *fields):
@@ -609,81 +637,60 @@ class Tokens(View):
                 d[file_under(r)] = d.get(file_under(r), 0) + tl.work(r)
         return bars
 
-    def paint_daily(self, rs, kind):
+    def paint_split(self, rs, kind, limit=5):
+        """The bars, and under them what they're split by: a row each, the biggest first, its dot the bars'
+        colour (so no legend). The first `limit` rows; "N more" shows the rest, kept per kind."""
         order, colours, file_under = series(rs, kind)
-        self.content.append(rule_heading("Today by hour" if self.days == 1 else "Daily", "work per " +
-                                         ("hour" if self.days == 1 else "day"), spaced=True))
-        self.content.append(chart(self.slots(rs, file_under, order), order, colours, self.scroller))
-        legend = wrap_box(14, 4)
-        legend.set_margin_top(6)
-        for s in order:
-            legend.append(label(f"<span foreground='{recolor(colours[s])}'>■</span> {GLib.markup_escape_text(s)}",
-                                "legend", markup=True))
-        self.content.append(legend)
+        self.body.append(chart(self.slots(rs, file_under, order), order, colours, self.scroller))
+        parts = {k: (v, tl.total(v)) for k, v in tl.group(rs, key_of(kind)).items()}
+        names = sorted(parts, key=lambda k: -parts[k][1]["work"])
+        top = max(parts[names[0]][1]["work"], 1)
+        head = self.columns([("", 0, ""), ("tokens", 8, ""), ("cost", 10, ""), ("last used", 10, "")], head=True)
+        head.set_margin_top(14)
+        self.body.append(head)
+        opens = kind == "project"
+        lst = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE if opens else Gtk.SelectionMode.NONE)
+        shown = names if kind in self.unfolded else names[:limit]
+        today, week = tl.day_start(), tl.day_start(6)
+        for k in shown:
+            prs, t = parts[k]
+            line = self.columns([(k, 0, "sub"), (tl.human(t["work"]), 8, ""),
+                                 (tl.money(t["cost"]), 10, "" if t["cost"] else "dim"),
+                                 (ago(max(r["hour"] for r in prs) * 3600 + 3599), 10, "dim")])
+            dot = label(f"<span foreground='{recolor(colours.get(k, OTHER))}'>●</span>", "dot", markup=True)
+            bar = Gtk.LevelBar(min_value=0, max_value=1, value=t["work"] / top, css_classes=["share"],
+                               valign=Gtk.Align.CENTER)
+            bar.set_size_request(200, -1)
+            line.insert_child_after(bar, line.get_first_child())
+            line.prepend(dot)
+            since = [f"{n}: {tl.human(sum(tl.work(r) for r in prs if r['hour'] * 3600 >= at))}"
+                     for n, at, on in (("Today", today, self.days != 1), ("7 days", week, self.days not in (1, 7))) if on]
+            row = Gtk.ListBoxRow(child=line, activatable=opens)
+            row.set_tooltip_text("\n".join([k, *since, f"Read from cache: {tl.human(t['cache_read'])}",
+                                            f"Sessions: {t['sessions']}"]))
+            lst.append(row)
+        if opens:
+            lst.connect("row-activated", lambda _l, row: self.open(shown[row.get_index()]))
+        self.body.append(lst)
+        if len(names) > limit:
+            b = button("Show less" if kind in self.unfolded else f"{len(names) - limit} more", lambda: self.unfold(kind), "flat")
+            b.set_halign(Gtk.Align.START)
+            b.set_margin_top(4)
+            self.body.append(b)
 
-    def paint_when(self, rs, kind):
+    def unfold(self, kind):
+        self.unfolded ^= {kind}
+        self.paint()
+
+    def paint_when(self, rs):
         grid = [[0] * 24 for _ in range(7)]
         for r in rs:
             t = time.localtime(r["hour"] * 3600)
             grid[t.tm_wday][t.tm_hour] += tl.work(r)
         heat = Heatmap()
         heat.set_data(grid)
-        left = box(True, 0, rule_heading("When", "hour × weekday", spaced=True), heat)
-        left.set_hexpand(True)
-        # beside it, the split by the kinds the chart isn't stacked by
-        kinds = [k for k in ("harness", "model", "account") if k != kind]
-        if not self.detail and kind != "project":
-            kinds = ["project"] + kinds
-        right = box(True, 0)
-        right.set_hexpand(True)
-        for k in kinds[:2]:
-            right.append(rule_heading(dict(GROUPS)[k].removeprefix("Stack by ").capitalize(), spaced=True))
-            right.append(self.split(rs, k))
-        halves = box(False, 28, left, right)
-        halves.set_homogeneous(True)   # the heatmap keeps half however wide the split's names are
-        self.content.append(halves)
-
-    def split(self, rs, kind, limit=5):
-        """A kind's share as a table (name, bar, work, share, cost), the columns lined up row to row. The
-        first `limit` rows; a "N more" button shows the rest (and folds them again), kept per kind."""
-        totals = {k: tl.total(v) for k, v in tl.group(rs, key_of(kind)).items()}
-        names = sorted(totals, key=lambda k: -totals[k]["work"])
-        whole = sum(totals[k]["work"] for k in names) or 1
-        top = max((totals[k]["work"] for k in names), default=0) or 1
-        holder = box(True, 0)
-
-        def fill():
-            clear(holder)
-            grid = Gtk.Grid(column_spacing=12, row_spacing=4, hexpand=True)
-            shown = names if kind in self.unfolded else names[:limit]
-            for y, k in enumerate(shown):
-                t = totals[k]
-                name = label(k, "sub", ellipsize=True)
-                name.set_tooltip_text(k)
-                bar = Gtk.LevelBar(min_value=0, max_value=1, value=t["work"] / top, css_classes=["share"])
-                bar.set_size_request(70, -1)
-                bar.set_valign(Gtk.Align.CENTER)
-                cells = [name, bar, label(tl.human(t["work"]), xalign=1.0),
-                         label(f"{t['work'] / whole:.0%}", "dim", xalign=1.0),
-                         label(tl.money(t["cost"]), "amber" if t["cost"] else "dim", xalign=1.0)]
-                cells[2].set_width_chars(6)
-                cells[3].set_width_chars(4)
-                cells[4].set_width_chars(9)
-                for x, w in enumerate(cells):
-                    grid.attach(w, x, y, 1, 1)
-            holder.append(grid)
-            if len(names) > limit:
-                more = len(names) - limit
-                b = button("show less" if kind in self.unfolded else f"{more} more", lambda: toggle(), "flat")
-                b.set_halign(Gtk.Align.START)
-                b.set_margin_top(2)
-                holder.append(b)
-
-        def toggle():
-            self.unfolded ^= {kind}
-            fill()
-        fill()
-        return holder
+        self.body.append(rule_heading("When", "by hour and weekday", spaced=True))
+        self.body.append(heat)
 
     def columns(self, cells, head=False):
         """A table row: the first cell takes the room, the numbers are fixed width, right-aligned."""
@@ -696,38 +703,12 @@ class Tokens(View):
             row.append(lab)
         return row
 
-    def paint_projects(self, rs):
-        span = dict(RANGES)[self.days].lower()
-        self.content.append(rule_heading("Projects", f"{len({r['project'] for r in rs})} in {span}", spaced=True))
-        today, week = tl.day_start(), tl.day_start(6)
-        heads = [("project", 0, ""), (span, 9, "")] + ([("today", 8, "")] if self.days != 1 else [])
-        if self.days not in (1, 7):
-            heads.append(("7 days", 8, ""))
-        heads += [("cache reads", 12, ""), ("cost", 10, ""), ("sessions", 9, ""), ("last", 9, "")]
-        head = self.columns(heads, head=True)
-        self.content.append(head)
-        lst = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
-        names = []
-        for name, prs in sorted(tl.group(rs, lambda r: r["project"]).items(), key=lambda kv: -tl.total(kv[1])["work"]):
-            t = tl.total(prs)
-            cells = [(name, 0, "sub"), (tl.human(t["work"]), 9, "bold")]
-            if self.days != 1:
-                cells.append((tl.human(sum(tl.work(r) for r in prs if r["hour"] * 3600 >= today)), 8, ""))
-            if self.days not in (1, 7):
-                cells.append((tl.human(sum(tl.work(r) for r in prs if r["hour"] * 3600 >= week)), 8, ""))
-            cells += [(tl.human(t["cache_read"]), 12, "dim"), (tl.money(t["cost"]), 10, "amber"),
-                      (str(t["sessions"]), 9, "dim"), (ago(max(r["hour"] for r in prs) * 3600 + 3599), 9, "dim")]
-            lst.append(self.columns(cells))
-            names.append(name)
-        lst.connect("row-activated", lambda _l, row: self.open(names[row.get_index()]))
-        self.content.append(lst)
-
     def paint_sessions(self, rs):
         sessions = tl.group(rs, lambda r: (r["pc"], r["session"], r["harness"]))
-        self.content.append(rule_heading("Sessions", f"{len(sessions)}, newest first", spaced=True))
+        self.body.append(rule_heading("Sessions", f"{len(sessions)}, newest first", spaced=True))
         heads = [("started", 0, ""), ("agent", 14, ""), ("account", 12, ""), ("model", 22, ""),
-                 ("work", 9, ""), ("cost", 10, ""), ("last", 9, "")]
-        self.content.append(self.columns(heads, head=True))
+                 ("tokens", 9, ""), ("cost", 10, ""), ("last", 9, "")]
+        self.body.append(self.columns(heads, head=True))
         lst = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         newest = sorted(sessions.items(), key=lambda kv: -max(r["hour"] for r in kv[1]))
         for (pc, _sid, harness), srs in newest[:60]:
@@ -739,11 +720,11 @@ class Tokens(View):
             lst.append(self.columns([(started, 0, "sub"), (tl.HARNESSES.get(harness, harness), 14, "dim"),
                                      (tl.account_label(harness, srs[0]["account"]) or "—", 12, "dim"),
                                      (model[:22], 22, "dim"), (tl.human(t["work"]), 9, "bold"),
-                                     (tl.money(t["cost"]), 10, "amber"),
+                                     (tl.money(t["cost"]), 10, ""),
                                      (ago(max(r["hour"] for r in srs) * 3600 + 3599), 9, "dim")]))
-        self.content.append(lst)
+        self.body.append(lst)
         if len(newest) > 60:
-            self.content.append(label(f"and {len(newest) - 60} older", "dim"))
+            self.body.append(label(f"and {len(newest) - 60} older", "dim"))
 
 
 def make():

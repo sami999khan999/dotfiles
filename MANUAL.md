@@ -1099,19 +1099,22 @@ account's id), so the same account used at home and at the office is one: named 
 panel, with its plan (*claude 2 (Pro)*). Each PC's names go with its usage (`usage/<pc>/accounts.json`), so
 a PC names an account it never logged in to. Other harnesses' accounts come from agentmux's threads.
 
-**Work** (read + written + saved to cache) is the measure in the chart and the tables. The boxes: **Read** (input), **Written** (output, thinking included), **Saved to cache** (cache writes), **Read from cache** (cache reads, left out of Work: on a long
+**Tokens** (read + written + saved to cache) is the measure in the chart and the tables. At the top: the API cost,
+the tokens and the sessions; at the right, small, the four kinds: **Read** (input), **Written** (output, thinking
+included), **Saved to cache** (cache writes), **Read from cache** (cache reads, counted apart: on a long
 session they're most of the raw count, at a tenth of the price or less). **API cost** is what it would cost at
 API prices (`config/tokens/prices.json`, kept by hand from Anthropic's pricing page, with the date it was
 last checked: per model, input, 5-minute and 1-hour cache writes, cache reads, output); a subscription pays
-none of it. Each box (input, output, cache writes, cache reads) shows what that kind cost; its tooltip has
+none of it. The tooltip of each kind has what it cost and
 each model's rate. Haiku 5.5's 5× rate for prompts over 100K tokens isn't applied (the logs are summed per hour). Codex and Antigravity have no price
 there ("unpriced"); opencode keeps its own (0 for its free models).
 
-The panel: the range's totals; a bar per day (per hour for **Today**) stacked by project, harness, model or account
-(`g`, the header's second dropdown), the hovered bar's breakdown beside it; **When**, hour × weekday; the split by the
-other kinds (a table each: work, share, cost; *N more* shows the rest); then every project. `Enter` (or a click) opens a project: its days stacked by model, its sessions
-(started, agent, account, model, work, cost), `Backspace` back. `1`–`5`: today, 7 / 30 / 90 days, all time.
-`F5` reads the logs again and syncs. It opens with the range, stacking and PC last picked (`~/.local/state/tokens/panel.json`), on what's kept, then reads what's new and syncs in a thread. A range with more days than fit (90 days, all time) scrolls sideways, opened on the newest: drag the bars, scroll sideways (touchpad, Shift + wheel) or use the scrollbar; the wheel scrolls the page.
+The panel: the range's totals; then one choice, **Projects / Agents / Models / Accounts** (`g`), for a bar per day
+(per hour for **Today**) and the table under it, whose dots are the bars' colours (tokens, cost, last used; today's,
+the week's, cache reads and sessions in a row's tooltip; *N more* shows the rest). The hovered bar's breakdown shows
+beside it. **When**, at the end, is hour × weekday. `Enter` (or a click) opens a project: its days by model, its
+sessions (started, agent, account, model, tokens, cost), `Backspace` back. `1`–`5`: today, 7 / 30 / 90 days, all time.
+`F5` reads the logs again and syncs. It opens with the range, split and PC last picked (`~/.local/state/tokens/panel.json`), on what's kept, then reads what's new and syncs in a thread. A range with more days than fit (90 days, all time) scrolls sideways, opened on the newest: drag the bars, scroll sideways (touchpad, Shift + wheel) or use the scrollbar; the wheel scrolls the page.
 
 `tokens` (the command, `tokens help`) says the same in a terminal: today / 7 / 30 days and the week's top
 projects; `tokens projects [-d N]`, `tokens project NAME [-d N]`, each with `--json` (for an agent asked
