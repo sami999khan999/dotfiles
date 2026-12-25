@@ -23,7 +23,7 @@
     "input:sensitivity": -0.9
   },
   "lockscreen": {
-    "animation": "aurora"
+    "animation": "random"
   },
   "nightlight": {
     "temp": 6500
