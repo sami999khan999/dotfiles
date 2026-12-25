@@ -279,7 +279,7 @@ row.am-under-row:hover .am-card { background: var(--hover); } row.am-under-row:s
 /* a project: a quiet line, its threads one line each, set in under its name */
 .am-list > row.am-head-row { padding: 0 11px 0 9px; margin: 0 0 1px 0; min-height: 34px; border: none; border-radius: 9px; }
 .am-list > row.am-head-row.holds { background: var(--selected); }
-.am-head-row .am-project { font-size: 14px; } .am-head-row .am-kids-caret { color: var(--muted); transition: transform 220ms cubic-bezier(.33, 1, .68, 1); }
+.am-head-row .am-project { font-size: 14px; } .am-head-row .am-kids-caret { color: var(--muted); transition: transform 260ms cubic-bezier(.33, 0, .67, 1); }
 .am-head-row .mark.am-mark { min-width: 21px; min-height: 21px; border-radius: 5px; font-size: 9.5px; }
 .am-head-count { color: var(--quiet); font-size: 13px; } .am-head-said { font-size: 13px; font-weight: 500; }
 .am-list > row.am-card-row.am-headed { margin: 0 9px 0 28px; }   /* (the 8 px are the scrollbar's) */

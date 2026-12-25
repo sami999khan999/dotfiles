@@ -709,6 +709,7 @@ def _dress_dropdown(dd):
             w = inner.pop()
             if isinstance(w, Gtk.ScrolledWindow):
                 w.set_propagate_natural_width(True)
+                Glide(w)
             inner += list(w)
 
 
@@ -918,7 +919,72 @@ def scrolled(child, vexpand=True):
     return s
 
 
-popups.install(scrolled)   # menus and questions stay inside the window
+class Glide:
+    """A wheel's clicks as a movement: GTK jumps a step at each. More clicks go further, not again. A touchpad has
+    its own (kinetic), left as it is, and so is everything with Settings → Animations off."""
+    EASE = 0.07   # s: how long two thirds of the way takes
+
+    def __init__(self, scroller):
+        self.scroller, self.adj = scroller, scroller.get_vadjustment()
+        self.target, self.tick, self.on = 0, 0, animations_on()
+        self.ctl = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL, propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        self.ctl.connect("scroll", self.wheel)
+        scroller.add_controller(self.ctl)
+
+    def end(self):
+        return self.adj.get_upper() - self.adj.get_page_size()
+
+    def going(self):
+        """Where the view is, or will be."""
+        return self.target if self.tick else self.adj.get_value()
+
+    def wheel(self, ctl, _dx, dy):
+        if not dy or not self.on or ctl.get_unit() != Gdk.ScrollUnit.WHEEL:
+            return False
+        if ctl.get_current_event().get_surface() != self.scroller.get_native().get_surface():
+            return False   # over a menu opened from in here: that one's to scroll
+        self.to(self.going() + dy * self.adj.get_page_size() ** (2 / 3))   # as far as GTK's own click
+        return True
+
+    def shift(self, by):
+        """What's in view moved by this (older messages over it): a glide under way goes on from there."""
+        if self.tick:
+            self.at, self.target = self.at + by, self.target + by
+
+    def to(self, y):
+        self.target = min(max(y, 0), self.end())
+        page = self.adj.get_page_size()
+        at = self.adj.get_value()
+        if not self.on or abs(self.target - at) < 1:
+            return self.adj.set_value(self.target)
+        if abs(self.target - at) > 2 * page:   # from far: the last two pages of the way
+            self.adj.set_value(self.target + (2 * page if at > self.target else -2 * page))
+        self.at = self.adj.get_value()
+        if not self.tick:
+            self.then = 0
+            self.tick = self.scroller.add_tick_callback(self.step)
+
+    def step(self, _w, clock):
+        now = clock.get_frame_time() / 1e6
+        passed, self.then = min(now - self.then, .05) if self.then else 1 / 60, now
+        if abs(self.adj.get_value() - self.at) > 1:   # moved by something else (a new message, the scrollbar): that wins
+            self.tick = 0
+            return False
+        left = self.target - self.at
+        self.at += left * (1 - math.exp(-passed / self.EASE))
+        if abs(self.target - self.at) < 1:
+            self.at, self.tick = self.target, 0
+        self.adj.set_value(self.at)
+        return bool(self.tick)
+
+
+def gliding(scroller):
+    """The scroller, its wheel a movement. Not for one with another that scrolls inside it: it would take that one's wheel."""
+    Glide(scroller)
+    return scroller
+
+
+popups.install(lambda child: gliding(scrolled(child)))   # menus and questions stay inside the window
 
 
 def qr(text, px=190):

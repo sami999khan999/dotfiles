@@ -71,7 +71,7 @@ FILTERS = [("all", "All threads"), ("needs", "Needs you"), ("working", "Working"
 SORTS = [("manual", "Your order"), ("recent", "Newest first"), ("state", "By state"), ("name", "By name")]
 STATE_RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "idle": 4, "shell": 5}
 STEPS = "tool", "thinking"   # what gathers in a Steps line
-FOLD_MS = 220  # a project folding in the list
+FOLD_MS = 260  # a project folding in the list
 ROW_GAP, HEAD_GAP = (3, 11) if MODERN else (1, 8)   # px under a card, and under an open project's threads
 SIDE = 332     # the threads list
 HOME_TITLE = 90   # px of a new thread's page its title and the space over it take: the card stays above them
@@ -1131,7 +1131,7 @@ class Agents(View):
                    self.keys_btn, classes=("am-side-foot",))
         for b in (self.view_btn, opens, new, *agentchat.children_of(foot)):
             side_icon(b)
-        side = box(True, 9, top, find, self.chip, scrolled(self.side_list), foot, classes=("am-side",))
+        side = box(True, 9, top, find, self.chip, gtkkit.gliding(scrolled(self.side_list)), foot, classes=("am-side",))
         for edge in ("start", "end", "top"):
             getattr(side, f"set_margin_{edge}")(11)
         side.set_size_request(SIDE - 22, -1)
@@ -1761,7 +1761,7 @@ class Agents(View):
             b.connect("clicked", lambda _b, sid=a["id"]: self.reopen(sid))
             rows.append(b)
         if every:
-            rows = scrolled(rows)
+            rows = gtkkit.gliding(scrolled(rows))
             rows.set_max_content_height(CLOSED_HIGH)
             rows.set_propagate_natural_height(True)
             rows.set_vexpand(False)
@@ -2076,7 +2076,7 @@ class Agents(View):
         for key, c in list(self.curtains.items()):
             c[3] = now if c[3] is None else c[3]
             part = min(1, (now - c[3]) / FOLD_MS)
-            c[1] = c[0] + (c[2] - c[0]) * (1 - (1 - part) ** 3)
+            c[1] = c[0] + (c[2] - c[0]) * part * part * (3 - 2 * part)   # (from rest to rest: at full speed at once, a long project leapt)
             if part == 1:
                 del self.curtains[key]
         self.draw_curtains()
@@ -2849,7 +2849,7 @@ class Agents(View):
             older = box(True, 1)
             for value, name in rest:
                 older.append(row(value, name, False))
-            scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True, child=older)
+            scroll = gtkkit.gliding(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True, child=older))
             def line(glyph, text, to, *after):
                 name = label(text, "am-model-name")
                 name.set_hexpand(True)

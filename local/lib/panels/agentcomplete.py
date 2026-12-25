@@ -4,7 +4,7 @@
 # the agent reads the command or path as it would from its own prompt.
 import functools, os, re, subprocess, threading
 
-from gtkkit import GLib, Gtk, Pango, box, icon, label, recolor
+from gtkkit import GLib, Gtk, Pango, box, gliding, icon, label, recolor
 from keysgui import marked
 
 # each agent's own commands (the ones worth typing; the rest are on its real screen)
@@ -161,7 +161,7 @@ class Completer:
         self.anchor, self.over = anchor, None
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, can_focus=False)
         self.list.connect("row-activated", lambda _l, row: self.take(row))
-        self.room = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, vexpand=True, child=self.list)
+        self.room = gliding(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, vexpand=True, child=self.list))
         self.pop = box(True, 0, self.room, label("\u2191\u2193 move    Enter use it    Esc close", "am-complete-keys"), classes=("am-complete",))
         self.pop.set_overflow(Gtk.Overflow.HIDDEN)
         self.pop.set_visible(False)
