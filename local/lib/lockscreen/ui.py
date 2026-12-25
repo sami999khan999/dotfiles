@@ -39,6 +39,7 @@ from pwfield import FIELD_CSS, STYLED, Dots, Sweep, keycaps, rect, rgba, rounded
 # Settings' choices (settingslib.py LOCK_ANIMATIONS names them), and "random": another each time
 ANIMATIONS = {"ocean": Ocean, "aurora": Aurora, "nebula": Nebula, "warp": Warp, "blackhole": BlackHole, "planet": Planet}
 FPS = 30            # animation frames a second
+FAST = {"warp": 60}  # a sharp scene that needs more: its stars are quick, and cheap to draw
 FONT = "JetBrainsMono Nerd Font 9"    # the animation's characters (their size is its grid)
 SHAKE = 0.45        # s the password field shakes after a wrong password
 CARD = (440, 372)   # the card in the middle (px)
@@ -133,7 +134,7 @@ class Field:
     def frame(self):
         """The textures for now: a new frame once 1/FPS has gone by, else the last one (every screen)."""
         now = time.monotonic()
-        if now - self.made >= 1 / FPS - 0.004:
+        if now - self.made >= 1 / self.fps() - 0.004:
             self.made = now
             try:
                 self.cur = self.textures()
@@ -144,6 +145,9 @@ class Field:
                 self.sharp = False
                 self.start_cells(ANIMATIONS[self.name])
         return self.cur
+
+    def fps(self):
+        return FAST.get(self.name, FPS) if self.sharp else FPS
 
     def step(self, by):
         """The next (by 1) or previous (-1) animation, from its start; returns its name."""
@@ -169,7 +173,7 @@ class Scene(Gtk.Widget):
 
     def tick(self, _widget, clock):
         now = clock.get_frame_time() / 1e6
-        if now - self.last >= 1 / FPS - 0.002:
+        if now - self.last >= 1 / self.field.fps() - 0.002:
             self.last = now
             self.queue_draw()
         return GLib.SOURCE_CONTINUE

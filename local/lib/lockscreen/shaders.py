@@ -20,7 +20,6 @@ from space import BlackHole
 
 COLOURS = dict(blue="#7aa2f7", violet="#bb9af7", cyan="#7dcfff", white="#c0caf5", alert="#f7768e", green="#9ece6a",
                teal="#73daca", night="#1a1b26", deep="#24283b", line="#3b4261", accent="#6b8fe0")
-STARS = 900         # Star warp's
 
 LIB = """
 uniform vec2 R, seed, moon;
@@ -121,41 +120,45 @@ vec3 scene(vec2 g) {
   return c * .85 + stars(g) * (1. - .45 * thick) * (1. + wave);
 }"""
 
+# web-lock's Starfield Warp (src/screens/builtin/canvas.ts), by its own numbers: the sky, then its stars over it
 SCENES["warp"] = """
 vec3 scene(vec2 g) {
-  vec2 q = (g - .5 * R) / R.y; float r = length(q);
-  vec2 d = q / max(r, 1e-3);      // gas streaming past, seen down a tunnel
-  float f = fbm(d * 2.2 + vec2(0, go * .0012) + .35 / (r + .25) + seed * .01, 5), k = fbm(turn(d, 1.) * 1.6 + seed * .02, 3);
-  vec3 c = mix(blue, violet, smoothstep(.3, .7, k)); c = mix(c, rose, smoothstep(.5, .8, f) * .7);
-  return c * (smoothstep(.3, .9, f) * .13 * smoothstep(.05, .9, r) + .06 * exp(-r * 4.5)) * (1. + .35 * push);
+  // each of its frames lays 35% of the sky and a faint glow over the last one: what that settles at
+  float mid = clamp(1. - length(g - .5 * R) / (max(R.x, R.y) * .6), 0., 1.), a = .06 * mid;
+  vec3 c = (vec3(2, 3, 10) * .35 * (1. - a) + vec3(60, 80, 170) * a) / (1. - .65 * (1. - a));
+  c = max(c - vec3(1.4, 2.2, 5.) * smoothstep(1., .3, mid) - vec3(0, 0, 3), 0.);      // a canvas rounds down each time
+  return c / 255. * (1. + .3 * push);
 }"""
 
 # each star two triangles from its tail to its head, placed by the card itself: it comes nearer as `go` grows
 WARP_V = """
-out vec2 at; flat out vec3 tone; flat out vec2 shape;
+out vec2 at; flat out vec3 tone; flat out vec2 shape; flat out vec4 trail;
 void main() {
   float id = float(gl_VertexID / 6); int k = gl_VertexID % 6;
   vec2 corner = vec2(k == 1 || k == 2 || k == 4 ? 1. : 0., k == 2 || k == 4 || k == 5 ? 1. : -1.);
-  float z0 = h1(vec2(id, 3.7) + seed) * 1000. - go, z = max(mod(z0, 1000.), 9.), lap = mod(floor(z0 / 1000.), 977.);
-  vec3 h = h3(vec2(id, lap) + seed), j = h3(vec2(id + 17.3, lap) + seed);
-  vec2 s = turn((h.xy * 2. - 1.) * R, T * .012);
-  float close = 1. - z / 1000., wide = S * mix(.65, 2.0, close * close) * (.7 + .7 * j.y);
-  vec2 head = .5 * R + s * 160. / z, tail = .5 * R + s * 160. / (z + speed * (.16 + .07 * push));
+  float z0 = h1(vec2(id, 3.7) + seed) * 1000. - go, z = max(mod(z0, 1000.), 1.), lap = mod(floor(z0 / 1000.), 977.);
+  vec3 h = h3(vec2(id, lap) + seed);
+  vec2 s = (h.xy * 2. - 1.) * R;
+  float near = 1. - z / 1000., a = min(near * 1.4, 1.), wide = max(.4, near * 2.4) * S;
+  float back = min(z + speed * .15, 1000.);         // where it was when its trail began: 9 frames ago
+  vec2 head = .5 * R + s * 160. / z, tail = .5 * R + s * 160. / back;
   vec2 way = head - tail; float len = length(way); way = len > 1e-3 ? way / len : vec2(1, 0);
-  float pad = wide * 5.;
+  float pad = wide * .5 + 1.;
   vec2 g = mix(tail - way * pad, head + way * pad, corner.x) + vec2(-way.y, way.x) * corner.y * pad;
-  at = vec2(mix(-pad, len + pad, corner.x), corner.y * pad); shape = vec2(len, wide);
-  vec3 c = hue(j.x); float m = max(c.r, max(c.g, c.b)); 
-  tone = mix(c, alert * m, min(red * 1.2, 1.) * .9) * pow(clamp(close * 1.4, 0., 1.), 1.4) * smoothstep(9., 30., z) * (.30 + .50 * j.z);
+  at = vec2(mix(-pad, len + pad, corner.x), corner.y * pad); shape = vec2(len, wide); trail = vec4(160. / back, 160. / z, z, speed);
+  // hsl(190 to 260, 80%, 75 to 95%): white with a breath of blue
+  float light = .75 + .20 * a, c = (1. - abs(2. * light - 1.)) * .8, hue_ = (190. + 70. * h.z) / 60.;
+  vec3 full = clamp(vec3(abs(hue_ - 3.) - 1., 2. - abs(hue_ - 2.), 2. - abs(hue_ - 4.)), 0., 1.);
+  tone = mix(light - .5 * c + c * full, alert, min(red * 1.2, 1.) * .9) * a;
   gl_Position = vec4(g / R * 2. - 1., 0, 1);
 }"""
 WARP_F = """
-in vec2 at; flat in vec3 tone; flat in vec2 shape; out vec4 o;
+in vec2 at; flat in vec3 tone; flat in vec2 shape; flat in vec4 trail; out vec4 o;
 void main() {
-  float along = clamp(at.x, 0., shape.x), d = length(vec2(at.x - along, at.y)) / shape.y;
-  float k = shape.x < 1. ? 1. : along / shape.x;
-  float body = exp(-d * d) * k * k, glow = .22 * exp(-d * 1.1) * smoothstep(5., 2.5, d) * k * k;
-  o = vec4(mix(tone, vec3(max(tone.r, max(tone.g, tone.b))), .45 * k * k * exp(-d * d * 2.5)) * body * 1.4 + tone * glow * 1.5, 0);
+  float along = clamp(at.x, 0., shape.x), d = length(vec2(at.x - along, at.y));
+  float cover = clamp(shape.y * .5 + .5 - d, 0., 1.) * min(shape.y, 1.);        // a crisp line with round ends
+  float was = 160. / mix(trail.x, trail.y, shape.x < .01 ? 1. : along / shape.x);
+  o = vec4(tone * cover * min(pow(.65, max(was - trail.z, 0.) / trail.w * 60. - 1.), 1.), 0);  // the last frame's line whole, each one before at 65%
 }"""
 
 SCENES["blackhole"] = """
@@ -549,7 +552,7 @@ class Shaded:
             gl("Enable", 0x0BE2)
             gl("BlendFunc", 1, 1)
             self.uniforms(self.flying, now, push, red, speed)
-            gl("DrawArrays", 4, 0, 6 * STARS)
+            gl("DrawArrays", 4, 0, 6 * round(min(900, self.w * self.h / (self.h / 768) ** 2 / 1400)))
             gl("Disable", 0x0BE2)
         gl("BindFramebuffer", 0x8D40, 0)
         if frame[2]:
