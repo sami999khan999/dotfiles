@@ -72,8 +72,8 @@ SORTS = [("manual", "Your order"), ("recent", "Newest first"), ("state", "By sta
 STATE_RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "idle": 4, "shell": 5}
 STEPS = "tool", "thinking"   # what gathers in a Steps line
 FOLD_MS = 220  # a project folding in the list
-ROW_GAP, HEAD_GAP = (3, 10) if MODERN else (1, 8)   # px under a card, and under an open project's threads
-SIDE = 310     # the threads list
+ROW_GAP, HEAD_GAP = (3, 11) if MODERN else (1, 8)   # px under a card, and under an open project's threads
+SIDE = 332     # the threads list
 HOME_TITLE = 90   # px of a new thread's page its title and the space over it take: the card stays above them
 CLOSED_FEW, CLOSED_HIGH = 4, 260   # closed threads a new thread's page lists; px of all of them, then they scroll
 CHAT_LEAST = 600   # px the chat keeps beside the card: with less, the card is a menu of the header's button
@@ -696,6 +696,13 @@ class Keys:
         return [(self.text(a), what) for a, what, _ in self.ACTIONS] + self.FIXED
 
 
+def side_icon(b):
+    """A button of the threads list: its icon as much larger as the words there."""
+    if isinstance(b.get_child(), Gtk.Image):   # (a glyph is text: the stylesheet's)
+        b.get_child().set_pixel_size(17)
+    return b
+
+
 def agent_mark(harness, *size):
     """An agent's logo (its letters in a colour, for one without)."""
     logo = agentlogos.agent(harness, *size)
@@ -1100,7 +1107,7 @@ class Agents(View):
         self.needs_btn = button("", self.next_needs, "flat", "am-needs", tooltip="Go to it (Ctrl+J)")
         self.needs_btn.set_visible(False)
         top = box(False, 4, label("agentmux", "am-brand"), self.needs_btn, classes=("am-side-top",))
-        top.set_size_request(-1, 34)   # (the same with and without that button: the list doesn't move)
+        top.set_size_request(-1, 36)   # (the same with and without that button: the list doesn't move)
         top.get_first_child().set_hexpand(True)
         new = self.new_btn = button("", self.new_thread, "flat", "am-view", tooltip="New thread (Ctrl+N)", icon="\uf14b" if MODERN else "\uf067")
         self.search.set_hexpand(True)
@@ -1122,10 +1129,12 @@ class Agents(View):
         foot = box(False, 4, button("", self.settings, "flat", "am-foot", tooltip="agentmux's settings", icon="\uf013"),
                    button("", self.accounts, "flat", "am-foot", tooltip="Accounts and their limits", icon="\uf2bd"),
                    self.keys_btn, classes=("am-side-foot",))
-        side = box(True, 8, top, find, self.chip, scrolled(self.side_list), foot, classes=("am-side",))
+        for b in (self.view_btn, opens, new, *agentchat.children_of(foot)):
+            side_icon(b)
+        side = box(True, 9, top, find, self.chip, scrolled(self.side_list), foot, classes=("am-side",))
         for edge in ("start", "end", "top"):
-            getattr(side, f"set_margin_{edge}")(10)
-        side.set_size_request(SIDE - 20, -1)
+            getattr(side, f"set_margin_{edge}")(11)
+        side.set_size_request(SIDE - 22, -1)
         side = agentchat.Clamp(side, SIDE)   # always this wide: a long title made it wider, so it jumped between threads
         side.set_hexpand(False)
 
@@ -1957,7 +1966,7 @@ class Agents(View):
         self.list_threads([t for t in ts if t not in away], ts, asked, narrowed, headed=self.sort == "manual")
         for p in self.projects:   # what you search for is a project with nothing to list: a way to it all the same
             if self.query and self.named(p) and not any(t["project"] == p for t in ts):
-                r = Gtk.ListBoxRow(child=box(False, 8, project_mark(p), label(lib.project_name(p), "am-project", ellipsize=True)),
+                r = Gtk.ListBoxRow(child=box(False, 9, project_mark(p, 21), label(lib.project_name(p), "am-project", ellipsize=True)),
                                    css_classes=["am-project-row"], tooltip_text="Start a thread there")
                 r.project, r.thread, r.fold, r.of = p, None, None, None
                 lst.append(r)
@@ -1965,7 +1974,7 @@ class Agents(View):
             words = label("Snoozed and shelved", "am-fold")
             words.set_hexpand(True)
             r = Gtk.ListBoxRow(child=box(False, 6, words, label(str(len(away)), "am-count"),
-                                         gtkkit.icon("\uf078" if self.unfolded else "\uf054", "am-caret", size=11)), css_classes=["am-fold-row"])
+                                         gtkkit.icon("\uf078" if self.unfolded else "\uf054", "am-caret", size=12)), css_classes=["am-fold-row"])
             r.project, r.thread, r.fold, r.of = None, None, True, None
             lst.append(r)
             if self.unfolded or ("away",) in self.curtains:
@@ -2111,20 +2120,20 @@ class Agents(View):
         said = {"needs": "Needs you", "error": "Failed", "working": "Working", "done": "Done"}.get(state)
         name = label(lib.project_name(project), "am-project", ellipsize=True)
         name.set_hexpand(False)
-        up_to = box(False, 5, *([gtkkit.icon(STATE_GLYPH[state][0], "am-state", size=14), label(said)] if said else []), classes=("am-head-said", f"am-said-{state}"))
+        up_to = box(False, 5, *([gtkkit.icon(STATE_GLYPH[state][0], "am-state", size=15), label(said)] if said else []), classes=("am-head-said", f"am-said-{state}"))
         more = button("", lambda: self.project_menu(project, more), "flat", "am-more", tooltip="More", icon="\uf141")
         add = button("", lambda: self.new_in(project), "flat", "am-more", tooltip="New thread here", icon="\uf067")
-        tools = box(False, 0, add, more)
+        tools = box(False, 0, side_icon(add), side_icon(more))
         tools.set_halign(Gtk.Align.END)
         tools.set_valign(Gtk.Align.CENTER)
         up_to.set_halign(Gtk.Align.END)
         count = label(str(len(ts)), "am-head-count", xalign=.5)
         count.set_valign(Gtk.Align.CENTER)
         end = Gtk.Overlay(child=up_to, hexpand=True)   # (the buttons over the words, not beside them: the name needs the room)
-        end.set_size_request(52, 24)
+        end.set_size_request(56, 26)
         end.add_overlay(tools)
-        r = Gtk.ListBoxRow(child=box(False, 8, project_mark(project, 20), name, count, end,
-                                     gtkkit.icon("\uf054", "am-kids-caret", size=11)),
+        r = Gtk.ListBoxRow(child=box(False, 9, project_mark(project, 21), name, count, end,
+                                     gtkkit.icon("\uf054", "am-kids-caret", size=12)),
                            css_classes=["am-head-row"], selectable=False, tooltip_text=os.path.relpath(project, lib.HOME))
         r.project, r.thread, r.fold, r.of, r.head, r.said, r.up_to = project, None, None, None, None, said, up_to
         click = Gtk.GestureClick(button=3)
@@ -2185,7 +2194,7 @@ class Agents(View):
     def kids_button(self, t, mine, small=False):
         """On a thread's own row: how many agents it has under it; a click folds them."""
         on = sum(k["state"] in ("working", "busy") for k in mine)
-        caret = gtkkit.icon("\uf054", "am-kids-caret", size=10)
+        caret = gtkkit.icon("\uf054", "am-kids-caret", size=11)
         words = str(len(mine)) if small else f"{len(mine)} agent{'s' * (len(mine) != 1)}"
         b = Gtk.Button(child=box(False, 4, label(words), caret), css_classes=["flat", "am-kids", *(["on"] if on else [])],
                        valign=Gtk.Align.CENTER, tooltip_text=f"{len(mine)} agent{'s' * (len(mine) != 1)} it started"
@@ -2259,14 +2268,15 @@ class Agents(View):
         aged = label(ago(t["created"]), "am-thread-age", xalign=1.0)
         if said:   # (on a line, the two that ask nothing of you are their picture alone: the title needs the room)
             short = (headed or t.get("depth")) and state in ("working", "done")
-            aged = box(False, 5, gtkkit.icon(STATE_GLYPH["needs" if state == "allow" else state][0], "am-state", size=15 if short else 14),
+            aged = box(False, 5, gtkkit.icon(STATE_GLYPH["needs" if state == "allow" else state][0], "am-state", size=16 if short else 15),
                        *([] if short else [label(said)]), classes=("am-said", f"am-said-{state}"))
             aged.set_halign(Gtk.Align.END)
         more = button("", lambda: self.thread_menu(t, more), "flat", "am-more", tooltip="More", icon="\uf141")
+        side_icon(more)
         more.set_halign(Gtk.Align.END)
         more.set_valign(Gtk.Align.CENTER)
         end = Gtk.Overlay(child=aged)
-        end.set_size_request(26, -1)
+        end.set_size_request(28, -1)
         end.add_overlay(more)
         what = label(title, "am-thread-title", *(("am-new",) if state in ("done", "needs", "allow", "error") else ()), ellipsize=True)
         what.set_hexpand(True)
@@ -2276,8 +2286,8 @@ class Agents(View):
         else:
             whose = label(lib.project_name(t["project"]), "am-card-project", ellipsize=True)
             whose.set_hexpand(True)
-            pin = [gtkkit.icon("\uf08d", "am-pin", size=12)] if t.get("group") == 0 else []
-            lines = [box(False, 7, project_mark(t["project"], 16), whose, *pin, end, classes=("am-card-top",)), what]
+            pin = [gtkkit.icon("\uf08d", "am-pin", size=13)] if t.get("group") == 0 else []
+            lines = [box(False, 7, project_mark(t["project"], 17), whose, *pin, end, classes=("am-card-top",)), what]
         branch = self.own_branch(t)
         words = branch or (lib.account_label(t["harness"], t["account"] or "main") if t["harness"] in lib.ACCOUNT_AGENTS
                            else harness_name(t["harness"]))
@@ -2285,17 +2295,17 @@ class Agents(View):
         gap = box(False, 0)
         gap.set_hexpand(True)
         if not (headed or under):
-            lines.append(box(False, 6, gtkkit.icon("\ue725" if branch else "\uf2bd" if t["harness"] in lib.ACCOUNT_AGENTS else "\uf2d0", "am-card-icon", size=13),
+            lines.append(box(False, 6, gtkkit.icon("\ue725" if branch else "\uf2bd" if t["harness"] in lib.ACCOUNT_AGENTS else "\uf2d0", "am-card-icon", size=14),
                              label(" \u00b7 ".join([words, *extra]), "am-thread-sub", ellipsize=True),
-                             *([self.kids_button(t, mine)] if mine else []), gap, agent_mark(t["harness"]), classes=("am-card-foot",)))
+                             *([self.kids_button(t, mine)] if mine else []), gap, agent_mark(t["harness"], 17), classes=("am-card-foot",)))
         if t.get("note") and not (headed or under):
             lines.append(label("\u270e " + t["note"], "am-note", ellipsize=True))
         if headed or under:   # a line: whose agent, the title, what it's up to or its age; a second only for what's special
-            mark = agent_mark(t["harness"], *((14,) if under else ()))
+            mark = agent_mark(t["harness"], 15 if under else 17)
             mark.set_valign(Gtk.Align.CENTER)
-            lines = [box(False, 9, mark, what, *([self.kids_button(t, mine, True)] if mine else []), end, classes=("am-line", f"am-is-{state}"))]
+            lines = [box(False, 10, mark, what, *([self.kids_button(t, mine, True)] if mine else []), end, classes=("am-line", f"am-is-{state}"))]
             if branch or extra:
-                lines.append(box(False, 6, *([gtkkit.icon("\ue725", "am-card-icon", size=12)] if branch else []),
+                lines.append(box(False, 6, *([gtkkit.icon("\ue725", "am-card-icon", size=13)] if branch else []),
                                  label(" \u00b7 ".join([w for w in [branch, *extra] if w]), "am-thread-sub", ellipsize=True), classes=("am-line-more",)))
             if t.get("note"):
                 lines.append(label("\u270e " + t["note"], "am-note", "am-line-more", ellipsize=True))

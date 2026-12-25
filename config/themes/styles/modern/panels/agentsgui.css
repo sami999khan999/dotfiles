@@ -2,22 +2,22 @@
    left, a hairline, the conversation: your messages in rounded bubbles at the right, the agent's answers as
    plain text, its tool calls as quiet rows that open, the composer a rounded card at the foot. */
 .am-side { border: none; padding: 0 0 0 0; }
-.am-side-top { padding: 2px 4px 2px 8px; }
-.am-brand { font-size: 15px; font-weight: 600; color: var(--text); }
+.am-side-top { padding: 2px 4px 2px 9px; }
+.am-brand { font-size: 16px; font-weight: 600; color: var(--text); }
 /* the search: a row like the others, no box around it (T3 Code) */
 .am-find { padding: 0 2px 0 0; }
-.am-side entry { background: none; border: 1px solid transparent; box-shadow: none; min-height: 32px; border-radius: var(--r); font-size: 14px; }
+.am-side entry { background: none; border: 1px solid transparent; box-shadow: none; min-height: 34px; border-radius: var(--r); font-size: 15px; }
 .am-side entry:hover { background: var(--hover); }
 .am-side entry:focus-within { background: var(--field); border-color: var(--field-line); outline: none; }
 .am-side entry placeholder, .am-side entry > text > placeholder, .am-side entry > image { color: var(--text-2); opacity: .85; }
-.am-find button { min-width: 28px; min-height: 28px; padding: 0; color: var(--text-2); }
+.am-find button { min-width: 30px; min-height: 30px; padding: 0; color: var(--text-2); }
 .am-list, .am-list > row { background: transparent; }
 .am-list > row { border-radius: 6px; margin: 0 0 1px 0; }
 .am-list > row:hover { background: var(--hover); }
 .am-list > row:selected { background: var(--selected); }
 .am-list.moving > row.lifted, .am-list.moving > row.lifted:selected, .am-list.moving > row.lifted.holds { background: none; }   /* in your hand the card is the one box */
 /* a project is a heading: bolder, more room, never the dark card of the thread that's open; its threads are set in under it */
-.am-project { color: var(--text); font-size: 14px; font-weight: 600; }
+.am-project { color: var(--text); font-size: 15px; font-weight: 600; }
 .am-caret { color: var(--text-2); } .am-count { color: var(--text-2); font-size: 12px; margin-right: 6px; }
 .am-list row:hover .am-count { opacity: 1; }
 .am-dot { min-width: 6px; min-height: 6px; border-radius: 999px; }
@@ -26,14 +26,14 @@
 .am-list .am-more .icon { color: var(--text-2); }
 /* a thread, under its project: its text in line with the project's name; title and state or age; branch and agent */
 .am-list > row.am-space-row { margin: 0; }
-.am-card .am-thread-title { font-size: 14px; color: alpha(var(--text), .9); min-height: 24px; }
+.am-card .am-thread-title { font-size: 15px; color: alpha(var(--text), .9); min-height: 26px; }
 .am-card .am-thread-title.am-new { color: var(--text); font-weight: 500; }
 row:selected .am-card .am-thread-title { color: var(--text); font-weight: 500; }
 .am-card .am-thread-sub { color: var(--text-2); opacity: .75; } .am-card .am-thread-age { color: var(--text-2); }
 .am-list row:hover .am-said { opacity: 0; }
-.am-said { font-size: 12px; font-weight: 500; }
+.am-said { font-size: 13px; font-weight: 500; }
 .mark.am-mark { min-width: 20px; min-height: 18px; border-radius: 5px; font-size: 9px; }
-.am-list button.am-more { min-height: 24px; min-width: 24px; padding: 0; border-radius: 6px; }
+.am-list button.am-more { min-height: 26px; min-width: 26px; padding: 0; border-radius: 6px; }
 .am-list button.am-more:hover { background: alpha(var(--text), .1); }
 .am-list button.am-more:hover .icon { color: var(--text); }
 .am-logo { border-radius: 5px; }
@@ -76,15 +76,15 @@ button.am-shot-off:hover { background: var(--danger); }
 .am-terms-line { background: var(--hairline); min-width: 1px; margin-top: 0; }
 window.panel paned.am-body > separator:not(:hover) { background: none; background-image: none; border: none; box-shadow: none; }
 .am-terms .am-more, .am-terms .am-more .icon { color: var(--text-2); }
-.am-thread-title { color: var(--text-2); font-size: 13.5px; }
+.am-thread-title { color: var(--text-2); font-size: 14.5px; }
 row:selected .am-thread-title { color: var(--text); }
-.am-thread-sub { color: var(--quiet); font-size: 12px; }
+.am-thread-sub { color: var(--quiet); font-size: 13px; }
 .am-new { color: var(--text); font-weight: 600; }
-button.am-needs { color: mix(var(--accent-text), var(--special), .4); background: alpha(mix(var(--accent-text), var(--special), .4), .14); border-radius: 999px; padding: 0 10px; min-height: 24px; font-weight: 500; }
+button.am-needs { color: mix(var(--accent-text), var(--special), .4); background: alpha(mix(var(--accent-text), var(--special), .4), .14); border-radius: 999px; padding: 0 11px; min-height: 26px; font-size: 13px; font-weight: 500; }
 button.am-chip { color: var(--accent); background: alpha(var(--accent), .14); border-radius: 999px; }
 button.am-view.on { color: var(--accent); }
 .am-menu-head { color: var(--text-2); font-size: 12px; font-weight: 500; padding: 6px 8px; }
-.am-nothing { color: var(--quiet); font-size: 12px; }
+.am-nothing { color: var(--quiet); font-size: 13px; }
 .am-placeholder { color: var(--text-2); opacity: .8; font-size: 14px; }
 .am-find .icon, .am-foot .icon, .am-head button .icon, .composer .am-more .icon, .am-pick .icon, .am-card-icon { color: var(--text-2); }
 button.am-stop .icon { color: #fff; }
@@ -219,7 +219,7 @@ button.am-home-btn:hover .am-home-project { color: var(--text-2); }
 .chat-steps > .chat-fold-head .chat-tool-what { color: var(--quiet); }
 .am-picks dropdown > button { min-height: 28px; font-size: 13px; border-radius: var(--r); }
 .am-pin { color: var(--muted); }
-.am-note { color: var(--warning); font-size: 12px; }
+.am-note { color: var(--warning); font-size: 13px; }
 popover.am-menu > contents { border-radius: 10px; padding: 4px; }
 button.am-menu-item { border-radius: 6px; padding: 2px 8px; min-height: 24px; font-size: 14px; font-weight: 400; }
 .am-menu-line { background: var(--hairline); }
@@ -252,44 +252,46 @@ button.am-terms-tab.active { background: none; color: var(--text); }
 .am-strip .am-meter label, .am-wrong { font-size: 12px; font-weight: 400; }
 .am-meter-name { color: var(--text-2); opacity: .8; } .am-pct { color: var(--text); font-feature-settings: "tnum"; }
 .am-pct.warn { color: var(--warning); } .am-pct.high, .am-wrong { color: var(--danger); }
-button.am-kids { color: var(--text-2); font-size: 12px; font-weight: 400; min-height: 18px; min-width: 0; padding: 0 5px; border-radius: 5px; }
+button.am-kids { color: var(--text-2); font-size: 13px; font-weight: 400; min-height: 19px; min-width: 0; padding: 0 5px; border-radius: 5px; }
 button.am-kids:hover { background: var(--selected); color: var(--text); } button.am-kids.on { color: var(--accent); }
-.am-kids-caret { min-width: 12px; transition: transform 150ms ease-out; } button.am-kids.open .am-kids-caret { transform: rotate(90deg); }
+.am-kids-caret { min-width: 13px; transition: transform 150ms ease-out; } button.am-kids.open .am-kids-caret { transform: rotate(90deg); }
 /* what a thread started hangs on a branch from under its mark (T3 Code): only its own part lights up */
 .am-list > row.am-under-row, .am-list > row.am-under-row:hover, .am-list > row.am-under-row:selected { margin-bottom: 0; background: none; }
 row.am-under-row:hover .am-card { background: var(--hover); } row.am-under-row:selected .am-card { background: var(--selected); }
 .am-list.moving > row.am-under-row.lifted .am-card { background: none; }
 .am-under { margin: 0; border: none; padding: 0; }
-.am-branch-line { margin-left: 18px; min-width: 12px; opacity: .3; }
+.am-branch-line { margin-left: 19px; min-width: 13px; opacity: .3; }
 .am-rail { border-left: 1px solid var(--text); }
-.am-elbow { min-height: 18px; border-left: 1px solid var(--text); border-bottom: 1px solid var(--text); border-bottom-left-radius: 8px; }
+.am-elbow { min-height: 19px; border-left: 1px solid var(--text); border-bottom: 1px solid var(--text); border-bottom-left-radius: 9px; }
 /* a thread's card, T3 Code's: 78 px of three lines, 3 px to the next */
-.am-list > row.am-card-row { padding: 0; margin: 0; border: none; border-radius: 8px; }   /* (3 px to the next: ROW_GAP) */
+.am-list > row.am-card-row { padding: 0; margin: 0; border: none; border-radius: 9px; }   /* (3 px to the next: ROW_GAP) */
 .am-list > row.am-card-row.am-under-row { margin: 0; }
-.am-card { padding: 8px 10px; border-radius: 8px; }
-.am-card-project { color: var(--text-2); font-size: 12px; font-weight: 500; }
+.am-card { padding: 9px 11px; border-radius: 9px; }
+.am-card-project { color: var(--text-2); font-size: 13px; font-weight: 500; }
 .am-card-foot { margin-top: 2px; } .am-card-foot .am-logo { opacity: .55; }
 .am-card-foot .am-card-icon { opacity: .7; }
-.am-under .am-card { padding: 7px 10px 8px 8px; margin-bottom: 3px; }
-.mark.am-mark.small { min-width: 16px; min-height: 16px; border-radius: 4px; font-size: 8px; }
-.am-list > row.am-fold-row { padding: 0 10px; margin-top: 4px; min-height: 32px; border: none; border-radius: 8px; }
-.am-list > row.am-project-row { padding: 0 10px; margin: 0; min-height: 40px; border-radius: 8px; }
+.am-under .am-card { padding: 8px 11px 9px 9px; margin-bottom: 3px; }
+.am-list .mark.am-mark { min-width: 21px; min-height: 19px; font-size: 9.5px; }
+.am-list .mark.am-mark.small { min-width: 17px; min-height: 17px; border-radius: 4px; font-size: 8.5px; }
+.am-fold-row .am-count { font-size: 13px; } .am-card-top { min-height: 21px; } .am-card-foot { min-height: 17px; }
+.am-list > row.am-fold-row { padding: 0 11px; margin-top: 4px; min-height: 34px; border: none; border-radius: 9px; }
+.am-list > row.am-project-row { padding: 0 11px; margin: 0; min-height: 43px; border-radius: 9px; }
 /* a project: a quiet line, its threads one line each, set in under its name */
-.am-list > row.am-head-row { padding: 0 10px 0 8px; margin: 0 0 1px 0; min-height: 32px; border: none; border-radius: 8px; }
+.am-list > row.am-head-row { padding: 0 11px 0 9px; margin: 0 0 1px 0; min-height: 34px; border: none; border-radius: 9px; }
 .am-list > row.am-head-row.holds { background: var(--selected); }
-.am-head-row .am-project { font-size: 13px; } .am-head-row .am-kids-caret { color: var(--muted); transition: transform 220ms cubic-bezier(.33, 1, .68, 1); }
-.am-head-row .mark.am-mark { min-width: 20px; min-height: 20px; border-radius: 5px; font-size: 9px; }
-.am-head-count { color: var(--quiet); font-size: 12px; } .am-head-said { font-size: 12px; font-weight: 500; }
-.am-list > row.am-card-row.am-headed { margin: 0 8px 0 26px; }   /* (the 8 px are the scrollbar's) */
-.am-headed .am-card, .am-under .am-card { padding: 0 10px; margin-bottom: 0; } .am-line { min-height: 32px; } .am-line .am-logo { opacity: .75; }
-.am-line-more { margin: -4px 0 7px 25px; }
-.am-line button.am-kids, .am-line button.am-kids.on { background: none; color: var(--text-2); border-radius: 6px; padding: 0 3px 0 6px; margin: 0 -6px 0 0; min-height: 22px; }
+.am-head-row .am-project { font-size: 14px; } .am-head-row .am-kids-caret { color: var(--muted); transition: transform 220ms cubic-bezier(.33, 1, .68, 1); }
+.am-head-row .mark.am-mark { min-width: 21px; min-height: 21px; border-radius: 5px; font-size: 9.5px; }
+.am-head-count { color: var(--quiet); font-size: 13px; } .am-head-said { font-size: 13px; font-weight: 500; }
+.am-list > row.am-card-row.am-headed { margin: 0 9px 0 28px; }   /* (the 8 px are the scrollbar's) */
+.am-headed .am-card, .am-under .am-card { padding: 0 11px; margin-bottom: 0; } .am-line { min-height: 34px; } .am-line .am-logo { opacity: .75; }
+.am-line-more { margin: -4px 0 8px 27px; }
+.am-line button.am-kids, .am-line button.am-kids.on { background: none; color: var(--text-2); border-radius: 6px; padding: 0 3px 0 6px; margin: 0 -6px 0 0; min-height: 24px; }
 .am-line button.am-kids:hover { background: alpha(var(--text), .15); }
-.am-list > row.am-under-row.am-headed, .am-list > row.am-under-row.am-headed:hover, .am-list > row.am-under-row.am-headed:selected { margin: 0 8px 0 26px; }
-.am-under .am-elbow { min-height: 14px; }
+.am-list > row.am-under-row.am-headed, .am-list > row.am-under-row.am-headed:hover, .am-list > row.am-under-row.am-headed:selected { margin: 0 9px 0 28px; }
+.am-under .am-elbow { min-height: 15px; }
 .am-line .am-thread-title { color: var(--text-2); } .am-is-working .am-thread-title, row:selected .am-line .am-thread-title, row:hover .am-line .am-thread-title { color: var(--text); }
-.am-under .am-line { min-height: 28px; } .am-under .am-line .am-thread-title { font-size: 13px; min-height: 22px; }
-.am-fold { color: var(--text-2); font-size: 12px; font-weight: 500; }
+.am-under .am-line { min-height: 30px; } .am-under .am-line .am-thread-title { font-size: 14px; min-height: 24px; }
+.am-fold { color: var(--text-2); font-size: 13px; font-weight: 500; }
 /* the card at the chat's right */
 .am-info { background: var(--card); border: 1px solid var(--hairline); border-radius: 16px; padding: 6px; margin: 14px 14px 0 12px; box-shadow: 0 4px 16px alpha(black, .18); }
 popover.am-info-pop > contents { padding: 0; border-radius: 16px; } .am-info-pop .am-info { box-shadow: none; }
@@ -324,10 +326,10 @@ levelbar.am-ctx block.filled { background: var(--accent); border-radius: 999px; 
 levelbar.am-ctx.warn block.filled { background: var(--warning); } levelbar.am-ctx.high block.filled { background: var(--danger); }
 levelbar.am-ctx block.empty { background: alpha(var(--text), .12); border-radius: 999px; }
 levelbar.am-ctx trough { min-height: 5px; padding: 0; border: none; background: none; }
-.am-side-foot { border: none; padding: 6px 0 8px; }
-button.am-foot { color: var(--text-2); min-width: 32px; min-height: 32px; padding: 0; border-radius: var(--r); }
+.am-side-foot { border: none; padding: 6px 0 9px; }
+button.am-foot { color: var(--text-2); min-width: 34px; min-height: 34px; padding: 0; border-radius: var(--r); }
 button.am-foot:hover { background: var(--hover); }
-.am-thread-age { color: var(--quiet); font-size: 12px; }
+.am-thread-age { color: var(--quiet); font-size: 13px; }
 .am-said-error, .am-said-error .icon { color: var(--danger); } .am-said-allow, .am-said-allow .icon { color: var(--warning); }
 .am-said-needs, .am-said-needs .icon { color: mix(var(--accent-text), var(--special), .4); }
 .am-said-working, .am-said-working .icon { color: var(--accent-text); } .am-said-done, .am-said-done .icon { color: var(--success); }
