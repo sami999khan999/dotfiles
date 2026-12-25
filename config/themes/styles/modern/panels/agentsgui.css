@@ -79,7 +79,7 @@ button.am-view.on { color: var(--accent); }
 .am-nothing { color: var(--quiet); font-size: 12px; }
 .am-placeholder { color: var(--text-2); opacity: .8; font-size: 14px; }
 .am-find .icon, .am-foot .icon, .am-head button .icon, .composer .am-more .icon, .am-pick .icon, .am-card-icon { color: var(--text-2); }
-button.am-stop .icon { color: #fff; }
+button.am-stop .icon { color: #fff; -gtk-icon-palette: success #fff, warning #fff; }
 button.am-send:not(:disabled):not(.am-stop) .icon { color: var(--on-accent); }
 .am-head button.am-tool:hover .icon { color: var(--text); }
 .am-head button.on { background: var(--raised); } .am-head button.on .icon { color: var(--accent); }
