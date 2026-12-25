@@ -249,14 +249,16 @@ row.am-under-row:hover .am-card { background: var(--hover); } row.am-under-row:s
 .mark.am-mark.small { min-width: 16px; min-height: 16px; border-radius: 4px; font-size: 8px; }
 .am-list > row.am-fold-row { padding: 0 10px; margin-top: 10px; min-height: 32px; border: none; border-radius: 8px; }
 .am-list > row.am-project-row { padding: 0 10px; margin: 0; min-height: 40px; border-radius: 8px; }
-.am-list > row.am-head-row { padding: 0 10px 0 8px; margin: 12px 0 4px 0; min-height: 38px; border-radius: 10px; background: alpha(var(--text), .045); border: 1px solid var(--hairline); }
-.am-list > row.am-head-row:hover { background: var(--hover); }
-.am-list > row.am-head-row:first-child { margin-top: 0; }
-.am-head-row .am-project { font-size: 13.5px; }
-.am-head-count { color: var(--text-2); background: alpha(var(--text), .09); border-radius: 999px; font-size: 11px; font-weight: 500; min-width: 10px; padding: 1px 6px; }
-.am-head-row .am-kids-caret { color: var(--text-2); transition: transform 150ms ease-out; } .am-list > row.am-head-row.holds { border-color: alpha(var(--accent), .6); }
-.am-head-row .mark.am-mark { min-width: 22px; min-height: 22px; border-radius: 6px; font-size: 10px; }
-.am-head-said { font-size: 12px; font-weight: 500; }
+/* a project: a quiet line, its threads one line each, set in under its name */
+.am-list > row.am-head-row { padding: 0 10px 0 8px; margin: 10px 0 1px 0; min-height: 32px; border: none; border-radius: 8px; }
+.am-list > row.am-head-row:first-child, .am-list > row.am-head-row:not(.open) { margin-top: 0; }
+.am-list > row.am-head-row.holds { background: var(--selected); }
+.am-head-row .am-project { font-size: 13px; } .am-head-row .am-kids-caret { color: var(--muted); transition: transform 150ms ease-out; }
+.am-head-row .mark.am-mark { min-width: 20px; min-height: 20px; border-radius: 5px; font-size: 9px; }
+.am-head-count { color: var(--quiet); font-size: 12px; } .am-head-said { font-size: 12px; font-weight: 500; }
+.am-list > row.am-card-row.am-headed { margin: 0 8px 1px 26px; }   /* (the 8 px are the scrollbar's) */
+.am-headed .am-card, .am-under .am-card { padding: 0 10px; margin-bottom: 0; } .am-line { min-height: 32px; } .am-line .am-logo { opacity: .75; }
+.am-line-more { margin: -4px 0 7px 25px; }
 .am-fold { color: var(--text-2); font-size: 12px; font-weight: 500; }
 /* the card at the chat's right */
 .am-info { background: var(--card); border: 1px solid var(--hairline); border-radius: 16px; padding: 6px; margin: 14px 14px 0 12px; box-shadow: 0 4px 16px alpha(black, .18); }

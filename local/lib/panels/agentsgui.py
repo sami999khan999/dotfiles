@@ -326,13 +326,14 @@ row.am-under-row:hover .am-card { background: alpha(#292e42, .5); } row.am-under
 .mark.am-mark.small { min-width: 16px; min-height: 16px; font-size: 8px; padding: 0; }
 .am-list > row.am-fold-row { padding: 0 8px; margin-top: 8px; min-height: 30px; border-top: 1px solid alpha(#3b4261, .7); }
 .am-list > row.am-project-row { padding: 0 8px; margin: 0; }
-.am-list > row.am-head-row { padding: 0 8px; margin: 10px 0 3px 0; min-height: 34px; background: alpha(#292e42, .25); border: 1px solid alpha(#3b4261, .7); }
-.am-list > row.am-head-row:hover { background: #292e42; }
-.am-list > row.am-head-row:first-child { margin-top: 0; }
-.am-list > row.am-head-row:not(.open) { margin-bottom: 0; } .am-list > row.am-head-row:not(.open) + row.am-head-row { margin-top: 4px; }
-.am-head-count { color: #a9b1d6; background: alpha(#3b4261, .6); font-size: 11px; min-width: 12px; padding: 1px 5px; }
-.am-head-row .am-kids-caret { transition: none; color: #a9b1d6; } .am-head-row.open .am-kids-caret { transform: rotate(90deg); }
-.am-head-row.holds { border-color: #6b8fe0; }
+.am-list > row.am-head-row { padding: 0 8px 0 6px; margin: 8px 0 0 0; min-height: 30px; }   /* a project: a quiet line, its threads set in under its name */
+.am-list > row.am-head-row:first-child, .am-list > row.am-head-row:not(.open) { margin-top: 0; }
+.am-head-count { color: alpha(#a9b1d6, .6); font-size: 12px; }
+.am-head-row .am-kids-caret { transition: none; color: alpha(#a9b1d6, .6); } .am-head-row.open .am-kids-caret { transform: rotate(90deg); }
+.am-list > row.am-head-row.holds { background: #292e42; }
+.am-list > row.am-card-row.am-headed { margin: 0 0 1px 22px; }
+.am-headed .am-card, .am-under .am-card { padding: 0 7px; } .am-line { min-height: 28px; } .am-line .am-logo { opacity: .75; }
+.am-line-more { margin: -3px 0 6px 25px; } .am-under .am-card { margin-left: 0; }
 .am-head-said { font-size: 12px; } .am-head-row:hover .am-head-said { opacity: 0; }
 .am-branch-line { margin-left: 15px; min-width: 12px; opacity: .3; }
 .am-rail { border-left: 1px solid #a9b1d6; }
@@ -1818,7 +1819,7 @@ class Agents(View):
         end = Gtk.Overlay(child=up_to, hexpand=True)   # (the buttons over the words, not beside them: the name needs the room)
         end.set_size_request(52, 24)
         end.add_overlay(tools)
-        r = Gtk.ListBoxRow(child=box(False, 8, project_mark(project, 22), name, count, end,
+        r = Gtk.ListBoxRow(child=box(False, 8, project_mark(project, 20), name, count, end,
                                      gtkkit.icon("\uf054", "am-kids-caret", size=11)),
                            css_classes=["am-head-row"], selectable=False, tooltip_text=os.path.relpath(project, lib.HOME))
         r.project, r.thread, r.fold, r.of, r.head, r.said, r.up_to = project, None, None, None, None, said, up_to
@@ -1972,7 +1973,7 @@ class Agents(View):
         what.set_hexpand(True)
         under = bool(t.get("depth"))
         if under or headed:
-            lines = [box(False, 8, what, end, classes=("am-card-top",))]
+            lines = []
         else:
             whose = label(lib.project_name(t["project"]), "am-card-project", ellipsize=True)
             whose.set_hexpand(True)
@@ -1984,13 +1985,23 @@ class Agents(View):
         extra = [w for w in (t.get("parent") and not under and "subthread", t.get("queue") and f"{len(t['queue'])} queued") if w]
         gap = box(False, 0)
         gap.set_hexpand(True)
-        lines.append(box(False, 6, gtkkit.icon("\ue725" if branch else "\uf2bd" if t["harness"] in lib.ACCOUNT_AGENTS else "\uf2d0", "am-card-icon", size=13),
-                         label(" \u00b7 ".join([words, *extra]), "am-thread-sub", ellipsize=True),
-                         *([self.kids_button(t, mine)] if mine else []), gap, agent_mark(t["harness"]), classes=("am-card-foot",)))
-        if t.get("note"):
+        if not (headed or under):
+            lines.append(box(False, 6, gtkkit.icon("\ue725" if branch else "\uf2bd" if t["harness"] in lib.ACCOUNT_AGENTS else "\uf2d0", "am-card-icon", size=13),
+                             label(" \u00b7 ".join([words, *extra]), "am-thread-sub", ellipsize=True),
+                             *([self.kids_button(t, mine)] if mine else []), gap, agent_mark(t["harness"]), classes=("am-card-foot",)))
+        if t.get("note") and not (headed or under):
             lines.append(label("\u270e " + t["note"], "am-note", ellipsize=True))
+        if headed or under:   # a line: whose agent, the title, what it's up to or its age; a second only for what's special
+            mark = agent_mark(t["harness"])
+            mark.set_valign(Gtk.Align.CENTER)
+            lines = [box(False, 9, mark, what, end, classes=("am-line",))]
+            if branch or extra or mine:
+                lines.append(box(False, 6, *([gtkkit.icon("\ue725", "am-card-icon", size=12)] if branch else []), label(" \u00b7 ".join([w for w in [branch, *extra] if w]), "am-thread-sub", ellipsize=True),
+                                 gap, *([self.kids_button(t, mine)] if mine else []), classes=("am-line-more",)))
+            if t.get("note"):
+                lines.append(label("\u270e " + t["note"], "am-note", "am-line-more", ellipsize=True))
         inner = box(True, 0, *lines, classes=("am-card",))
-        r = Gtk.ListBoxRow(child=self.under(inner, last) if under else inner, css_classes=["am-card-row", *(["am-under-row"] if under else [])],
+        r = Gtk.ListBoxRow(child=self.under(inner, last) if under else inner, css_classes=["am-card-row", *(["am-under-row"] if under else []), *(["am-headed"] if headed else [])],
                            tooltip_text=f"{title}\n{harness_name(t['harness'])} \u00b7 {STATE_WORD.get(state, 'needs you')} \u00b7 {ago(t['created'])}"
                            + (" \u00b7 pinned" if t.get("group") == 0 else ""))
         click = Gtk.GestureClick(button=3)
