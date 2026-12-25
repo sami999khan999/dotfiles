@@ -24,8 +24,8 @@
 }
 
 .notification-row .notification-background .notification {
-  background: alpha(#16161e, 0.94);
-  border: 1px solid #3b4261;
+  background: #16161e;
+  border: 1px solid alpha(#3b4261, 0.7);
   border-radius: 0;
 }
 

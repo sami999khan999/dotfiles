@@ -38,6 +38,7 @@ import themelib as T
 # and the comment syntax of a file that may come out empty
 TARGETS = {
     "kitty.conf": (["config/kitty/themes/tokyo-night.conf"], "full", "#"),
+    "kitty-agentmux.conf": (["config/kitty/themes/agentmux.conf"], "full", "#"),
     "alacritty.toml": (["config/alacritty/themes/tokyo-night.toml"], "full", "#"),
     "btop.theme": (["config/btop/themes/tokyo-night.theme"], "full", "#"),
     "qt6ct.conf": (["config/qt6ct/colors/tokyo-night.conf"], "full", "#"),

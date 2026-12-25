@@ -1,6 +1,7 @@
 /* Waybar — Tokyo Night, one full-width strip, square corners. Colors match walker, swaync and the
    Control Center.
    Layout:  logo | workspaces | group + title | visualizer      media | controls | stats | clock | power */
+@define-color frame    #16161e;   /* the panels' window colour (gtk.css's --bg): the bar and its cards */
 @define-color base     #1a1b26;
 @define-color surface  #24283b;
 @define-color overlay  #292e42;
@@ -25,7 +26,7 @@
 
 /* one strip, edge to edge; the line along the bottom matches the window borders */
 window#waybar {
-  background: alpha(@base, 0.60);  /* see-through for the layer blur (windowrules.lua); readable on any wallpaper */
+  background: @frame;
   border-bottom: 1px solid alpha(@line, 0.7);
   color: @subtext;
 }
@@ -178,9 +179,9 @@ window#waybar {
   color: @muted;
 }
 
-#wsbuttons label.active {
-  background: @accent;
-  color: @base;
+#wsbuttons label.active {   /* the panels' selected row: a grey fill, bright words */
+  background: alpha(@text, 0.16);
+  color: @text;
 }
 
 #wsbuttons label.urgent {
@@ -334,7 +335,7 @@ window#waybar {
 /* GTK's own tooltips: what's left of them (bartips stops them on the bar; this is the fallback when
    its .so isn't built) */
 tooltip {
-  background: alpha(@base, 0.97);
+  background: @frame;
   border: 1px solid alpha(@line, 0.7);
 }
 
@@ -350,7 +351,7 @@ window.bartip {
   background: transparent;
 }
 .bartip-card {
-  background: alpha(@base, 0.9);
+  background: @frame;
   border: 1px solid alpha(@line, 0.7);
   border-top: 2px solid @accent;
   padding: 10px 14px 11px;

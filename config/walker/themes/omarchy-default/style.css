@@ -31,16 +31,12 @@ scrollbar {
   -gtk-icon-size: 30px;
 }
 
-/* the panel: see-through and blurred behind as the GTK panels (gtkkit's .85 under the windows' 0.97).
-   GTK 4.24 asks Hyprland for blur itself (ext-background-effect), only where a backdrop-filter is, and
-   Hyprland then ignores the layer rule: so the blur covers this box, not the shadow or the screen around.
-   The strength is Hyprland's (Appearance → Blur), not this px */
+/* the panels' layout (gtk.css): the search on the window, what it found on the darker page under it */
 .box-wrapper {
-  background: alpha(@bg, 0.82);
-  backdrop-filter: blur(10px);
+  background: @bg;
   border: 1px solid alpha(@line, 0.7);
   border-radius: 0;
-  padding: 14px;
+  padding: 12px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
@@ -73,7 +69,10 @@ scrollbar {
 
 /* results */
 .content-container {
-  margin-top: 4px;
+  background: #0e0e13;
+  border: 1px solid alpha(@line, 0.7);
+  margin-top: 10px;
+  padding: 6px;
 }
 
 .list {
@@ -90,11 +89,11 @@ child:hover {
 }
 
 child:selected {
-  background: @surface;
+  background: @overlay;
 }
 
 child:selected .item-text {
-  color: @accent;
+  color: @text;
 }
 
 .item-box {

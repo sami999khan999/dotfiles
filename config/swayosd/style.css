@@ -1,7 +1,7 @@
 /* swayosd (volume, brightness, the media key's play / pause) — the panels' and notifications' look:
    their dark background, a 1px line at 70 %, JetBrains Mono 9, square corners; compact (swayosd's own
    margins and icon size made a play / pause popup 390 x 86 px) */
-@define-color background-color alpha(#16161e, 0.94);
+@define-color background-color #16161e;
 @define-color border-color alpha(#3b4261, 0.7);
 @define-color label #c0caf5;
 @define-color image #6b8fe0;
