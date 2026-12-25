@@ -116,7 +116,7 @@ colours, with one line:
 The GTK panels, agentmux's screens, the clock and the greeting swap their colours
 themselves at start (`local/lib/theme/themelib.py`: `recolor(text)`, `rgbf("#6b8fe0")` for cairo).
 The files are written in Tokyo Night's colours; two of them it shows darker itself (`shown` in its `theme.json`:
-the window `#0a0a0f` and the page `#040406`), so with it active only those two are swapped. A missing file (a new PC before its first login) means
+the window `#0a0a0f` and the page `#07070b`), so with it active only those two are swapped. A missing file (a new PC before its first login) means
 Tokyo Night; `hyprland.lua` runs `theme restore` first thing, which makes the files when they're
 missing or out of date: only when one of the files they're made from (listed in `current/.sources`) is
 newer than `current/.stamp`, a quick `find` on every other config reload.
