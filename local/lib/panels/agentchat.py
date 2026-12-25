@@ -770,7 +770,9 @@ class Clamp(Gtk.Widget):
         if orientation == Gtk.Orientation.HORIZONTAL:
             low, nat, _, _ = self.child.measure(orientation, -1)
             return low, max(low, min(nat, self.most)), -1, -1
-        width = min(for_size - self.aside(for_size), self.most) if for_size >= 0 else -1
+        # asked without a width, the column's own: a wrapped text on its own answers for its narrowest, a letter a line, and
+        # a permission's long command made the window 8000 px tall (the box to write in far under the screen's edge)
+        width = max(min(for_size - self.aside(for_size), self.most) if for_size >= 0 else self.most, self.child.measure(Gtk.Orientation.HORIZONTAL, -1)[0])
         low, nat, _, _ = self.child.measure(orientation, width)
         return low, nat, -1, -1
 
