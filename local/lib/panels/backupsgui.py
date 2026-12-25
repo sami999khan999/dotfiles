@@ -19,7 +19,7 @@ import backuplib as B
 import syncgui, uiframe
 from syncgui import REASON, STATUS, drive, explain, path_label, plural, took
 from syncpanel import SETTINGS, secs, tilde
-from uikit import busy, confirm, empty, failed, item, loading
+from uikit import busy, confirm, empty, failed, item, loading, search
 from updatesgui import in_words, when
 
 cs = B.cs
@@ -30,9 +30,10 @@ NAMES = {"overview": "Overview", "code": "Code", "old": "Old versions", "system"
 SAYS = {"code": "Your projects, copied to the hard drive", "old": "Files you changed or deleted",
         "system": "Snapshots to go back to after a bad update", "github": "Your projects, away from this PC",
         "copies": "Made by hand or by a tool"}
-USES = {"overview": ("sync", "snaps", "github", "copies", "personal", "days"), "code": ("sync",), "old": ("days", "folder", "sync"),
+USES = {"overview": ("sync", "snaps", "github", "copies", "personal", "days"), "code": ("sync",), "old": ("days", "folder", "cfg"),
         "system": ("snaps",), "github": ("github",), "copies": ("copies",)}   # a page is drawn again when one of these changes
 MOST = 400   # rows of a folder shown
+GREEN, AMBER, RED = "#9ece6a", "#e0af68", "#f7768e"
 
 
 def day_words(day):
@@ -53,7 +54,7 @@ def section(title, sub, *children):
 
 
 def lines(*rows):
-    """Rows under each other, a hairline between them; one with a `go` opens it on a click."""
+    """Rows under each other; one with a `go` opens it on a click."""
     lst = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["bk-list"])
     lst.connect("row-activated", lambda _l, row: row.get_child().go and row.get_child().go())
     for w in rows:
@@ -62,10 +63,50 @@ def lines(*rows):
     return lst
 
 
-def row(glyph, title, sub, *controls, go=None):
-    w = item(uiframe.tile(glyph), title, sub, *controls)
+def row(lead, title, sub, *controls, go=None):
+    w = item(uiframe.tile(lead) if isinstance(lead, str) else lead, title, sub, *controls)
     w.go = go
     return w
+
+
+def named(lead, name):
+    """A table's first cell: a project's mark or an icon, and the name."""
+    text = label(name, ellipsize=True)
+    text.set_hexpand(True)
+    return box(False, 10, icon(lead, "bk-icon") if isinstance(lead, str) else lead, text)
+
+
+def quiet(text, xalign=0.0):
+    return label(text, "setting-sub", "numbers", xalign=xalign, ellipsize=xalign == 0)
+
+
+def acts(*buttons, hidden=False):
+    """A row's buttons, at its end; hidden: shown while the row is pointed at or has the keyboard."""
+    b = box(False, 4, Gtk.Box(hexpand=True), *buttons, classes=("bk-acts", *(["bk-hidden"] if hidden else [])))
+    for w in buttons:
+        w.set_valign(Gtk.Align.CENTER)
+    return b
+
+
+def number(name, value, note, colour="", go=None):
+    """A number tile, a click on it opening its page."""
+    w = uiframe.stat(name, value, note, *([colour] if colour else []))
+    if go:
+        w.add_css_class("bk-go")
+        w.set_cursor(Gdk.Cursor.new_from_name("pointer"))
+        click = Gtk.GestureClick()
+        click.connect("released", lambda *_: go())
+        w.add_controller(click)
+    return w
+
+
+def legend(*parts):
+    """What a ring's colours are: [(name, number, colour class)]."""
+    out = box(True, 8, *(box(False, 9, label("\u25cf", c or "dim"), label(name, "sub", ellipsize=True), Gtk.Box(hexpand=True), label(f"{n}", "bold", "numbers"))
+                         for name, n, c in parts))
+    out.set_valign(Gtk.Align.CENTER)
+    out.set_hexpand(True)
+    return out
 
 
 class Backups(View):
@@ -77,12 +118,30 @@ class Backups(View):
     .bk-nav { margin: 12px 10px; }
     .bk-nav > row { padding: 7px 12px; }
     .bk-page { padding: 18px 20px 20px 20px; }
-    .bk-list > row { padding: 8px 2px; margin: 0; border-bottom: 1px solid alpha(#3b4261, .4); }
+    .bk-list > row { padding: 6px 2px; margin: 0; border-bottom: 1px solid alpha(#3b4261, .4); }
     .bk-list > row:last-child { border-bottom: none; }
     .bk-list > row:hover:not(.activatable) { background: none; }
     .bk-crumb { padding: 2px 6px; }
+    .bk-hidden { opacity: 0; }
+    row:hover .bk-hidden, row:focus-within .bk-hidden { opacity: 1; }
     .bk-terminal .fact { min-width: 24px; color: #6b8fe0; }
     .bk-terminal .pill { font-size: 9pt; }
+    .bk-terminal .card { background: none; box-shadow: none; border-radius: 0; border: 1px solid alpha(#3b4261, .7); padding: 12px 14px; }
+    .bk-terminal .setting-sub.amber { color: #e0af68; } .bk-terminal .setting-sub.red { color: #f7768e; } .bk-terminal .setting-sub.green { color: #9ece6a; }
+    .bk-terminal .bk-go:hover { background: #292e42; }
+    .bk-terminal .stat { font-size: 16pt; font-weight: bold; color: #c0caf5; }
+    .bk-terminal .mtable > row { padding: 0; margin: 0; border-bottom: 1px solid alpha(#3b4261, .4); }
+    .bk-terminal .mtable > row:last-child { border-bottom: none; }
+    .bk-terminal .mtable > row:hover:not(.activatable) { background: none; }
+    .bk-terminal .mrow { padding: 5px 4px; }
+    .bk-terminal .chead { color: #565f89; font-size: 9pt; }
+    .bk-terminal .bk-icon { color: #6b8fe0; }
+    .bk-terminal .mtiles > flowboxchild { padding: 0; }
+    .bk-terminal .mtile { border: 1px solid alpha(#3b4261, .7); padding: 7px 9px; }
+    .bk-terminal .mtiles > flowboxchild:hover .mtile, .bk-terminal .mtiles > flowboxchild:focus .mtile { background: #292e42; }
+    .bk-terminal .mark { font-size: 9pt; font-weight: bold; min-width: 24px; min-height: 22px; background: #292e42; color: #6b8fe0; }
+    .bk-terminal .mark.green { color: #9ece6a; } .bk-terminal .mark.violet { color: #bb9af7; } .bk-terminal .mark.amber { color: #e0af68; }
+    .bk-terminal .mark.red { color: #f7768e; } .bk-terminal .mark.cyan { color: #7dcfff; }
     levelbar trough { background: #292e42; border: none; padding: 0; min-height: 5px; }
     levelbar block { min-height: 5px; border: none; background: #6b8fe0; }
     levelbar block.empty { background: transparent; }
@@ -97,6 +156,7 @@ class Backups(View):
         self.wrong = {}            # the ones that couldn't be read: why
         self.day, self.rel = None, ""            # the old versions' place
         self.file = None           # …or one file of it, shown with its versions
+        self.quiet_ones, self.all_shown = set(), False   # projects with only git's own files that day; shown too
         self.asked = 0             # the folder read last asked for: an older answer is dropped
         self.load()
 
@@ -131,8 +191,18 @@ class Backups(View):
         self.data[name], self.wrong[name] = got, wrong
         if name == "days" and got and self.day not in got:
             self.go_to(got[0])
+        self.count()
         self.paint()
         return False
+
+    def count(self):
+        """The sidebar's numbers: how many of each, and for GitHub how many need a look."""
+        d, g = self.data, self.data.get("github")
+        for key, n in (("old", len(d.get("days") or [])), ("system", len(d.get("snaps") or [])), ("copies", len(d.get("copies") or [])),
+                       ("github", len(g["risk"]) + len(g["local"]) if g else 0)):
+            r = next(r for r in self.nav if r.key == key)
+            r.number.set_text(f"{n}")
+            r.number.set_visible(bool(n))
 
     def go_to(self, day, rel="", file=None):
         """The old versions' page at that day's folder, or at one file's versions."""
@@ -144,6 +214,8 @@ class Backups(View):
             got = wrong = None
             try:
                 got = B.versions(file) if file else B.entries(day, rel)
+                if not rel and not file:
+                    self.quiet_ones = {n for n, is_dir, *_x in got if is_dir and B.only_git(day, n)}
             except (OSError, ValueError) as e:
                 wrong = getattr(e, "strerror", None) or str(e)
             GLib.idle_add(lambda: asked == self.asked and self.has("folder", got, wrong) and False)
@@ -154,7 +226,9 @@ class Backups(View):
     def build(self):
         self.nav = uiframe.nav_list() if MODERN else Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["bk-nav"])
         for key, name in NAMES.items():
-            r = uiframe.nav_row(G[key], name)
+            r = uiframe.nav_row(G[key], name, "")
+            r.number = r.get_child().get_last_child()
+            r.number.set_visible(False)
             r.key = key
             self.nav.append(r)
         self.nav.connect("row-selected", lambda _l, r: r and self.show(r.key))
@@ -182,7 +256,7 @@ class Backups(View):
     def seen(self):
         """What the page on show is drawn from: drawn again only when it changes, or the "… ago" words do."""
         sync = (json.dumps(self.state, sort_keys=True, default=str), repr(self.cfg), self.st, self.paused, int(time.time() // 30))
-        return self.page, self.day, self.rel, self.file, [sync if k == "sync" else (k in self.data, repr(self.data.get(k)), self.wrong.get(k))
+        return self.page, self.day, self.rel, self.file, [sync if k == "sync" else sync[1] if k == "cfg" else (k in self.data, repr(self.data.get(k)), self.wrong.get(k))
                                                           for k in USES[self.page]]
 
     def paint(self, force=False):
@@ -229,81 +303,92 @@ class Backups(View):
         words, bad = STATUS.get(self.st, STATUS["ok"])
         return uiframe.pill(words.rstrip("…"), "red" if bad else {"ok": "green", "paused": "amber", "pending": "amber"}.get(self.st, "accent"))
 
-    def states(self):
-        """{page: (when it last ran, its pill)} for the Overview."""
-        d, out = self.data, {}
-        last = self.state.get("last_sync")
-        out["code"] = (f"Last copy {cs.ago(last)}" if last else "Never copied", self.code_state())
-        wait = lambda name: uiframe.pill("Can't read", "red") if self.wrong.get(name) else uiframe.pill("Checking")
-        ds = d.get("days")
-        out["old"] = (f"Kept for {self.cfg['trash_days']} days", uiframe.pill(plural(len(ds), "day")) if ds is not None else wait("days"))
-        snaps = d.get("snaps")
-        out["system"] = (f"Newest: {when(snaps[0]['date'])}" if snaps else SAYS["system"],
-                         wait("snaps") if snaps is None or self.wrong.get("snaps") else
-                         uiframe.pill(plural(len(snaps), "snapshot"), "" if snaps else "amber"))
-        g = d.get("github")
-        if g:
-            n = len(g["risk"]) + len(g["local"])
-            out["github"] = (f"{g['total'] - len(g['risk'])} of {plural(g['total'] + len(g['local']), 'project')} fully there",
-                             uiframe.pill(f"{n} to look at", "amber") if n else uiframe.pill("All there", "green"))
-        else:
-            out["github"] = (SAYS["github"], wait("github"))
-        c = d.get("copies")
-        out["copies"] = ((f"{cs.human(sum(x['size'] for x in c))} on the SSD" if c else SAYS["copies"]),
-                         uiframe.pill(plural(len(c), "copy").replace("copys", "copies")) if c is not None else wait("copies"))
-        return out
+    def numbers(self):
+        """The Overview's tiles: each backup in a number and a line."""
+        d, last, tot = self.data, self.state.get("last_sync"), self.state.get("totals") or {}
+        words, bad = STATUS.get(self.st, STATUS["ok"])
+        note = (f"Copied {cs.ago(last)}" if last else "Never copied") if self.st == "ok" else words
+        out = [number("Code", cs.human(tot.get("size", 0)), note, "red" if bad else {"paused": "amber"}.get(self.st, ""), lambda: self.open_page("code"))]
+
+        def one(name, key, value, note, colour=""):
+            if self.wrong.get(key):
+                value, note, colour = "\u2013", "Can't read it", "red"
+            elif d.get(key) is None:
+                value, note, colour = "\u2013", "Checking", ""
+            page = {"days": "old", "snaps": "system"}.get(key, key)
+            out.append(number(name, value, note, colour, lambda: self.open_page(page)))
+        ds, snaps, g = d.get("days") or [], d.get("snaps") or [], d.get("github")
+        one("Old versions", "days", plural(len(ds), "day"), f"Since {day_words(ds[-1])}" if ds else "Nothing yet")
+        one("Snapshots", "snaps", f"{len(snaps)}", f"Newest {when(snaps[0]['date'])}" if snaps else "Take one", "" if snaps else "amber")
+        n = len(g["risk"]) + len(g["local"]) if g else 0
+        total = g["total"] + len(g["local"]) if g else 0
+        one("On GitHub", "github", f"{total - n} of {total}", f"{n} to look at" if n else "All there", "amber" if n else "green")
+        return uiframe.spread(*out)
 
     def page_overview(self):
-        states = self.states()
-        every = lines(*(row(G[k], NAMES[k], f"{SAYS[k]} · {states[k][0]}" if states[k][0] != SAYS[k] else SAYS[k], states[k][1],
-                            go=lambda k=k: self.open_page(k)) for k in SAYS))
-        cards = [section("Your backups", "", every)]
+        cards, d, g = [self.numbers()], self.data, self.data.get("github")
+        pair = [section("Drives", "The code and its copy", drive("Code", cs.SRC, cs.SRC),
+                        drive("Backup", cs.DST, cs.MOUNT if os.path.ismount(cs.MOUNT) else None))]
+        if g:
+            risk, local = len(g["risk"]), len(g["local"])
+            safe, total = g["total"] - risk, g["total"] + local
+            parts = [("All of it there", safe, GREEN, "green"), ("Work only here", risk, AMBER, "amber"), ("No repo", local, RED, "red")]
+            parts = [p for p in parts if p[1]]
+            ring = uiframe.Ring([p[:3] for p in parts], f"{100 * safe // max(total, 1)}%", "on GitHub", total)
+            line = box(False, 20, ring, legend(*((n, v, c) for n, v, _hex, c in parts)))
+            line.set_vexpand(True)
+            pair.append(section("GitHub", "Your projects, away from this PC", line))
+        cards.append(uiframe.spread(*pair))
         look = []
         if self.st in ("error", "off", "restore", "paused"):
             look.append(row("\uf071", f"Code backup: {STATUS[self.st][0].lower()}", self.state.get("detail") or explain(self.st, self.cfg),
                             go=lambda: self.open_page("code")))
-        g = self.data.get("github")
-        if g and (g["risk"] or g["local"]):
-            names = [p for p, _why in g["risk"]] + g["local"]
-            look.append(row(G["github"], f"{plural(len(names), 'project')} with work that isn't on GitHub", ", ".join(names),
-                            go=lambda: self.open_page("github")))
-        for c in self.data.get("copies") or []:
+        if g:
+            look += [row(uiframe.mark(p), p, not_there(why), go=lambda: self.open_page("github")) for p, why in g["risk"]]
+            look += [row(uiframe.mark(p), p, "No GitHub repo at all", go=lambda: self.open_page("github")) for p in g["local"]]
+        for c in d.get("copies") or []:
             if c["projects"]:
                 look.append(row("\uf07b", f"{tilde(c['path'])} is only on the SSD",
-                                f"{plural(c['projects'], 'project')} · {cs.human(c['size'])} · outside the code backup",
+                                f"{plural(c['projects'], 'project')} \u00b7 {cs.human(c['size'])} \u00b7 outside the code backup",
                                 go=lambda: self.open_page("copies")))
         if look:
-            cards.append(section("Worth a look", "", lines(*look)))
-        own = self.data.get("personal")
+            cards.append(section("Worth a look", "Work that has no second place yet", lines(*look)))
+        own = d.get("personal")
         if own:
-            cards.append(section("In no backup", "These folders are only on the SSD.",
-                                 lines(*(row("\uf07b", name, cs.human(size), button("Open", lambda n=name: self.files(os.path.join(B.HOME, n)), "flat"))
-                                         for name, size in own))))
-        return [button("Sync now", self.sync_now, "primary", tooltip="s")], cards, None
+            cards.append(section("In no backup", "These folders are only on the SSD. Click one to open it.",
+                                 uiframe.tiles([(name, "\uf07b", name, cs.human(size)) for name, size in own],
+                                               lambda n: self.files(os.path.join(B.HOME, n)), width=190)))
+        state = uiframe.pill(f"{len(look)} to look at", "amber") if look else uiframe.pill("All fine", "green") if g else None
+        return [button("Sync now", self.sync_now, "primary", tooltip="s")], cards, state
 
     def page_code(self):
         s = self.state
         about = [label(explain(self.st, self.cfg), "sub", wrap=True)]
         if self.st in ("error", "restore") and s.get("detail"):
             about.append(label(s["detail"], "red", wrap=True))
-        last, tot = s.get("last"), s.get("totals") or {}
-        facts = []
-        if last:
-            done = [f"{last[k]:,} {w}" for k, w in (("added", "new"), ("updated", "changed"), ("deleted", "removed")) if last.get(k)]
-            facts += [("Last copy", f"{cs.ago(last['at'])}, {REASON.get(last['reason'], last['reason'])}"),
-                      ("Copied", " · ".join([*done, cs.human(last.get("bytes", 0))]) if done else "Nothing had changed"),
-                      ("Took", took(last["took"]))]
-        facts.append(("In the backup", f"{cs.human(tot.get('size', 0))} · {plural(tot.get('files', 0), 'file')}"))
-        if s.get("last_full") and not self.paused:
-            left = int(s["last_full"] + self.cfg["full_every"] - time.time())
-            facts.append(("Full check", f"in {secs(left)}" if left > 0 else "Now"))
-        cards = [section("Now", "", *about, syncgui.table(facts)),
-                 section("Drives", "", drive("Code", cs.SRC, cs.SRC),
-                         drive("Backup", cs.DST, cs.MOUNT if os.path.ismount(cs.MOUNT) else None))]
-        acts = [button("All settings", lambda: spawn(os.path.join(HERE, "syncgui.py")), "flat", tooltip="Folders, timing, ignore list, log"),
+        last, tot, today = s.get("last"), s.get("totals") or {}, s.get("today") or {}
+        if today.get("date") != datetime.date.today().isoformat():
+            today = {}
+        left = int(s["last_full"] + self.cfg["full_every"] - time.time()) if s.get("last_full") else 0
+        cards = [uiframe.spread(
+            number("In the backup", cs.human(tot.get("size", 0)), plural(tot.get("files", 0), "file")),
+            number("Today", f"{today.get('syncs', 0):,}", "copies made"),
+            number("Last copy", cs.ago(last["at"]) if last else "Never",
+                   f"{plural(last['changes'], 'file')} in {took(last['took'])}" if last else ""),
+            number("Full check", "Paused" if self.paused else f"in {secs(left)}" if left > 0 else "Now", "every file compared"))]
+        cards.append(section("Now", "", *about, drive("Code", cs.SRC, cs.SRC),
+                             drive("Backup", cs.DST, cs.MOUNT if os.path.ismount(cs.MOUNT) else None)))
+        recent = {}   # {project: [when, files]}, the newest first
+        for at, _sign, path in s.get("recent") or []:
+            recent.setdefault(path.split("/")[0], [at, 0])[1] += 1
+        if recent:
+            cards.append(section("Copied lately", "", uiframe.table(
+                [("Project", None, 0.0), ("Files", 80, 1.0), ("Copied", 130, 1.0)],
+                [(p, [named(uiframe.mark(p), p), quiet(f"{n:,}", 1.0), quiet(cs.ago(at), 1.0)]) for p, (at, n) in list(recent.items())[:8]])))
+        head = [button("All settings", lambda: spawn(os.path.join(HERE, "syncgui.py")), "flat", tooltip="Folders, timing, ignore list, log"),
                 button("Resume" if self.paused else "Pause", self.pause, "flat", tooltip="p"),
                 button("Sync now", self.sync_now, "primary", tooltip="s")]
-        return acts, cards, self.code_state()
+        return head, cards, self.code_state()
 
     def page_old(self):
         choices, fmt = next((c, f) for k, _t, c, f in SETTINGS if k == "trash_days")
@@ -329,24 +414,70 @@ class Backups(View):
                 rel = "/".join(parts[:i])
                 crumbs.append(button(name, lambda r=rel: self.go_to(self.day, r), "flat", "bk-crumb") if i < len(parts) else
                               label(name, "bold", "bk-crumb", ellipsize=True))
-        sub = ("Its versions, newest first. Put back never replaces the file you have now." if self.file else
-               "What was replaced or deleted that day. Click a file for its other versions.")
-        body = self.waiting("folder", "Reading the folder") or (self.versions() if self.file else self.folder())
-        acts = [button("Open in Files", lambda: self.files(B.old_path(self.day, self.rel)), "flat")]
-        return acts, [section("Files", sub, crumbs, body), kept], uiframe.pill(plural(len(ds), "day"))
+        crumbs.append(Gtk.Box(hexpand=True))
+        body = self.waiting("folder", "Reading the folder")
+        top = not self.rel and not self.file
+        if not body:
+            body = self.versions() if self.file else self.projects_of(crumbs) if top else self.folder()
+        name, sub = (("Versions", "Newest first. Put back never replaces the file you have now.") if self.file else
+                     ("Projects", "Where files were changed or deleted that day") if top else
+                     ("Files", "Click a file for its other days, or point at it to put it back"))
+        head = [button("Open in Files", lambda: self.files(B.old_path(self.day, self.rel)), "flat")]
+        return head, [section(name, sub, crumbs, body), kept], uiframe.pill(plural(len(ds), "day"))
+
+    def projects_of(self, crumbs):
+        """A day's projects as tiles, with a box to find one; those gone from the code folder first, to be put back whole."""
+        found = self.data["folder"]
+        if not found:
+            return empty("\uf07b", "Nothing was kept that day")
+        gone = [n for n, is_dir, *_x in found if self.can_put_back(n, is_dir)]
+        here = [n for n, *_x in found if n not in gone and (self.all_shown or n not in self.quiet_ones)]
+        less = len(found) - len(gone) - len(here)
+        out = box(True, 12)
+        if gone:
+            out.append(label("No longer in your code folder", "caption"))
+            out.append(uiframe.table([("Name", None, 0.0), ("", 110, 1.0)], [
+                (n, [named(uiframe.mark(n), n), acts(button("Put back", lambda n=n: self.put_back(self.day, n), "flat", tooltip="Copy it into the code folder"))])
+                for n in gone], self.open_entry))
+        if here:
+            if gone:
+                out.append(label("Still there", "caption"))
+            grid = uiframe.tiles([(n, uiframe.mark(n), n, "") for n in here], self.open_entry, width=190)
+            grid.set_min_children_per_line(3)
+            out.append(grid)
+            if len(here) > 9:
+                find = search("Find a project", lambda _text: grid.invalidate_filter())
+                grid.set_filter_func(lambda child: find.get_text().lower() in child.key.lower())
+                crumbs.append(find)
+        elif not gone:
+            out.append(empty(G["old"], "No files of yours changed that day"))
+        if less:
+            out.append(box(False, 8, label(f"{plural(less, 'more project')} with only git's own files", "setting-sub"),
+                           button("Show", self.show_all, "flat")))
+        return out
+
+    def show_all(self):
+        self.all_shown = True
+        self.paint(force=True)
+
+    def open_entry(self, name):
+        rel = f"{self.rel}/{name}" if self.rel else name
+        is_dir = next((d for n, d, *_x in self.data["folder"] if n == name), False)
+        self.go_to(self.day, rel) if is_dir else self.go_to(self.day, self.rel, rel)
 
     def folder(self):
         rows = []
         for name, is_dir, size, at in self.data["folder"][:MOST]:
-            rel = f"{self.rel}/{name}" if self.rel else name
-            back = button("Put back", lambda r=rel: self.put_back(self.day, r), "flat", tooltip="Copy it into the code folder")
-            rows.append(row("\uf07b" if is_dir else "\uf15b", name, "Folder" if is_dir else f"{cs.human(size)} · changed {clock(at)}",
-                            *([back] if self.can_put_back(rel, is_dir) else []),
-                            go=(lambda r=rel: self.go_to(self.day, r)) if is_dir else (lambda r=rel: self.go_to(self.day, self.rel, r))))
+            rel = f"{self.rel}/{name}"
+            back = [button("Put back", lambda r=rel: self.put_back(self.day, r), "flat", tooltip="Copy it into the code folder")] \
+                if self.can_put_back(rel, is_dir) else []
+            rows.append((name, [named("\uf07b" if is_dir else "\uf15b", name), quiet("" if is_dir else cs.human(size), 1.0),
+                                quiet("" if is_dir else clock(at), 1.0), acts(*back, hidden=True)]))
         if not rows:
             return empty("\uf07b", "Nothing in here")
         more = len(self.data["folder"]) - MOST
-        return box(True, 8, lines(*rows), *([label(f"{more:,} more: open the folder in Files", "setting-sub")] if more > 0 else []))
+        table = uiframe.table([("Name", None, 0.0), ("Size", 80, 1.0), ("Written", 130, 1.0), ("", 100, 1.0)], rows, self.open_entry)
+        return box(True, 8, table, *([label(f"{more:,} more: open the folder in Files", "setting-sub")] if more > 0 else []))
 
     def can_put_back(self, rel, is_dir):
         """A day's folder holds only what changed: a whole project, or its git history, only if the project is gone."""
@@ -358,9 +489,10 @@ class Backups(View):
         found = self.data["folder"]
         if not found:
             return empty(G["old"], "It's gone", "Its old versions were cleaned meanwhile.")
-        return lines(*(row(G["old"], "Replaced or deleted " + day_words(day).replace("Today", "today").replace("Yesterday", "yesterday"), f"{cs.human(size)} · written {clock(at)}",
-                           button("Open", lambda d=day: spawn("xdg-open", B.old_path(d, self.file)), "flat"),
-                           button("Put back", lambda d=day: self.put_back(d, self.file), "flat")) for day, size, at in found))
+        return uiframe.table([("Replaced or deleted", None, 0.0), ("Size", 80, 1.0), ("Written", 130, 1.0), ("", 170, 1.0)], [
+            (day, [named(G["old"], day_words(day)), quiet(cs.human(size), 1.0), quiet(clock(at), 1.0),
+                   acts(button("Open", lambda d=day: spawn("xdg-open", B.old_path(d, self.file)), "flat"),
+                        button("Put back", lambda d=day: self.put_back(d, self.file), "flat"))]) for day, size, at in found])
 
     def page_system(self):
         take = button("New snapshot", lambda: self.take(take), "primary", tooltip="n")
@@ -371,15 +503,16 @@ class Backups(View):
         snaps, rows = self.data["snaps"], []
         for s in snaps:
             n = s["numbers"]
-            nums = f"#{n[0]} before, #{n[1]} after" if len(n) > 1 else f"#{n[0]}"
+            nums = f"{n[0]} \u2192 {n[1]}" if len(n) > 1 else f"{n[0]}"
             last = uiframe.pill("Always kept") if s["keep"] else confirm("Delete", "Delete it?", lambda n=n: self.delete(n), "flat", "danger")
-            rows.append(row(G["system"], in_words(s["what"]) or "Snapshot", f"{when(s['date'])} · {nums}", last))
+            rows.append((n[0], [named(G["system"], in_words(s["what"]) or "Snapshot"), quiet(when(s["date"]), 1.0), quiet(nums, 1.0), acts(last)]))
         steps = box(True, 6, *(box(False, 12, label(str(i), "accent", "bold"), label(t, wrap=True)) for i, t in enumerate((
             "Restart, and choose “Arch Linux snapshots” in the boot menu.",
             "Start the one from before the problem, and check that things work.",
             "Open btrfs-assistant → Snapper, restore that snapshot, and restart."), 1)))
         cards = [section("Snapshots", "Taken before and after every install or update. They're on the SSD, so they don't help if it fails.",
-                         lines(*rows) if rows else empty(G["system"], "No snapshots yet", "Take one before you change something big.")),
+                         uiframe.table([("Before", None, 0.0), ("Taken", 120, 1.0), ("Number", 90, 1.0), ("", 110, 1.0)], rows)
+                         if rows else empty(G["system"], "No snapshots yet", "Take one before you change something big.")),
                  section("To go back", "Only the system goes back. Your own files stay as they are.", steps)]
         tool = button("Open btrfs-assistant", lambda: spawn("uwsm", "app", "--", "btrfs-assistant-launcher"), "flat", tooltip="Asks for your password")
         return [tool, take], cards, uiframe.pill(plural(len(snaps), "snapshot"))
@@ -390,12 +523,17 @@ class Backups(View):
         if wait:
             return [go], [wait], None
         g = self.data["github"]
-        rows = [row("\uf07b", p, " · ".join(why).replace(" on no remote", " not on GitHub")) for p, why in g["risk"]]
-        rows += [row("\uf07b", p, "No GitHub repo at all") for p in g["local"]]
+        rows = [(p, [named(uiframe.mark(p), p), quiet(not_there(why))]) for p, why in g["risk"]]
+        rows += [(p, [named(uiframe.mark(p), p), quiet("No GitHub repo at all")]) for p in g["local"]]
         if not rows:
             return [go], [empty(G["github"], "Everything is on GitHub", f"All {g['total']} projects, with every commit.")], None
-        cards = [section("Only on this PC", "The code backup has these too, but it's in the same PC.", lines(*rows))]
-        return [go], cards, uiframe.pill(f"{len(rows)} of {g['total'] + len(g['local'])} projects", "amber")
+        total = g["total"] + len(g["local"])
+        cards = [uiframe.spread(number("All of it there", f"{total - len(rows)}", f"of {plural(total, 'project')}"),
+                                number("Work only here", f"{len(g['risk'])}", "Not committed or not pushed", "amber" if g["risk"] else ""),
+                                number("No repo", f"{len(g['local'])}", "Nothing on GitHub", "red" if g["local"] else "")),
+                 section("Only on this PC", "The code backup has these too, but it's in the same PC.",
+                         uiframe.table([("Project", None, 0.0), ("Not on GitHub", 300, 0.0)], rows, lambda _p: self.projects()))]
+        return [go], cards, None
 
     def page_copies(self):
         wait = self.waiting("copies", "Measuring the copies")
@@ -404,16 +542,17 @@ class Backups(View):
         rows = []
         for c in self.data["copies"]:
             d = datetime.date.fromtimestamp(c["date"])
-            inside = f" · {plural(c['projects'], 'project')} inside" if c["projects"] else ""
             last = uiframe.pill("Has projects", "amber") if c["projects"] else \
                 confirm("Move to Trash", "Move it?", lambda p=c["path"]: self.trash(p), "flat", "danger")
             if c["projects"]:
-                last.set_tooltip_text("Its projects may be nowhere else, so it can't be removed from here")
-            rows.append(row("\uf07b" if os.path.isdir(c["path"]) else "\uf15b", tilde(c["path"]), f"{cs.human(c['size'])} · {d.day} {d:%b %Y}{inside}",
-                            button("Open", lambda p=c["path"]: self.files(p if os.path.isdir(p) else os.path.dirname(p)), "flat"), last))
+                last.set_tooltip_text(f"{plural(c['projects'], 'project')} inside, maybe nowhere else, so it can't be removed from here")
+            name = named("\uf07b" if os.path.isdir(c["path"]) else "\uf15b", tilde(c["path"]))
+            rows.append((c["path"], [name, quiet(f"{d.day} {d:%b %Y}", 1.0), quiet(cs.human(c["size"]), 1.0), acts(last)]))
         if not rows:
             return [], [empty(G["copies"], "No other copies", "Copies you make by hand show here.")], None
-        return [], [section("On the SSD", "Nothing updates these. They stay as they were made.", lines(*rows))], None
+        return [], [section("On the SSD", "Nothing updates these. Click one to open it.",
+                             uiframe.table([("Copy", None, 0.0), ("Made", 100, 1.0), ("Size", 80, 1.0), ("", 130, 1.0)], rows,
+                                           lambda p: self.files(p if os.path.isdir(p) else os.path.dirname(p))))], None
 
     # ---- actions -------------------------------------------------------------------------------------
     def refresh(self):
@@ -530,6 +669,10 @@ class Backups(View):
         else:
             return False
         return True
+
+
+def not_there(why):
+    return " \u00b7 ".join(why).replace(" on no remote", " not pushed")
 
 
 def clock(at):

@@ -1,8 +1,13 @@
 /* Backups (backupsgui.py) in Modern */
-.bk-list { margin: 0 -8px; }
-.bk-list > row { padding: 8px; margin: 0; border-bottom: none; border-radius: var(--r); }
+.bk-list { margin: 0 -8px; background: transparent; }
+.bk-list > row { padding: 5px 8px; margin: 0; border-bottom: none; border-radius: var(--r); }
 .bk-list > row > .item { padding: 0; min-height: 0; }
+.bk-list .mark { min-width: 34px; min-height: 34px; border-radius: 10px; font-size: 12px; }
+list.mtable { margin: 0 -10px; }
+.bk-acts button { min-height: 26px; padding-top: 0; padding-bottom: 0; }
 .bk-crumb { padding: 0 6px; }
-levelbar block.filled { background: var(--text-2); min-height: 5px; } levelbar trough { min-height: 5px; }
+.bk-go:hover { background: var(--hover); border-color: var(--field-line); }
+levelbar block.filled { min-height: 5px; } levelbar trough { min-height: 5px; }
 levelbar.yellow block.filled { background: var(--warning); }
 levelbar.red block.filled { background: var(--danger); }
+.setting-sub.amber { color: var(--warning); } .setting-sub.red { color: var(--danger); } .setting-sub.green { color: var(--success); }

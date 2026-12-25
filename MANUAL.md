@@ -1069,10 +1069,11 @@ kernel updates; snapper's daily cleanup deletes older ones. Listing them here an
 `Super + Ctrl + H` (`panels/backupsgui.py`, its data `backuplib.py`): every backup of this PC. `↑↓` or `1`–`6` picks
 the page, `F5` reads it all again.
 
-- **Overview:** each backup, when it last ran and whether it's fine; what's worth a look (work that isn't on GitHub, a
+- **Overview:** each backup in a number (a click opens its page), the drives, how much is on GitHub; what's worth a look (work that isn't on GitHub, a
   folder of projects outside the code backup); the home folders no backup covers.
-- **Code:** codesync's copy of `~/code` on the HDD: sync now (`s`), pause (`p`), the drives. *All settings* opens Code Sync.
-- **Old versions:** what a sync replaced or deleted, by day. A click on a file shows its versions of every day. **Put
+- **Code:** codesync's copy of `~/code` on the HDD: sync now (`s`), pause (`p`), the drives, what was copied lately. *All settings* opens Code Sync.
+- **Old versions:** what a sync replaced or deleted, by day: its projects (those where only git's own files changed are behind
+  *Show*; one no longer in the code folder comes first), then their folders. A click on a file shows its versions of every day. **Put
   back** copies one into the code folder; if the file is still there it goes beside it, as `name (old 2026-12-24).ext`.
   How long they're kept is set here too.
 - **System:** the snapshots of the system (snapper): take one (`n`; it stays until you delete it), delete one (twice),

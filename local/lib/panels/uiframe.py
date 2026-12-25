@@ -180,7 +180,7 @@ def table(columns, rows, on_open=None):
 
 
 def tiles(items, on_open=None, width=230):
-    """items: [(key, glyph, name, line under it)] as a grid of tiles; a click on one calls on_open(key)."""
+    """items: [(key, glyph or a widget such as a mark, name, line under it)] as a grid of tiles; a click on one calls on_open(key)."""
     grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, max_children_per_line=12,
                        column_spacing=8, row_spacing=8, valign=Gtk.Align.START, css_classes=["mtiles"])
     if on_open:
@@ -188,7 +188,7 @@ def tiles(items, on_open=None, width=230):
     for key, glyph, name, note in items:
         words = box(True, 1, label(name, ellipsize=True), *([label(note, "setting-sub", ellipsize=True)] if note else []))
         words.set_valign(Gtk.Align.CENTER)
-        child = Gtk.FlowBoxChild(child=box(False, 10, tile(glyph), words, classes=("mtile",)), tooltip_text=name)
+        child = Gtk.FlowBoxChild(child=box(False, 10, tile(glyph) if isinstance(glyph, str) else glyph, words, classes=("mtile",)), tooltip_text=name)
         child.set_size_request(width, -1)
         child.key = key
         grid.append(child)

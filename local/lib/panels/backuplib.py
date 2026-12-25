@@ -56,6 +56,13 @@ def entries(day, rel=""):
     return sorted(out, key=lambda e: (not e[1], e[0].lower()))
 
 
+def only_git(day, rel, deep=4):
+    """Nothing in this folder of that day but git's own files, which change whenever git looks at a project."""
+    found = entries(day, rel)
+    return bool(found) and all(name == ".git" or is_dir and deep > 0 and only_git(day, f"{rel}/{name}", deep - 1)
+                               for name, is_dir, *_x in found)
+
+
 def versions(rel):
     """[(day, bytes, modified)] of one file's old versions, newest first."""
     out = []
