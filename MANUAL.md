@@ -1338,7 +1338,8 @@ password and press `Enter` (or click the arrow); `Esc` clears it; `Ctrl + ←/�
   *Checking…*, *Caps Lock is on*, or what went wrong.
 - **The animation:** Settings → Idle & lock → *Animation* picks it: *Night ocean*, *Aurora*, *Nebula*,
   *Star warp*, *Black hole*, *Ringed planet*, or *A different one each time*. *Preview* locks for 8 seconds and unlocks by itself. In the Modern style the scenes are
-  sharp, drawn by the graphics card at the screen's resolution, and only the card's glass is blurred; in Terminal they're characters. On the lock screen,
+  sharp, drawn by the graphics card at the screen's resolution, and only the card's glass is blurred: black and white,
+  with coloured stars (a wrong password turns them red); in Terminal they're characters. On the lock screen,
   `Ctrl + ←` / `Ctrl + →` switches to the previous / next one, and that becomes the setting (unless
   it's *A different one each time*). In Terminal they're shaded in characters (` .·:-=+*#%@`, from dark to
   bright), in Modern they're soft light.
