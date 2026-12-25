@@ -66,8 +66,8 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    - a list in a bordered box → the border on what holds the `scrolled()` (`.files-frame`), or it fades with the rows;
    - a page of `rule_heading`s and `setting_row`s → `uikit.carded(page)` after it's filled: Modern puts each heading's rows
      on a card (a widget with the class `bare` stays off them); a list whose headings are rows → `uikit.carded_rows(list)`
-     after every rebuild; Terminal keeps both as they were;
-   - a sidebar in Modern → `uiframe.Frame(side, stage, nav)` with `nav_list()` / `nav_row()`, and `framed = False`;
+     after every rebuild;
+   - a sidebar → `uiframe.Frame(side, stage, nav)` with `nav_list()` / `nav_row()`, and `framed = False`;
    - nothing to show, waiting, failed → `uikit.empty`, `loading`, `failed`; several lines that may be cut → `fading_lines`;
    - asks once before destroying → `uikit.confirm`; work that takes time → `uikit.busy`;
    - buttons → `button(text, fn, classes)`; `fn` is called with **no arguments** (`lambda: self.x()`,
@@ -84,8 +84,11 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
 7. **Colours.** Only Tokyo Night's, in the view's `css`; gtkkit recolours it for the other themes.
    - Text classes: `dim`, `sub`, `accent`, `amber`, `green`, `red`, `bold`.
    - Pango markup needs `recolor("#…")`, cairo needs `rgbf("#…")`.
-   - Square corners, 1 px borders in the Terminal style (a view's `css` is Terminal's). What Modern needs different
-     goes in `config/themes/styles/modern/panels/<module>.css`; another layout, in the view's `build_modern()`.
+   - The layout is the same in both styles: the window in one colour, the content on one darker page with a line round it, cards
+     in the window's colour, a grey fill for what's selected. A panel's own rules go in
+     `config/themes/styles/modern/panels/<module>.css`; Terminal's are made from it (`themelib.squared`).
+   - An explanation is a tooltip: `setting_row`'s sub and `uikit`'s notes become one by themselves; a state that must stay
+     in sight is a `Stays("…")`.
 8. **Keys.**
    - `hints = [(key, what), …]` with `("Esc", "close")` last; call `self.host.show_hints()` after changing them.
    - gtkkit closes the popup on Esc *before* `view.key()` is called, unless a text field has the keyboard.

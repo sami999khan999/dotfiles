@@ -115,8 +115,8 @@ colours, with one line:
 
 The GTK panels, agentmux's screens, the clock and the greeting swap their colours
 themselves at start (`local/lib/theme/themelib.py`: `recolor(text)`, `rgbf("#6b8fe0")` for cairo).
-With Tokyo Night active none of this changes anything: its files are the originals' bytes or empty,
-and `recolor` returns its text untouched. A missing file (a new PC before its first login) means
+The files are written in Tokyo Night's colours; two of them it shows darker itself (`shown` in its `theme.json`:
+the window `#0a0a0f` and the page `#040406`), so with it active only those two are swapped. A missing file (a new PC before its first login) means
 Tokyo Night; `hyprland.lua` runs `theme restore` first thing, which makes the files when they're
 missing or out of date: only when one of the files they're made from (listed in `current/.sources`) is
 newer than `current/.stamp`, a quick `find` on every other config reload.
@@ -135,8 +135,14 @@ that file), lazydocker, wiremix, and VS Code (Settings Sync).
 
 ### Styles: Terminal, Modern
 
-The style is a second choice beside the colours: the shapes, font and spacing. **Terminal** is the look described
-in this manual; **Modern**, after T3 Code and DevFlow, is the other: every panel and pop-up, the bar with its hover
+**One layout everywhere.** A window is one solid colour, with its title, its list and the key hints on it; what it shows
+lies on one page a shade darker, with a thin line round it. Cards on that page have the window's colour again. What's
+selected or active is a grey fill; the accent colour is for switches, the main button and the line under a tab. An explanation
+is a tooltip on its row or title, not a text on the page. The bar, notifications, the volume pop-up, walker and the terminals
+have the same two colours.
+
+The style is a second choice beside the colours: the shapes, font and icons on that layout. **Terminal** has square corners,
+JetBrains Mono, glyphs and blue headings; **Modern**, after T3 Code and DevFlow, is the other: every panel and pop-up, the bar with its hover
 cards, the notifications, the volume pop-up, the launcher, the quick clipboard and the lock screen (the same scenes as
 soft light, without the characters). The login screen takes it when `pkexec ~/dotfiles/system/greeter/install.sh` is run again. agentmux's own workspace is a terminal
 and keeps its look. Any style goes with any colour theme. Switch in Settings → Theme & fonts, in the
@@ -151,8 +157,9 @@ A style is a folder, `config/themes/styles/<id>/`: `style.json` (name, fonts), `
 gtkkit's own CSS), `panels/<module>.css` (what one panel needs more), a file for an app named like its
 generated one (`waybar.css`, `hypr.lua`…), added after that app's colours in `current/`, and `waybar.jsonc` (what the bar's
 config has different). The choice is
-`styles/active`. Terminal has no folder, so with it nothing here changes a byte; a missing or broken style is
-Terminal too.
+`styles/active`. Terminal's panels are made from Modern's stylesheets (`themelib.squared`: no round corners, its font, a step
+smaller), then `styles/terminal/gtk.css` over them, so a change to the layout is made once. For the apps outside the panels
+the files themselves are Terminal. A missing or broken style is Terminal too.
 
 **The bar in Modern.** One solid strip, 27 px high as in Terminal, with a short line between its groups (a
 group with nothing to show takes its line with it) and only the workspaces in use: an icon shows
@@ -163,7 +170,7 @@ that warns stays. The tile of the current workspace slides to the one you go to.
 button. A grey tile marks where you are, blue the sound and what's new; the rest is grey. Icons are Solar's, in two shades: black and white in the bar, coloured by what they are in the windows. The text is Geist. A window title that doesn't fit fades out; hover it to read it
 whole. Settings → Top bar → height works from 27 px up.
 
-**Windows in Modern.** The workspace apps fill their workspace in the same frame: the list
+**Windows.** The workspace apps fill their workspace in the same frame: the list
 on the frame, the page on a card beside it. Databases opens on a page of the connections you can open now; a
 click on a workspace in the Control Center goes there, and the arrow in a card's corner opens the whole panel. A panel is a floating window: drag it by its title bar, resize it at its edges, keep several
 open. `Ctrl + M` (or the − in its title bar) minimizes it into a dock at the bottom of the screen; a click there, or the
@@ -1309,9 +1316,9 @@ is on the bottom layer, under windows, so it's covered as well); a click there c
 and it's still there over its backdrop (it's pinned above the backdrop, so that click can't cover it,
 and unpinned while another workspace shows). A popup opened from a popup (LocalSend's Files… picker)
 adds no second blur: its backdrop is clear, over the first one's, and the popup below is hidden until it
-closes. Settings → Appearance → Panels: on / off, darkness, and Panel opacity
-(how solid the panel's own background is: lower shows more of the blur behind it; the blur is
-Appearance → Blur's, the windows').
+closes. Settings → Appearance → Panels: on / off and darkness (the blur is
+Appearance → Blur's, the windows'). The windows themselves are solid: their page is a shade darker than the window
+round it, which wouldn't show through glass.
 
 Popups open at once because the next one is already started: `local/bin/panel` (their `#!` line) hands the
 file to a waiting process (`panelspare.py`, about 70 MB, idle) that has Python, GTK and the graphics ready; a
