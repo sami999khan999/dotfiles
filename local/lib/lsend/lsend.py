@@ -21,6 +21,9 @@
 # on signal 14 (sent only when what it shows changes).
 import hashlib, http.client, http.server, ipaddress, json, mimetypes, os, secrets, socket, socketserver
 import queue, ssl, struct, subprocess, sys, threading, time, urllib.parse, zipfile
+
+sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
+from bartip import steady
 from datetime import datetime, timezone
 
 HOME = os.path.expanduser("~")
@@ -199,7 +202,7 @@ class Service:
         elif moving:
             total = sum(t["total"] for t in moving)
             pct = sum(t["done_bytes"] for t in moving) * 100 // total if total else 0
-            bar = {"text": f"{G_SEND} {pct}%", "class": "active", "tooltip": tip}
+            bar = {"text": f"{G_SEND} {steady(f'{pct}%', 4)}", "class": "active", "tooltip": tip}
         else:
             bar = {"text": ""}
         text = json.dumps(bar)

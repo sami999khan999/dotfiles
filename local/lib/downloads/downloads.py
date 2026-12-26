@@ -19,6 +19,9 @@
 import hashlib, http.server, json, os, re, secrets, shutil, socket, socketserver, subprocess, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
+sys.path.insert(0, os.path.expanduser("~/.local/lib/hypr"))
+from bartip import steady
+
 HOME = os.path.expanduser("~")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state", "downloads")
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or f"{HOME}/.local/share", "downloads")
@@ -447,14 +450,14 @@ class Service:
         if paused and not moving:   # still there, not going
             total = sum(i["total"] for i in paused)
             pct = sum(i["done"] for i in paused) * 100 // total if total else 0
-            bar = {"text": f"{G_PAUSE} {pct}%", "class": "paused",
+            bar = {"text": f"{G_PAUSE} {steady(f'{pct}%', 4)}", "class": "paused",
                    "tooltip": f"{len(paused)} paused\nSuper + Ctrl + J"}
         elif moving:
             total = sum(i["total"] for i in moving)
             pct = sum(i["done"] for i in moving) * 100 // total if total else 0
             speed = sum(i["speed"] for i in moving)
             n = len(moving)
-            bar = {"text": f"{G_DOWN} {pct}%", "class": "active",
+            bar = {"text": f"{G_DOWN} {steady(f'{pct}%', 4)}", "class": "active",
                    "tooltip": f"{n} download{'s' if n > 1 else ''}  ·  {human(speed)}/s\nSuper + Ctrl + J"}
         elif self.unseen == "failed":
             bar = {"text": G_FAIL, "class": "failed", "tooltip": "A download failed\nSuper + Ctrl + J"}

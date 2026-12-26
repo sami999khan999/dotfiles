@@ -434,7 +434,8 @@ static void graph_beside_play(GtkWidget *bar, GtkWidget *drawn) {
 static const struct { const char *of[7]; } groups[] = {   /* their modules, from the left */
     {{"wsbuttons"}},
     {{"custom-wsgroups", "custom-window"}},
-    {{"custom-visualizer", "mpris"}},
+    {{"custom-visualizer"}},   /* its own: the line at the play button stays where it is as the graph comes and goes */
+    {{"mpris"}},
     {{"custom-mirror", "custom-lsend", "custom-downloads", "custom-agentmux", "custom-codesync", "custom-hub"}},
     {{"stats"}},
     {{"custom-clock"}},

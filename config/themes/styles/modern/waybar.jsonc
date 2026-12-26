@@ -2,7 +2,9 @@
 // (scripts/waybars.py). Its look is waybar.css; what the scripts write differently is in them (bartip.chip…).
 {
   "temperature": {   // as bartip.chip writes the other stats: the icon quieter than its value
-    "format": "<span alpha='60%'>󰔏</span> {temperatureC}°"
+    // three places, as the others (bartip.steady): it only takes the third when it's critical
+    "format": "<span alpha='60%'>󰔏</span> <span alpha='25%'>0</span>{temperatureC:02}°",
+    "format-critical": "<span alpha='60%'>󰔏</span> {temperatureC:03}°"
   },
   "custom/visualizer": {
     "max-length": 26   // its width at most: a long flat line says nothing

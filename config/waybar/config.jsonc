@@ -84,7 +84,7 @@
   // workspace buttons: hyprland/workspaces' click sends a legacy dispatch the Lua config rejects,
   // so each button is a custom module that reads its state from wsbar.py and dispatches in Lua
   // (click: goOrCycle in binds.lua). No tooltip: GTK hides it on every click, so it blinked while
-  // clicking to cycle windows. exec-on-event off: wsbar.py's signal updates them on real changes
+  // clicking to cycle windows. exec-on-event off: wsbar.py's signals (one per button) update them on real changes
   // code backup (~/code -> HDD): status icon, details on hover, panel on click
   // the divider after the group count + title block: a module of its own, so it stays when the
   // codesync icon after it is hidden (codesync off, or not set up on this PC)
@@ -149,10 +149,10 @@
     "modules": ["custom/ws1", "custom/ws2", "custom/ws3", "custom/ws4", "custom/ws5", "custom/ws6", "custom/ws7", "custom/ws8", "custom/ws9", "custom/ws10"]
   },
   "custom/ws1": {
-    "exec": "cat \"$XDG_RUNTIME_DIR/wsbar/1.json\" 2>/dev/null",
+    "exec": "exec cat \"$XDG_RUNTIME_DIR/wsbar/1.json\" 2>/dev/null",
     "return-type": "json",
     "interval": "once",
-    "signal": 8,
+    "signal": 16,
     "exec-on-event": false,
     "tooltip": false,
     "on-click": "hyprctl eval 'goOrCycle(\"1\")'",
@@ -160,10 +160,10 @@
     "on-scroll-down": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"
   },
   "custom/ws2": {
-    "exec": "cat \"$XDG_RUNTIME_DIR/wsbar/2.json\" 2>/dev/null",
+    "exec": "exec cat \"$XDG_RUNTIME_DIR/wsbar/2.json\" 2>/dev/null",
     "return-type": "json",
     "interval": "once",
-    "signal": 8,
+    "signal": 17,
     "exec-on-event": false,
     "tooltip": false,
     "on-click": "hyprctl eval 'goOrCycle(\"2\")'",
@@ -171,10 +171,10 @@
     "on-scroll-down": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"
   },
   "custom/ws3": {
-    "exec": "cat \"$XDG_RUNTIME_DIR/wsbar/3.json\" 2>/dev/null",
+    "exec": "exec cat \"$XDG_RUNTIME_DIR/wsbar/3.json\" 2>/dev/null",
     "return-type": "json",
     "interval": "once",
-    "signal": 8,
+    "signal": 18,
     "exec-on-event": false,
     "tooltip": false,
     "on-click": "hyprctl eval 'goOrCycle(\"3\")'",
@@ -182,10 +182,10 @@
     "on-scroll-down": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"
   },
   "custom/ws4": {
-    "exec": "cat \"$XDG_RUNTIME_DIR/wsbar/4.json\" 2>/dev/null",
+    "exec": "exec cat \"$XDG_RUNTIME_DIR/wsbar/4.json\" 2>/dev/null",
     "return-type": "json",
     "interval": "once",
-    "signal": 8,
+    "signal": 19,
     "exec-on-event": false,
     "tooltip": false,
     "on-click": "hyprctl eval 'goOrCycle(\"4\")'",
@@ -193,10 +193,10 @@
     "on-scroll-down": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"
   },
   "custom/ws5": {
-    "exec": "cat \"$XDG_RUNTIME_DIR/wsbar/5.json\" 2>/dev/null",
+    "exec": "exec cat \"$XDG_RUNTIME_DIR/wsbar/5.json\" 2>/dev/null",
     "return-type": "json",
     "interval": "once",
-    "signal": 8,
+    "signal": 20,
     "exec-on-event": false,
     "tooltip": false,
     "on-click": "hyprctl eval 'goOrCycle(\"5\")'",
@@ -204,10 +204,10 @@
     "on-scroll-down": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"
   },
   "custom/ws6": {
-    "exec": "cat \"$XDG_RUNTIME_DIR/wsbar/6.json\" 2>/dev/null",
+    "exec": "exec cat \"$XDG_RUNTIME_DIR/wsbar/6.json\" 2>/dev/null",
     "return-type": "json",
     "interval": "once",
-    "signal": 8,
+    "signal": 21,
     "exec-on-event": false,
     "tooltip": false,
     "on-click": "hyprctl eval 'goOrCycle(\"6\")'",
@@ -215,10 +215,10 @@
     "on-scroll-down": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"
   },
   "custom/ws7": {
-    "exec": "cat \"$XDG_RUNTIME_DIR/wsbar/7.json\" 2>/dev/null",
+    "exec": "exec cat \"$XDG_RUNTIME_DIR/wsbar/7.json\" 2>/dev/null",
     "return-type": "json",
     "interval": "once",
-    "signal": 8,
+    "signal": 22,
     "exec-on-event": false,
     "tooltip": false,
     "on-click": "hyprctl eval 'goOrCycle(\"7\")'",
@@ -226,10 +226,10 @@
     "on-scroll-down": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"
   },
   "custom/ws8": {
-    "exec": "cat \"$XDG_RUNTIME_DIR/wsbar/8.json\" 2>/dev/null",
+    "exec": "exec cat \"$XDG_RUNTIME_DIR/wsbar/8.json\" 2>/dev/null",
     "return-type": "json",
     "interval": "once",
-    "signal": 8,
+    "signal": 23,
     "exec-on-event": false,
     "tooltip": false,
     "on-click": "hyprctl eval 'goOrCycle(\"8\")'",
@@ -237,10 +237,10 @@
     "on-scroll-down": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"
   },
   "custom/ws9": {
-    "exec": "cat \"$XDG_RUNTIME_DIR/wsbar/9.json\" 2>/dev/null",
+    "exec": "exec cat \"$XDG_RUNTIME_DIR/wsbar/9.json\" 2>/dev/null",
     "return-type": "json",
     "interval": "once",
-    "signal": 8,
+    "signal": 24,
     "exec-on-event": false,
     "tooltip": false,
     "on-click": "hyprctl eval 'goOrCycle(\"9\")'",
@@ -248,10 +248,10 @@
     "on-scroll-down": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"
   },
   "custom/ws10": {
-    "exec": "cat \"$XDG_RUNTIME_DIR/wsbar/10.json\" 2>/dev/null",
+    "exec": "exec cat \"$XDG_RUNTIME_DIR/wsbar/10.json\" 2>/dev/null",
     "return-type": "json",
     "interval": "once",
-    "signal": 8,
+    "signal": 25,
     "exec-on-event": false,
     "tooltip": false,
     "on-click": "hyprctl eval 'goOrCycle(\"10\")'",

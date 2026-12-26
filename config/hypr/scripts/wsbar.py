@@ -7,8 +7,8 @@ instead, and reads its look from a small file this daemon keeps current:
 
     $XDG_RUNTIME_DIR/wsbar/N.json   {"text": icon, "class": "active|occupied|empty|urgent"}
 
-After a change it sends SIGRTMIN+8 to waybar, which makes all ten buttons re-read their file; only
-after a real change. The buttons have no tooltip: GTK hides a tooltip on every click, so it blinked
+After a change it signals waybar, a signal per button (SIGRTMIN+16 … +25 for 1 … 10), so only the ones that
+changed re-read their file: a process each. The buttons have no tooltip: GTK hides a tooltip on every click, so it blinked
 while clicking a button to cycle its windows (the group count by the title shows the same).
 Started by waybar itself (custom/wsbar, which prints nothing and stays hidden).
 """
@@ -17,7 +17,7 @@ import json, os, signal, sys, time
 WORKSPACES = range(1, 11)
 CONF = os.path.expanduser("~/.config/hypr/workspaces.conf")
 RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "wsbar")
-SIGNAL = 8
+SIGNAL = 15   # + the workspace's number
 REFRESH = (b"workspace", b"createworkspace", b"destroyworkspace", b"focusedmon", b"openwindow",
            b"closewindow", b"movewindow", b"urgent", b"configreloaded")
 
@@ -59,13 +59,15 @@ def write(urgent):
         states[ws] = {"text": glyphs.get(ws, str(ws % 10)), "class": cls}
     if states == last:
         return
+    changed = {ws: state for ws, state in states.items() if not last or last[ws] != state}
     last = states
-    for ws, state in states.items():
+    for ws, state in changed.items():
         path = os.path.join(RUN, f"{ws}.json")
         with open(path + ".tmp", "w") as f:
             json.dump(state, f, ensure_ascii=False)
         os.replace(path + ".tmp", path)  # a button never reads a half-written file
-    waybarsig.send(SIGNAL)
+    for ws in changed:
+        waybarsig.send(SIGNAL + ws)
 
 
 def main():
