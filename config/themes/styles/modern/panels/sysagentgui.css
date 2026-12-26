@@ -9,3 +9,5 @@
 .ag-th { color: var(--quiet); font-size: 12px; font-weight: 500; }
 button.ag-copy { min-height: 24px; padding: 0 8px; color: var(--quiet); font-size: 12px; }
 .ag-log .notice { padding: 28px 90px; }
+/* the list reaches into the gap before the page, its scrollbar there: the rows as far from the page as from the window */
+.split-side scrolledwindow { margin-right: -8px; }

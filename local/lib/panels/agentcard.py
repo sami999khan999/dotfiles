@@ -8,7 +8,7 @@
 #   switch(root, name, how)    git switch, which refuses rather than lose a change. (ok, what to say, files in the way)
 import os, re, subprocess
 
-from gtkkit import GLib, Gtk, box, button, clear, gliding, icon, label, scrolled
+from gtkkit import GLib, Gtk, box, button, clear, icon, label, scrolled
 import lib, themelib
 
 WIDE = 264              # the card's width
@@ -199,7 +199,7 @@ def branch_menu(app, anchor):
     busy, others = app.sharing(root)
     find = Gtk.SearchEntry(placeholder_text="Find or create a branch", css_classes=["am-branch-find"])
     rows = Gtk.ListBox(css_classes=["am-branches"], selection_mode=Gtk.SelectionMode.BROWSE)
-    room = gliding(scrolled(rows))
+    room = scrolled(rows)
     room.set_propagate_natural_height(True)
     room.set_max_content_height(340)
     note = f"\u201c{busy}\u201d is working in this folder. You can switch once it's done." if busy else \

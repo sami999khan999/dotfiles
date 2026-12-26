@@ -17,6 +17,7 @@ from fnmatch import fnmatch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Stays, tip, hushed, Gdk, GLib, Gtk, Pango, View, box, button, clear, label, rule_heading, run, scrolled
+import folds
 import uiframe
 from uikit import carded_rows, empty, pages, segments
 from gtkkit import themelib
@@ -382,6 +383,7 @@ class CodeSync(View):
     def paint_changes(self):
         """By sync, a row per project: what happened to how many files, the first ones by name, git's own as one line."""
         clear(self.changes)
+        self.mores = {}
         syncs = by_sync(self.state.get("recent", []))
         if not syncs:
             self.changes.append(Gtk.ListBoxRow(child=empty("\uf021", "Nothing copied yet", "What each sync copies shows here."), activatable=False))
@@ -402,6 +404,7 @@ class CodeSync(View):
                 if len(files) > FILES:
                     more = button("Show less" if key in self.unfolded else f"{len(files) - FILES} more", lambda k=key: self.unfold(k), "flat", "sync-more")
                     more.set_halign(Gtk.Align.START)
+                    self.mores[key] = more
                     lines.append(more)
                 if git:
                     lines.append(label(f"{plural(len(git), 'file')} of git's history", "setting-sub"))
@@ -416,7 +419,7 @@ class CodeSync(View):
 
     def unfold(self, key):
         self.unfolded ^= {key}
-        self.paint_right()
+        folds.fold(self.mores.get(key), self.paint_right, key, above=True)
 
     def paint_folders(self):
         clear(self.sizes)

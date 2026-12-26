@@ -26,6 +26,7 @@ from gi.repository import PangoCairo
 from gtkkit import (hushed, Gdk, GLib, Graphene, Gtk, Pango, View, box, button, clear, dropdown, label, recolor, rgbf,
                     rule_heading, run, scrolled)
 import themelib   # on the path through gtkkit
+import folds
 import uikit
 import tokenlib as tl
 
@@ -679,14 +680,14 @@ class Tokens(View):
             lst.connect("row-activated", lambda _l, row: self.open(shown[row.get_index()]))
         self.split.append(lst)
         if len(names) > limit:
-            b = button("Show less" if kind in self.unfolded else f"{len(names) - limit} more", lambda: self.unfold(kind), "flat")
+            b = button("Show less" if kind in self.unfolded else f"{len(names) - limit} more", lambda: self.unfold(kind, b), "flat")
             b.set_halign(Gtk.Align.START)
             b.set_margin_top(4)
             self.split.append(b)
 
-    def unfold(self, kind):
+    def unfold(self, kind, b):
         self.unfolded ^= {kind}
-        self.paint()
+        folds.fold(b, self.paint, kind, above=True)
 
     def paint_when(self, rs):
         grid = [[0] * 24 for _ in range(7)]

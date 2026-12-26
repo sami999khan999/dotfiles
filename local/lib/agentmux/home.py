@@ -72,7 +72,7 @@ class Home(App):
         return self.harnesses if self.project else []
 
     def rows(self):
-        """What the list under the welcome holds: base(), then the project's closed threads (Archived: one
+        """What the list under the welcome holds: base(), then the project's closed threads (Closed: one
         reopens on its conversation)."""
         return self.base() + self.archived
 
@@ -181,7 +181,7 @@ class Home(App):
             first = len(self.base())
             if self.archived and len(lines) + 3 < h - len(bottom):
                 lines.append(Line())
-                lines.append(Line().add(" " * x).add(" Archived ", "muted", bold=True).add("─" * max(col - 11, 0), "line"))
+                lines.append(Line().add(" " * x).add(" Closed ", "muted", bold=True).add("─" * max(col - 9, 0), "line"))
                 for j, a in enumerate(self.archived):
                     if len(lines) + 1 >= h - len(bottom):
                         break

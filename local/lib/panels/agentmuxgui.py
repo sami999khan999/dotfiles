@@ -343,9 +343,9 @@ class AgentmuxSettings(View):
             p.append(self.option_row("thread-numbers", "Ctrl + a number shows that thread",
                                  "Ctrl+1 … Ctrl+9: the project's 1st … 9th thread, in the Threads list's order; with Projects "
                                  "focused, the 1st … 9th project (off: those keys go to the agent)"))
-        p.append(self.option_row("auto-shelve", f"Shelve threads left waiting {lib.SHELVE_DAYS} days",
-                                 "Folded into the Shelved row at the bottom of Threads until their next turn "
-                                 "(never one that works, needs you, is pinned or is on screen); A shelves one by hand"))
+        p.append(self.option_row("auto-shelve", f"Archive threads left waiting {lib.SHELVE_DAYS} days",
+                                 "Folded into the Archived row at the bottom of Threads until their next turn "
+                                 "(never one that works, needs you, is pinned or is on screen); A archives one by hand"))
         p.append(self.option_row("subthread-hint", "Agents can hand tasks to each other",
                                  "A message naming another agent (\u201cask agy to \u2026\u201d) gets one line (~50 tokens) "
                                  "telling the agent how to open it as a subthread; other messages get nothing"))

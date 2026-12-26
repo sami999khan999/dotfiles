@@ -8,7 +8,7 @@
 #                  is never offered to the Trash, their work may be nowhere else
 #
 # The code backup itself is codesync's (syncpanel.cs). Nothing here writes to the backup drive.
-import datetime, glob, importlib.machinery, importlib.util, json, os, shutil, subprocess
+import datetime, glob, importlib.machinery, importlib.util, json, os, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 import syncpanel
@@ -125,6 +125,15 @@ def snapshots():
         before[s["number"]] = row
         rows.append(row)
     return sorted(rows, key=lambda r: r["numbers"][0], reverse=True), ""
+
+
+def snapshot_sizes(rows):
+    """{numbers: bytes deleting them would free} for rows of snapshots() (snapsize.py: seconds, more the first time)."""
+    r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "snapsize.py"),
+                        *(",".join(map(str, n)) for n in rows)], capture_output=True, text=True, timeout=600)
+    if r.returncode:
+        raise RuntimeError((r.stderr.strip().splitlines() or ["snapsize.py failed"])[-1])
+    return {tuple(map(int, k.split(","))): n for k, n in json.loads(r.stdout).items()}
 
 
 def take_snapshot(what="Taken by hand"):

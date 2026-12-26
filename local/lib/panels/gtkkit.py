@@ -34,6 +34,10 @@ import popups
 import tips
 from themelib import recolor, rgbf
 
+# Ctrl+Insert copies from a text to write in, but GTK gives its labels only Ctrl+C: what asks an app for its selection by
+# that key (Audio Cursor, as Ctrl+C would interrupt a terminal) got nothing
+Gtk.Label.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string("<Control>Insert"), Gtk.NamedAction.new("clipboard.copy")))
+
 if True:
     _AMBER = "#e0af68"   # needs a look, softly: most themes' own is a loud yellow. Here, so charts and dots have it too
 
@@ -89,6 +93,9 @@ window.panel.over-backdrop { backdrop-filter: none; }
 .head-line { min-height: 2px; background: #292e42; }
 .foot { padding: 8px 20px 10px 20px; color: #565f89; min-height: 16px; border-top: 1px solid alpha(#3b4261, .7); }
 .foot.bad { color: #f7768e; }
+.toast { background: #1f2233; color: #c0caf5; border: 1px solid #3b4261; padding: 8px 14px; }
+.toast .icon { color: #9ece6a; }
+.toast.bad .icon { color: #f7768e; }
 
 .dim { color: #565f89; }
 .sub { color: #a9b1d6; }
@@ -709,7 +716,7 @@ def _dress_dropdown(dd):
             w = inner.pop()
             if isinstance(w, Gtk.ScrolledWindow):
                 w.set_propagate_natural_width(True)
-                Glide(w)
+                gliding(w)
             inner += list(w)
 
 
@@ -727,10 +734,7 @@ def wheel_scrolls_page(widget):
     def scroll(ctl, dx, dy):
         view = widget.get_ancestor(Gtk.ScrolledWindow)
         if view is not None:
-            adj = view.get_vadjustment()
-            # a wheel notch moves like GTK's own (page ^ 2/3); a touchpad's deltas are pixels
-            step = adj.get_page_size() ** (2 / 3) if ctl.get_unit() == Gdk.ScrollUnit.WHEEL else 1
-            adj.set_value(adj.get_value() + dy * step)
+            gliding(view).glide.by(dy, ctl.get_unit())
         return True
     ctl = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.BOTH_AXES)
     ctl.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)   # before the widget's own handler
@@ -841,7 +845,9 @@ class FadeViewport(Gtk.Viewport):
             return
         above = adj.get_value() - adj.get_lower()
         below = adj.get_upper() - adj.get_page_size() - adj.get_value()
-        snapshot_fading(self, snap, lambda s: self.snapshot_child(child, s), above, below)
+        live = lambda s: self.snapshot_child(child, s)
+        slide = getattr(self, "slide", None)   # something in it folds or opens (folds.py)
+        snapshot_fading(self, snap, (lambda s: slide.drawn(live, s)) if slide else live, above, below)
 
 
 def snapshot_fading(widget, snap, draw, above, below, edge=24, head=0):
@@ -911,25 +917,28 @@ class FadeTable(Gtk.ScrolledWindow):
 
 
 def scrolled(child, vexpand=True):
+    """What every panel scrolls in: it fades at its edges, and the wheel glides."""
     table = isinstance(child, Gtk.ColumnView)
     s = (FadeTable if table else Gtk.ScrolledWindow)(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=vexpand)
     if not isinstance(child, Gtk.Scrollable):
         child = FadeViewport(child=child)   # GTK would put a plain one around it
     s.set_child(child)
-    return s
+    return gliding(s)
 
 
 class Glide:
     """A wheel's clicks as a movement: GTK jumps a step at each. More clicks go further, not again. A touchpad has
-    its own (kinetic), left as it is, and so is everything with Settings → Animations off."""
-    EASE = 0.07   # s: how long two thirds of the way takes
+    its own (kinetic), left as it is, and so is everything with Settings → Animations off. It hears the wheel after
+    what's inside it (a list in a page, a long text in a list) and before GTK's own jump."""
+    PULL = 24   # 1/s: how hard it's drawn to where it goes (there in 0.2 s). It starts and stops softly, and the next click
+    # joins in: each used to start with its largest jump, half a row of the threads list, where a column of the same logo blinks
 
     def __init__(self, scroller):
-        self.scroller, self.adj = scroller, scroller.get_vadjustment()
-        self.target, self.tick, self.on = 0, 0, animations_on()
-        self.ctl = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL, propagation_phase=Gtk.PropagationPhase.CAPTURE)
-        self.ctl.connect("scroll", self.wheel)
-        scroller.add_controller(self.ctl)
+        self.scroller, self.adj = scroller.weak_ref(), scroller.get_vadjustment()   # (weak: its own controller holds this, it would never go)
+        self.target, self.speed, self.tick, self.on = 0, 0, 0, animations_on()
+        ctl = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL)
+        ctl.connect("scroll", self.wheel)
+        scroller.add_controller(ctl)
 
     def end(self):
         return self.adj.get_upper() - self.adj.get_page_size()
@@ -939,12 +948,21 @@ class Glide:
         return self.target if self.tick else self.adj.get_value()
 
     def wheel(self, ctl, _dx, dy):
-        if not dy or not self.on or ctl.get_unit() != Gdk.ScrollUnit.WHEEL:
+        if not dy or not self.on or ctl.get_unit() != Gdk.ScrollUnit.WHEEL or self.end() <= 0:   # (all in view: the page around it scrolls)
             return False
-        if ctl.get_current_event().get_surface() != self.scroller.get_native().get_surface():
+        if ctl.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK:   # sideways, GTK's own
+            return False
+        if ctl.get_current_event().get_surface() != ctl.get_widget().get_native().get_surface():
             return False   # over a menu opened from in here: that one's to scroll
-        self.to(self.going() + dy * self.adj.get_page_size() ** (2 / 3))   # as far as GTK's own click
+        self.by(dy)
         return True
+
+    def by(self, dy, unit=Gdk.ScrollUnit.WHEEL):
+        """Clicks of a wheel, each as far as GTK's own (page ^ 2/3), or a touchpad's pixels."""
+        if unit == Gdk.ScrollUnit.WHEEL:
+            self.to(self.going() + dy * self.adj.get_page_size() ** (2 / 3))
+        else:
+            self.adj.set_value(self.adj.get_value() + dy)
 
     def shift(self, by):
         """What's in view moved by this (older messages over it): a glide under way goes on from there."""
@@ -961,30 +979,33 @@ class Glide:
             self.adj.set_value(self.target + (2 * page if at > self.target else -2 * page))
         self.at = self.adj.get_value()
         if not self.tick:
-            self.then = 0
-            self.tick = self.scroller.add_tick_callback(self.step)
+            self.then = self.speed = 0
+            self.tick = self.scroller().add_tick_callback(self.step)
 
     def step(self, _w, clock):
         now = clock.get_frame_time() / 1e6
         passed, self.then = min(now - self.then, .05) if self.then else 1 / 60, now
-        if abs(self.adj.get_value() - self.at) > 1:   # moved by something else (a new message, the scrollbar): that wins
+        if abs(self.adj.get_value() - self.at) > 4:   # moved by something else (a new message, the scrollbar): that wins
+            # (less is a table's own: it stands on whole pixels)
             self.tick = 0
             return False
-        left = self.target - self.at
-        self.at += left * (1 - math.exp(-passed / self.EASE))
-        if abs(self.target - self.at) < 1:
+        off = self.at - self.target   # a spring that doesn't swing (critically damped)
+        push, fade = (self.speed + self.PULL * off) * passed, math.exp(-self.PULL * passed)
+        self.at, self.speed = self.target + (off + push) * fade, (self.speed - self.PULL * push) * fade
+        if abs(self.target - self.at) < 1 or (self.at - self.target) * off < 0:   # (there, or past it: turned round on the way)
             self.at, self.tick = self.target, 0
         self.adj.set_value(self.at)
         return bool(self.tick)
 
 
 def gliding(scroller):
-    """The scroller, its wheel a movement. Not for one with another that scrolls inside it: it would take that one's wheel."""
-    Glide(scroller)
+    """The scroller, its wheel a movement (scrolled() has it already): scroller.glide."""
+    if not hasattr(scroller, "glide"):
+        scroller.glide = Glide(scroller)
     return scroller
 
 
-popups.install(lambda child: gliding(scrolled(child)))   # menus and questions stay inside the window
+popups.install(scrolled)   # menus and questions stay inside the window
 
 
 def qr(text, px=190):
@@ -1039,7 +1060,8 @@ class View:
     compact = False          # set by the Control Center before build(): a simplified tile
     popup = ""               # command for the full panel (Edit / Open from its Control Center card)
     icon = ""                # the Control Center card's header glyph
-    footer = True            # False: the window shows no hint line (the Control Center's cards have their own)
+    footer = True            # False: the window shows no hint line (the Control Center's cards have their own); messages lie over it
+    toast_in = None          # with no hint line: the Gtk.Overlay whose lower end messages lie over (None: the window)
     backdrop = True          # False: no blurred / dimmed backdrop behind the popup (the session-end panel)
     floats = True            # Modern: a window to move, resize and minimize, over a desktop that stays in use (ViewHost.
                              # windowed). False for what's picked from and gone: the launcher, the power menu…
@@ -1103,7 +1125,7 @@ class View:
 
     # -- provided by the host --
     def say(self, msg, kind="ok", seconds=4):
-        """A message on the status line; kind "bad" shows it in red. It clears itself after seconds."""
+        """A message on the status line, or over a window without one; kind "bad" shows it in red. It clears itself after seconds."""
         self.host.say(msg, kind, seconds)
 
     def typing(self):
@@ -1390,6 +1412,16 @@ class ViewHost:
         self.over = over = Gtk.Overlay(child=self.outer)
         self.win.set_child(over)
         self.win.panel_host = self   # popups.Ask draws in it
+        self.toast_words = label("", wrap=True)
+        self.toast_words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.toast_icon = Gtk.Box(valign=Gtk.Align.CENTER)
+        self.toast = box(False, 10, self.toast_icon, self.toast_words, classes=("toast",))
+        self.toast.set_halign(Gtk.Align.CENTER)
+        self.toast.set_valign(Gtk.Align.END)
+        self.toast.set_margin_bottom(12)
+        self.toast.set_can_target(False)   # what's under it stays usable
+        self.toast.set_visible(False)
+        over.add_overlay(self.toast)
         self.tips = tips.Tips(self.win, over)
 
         keys = Gtk.EventControllerKey()
@@ -1712,7 +1744,8 @@ class ViewHost:
             self.win.close()
 
     def say(self, msg, kind="ok", seconds=4):
-        self.status.set_visible(True)
+        if not self.view.footer:   # a line that comes and goes would push everything up
+            return self.show_toast(msg, kind, seconds)
         self.status.set_text(msg)
         self.status.remove_css_class("bad")
         if kind == "bad":
@@ -1725,6 +1758,33 @@ class ViewHost:
             self.show_hints()
             return False
         self.status_timer = GLib.timeout_add(seconds * 1000, clear_msg)
+
+    def show_toast(self, msg, kind, seconds):
+        if self.status_timer:
+            GLib.source_remove(self.status_timer)
+            self.status_timer = 0
+        if not msg:
+            return self.end_toast()
+        while self.toast_icon.get_first_child():
+            self.toast_icon.remove(self.toast_icon.get_first_child())
+        self.toast_icon.append(icon("\uf071" if kind == "bad" else "\uf058", size=16))
+        (self.toast.add_css_class if kind == "bad" else self.toast.remove_css_class)("bad")
+        within = self.view.toast_in
+        over = within if within and within.get_mapped() else self.over
+        if self.toast.get_parent() is not over:
+            self.toast.get_parent().remove_overlay(self.toast)
+            over.add_overlay(self.toast)
+        self.toast.set_visible(True)
+        tips.snug(self.toast_words, msg, 56)
+        GLib.idle_add(lambda: (self.status_timer and self.toast.add_css_class("shown")) and False)
+        self.status_timer = GLib.timeout_add(seconds * 1000, self.end_toast)
+
+    def end_toast(self):
+        """It fades, then goes, unless another came meanwhile."""
+        self.status_timer = 0
+        self.toast.remove_css_class("shown")
+        GLib.timeout_add(160, lambda: (self.status_timer or self.toast.set_visible(False)) and False)
+        return False
 
     def show_hints(self):
         self.status.remove_css_class("bad")

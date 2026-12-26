@@ -138,7 +138,7 @@ that file), lazydocker, wiremix, and VS Code (Settings Sync).
 **One layout everywhere.** A window is one solid colour, with its title, its list and the key hints on it; what it shows
 lies on one page a shade darker, with a thin line round it. Cards on that page have the window's colour again. What's
 selected or active is a grey fill; the accent colour is for switches, the main button and the line under a tab. An explanation
-is a tooltip on its row or title, not a text on the page. The bar, notifications, the volume pop-up, walker and the terminals
+is a tooltip on its row or title, not a text on the page. What folds slides open and shut in all of them (not with Settings → Animations off). The bar, notifications, the volume pop-up, walker and the terminals
 have the same two colours.
 
 The style is a second choice beside the colours: the shapes, font and icons on that layout. **Terminal** has square corners,
@@ -1084,7 +1084,8 @@ the page, `F5` reads it all again.
   back** copies one into the code folder; if the file is still there it goes beside it, as `name (old 2026-12-24).ext`.
   How long they're kept is set here too.
 - **System:** the snapshots of the system (snapper): take one (`n`; it stays until you delete it), delete one (twice),
-  the steps to go back. One marked important is never deleted here.
+  the steps to go back. *Size* is about what deleting one frees: the files only it still has, not what it shares with the system or
+  another snapshot, nor Docker's own files (`snapsize.py`; measured while the page is open, some 15 s the first time, 5 s after). One marked important is never deleted here.
 - **GitHub:** the projects with uncommitted changes, stashes or commits that no remote has, as of the last fetch.
 - **Other copies:** what was copied by hand or by a tool (`*.old`, `*backup*` in the home folder…). One goes to the
   Trash on a second click; one with git projects inside can't, their work may be nowhere else.
@@ -1639,7 +1640,8 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   model's name instead. The home screen's welcome box has the project's: `today 370K · 7 days 2.4M tokens`.
   Read from the usage db, which the agents' hook updates as each turn ends, and again only once it changed.
 - **How full its context is:** `ctx 21%` before the tokens: what the conversation's last answer held,
-  as a share of the model's window (Claude: 1M from Opus / Sonnet 4.6 on, 200K before them; Codex reports its own),
+  as a share of what fits (Claude: until Claude Code compacts it by itself, about 367K tokens on today's 1M models unless
+  `/autocompact` set another size; Codex reports its model's window),
   amber from 60 %, red with `compact?` from 80 % (time for `/compact` or a new thread). agy's logs name no model,
   so its count shows as tokens (`ctx 340K`); opencode's shows as a % only on a Claude model. **`❄`** in front means the
   thread has been idle longer than its prompt cache lasts (Claude: 5 min or 1 h, as that answer wrote it; the others
@@ -1688,7 +1690,7 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   own files), showing the line it found. **`f`** / **`F`** steps through the filters, skipping those nothing passes:
   Projects *Needs you, Working, Done, Has threads, No threads, Changes, Ahead / behind, In VS Code, Not a repo*;
   Threads *Needs you, Working, Done, Waiting, Exited, Pinned, Subthreads, Worktree, Context ≥ 60%, Cold cache, Has a
-  note, Snoozed, Shelved* and one per agent listed. **`S`** steps through the sorts: Projects *Manual, Last active,
+  note, Snoozed, Archived* and one per agent listed. **`S`** steps through the sorts: Projects *Manual, Last active,
   Status, Name, Cost today, Changes*; Threads *Manual, Last active, Status, Newest, Context, Cost, Tokens, Name*
   (pinned threads first in every sort, a subthread under its thread). **`a`** in Threads lists **every project's
   threads** (each row says whose; opening one goes to its project). Under the header, two lines as in the Projects panel:
@@ -1717,7 +1719,7 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   threads that should be running but aren't. A thread without a known conversation (one that hadn't
   heard from its agent yet) continues the latest session of its agent there instead (`--continue`,
   `codex resume --last`). Closing a thread yourself (`x`, `×`, `Ctrl+Alt+X`) or quitting its agent forgets
-  it (closed, it goes to the archive: see Archive below); closing the project doesn't (reopen it and its threads come back). A project with nothing
+  it (closed, its conversation is kept: see Closed threads below); closing the project doesn't (reopen it and its threads come back). A project with nothing
   remembered (a new one) starts nothing: the home screen asks which agent, with the keyboard on its
   prompt. `+ thread` starts fresh. Skipped for an agent whose conversation already runs straight in
   the project's VS Code kitty. Settings → Projects switches it all off.
@@ -1840,7 +1842,7 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
 - **`y`** on a thread's row copies its agent's last answer (the text, no tool calls) to the clipboard
   (`agentmux copy-reply`).
 - **`X`** in Threads closes the project's settled threads and the idle ones that finished, at once, after asking.
-  Never one that works, needs you, is pinned or still owes a reply. They go to the archive (reopen from home).
+  Never one that works, needs you, is pinned or still owes a reply. Their conversations are kept (reopen from home).
 - **An agent that quit** leaves its thread a shell, its row saying `agent exited · R restarts`. `R` (or the
   *Restart* button on the "Agent exited" notification, `agentmux restart`) starts the same agent again on its
   last conversation, account and folder. A running agent is never restarted.
@@ -1850,16 +1852,16 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   working. It comes back by itself when its time is up (the sidebar wakes once then, not a poll) or sooner when it
   needs you or fails. `s` **settles** it: done for now, dimmed at the bottom, until its next turn. The order is also
   the one `Ctrl+Tab` and `Ctrl+1…9` go by. Kept in `state.json` (`marks`).
-- **Shelve** (`A`, `agentmux mark shelve`): a thread you're keeping but not using folds into one `▸ 3 shelved` row
+- **Archive** (`A`, `agentmux mark shelve`): a thread you're keeping but not using folds into one `▸ 3 archived` row
   at the bottom (Enter opens it), dimmed, until its next turn or `A` again. One left waiting (or exited) for 3 days
-  is shelved by itself (agentmux settings, `Ctrl+Alt+S` → Projects; never one that works, needs you, just finished or is pinned, nor the
-  one on screen); `A` on it brings it back and its days count from then. Not the archive: a shelved thread is still
-  open, an archived one was closed.
+  is archived by itself (agentmux settings, `Ctrl+Alt+S` → Projects; never one that works, needs you, just finished or is pinned, nor the
+  one on screen); `A` on it brings it back and its days count from then. An archived thread is still
+  open; a closed one is under *Closed* on the home screen.
 - **A note per thread** (`N`, `agentmux note [thread] [text]`): one line of your own (`✎ waiting on the client`),
   in amber under its name, found by the search, shown in its details. A popup takes it; empty removes it
   (`notes` in `state.json`).
 - **Thread details** (`i` on a thread's row, `Ctrl+Alt+V` for the shown thread, `agentmux details [thread]`): the thread in numbers — prompts and turns,
-  how full its context is (of its model's window) and how it grew turn by turn (the drops are compactions), its
+  how full its context is and how it grew turn by turn (the drops are compactions), its
   tokens (in, out, cache) and their cost at API prices (in Terminal also by hour), how long it worked and its longest turn,
   the model, account and its limit, branch and folder, the commits made in its folder since it started (anyone's)
   with the files and lines, and every prompt you typed, newest first. Each prompt can be **copied** or started
@@ -1868,8 +1870,8 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   there is to show: the newest three prompts and commits, the rest behind **Show all**; Terminal: a page
   over agentmux (`details.py`: `↑↓` a prompt, `y` copy, `n` new thread with it, `r` read again, `Esc` close);
   `I` opens the other one. All of it is read from the agent's own files, the usage db and git: no agent is asked.
-- **Archive:** a thread you close keeps its conversation in the archive (the last 40). The home screen lists the
-  project's latest five under **Archived** (`↺ title · claude · closed 2h ago`), and Enter or a click reopens one on its
+- **Closed threads:** a thread you close keeps its conversation (the last 40). The home screen lists the
+  project's latest five under **Closed** (`↺ title · claude · closed 2h ago`), and Enter or a click reopens one on its
   conversation, on its account, in its worktree if it had one and that's still there (`agentmux reopen <id>`).
 - **Subthreads: one agent hands work to another.** Say it in plain English, in any thread: *"ask agy to write the
   tests for auth.ts"*, *"get Codex to review this, then fix what it finds"*. The agent writes a detailed prompt and
@@ -2007,7 +2009,7 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   and shells keep running), `Ctrl+Alt+Q` quit, `Ctrl+Alt+?` this list. In the sidebars: `↑↓`, Enter or a click, the
   wheel; long lists scroll with the selection (`↑ more` / `↓ more`); both: `/` search, `f` / `F` filter, `S` sort, `Esc`
   clear; Agents: `n` new, `a` every project's threads, Enter on a ⚠ row adopts it, `r` rescan, `p` pin, `z` snooze,
-  `s` settle, `A` shelve, `e` name it, `N` note, `i` details (`I` the other style's), `R` restart an agent that quit,
+  `s` settle, `A` archive, `e` name it, `N` note, `i` details (`I` the other style's), `R` restart an agent that quit,
   `y` copy its last answer, `X` close the settled and finished.
 - **Closing the window only detaches:** the agents keep working (and notifying), the terminals keep
   running, and `Super + A` comes back to it as it was. **`Ctrl+Alt+Q` really quits:** a popup asks
@@ -2048,7 +2050,7 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   as "paste an image", agy not at all), an image on the clipboard still goes to Codex as its image
   paste; and `Ctrl+Backspace` in agy (which ignores it) is sent as `Ctrl+W`, delete the word.
 
-#### The agentmux app (`Super + Shift + A`)
+#### The agentmux app (`Super + Alt + A`)
 
 The same threads in a window of our own (`Super + A` still opens the terminal agentmux: both stay, both can be
 open, and what you do in one shows in the other). Projects and threads at the left, the chosen thread's conversation, a box to write in. The agents run as
@@ -2068,8 +2070,8 @@ what you send. Codex threads started here run on Codex's own app-server.
 | `Ctrl+B` | the card at the right: shown or minimized |
 | `Esc` | stop the agent (in the box, while it works; or the red **Stop**, in Send's place until you write) |
 
-- **Text can be selected** with the mouse and copied (`Ctrl+C`): messages, steps, questions and their choices, plans, titles. In the chat
-  a drag goes on across paragraphs, lists, tables and messages, and scrolls at the edges. On what a click
+- **Text can be selected** with the mouse and copied (`Ctrl+C`, `Ctrl+Insert`): messages, steps, questions and their choices, plans, titles. In the chat,
+  on a question's or a permission's card and in a plan a drag goes on across paragraphs, choices, lists, tables and messages, and scrolls at the edges. On what a click
   opens or chooses, a drag or a double click selects and a click still does its job. A thread's name in the list: *Copy its name* in its ⋯.
 - **Questions as cards.** Claude Code's permission prompts and questions come to the window while it's open
   (`agentmux ask`, a hook `agentmux hooks` installs: run that once on each PC); the small terminal icon hands one back to its own screen.
@@ -2085,26 +2087,36 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **`/` and `@`**: `/` at the start lists the agent's commands, then yours (skills and commands, with what each is for);
   `@` the project's files. `↑↓` or the pointer choose, `↵`, `Tab` or a click puts it in the box, `Esc` closes the list.
 - **The box** is T3 Code's: what you write, then the agent (a thread: its model) and Send. Under it, a new thread's
-  project, *New worktree* and account; a thread's account (a click: every account's limits and today's part of the week, and moving this thread to another, once it isn't working; its branch too while the card isn't shown), then a small ring each for its 5-hour limit, its week and its context (amber from 75%,
+  project, *New worktree* and account; a thread's account (a click: every account's limits and today's part of the week, and moving this thread to another, once it isn't working; its branch too while the card isn't shown), then a small ring each for its 5-hour limit, its week (a click: the accounts) and its context (a click: the thread's details; amber from 75%,
   red from 90%; point at them for when they reset, click the account or the limits for the list; *Manage accounts…* is the Accounts page). There, a card has one line on who it is and a
   meter per limit and one for the daily budget; *Use for this thread* and *Make default* show on the card you point at, the rest is in its ⋯. An image (pasted, dropped, picked, or its path typed) shows as
-  a picture in the box, with a × to take it out, and in the message once it's sent; a click opens it.
+  a picture in the box, with a × to take it out, and as a small *Image 1* plate in the words where it was put, with the same number on the picture: the
+  agent gets it at that place, so "*Image 1* is right, *Image 2* isn't" works. Deleting the mark takes the picture out. It's in the message once it's sent; a click opens it.
+- **The box to write in** is as tall as its words, up to about fifteen lines. From the third line on, the button at its top right
+  (or `Ctrl+Shift+E`) expands it over most of the chat, with buttons for bold, italic, code, a list and a quote; the button, `Esc` or sending makes it small again.
+  Markdown turns into what it means as you type: `- ` is a bullet, `1. ` a number, `- [ ] ` a to-do's box, `> ` a quote's line, `# ` a title,
+  `**bold**`, `*italic*`, `` `code` ``, a ```` ``` ```` block, `[words](link)`. The marks show again where the caret is; the agent gets exactly the
+  characters you typed. In a list `Shift+Enter` starts the next item (in an empty one it ends the list), `Tab` / `Shift+Tab` move it a level in / out,
+  and `Backspace` at its first letter makes it plain text.
 - **Its answers** are set for reading: lists with their marks in a column, tables as tables, quotes, code on a small
   plate. Lines are at most 736 px (T3 Code's column). Point at a table or a block of code for its Copy. Under the last
-  answer of a turn, while you point at it, a Copy of the whole of it. The mouse wheel glides (not with Settings → Animations off); *Latest*, over the box, goes to the newest message.
+  answer of a turn, while you point at it, a Copy of the whole of it. The mouse wheel glides, as in every panel (not with Settings → Animations off); *Latest*, over the box, goes to the newest message.
 - **The card** at the top right of the chat, and of a new thread's page (T3 Code's): the thread's (or the project's) folder in VS Code, its branch, *Commit & push* (the Commit window)
-  and what isn't committed yet, in lines (a click: the Changes window). The chat moves over for it. The − on it, the button at the
-  top right or `Ctrl+B` minimizes it, and that's remembered; its numbers are in the header then. With less than 600 px left for the
-  chat (a narrow window, the terminals open) and on the agent's own screen it goes by itself, and the button opens it as a menu.
+  and what isn't committed yet, in lines (a click: the Changes window). It lies over the chat's corner, nothing moves for it. The − on it, the button at the
+  top right or `Ctrl+B` minimizes it, and that's remembered; its numbers are in the header then. On the agent's own
+  screen, and on a new thread's page without the room for it, it goes by itself, and the button opens it as a menu.
   git is asked when a thread is opened, when its agent finishes a step, and after a commit or a switch made anywhere; never on a timer.
-- **Its plan** (Claude Code's plan mode, Codex's): when one is ready the thread says *Plan ready*, and a card over the box has *Review*
+- **Its plan** (Claude Code's plan mode, Codex's): when one is ready the thread says *Plan ready*, and a card over the box says what it's about and how it goes on, with *Review*
   (`Alt+1`) and *Start working* (`Alt+Y`). Review opens it beside the chat, to read whole: point at any part and its button writes a
   comment under it (`Ctrl+Enter` keeps it), and the box at the bottom is for the rest. *Modify* sends them all as your message, and the
   agent makes a new version, still changing nothing; what you write in the chat's own box while a plan waits does the same. Versions are at the top: *Changes* marks what's new and what's gone since the one before,
-  under what you had asked for. *Start working* lets it begin; the arrow beside it says how Claude Code goes on (*Edit files without
-  asking* or *Ask before each edit*, remembered). Comments you haven't sent are kept, also when the window closes (30 days), and it asks before
+  under what you had asked for. *Start working* lets it begin; the arrow beside it says how Claude Code goes on (*Continue in auto mode*, *Edit files
+  without asking* or *Ask before each edit*, remembered). Comments you haven't sent are kept, also when the window closes (30 days), and it asks before
   starting without them. `Esc` closes it; a plan's row in the chat opens it again.
-  **Plan first**, under the box: a new thread (or an idle one, from its next message) makes a plan before anything else.
+  A permission nobody answers for 10 minutes goes to Claude Code's own screen: the card then has that screen's choices (`Alt+1` …), and answers there.
+  **Its mode**, under the box: each agent's own, also while it works. Claude Code: *Auto*, *Manual*, *Accept edits*, *Plan*. Antigravity: *Auto*, *Plan*,
+  *Default*, *Accept edits*. opencode: its agents (*Build*, *Plan*, one of yours). Codex: *Default*, *Plan*. `Shift+Tab` in the box goes to the next, as in the
+  agent itself. The button says the one it's in. A new thread of Claude Code, Antigravity or Codex starts in the one you pick.
   A plan waits up to a day; with the window closed, Claude Code asks on its own screen. agentmux adds only your words, each under a short quote of its part, and never
   answers a plan by itself. `agentmux/plans.py`, `panels/agentplan.py`.
 - **Another branch**: click the card's branch. *New branch* starts one from where you are; type to find one. One that's only on GitHub
@@ -2113,13 +2125,20 @@ what you send. Codex threads started here run on Codex's own app-server.
   branch would overwrite it, nothing is switched and you're told which files are in the way. The agent isn't told.
 - **The list** is grouped by project, in your order: a click on a project's heading folds its threads (kept for next time), and
   folded it says how many there are and the most pressing of what they're up to. Point at it for a new thread there and its
-  menu (⋯, or a right click: its terminals, its place, its picture, close, *Fold all projects*). Drag it by its
-  heading to another place, its threads with it (Esc puts it back). While you search or filter, all are
-  open at first. Opening a thread by a key or the search opens its project. Pinned threads stay over the projects; snoozed and shelved
-  ones wait behind a line at the end. Any *Order* but *Your order* (*Filter and sort*) mixes the projects, each card then naming its own.
+  menu (⋯, or a right click: its terminals, pin, its place, its picture, archive, close, *Fold all projects*). Drag it by its
+  heading to another place, its threads with it (Esc puts it back). A **pinned** project stays over the others, with a pin, also
+  with no thread in it; an **archived** one waits behind *Archived* at the list's end: nothing of it stops, it still counts
+  when it needs you, a search or a filter finds its threads, and *Unarchive* in its menu, *Unarchive project* in a thread's of it (or *Open a project* on it) brings it back.
+  Both are the app's only: the lists on `Super + A` don't change. While you search or filter, all are
+  open at first. Opening a thread by a key or the search opens its project. Pinned threads stay over the projects; snoozed and archived
+  ones wait behind one line at the list's end (*Archived 3*: a click opens it), under their own project's heading there: a project with one
+  thread archived shows its others in the list and that one there, and each heading folds by itself. One opened by a key or the search
+  opens that line. Any *Order* but *Your order* (*Filter and sort*) mixes the projects, each card then naming its own.
   *Running* (*Filter and sort*) lists only the threads in the middle of a turn (working, waiting for your answer, or with an
-  agent of theirs at work), always under their projects, whatever the order.
+  agent of theirs at work), always under their projects, whatever the order. *Archived* lists the threads and the projects you put away
+  (a project's heading has the archive's sign then). Archiving is the same for both: nothing stops, it only moves out of the way.
 - **A new thread's page** lists the project's recently closed threads under the box: a click on one reopens it, *Show all* lists the rest.
+- **A thread with nothing said in it**, new or after `/clear`, shows its agent and project in the middle of the chat until the first message.
   The account under the box opens the list of them, a bar per limit; one that's signed out, and *Manage accounts…*, open Accounts.
   The card (branch, commit, changes) floats in its corner, over the chat, which never moves for it; the header's button (`Ctrl+B`) hides it.
 - **A thread** is a line under its project: its agent's mark, its title, what it's up to (a ring while it works, a tick when done, words when it needs you or failed) or its age; a second line only for a branch of its
@@ -2132,8 +2151,18 @@ what you send. Codex threads started here run on Codex's own app-server.
   and how it was answered, click it to go there; the arrows over and under them go to the message before and the next one.
 - **Its steps** between two answers are one line in words (*Ran 2 commands, read 1 file*, then the newest one as the agent
   describes it, and a failure); a click opens them, and a step opens to its command and what came back.
-- **Queued messages** (sent while it works) wait at the end of the chat in dashed bubbles; the × under one takes it back. One the agent
-  itself holds says *Sent, read at its next step*, and becomes an ordinary message there.
+- **While it works**, the chat ends in a line with a turning ring: how long the turn has run, and what the agent is at (*Thinking*,
+  *Running a command*, *Editing notes.md*, *Waiting for 2 agents*), with that step's own time once it has taken ten seconds.
+- **What runs in the background** (a dev server, a long test run, a watcher, an agent) stays in a card over the box, while the agent
+  works and after: what it is, the last line it printed, its address once it answers there (a click opens it), how long it has run.
+  *Details* (or a click on the row) opens the command and what it prints, live, with *Copy output* and *Open it whole*; an agent's opens
+  its conversation. *Stop* (twice) ends that one and what it started; the agent that started it may be told, and go on from there. More
+  than two fold under one line. Claude Code's threads, and Codex's started in the app (what one of its commands printed in its first
+  second shows only once it ends); a Codex in a terminal keeps its own list (`/ps`).
+- **Queued messages** (sent while it works) wait at the end of the chat in dashed bubbles; each says when it goes, and the × takes a queued
+  one back. *Send now* doesn't wait: Claude Code reads it right away (its own `Ctrl+X Ctrl+S`: a command that runs goes on in the background, an
+  answer it's writing is cut short), a Codex thread of the app is stopped and given it, and the others get it typed in while they work. It
+  isn't sent while the agent has a question open.
 - **Your messages** show Copy and Edit under them while you point at them. Edit makes the message a box to write in (`Enter` sends,
   `Shift+Enter` a new line, `Esc` leaves it as it was); sent, Claude Code goes back to before it with its own `/rewind` and
   gets the new words. Its pictures are in the box too, each with a × to take it out. What came after leaves the conversation; the files stay as they are (the Changes window puts those
@@ -2156,7 +2185,7 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **In the list**, the search finds threads and projects. A mark for what's going on (working, needs you, failed, done; none while idle), names in bold for what's
   new, the agent named only when it isn't your usual one. Filter and order are behind the funnel: each filter says how many threads it has, *Order* and the projects open a page of their own. What you write and
   don't send stays with its thread.
-- **Screen** is the agent's own terminal; **Terminals** the project's shells, a column on the right like the list on the left (drag the line between, which lights up under the pointer, to make it wider or narrower: it stays so; double-click it for the usual width). Their tabs
+- **Screen** is the agent's own terminal; **Terminals** the project's shells, a column on the right like the list on the left, open or closed for each project by itself (it's remembered; drag the line between, which lights up under the pointer, to make it wider or narrower: it stays so; double-click it for the usual width). Their tabs
   scroll (the wheel) when there are many; the × on the one you point at closes it, asking first if something runs in it.
 - **It follows the theme and the style** (`Super + Shift + T`): the window starts again in place in the new look, on
   its own workspace, with the thread and the text you had. While a question is on screen it waits for your answer.

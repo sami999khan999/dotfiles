@@ -31,7 +31,7 @@ SAYS = {"code": "Your projects, copied to the hard drive", "old": "Files you cha
         "system": "Snapshots to go back to after a bad update", "github": "Your projects, away from this PC",
         "copies": "Made by hand or by a tool"}
 USES = {"overview": ("sync", "snaps", "github", "copies", "personal", "days"), "code": ("sync",), "old": ("days", "folder", "cfg"),
-        "system": ("snaps",), "github": ("github",), "copies": ("copies",)}   # a page is drawn again when one of these changes
+        "system": ("snaps", "sizes"), "github": ("github",), "copies": ("copies",)}   # a page is drawn again when one of these changes
 MOST = 400   # rows of a folder shown
 GREEN, AMBER, RED = "#9ece6a", "#e0af68", "#f7768e"
 
@@ -153,6 +153,7 @@ class Backups(View):
         super().__init__()
         self.page, self.drawn = "overview", None
         self.data = {}             # snaps, github, copies, personal, days: None or missing until read
+        self.measured = None       # the snapshots their sizes were last asked for
         self.wrong = {}            # the ones that couldn't be read: why
         self.day, self.rel = None, ""            # the old versions' place
         self.file = None           # …or one file of it, shown with its versions
@@ -495,6 +496,34 @@ class Backups(View):
                    acts(button("Open", lambda d=day: spawn("xdg-open", B.old_path(d, self.file)), "flat"),
                         button("Put back", lambda d=day: self.put_back(d, self.file), "flat"))]) for day, size, at in found])
 
+    def measure(self, rows):
+        """How big the snapshots are, once per set of them, while their page is open."""
+        if not rows or self.measured == rows:
+            return
+        self.measured = rows
+
+        def done(got, wrong):
+            if self.measured == rows:   # (not another set meanwhile)
+                self.data["sizes"], self.wrong["sizes"] = got or {}, wrong
+                self.paint()
+            return False
+
+        def go():
+            try:
+                got, wrong = B.snapshot_sizes(rows), None
+            except Exception as e:
+                got, wrong = None, str(e) or type(e).__name__
+            GLib.idle_add(done, got, wrong)
+        threading.Thread(target=go, daemon=True).start()
+
+    def snap_size(self, numbers):
+        n, wrong = (self.data.get("sizes") or {}).get(tuple(numbers)), self.wrong.get("sizes")
+        w = quiet("\u2026" if n is None and not wrong else "\u2013" if n is None else cs.human(n), 1.0)
+        w.set_tooltip_text(f"Couldn't measure it: {wrong}" if wrong and n is None else "Measuring" if n is None else
+                           "About what deleting it frees: the files only it still has. What it shares with the system "
+                           "or another snapshot isn't counted, nor are Docker's own files (only root can read those).")
+        return w
+
     def page_system(self):
         take = button("New snapshot", lambda: self.take(take), "primary", tooltip="n")
         self.take_btn = take
@@ -506,13 +535,14 @@ class Backups(View):
             n = s["numbers"]
             nums = f"{n[0]} \u2192 {n[1]}" if len(n) > 1 else f"{n[0]}"
             last = uiframe.pill("Always kept") if s["keep"] else confirm("Delete", "Delete it?", lambda n=n: self.delete(n), "flat", "danger")
-            rows.append((n[0], [named(G["system"], in_words(s["what"]) or "Snapshot"), quiet(when(s["date"]), 1.0), quiet(nums, 1.0), acts(last)]))
+            rows.append((n[0], [named(G["system"], in_words(s["what"]) or "Snapshot"), quiet(when(s["date"]), 1.0), self.snap_size(n), quiet(nums, 1.0), acts(last)]))
+        self.measure([tuple(s["numbers"]) for s in snaps])
         steps = box(True, 6, *(box(False, 12, label(str(i), "accent", "bold"), label(t, wrap=True)) for i, t in enumerate((
             "Restart, and choose “Arch Linux snapshots” in the boot menu.",
             "Start the one from before the problem, and check that things work.",
             "Open btrfs-assistant → Snapper, restore that snapshot, and restart."), 1)))
         cards = [section("Snapshots", "Taken before and after every install or update. They're on the SSD, so they don't help if it fails.",
-                         uiframe.table([("Before", None, 0.0), ("Taken", 120, 1.0), ("Number", 90, 1.0), ("", 110, 1.0)], rows)
+                         uiframe.table([("Before", None, 0.0), ("Taken", 120, 1.0), ("Size", 80, 1.0), ("Number", 90, 1.0), ("", 110, 1.0)], rows)
                          if rows else empty(G["system"], "No snapshots yet", "Take one before you change something big.")),
                  section("To go back", "Only the system goes back. Your own files stay as they are.", steps)]
         tool = button("Open btrfs-assistant", lambda: spawn("uwsm", "app", "--", "btrfs-assistant-launcher"), "flat", tooltip="Asks for your password")

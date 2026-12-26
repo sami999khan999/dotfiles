@@ -22,7 +22,7 @@
 #   Reorder(moved, order, units)  a list whose rows are dragged to another place: the row is lifted, the others make room
 import math, os, subprocess
 
-from gtkkit import hushed, Gdk, GLib, Graphene, Gsk, Gtk, animations_on, box, button, dropdown, icon, label, rule_heading, themelib
+from gtkkit import hushed, Gdk, GLib, Graphene, Gsk, Gtk, animations_on, box, button, dropdown, gliding, icon, label, rule_heading, themelib
 
 BUSY_AFTER = 500   # ms: anything quicker shows no spinner (it would only flash)
 
@@ -162,8 +162,8 @@ class TextArea(Gtk.Overlay):
                                  left_margin=11, right_margin=11, top_margin=7, bottom_margin=7)
         self.buffer = self.view.get_buffer()
         line = self.view.create_pango_layout("Ag").get_pixel_size()[1]
-        self.set_child(Gtk.ScrolledWindow(child=self.view, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
-                                          min_content_height=line * lines + 14, max_content_height=line * most + 14))
+        self.set_child(gliding(Gtk.ScrolledWindow(child=self.view, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
+                                                  min_content_height=line * lines + 14, max_content_height=line * most + 14)))
         hint = label(placeholder, "area-hint")
         hint.set_can_target(False)
         hint.set_valign(Gtk.Align.START)

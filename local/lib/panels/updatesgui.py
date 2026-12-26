@@ -20,6 +20,7 @@ from urllib.request import urlopen
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, icon, label, rule_heading, run, scrolled, themelib
 from uikit import empty, loading
+import folds
 
 MODERN = True   # one layout in every style
 ROWS = ("card", "group") if MODERN else ()   # rows that belong together: in Modern on a card
@@ -295,14 +296,14 @@ class Updates(View):
         text = box(True, 1, label(what, "bold"), label(todo, "sub", wrap=True))
         text.set_hexpand(True)
         n = label(f"{len(us)} package{'s' * (len(us) != 1)}" if key != "rest" else "", "dim")
-        row = Gtk.Button(child=box(False, 12, icon("\uf078" if key in self.open_groups else "\uf054"), text, n),
+        row = Gtk.Button(child=box(False, 12, folds.caret(("updates", key), key in self.open_groups), text, n),
                          css_classes=["upd-group"], tooltip_text=", ".join(u[0] for u in us[:12]) + (" …" if len(us) > 12 else ""))
-        row.connect("clicked", lambda _b: self.unfold(key))
+        row.connect("clicked", lambda b: self.unfold(key, b))
         return row
 
-    def unfold(self, key):
+    def unfold(self, key, head):
         self.open_groups ^= {key}
-        self.paint_updates(self.updates, *self.shown)
+        folds.fold(head, lambda: self.paint_updates(self.updates, *self.shown), key)
 
     def package_list(self, rows):
         """name, old → new (AUR), in columns."""

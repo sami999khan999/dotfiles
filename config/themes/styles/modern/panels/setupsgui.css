@@ -22,3 +22,5 @@ button.ws-add { margin: 2px 0 4px 6px; font-weight: 400; color: var(--text-2); }
 .setup-now { color: var(--text-2); font-size: 13px; }
 progressbar.setup-bar trough, progressbar.setup-bar progress { border-radius: 99px; }
 .ws-group .end-row button { min-height: 22px; min-width: 22px; padding: 0 4px; }
+/* the list's own margin is the scrollbar's place: the rows as far from the page as from the window */
+.split-side viewport > list.setup-list:not(.nav):not(.cards) > row { margin-right: 0; }

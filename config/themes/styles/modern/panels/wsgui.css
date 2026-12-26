@@ -10,3 +10,5 @@
 .drag-handle { color: var(--muted); }
 .ws-list { padding: 0 8px; }
 .ws-setup .setting { padding-top: 8px; padding-bottom: 8px; }
+/* the list's own margin is the scrollbar's place: the rows as far from the page as from the window */
+.split-side viewport > list.ws-list:not(.nav):not(.cards) > row { margin-right: 0; }

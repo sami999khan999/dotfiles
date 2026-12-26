@@ -12,7 +12,8 @@ button.small { min-height: 26px; padding: 0 9px; }
 window.panel .commit-filed { padding: 0; }
 .commit-files-head { padding: 5px 6px 5px 12px; border-bottom: 1px solid var(--hairline); }
 window.panel .commit-files-head entry { background: transparent; border-color: transparent; box-shadow: none; min-height: 28px; }
-.commit-files { padding: 4px; }
+.commit-files { padding: 4px 8px; }   /* (the scrollbar's place at the right, the same at the left) */
+viewport > list.commit-files:not(.nav):not(.cards) > row { margin-right: 0; }
 .commit-tools { padding: 4px 12px 4px 4px; border-top: 1px solid var(--hairline); }
 window.panel .commit-tools dropdown > button { min-height: 26px; padding: 0 8px; background: transparent; border-color: transparent; box-shadow: none; color: var(--text-2); font-size: 13px; }
 window.panel .commit-tools dropdown > button:hover { background: var(--hover); color: var(--text); }

@@ -50,7 +50,7 @@
 }
 
 .notification-row .notification-background .notification .notification-alt-actions {
-  padding: 0 12px 12px 12px;
+  padding: 8px 12px 12px 12px;   /* (over them too: the text's part lights up when pointed at, down to its edge) */
   border-top: none;
 }
 

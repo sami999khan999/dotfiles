@@ -13,7 +13,7 @@ An item is a dict with "id" and "kind":
   divider   {"text"}                                     a compaction, a turn's length, a command you ran
 Reader.feed(line) returns [(op, item)] with op "add" or "update" (a tool call getting its result).
 Reader.context is the context's size after the newest answer (input + cache tokens), "model" its model."""
-import json, re, time
+import glob, json, os, re, time
 from datetime import datetime
 
 import lib
@@ -41,11 +41,20 @@ def _result_text(content):
 
 def _duration(ms):
     s = int(ms / 1000)
-    return f"{s // 60}m {s % 60}s" if s >= 60 else f"{s}s"
+    return f"{s}s" if s < 60 else f"{s // 60}m {s % 60:02d}s" if s < 3600 else f"{s // 3600}h {s % 3600 // 60:02d}m"   # (as agentchat.lasted)
 
 
 # Claude Code's word that something it left running is done (an agent, a command), written as if you had said it
+OUTPUT = re.compile(r"[Oo]utput is being written to: (/\S+\.output)")
 NOTICE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+SIGNALLED = re.compile(r"\bexit (?:code )?(?:137|143|144)\b")
+TASK_IDS = re.compile(r"\bTask ids: ([\w, -]+)")   # (several commands a restart cut off, told in one notice)
+
+
+def task_file(task):
+    """Where Claude Code keeps what one of its background tasks prints ("" while there's none): a watcher's isn't told."""
+    found = glob.glob(f"/tmp/claude-{os.getuid()}/*/*/tasks/{glob.escape(task)}.output")
+    return found[0] if len(found) == 1 else ""
 
 
 def _tag(text, name):
@@ -68,6 +77,7 @@ class Reader:
         self.items, self.tools = [], {}   # every item; tool_use id -> its item
         self.behind = {}                  # the id of an agent or command left running -> the item that started it
         self.context, self.model, self.effort = 0, "", ""   # effort: the level it last thought at, or was set to
+        self.base = 0   # its context at its first answer: about what its own instructions and tools take
         self.waits = []   # your messages it hasn't read yet: sent while it worked, they're in its own queue
         self.queue = []   # that queue, with its own notes in it too
         self.plan_file = ""   # what the file of its plan holds: some versions hand the plan in without its text
@@ -106,7 +116,18 @@ class Reader:
         mine["files"] = mine.get("files", []) + files
         return [("update", mine)]
 
-    def returned(self, item, b, how):
+    def left(self):
+        """What goes on in the background, oldest first: the items that started them, with the "task" id of each, the
+        file its output goes to, and a watcher's "session" (whose process it is)."""
+        out = []
+        for task, i in self.behind.items():
+            if i.get("background"):
+                if i["name"] == "Monitor" and not i.get("output"):
+                    i["output"] = task_file(task)
+                out.append({**slim(i), "task": task, "ts": i.get("began") or i.get("ts")})
+        return out
+
+    def returned(self, item, b, how, d={}):
         """A tool's result. One that only says it runs on in the background (a note to the agent, with ids and
         paths) isn't one yet: that comes with handback() or notices()."""
         how = how if isinstance(how, dict) else {}
@@ -119,7 +140,17 @@ class Reader:
         agent = item["name"] in ("Agent", "Task")
         if not item["error"] and (how.get("status") == "async_launched" and how.get("agentId") or how.get("backgroundTaskId")):
             item["result"], item["background"] = "", True
+            told = OUTPUT.search(_result_text(b.get("content")))
+            path = how.get("backgroundOutputPath") or told and told[1]
+            if how.get("backgroundTaskId") and path:
+                item["output"] = path   # the file what it prints goes to, while it runs
+            if not how.get("timedOutAfterMs"):   # (asked for before you allowed it; one moved there later ran since then)
+                item["began"] = _ts(d)
             self.behind[how.get("agentId") or how["backgroundTaskId"]] = item
+        elif not item["error"] and item["name"] == "Monitor" and how.get("taskId"):   # a watcher: it runs until its notice
+            item["result"], item["background"] = "", True
+            item["began"], item["session"] = _ts(d), d.get("sessionId") or ""
+            self.behind[how["taskId"]] = item
         elif agent and how.get("status") == "completed" and isinstance(how.get("content"), list):
             item["result"] = _result_text(how["content"])   # (its answer, without the ids and counts added for the agent)
         else:
@@ -150,11 +181,12 @@ class Reader:
             return []
         item["result"] = origin["handbackReportText"]
         item.pop("background", None)
-        return [("update", item)] + (self.add({"kind": "divider", "text": f"{self.called(item)} finished"}) if line else [])
+        return [("update", item)] + (self.add({"kind": "divider", "text": f"Finished: {self.called(item)}"}) if line else [])
 
     @staticmethod
     def called(item):
-        words = (item.get("input") or {}).get("description") or ("Agent" if item["name"] in ("Agent", "Task") else "Command")
+        given = item.get("input") or {}
+        words = given.get("description") or ("Agent" if item["name"] in ("Agent", "Task") else given.get("command") or "Command")
         return str(words).strip().split("\n")[0][:80]
 
     def notices(self, text, line=True):
@@ -162,17 +194,32 @@ class Reader:
         ops = []
         for note in NOTICE.findall(text):
             item, status = self.tools.get(_tag(note, "tool-use-id")), _tag(note, "status")
+            event = _tag(note, "event")
+            if item is None and "[Monitor expired" in event:   # (this one names the task only)
+                item, status = self.behind.get(_tag(note, "task-id")), "expired"
+            elif item is not None and item["name"] == "Monitor" and not status:   # it saw something, and goes on
+                item = None
+            elif item is not None and not status and item.get("background"):   # a check-in ("still running after 1h"): it goes on
+                ops += self.add({"kind": "divider", "text": f"Still running: {self.called(item)}"}) if line else []
+                continue
             if item is None:   # (started by something without a step here)
+                cut = TASK_IDS.search(_tag(note, "summary"))
+                for i in filter(None, map(self.behind.get, re.split(r"[,\s]+", cut[1]) if cut and status else ())):
+                    if i.pop("background", None):
+                        i["result"], i["error"] = "Stopped", True
+                        ops.append(("update", i))
                 if line and _tag(note, "summary"):
-                    ops += self.add({"kind": "divider", "text": _tag(note, "summary").split("\n")[0][:200]})
+                    ops += self.add({"kind": "divider", "text": _tag(note, "summary").split("\n")[0].partition(" Task ids:")[0][:200]})   # (the ids say nothing to you)
                 continue
             known = not item.pop("background", None)   # its answer came first, or it's told again
             item["error"] = status in ("failed", "killed")
             if not known:
                 said = _tag(note, "result")
-                item["result"] = said or _tag(note, "summary")
-                how = {"failed": "failed", "killed": "was stopped", "stopped": "was stopped"}.get(status, "finished")
-                ops += [] if not line else self.add({"kind": "divider", "text": f"{self.called(item)} {how}"})
+                item["result"] = said or (event if item["name"] == "Monitor" else "") or _tag(note, "summary")
+                if status == "failed" and SIGNALLED.search(_tag(note, "summary")):   # ended from outside: Stop, here or anywhere
+                    status, item["error"] = "stopped", False
+                how = {"failed": "Failed", "killed": "Stopped", "stopped": "Stopped", "expired": "Stopped watching"}.get(status, "Finished")
+                ops += [] if not line else self.add({"kind": "divider", "text": f"{how}: {self.called(item)}"})
             ops.append(("update", item))
         return ops
 
@@ -240,15 +287,21 @@ class Reader:
             sub = d.get("subtype")
             if sub == "compact_boundary":
                 self.compacted = True
-                return self.add({"kind": "divider", "text": "Context compacted"})
+                how = d.get("compactMetadata") or {}
+                was, now = how.get("preTokens"), how.get("postTokens")
+                if now:   # (until its next answer says, hours later for one that waits for you; the base isn't in that number)
+                    self.context = min(now + self.base, self.context or now + self.base)
+                return self.add({"kind": "divider", "text": "Context compacted" + (
+                    f", {round(was / 1000)}K to {round(now / 1000)}K tokens" if was and now else "")})
             if sub == "turn_duration" and d.get("durationMs"):
                 return self.add({"kind": "divider", "text": f"Worked for {_duration(d['durationMs'])}", "turn": True})
             return []
         if kind == "assistant":
             usage = msg.get("usage") or {}
-            if usage:
-                self.context = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens",
-                                                               "cache_read_input_tokens"))
+            size = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+            if size:   # (an error it reports as an answer says 0)
+                self.context = size
+                self.base = self.base or size
             if not (msg.get("model") or "<").startswith("<"):   # ("<synthetic>": its own notes, no model's)
                 self.model = msg["model"]
                 self.effort = d.get("effort") or self.effort
@@ -277,6 +330,8 @@ class Reader:
                     out += self.add(item)
             return out
         if kind == "user":
+            if d.get("isCompactSummary"):   # what it went on with after compacting, told to it as a message: not yours
+                return []
             content = msg.get("content")
             if isinstance(content, str):
                 if content.lstrip().startswith("<task-notification>"):
@@ -294,7 +349,7 @@ class Reader:
                 if t == "tool_result":
                     item = self.tools.get(b.get("tool_use_id"))
                     if item is not None:
-                        out += self.returned(item, b, d.get("toolUseResult"))
+                        out += self.returned(item, b, d.get("toolUseResult"), d)
                 elif t == "text":
                     words.append(b.get("text", ""))
                 elif t == "image":

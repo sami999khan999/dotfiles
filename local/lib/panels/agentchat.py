@@ -14,7 +14,7 @@ gi.require_version("Graphene", "1.0")
 gi.require_version("Gsk", "4.0")
 from gi.repository import GdkPixbuf, Gio, Graphene, Gsk
 
-from gtkkit import Gdk, GLib, Glide, Gtk, Pango, animations_on, box, button, icon, label, recolor, show_icon, themelib
+from gtkkit import CutLines, Gdk, GLib, Gtk, Pango, animations_on, box, button, gliding, icon, label, recolor, show_icon, themelib
 import plans
 import uikit
 
@@ -33,37 +33,57 @@ DID = [(("Bash",), "ran", "command"), (EDITS, "edited", "file"), (("Read",), "re
 MONO = "JetBrainsMono Nerd Font"
 
 
+def plate(snap, x, y, w, h, image=False):
+    """The tint behind `code`, or (in the accent) behind an image's mark."""
+    tint = Gdk.RGBA()
+    tint.parse(recolor("#6b8fe0" if image else "#c0caf5"))
+    tint.alpha = .16 if image else .10
+    r = Gsk.RoundedRect()
+    r.init_from_rect(Graphene.Rect().init(x, y, w, h), 0 if themelib.style() == themelib.TERMINAL else 5)
+    snap.push_rounded_clip(r)
+    snap.append_color(tint, r.bounds)
+    snap.pop()
+
+
 class Words(Gtk.Label):
-    """A label whose `code` lies on a small tinted plate. Pango's own background is as tall as the line, spacing and all."""
+    """A label whose `code`, and a picture's [Image 1], lies on a small tinted plate. Pango's own background is as tall as
+    the line, spacing and all."""
     __gtype_name__ = "ChatWords"
 
     def do_snapshot(self, snap):
         layout = self.get_layout()
-        spans = [(a.start_index, a.end_index) for a in (layout.get_attributes().get_attributes() if layout.get_attributes() else ())
-                 if a.klass.type == Pango.AttrType.FAMILY]
+        spans = [(a.start_index, a.end_index, a.klass.type != Pango.AttrType.FAMILY) for a in (layout.get_attributes().get_attributes() if layout.get_attributes() else ())
+                 if a.klass.type in (Pango.AttrType.FAMILY, Pango.AttrType.FALLBACK)]   # (the second: image_words' sign)
         if spans:
             left, top = self.get_layout_offsets()
             font = self.get_pango_context().get_font_description()
             size = font.get_size() / Pango.SCALE * (1 if font.get_size_is_absolute() else 96 / 72)
-            tint = Gdk.RGBA()
-            tint.parse(recolor("#c0caf5"))
-            tint.alpha = .10
-            radius = 0 if themelib.style() == themelib.TERMINAL else 5
             at = layout.get_iter()
             while True:
                 line, base = at.get_line_readonly(), at.get_baseline() / Pango.SCALE
-                for a, b in spans:
+                for a, b, image in spans:
                     a, b = max(a, line.start_index), min(b, line.start_index + line.length)
                     if a < b:
                         x0, x1 = sorted(line.index_to_x(i, False) / Pango.SCALE for i in (a, b))
-                        plate = Gsk.RoundedRect()
-                        plate.init_from_rect(Graphene.Rect().init(left + x0 - 3, round(top + base - size * 1.02), x1 - x0 + 6, round(size * 1.4)), radius)
-                        snap.push_rounded_clip(plate)
-                        snap.append_color(tint, plate.bounds)
-                        snap.pop()
+                        out = 5 if image else 3
+                        plate(snap, left + x0 - out, round(top + base - size * 1.02), x1 - x0 + 2 * out, round(size * 1.4), image)
                 if not at.next_line():
                     break
         Gtk.Label.do_snapshot(self, snap)
+
+
+def image_words(m):
+    """An image's mark as markup, for Words to draw its plate behind; the brackets are for where it's typed."""
+    return f'<span fallback="true" font_features="tnum" foreground="{recolor("#7aa2f7")}">Image\u00a0{m[1]}</span>'
+
+
+def marked_lines(text, lines, *classes):
+    """Plain text of at most so many lines, the images' marks in it on their plates."""
+    w = Words(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=list(classes))
+    # (room beside a plate: spacing, as inline() has it)
+    w.set_markup(re.sub(r"( ?)" + MARK.pattern + r"( ?)", lambda m: f'<span letter_spacing="4096">{m[1]}</span>' * bool(m[1])
+                        + image_words([m[0], m[2]]) + f'<span letter_spacing="4096">{m[3]}</span>' * bool(m[3]), GLib.markup_escape_text(text)))
+    return CutLines(w, lines)
 
 
 def inline(text):
@@ -76,19 +96,38 @@ def inline(text):
         codes.append(f'<span font_family="{MONO}" size="90%" line_height="1.43" foreground="{recolor("#c0caf5")}">'
                      f'{GLib.markup_escape_text(m.group(1))}</span>')
         return f"\ue000{len(codes) - 1}\ue000"
-    t = GLib.markup_escape_text(re.sub(r"`([^`\n]+)`", aside, text.replace("\ue000", "")))
+    def image(m):
+        codes.append(image_words(m))
+        return f"\ue000{len(codes) - 1}\ue000"
+    t = MARK.sub(image, re.sub(r"`([^`\n]+)`", aside, text.replace("\ue000", "")))
+    t = GLib.markup_escape_text(t)
     # only web and mail links open, their address in the tooltip: an agent repeats what it read on some page, and another
     # scheme starts whatever app has claimed it. Those stay text, with their address.
     t = re.sub(r"\[([^\]]+)\]\(([a-zA-Z][\w+.-]*:[^)\s]+)\)", lambda m: f'<a href="{m.group(2)}" title="{m.group(2)}">{m.group(1)}</a>'
                if re.match(r"(?:https?://|mailto:)", m.group(2), re.I) else f"{m.group(1)} ({m.group(2)})", t)
+    t = BARE.sub(bare_link, t)
     t = re.sub(r"\*\*(.+?)\*\*", rf'<span weight="600" foreground="{recolor("#c0caf5")}">\1</span>', t)
     t = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", t)
     # what stands beside a code's plate gives it room (spacing, not characters: they'd be copied with it)
-    roomy = lambda c: f'<span letter_spacing="3072">{c}</span>' if c else ""
+    roomy = lambda c: f'<span letter_spacing="4096">{c}</span>' if c else ""
     return re.sub("([ (]?)\ue000(\\d+)\ue000([ .,:;)?!]?)", lambda m: roomy(m[1]) + codes[int(m[2])] + roomy(m[3]), t)
 
 
+BARE = re.compile(r"<a .*?</a>|\bhttps?://(?:&amp;|[^\s<>&\ue000])+")   # an address by itself, in escaped text (or a link that is one already)
+
+
+def bare_link(m):
+    """An address written as it is opens too; what ends the sentence after it isn't its."""
+    at = m[0]
+    if at.startswith("<"):
+        return at
+    while at[-1] in ".,;:!?*'\u2019\u201d" or at[-1] in ")]" and at.count(at[-1]) > at.count("(["[")]".index(at[-1])]):
+        at = at[:-1]
+    return f'<a href="{at}">{at}</a>{m[0][len(at):]}'
+
+
 ITEM = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)")
+LISTED = re.compile(r"^(\s*)([-*+]|\d{1,3}[.)]) ")   # an item being written: its mark and a space, no word yet
 FENCE = re.compile(r"^\s*(```|~~~)")
 RULE = re.compile(r"^\s{0,3}([-*_])(\s*\1){2,}\s*$")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*$")
@@ -272,7 +311,7 @@ def readable(w, click=None):
                 if at[1]:   # the second of a double click: it selects the word
                     GLib.source_remove(at[1])
                     at[0], at[1] = None, 0
-            elif at[0] and abs(x - at[0][0]) + abs(y - at[0][1]) < 6:
+            elif at[0] and not getattr(words, "swept", False) and abs(x - at[0][0]) + abs(y - at[0][1]) < 6:
                 def go():
                     at[1] = 0
                     if not words.get_selection_bounds()[0]:
@@ -335,6 +374,357 @@ def split_images(text):
     return [p for _, _, p in spans], words
 
 
+MARK = re.compile(r"\[Image[ \u00a0](\d+)\](?!\()")   # where one is among the words, as the box and the chat show it
+
+
+def mark(n):
+    return f"[Image\u00a0{n}]"   # (never cut at a line's end)
+
+
+class Writing(Gtk.TextView):
+    """A box to write in. An image's mark lies on a plate, its brackets unseen: they're the plate's room. Markdown turns
+    into what it means as it's typed ("- " a bullet, "> " a quote's line, **bold** bold), its marks unseen but where the caret
+    is; a /command and @files are in the accent. The text stays what's typed: marks are only drawn as nothing."""
+    __gtype_name__ = "ChatWriting"
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.set_right_margin(12)   # (the scrollbar's place: it lay over the ends of the lines)
+        self.set_left_margin(3)   # (a plate at a line's start isn't cut; the placeholder's margin too)
+        self.set_pixels_above_lines(2)   # plates on lines under each other stay apart, the first one whole
+        self.set_pixels_below_lines(2)
+        self.set_pixels_inside_wrap(4)
+        make = self.get_buffer().create_tag
+        self.image = make("image", foreground=recolor("#7aa2f7"), font_features="tnum")   # (every digit as wide: under each other they line up)
+        self.ends = make("image-ends", scale=.01, letter_spacing=7 * Pango.SCALE)   # (GTK draws a see-through colour black)
+        code = {"family": MONO, "scale": .92}
+        self.looks = {"bold": make("bold", weight=700), "italic": make("italic", style=Pango.Style.ITALIC),
+                      "code": make("code", **code, background=recolor("#292e42")), "block": make("block", **code, paragraph_background=recolor("#292e42")),
+                      "quote": make("quote", foreground=recolor("#a9b1d6")), "link": make("link", foreground=recolor("#6b8fe0")),
+                      "faint": make("faint", foreground=recolor("#565f89")), "number": make("number", foreground=recolor("#a9b1d6")),
+                      "h1": make("h1", weight=700, scale=1.3), "h2": make("h2", weight=700, scale=1.15), "h3": make("h3", weight=700),
+                      # not `invisible`: the caret and the layout trip over it
+                      "rule": make("rule", pixels_above_lines=9, pixels_below_lines=9), "gone": make("gone", scale=.01), "dot": make("dot", scale=.01, letter_spacing=10 * Pango.SCALE),
+                      "todo": make("todo", scale=.01, letter_spacing=int(3.4 * Pango.SCALE)),
+                      "quoted": make("quoted", foreground=recolor("#a9b1d6"), left_margin=14)}
+        for t in (self.image, self.ends):
+            t.set_priority(self.get_buffer().get_tag_table().get_size() - 1)
+        self.lines, self.shown, self.open = [], [], set()   # [(text, in a block of code)]; what each shows; those with marks seen
+        self.get_buffer().connect("changed", self.paint)
+        self.get_buffer().connect("notify::cursor-position", lambda *_: self.follow())
+
+    def hang(self, left, width):
+        """The look of a list's item: so far from the left, its next lines under its words."""
+        name = f"item {left} {width}"
+        if name not in self.looks:
+            self.looks[name] = self.get_buffer().create_tag(name, left_margin=left, indent=-width)
+        return name
+
+    def wide(self, text):
+        return self.create_pango_layout(text).get_pixel_size()[0]
+
+    def spans(self, line, fenced, at=None, inside=False):
+        """What's to see in a line: [(look, from, to)]. at: the caret's place in it, whose marks are seen; inside: the
+        caret is in the block of code this line begins or ends."""
+        end = len(line)
+        if fenced or FENCE.match(line):
+            return [("block", 0, end)] + [("faint" if inside else "gone", 0, end)] * bool(FENCE.match(line))
+        out = []
+        seen = lambda a, b: "faint" if at is not None and a <= at <= b else "gone"
+        head, item, quote = re.match(r"(#{1,6}) +(?=\S)", line), LISTED.match(line), re.match(r"> ?", line)
+        if at is None and RULE.match(line):
+            return [("gone", 0, end), ("rule", 0, end)]
+        if head:
+            out += [(seen(0, end), 0, head.end()), (f"h{min(3, len(head[1]))}", 0, end)]
+        elif quote:
+            out += [("quoted", 0, end), ("gone", 0, 1)]
+        elif item:
+            a, b = len(item[1].expandtabs(2)), item.end(2)
+            depth, dot = a // 2, item[2] in "-*+"
+            todo = dot and re.match(r"\[[ xX]\](?= )", line[item.end():])
+            out.append(("gone", 0, item.end(1)))
+            if todo and not (at is not None and item.start(2) <= at < item.end() + 3):
+                b = item.end() + 3
+                out.append(("todo", item.start(2), b))
+            else:
+                out.append(("dot" if dot else "number", item.start(2), b))
+            out.append((self.hang(9 + 16 * depth, (15 if todo else 5 if dot else self.wide(item[2])) + self.wide(" ")), 0, end))
+            line = " " * b + line[b:]   # (a * at its start is no italic's)
+        def marked(pattern, look, n):
+            """n: how long its mark is at each side. Blanked once found: nothing else is looked for in code."""
+            nonlocal line
+            for m in re.finditer(pattern, line):
+                mark = seen(m.start(), m.end())
+                out.extend([(look, m.start() + n, m.end() - n), (mark, m.start(), m.start() + n), (mark, m.end() - n, m.end())])
+                line = line[:m.start()] + ("\0" * len(m[0]) if look == "code" else "\0" * n + line[m.start() + n:m.end() - n] + "\0" * n) + line[m.end():]
+        marked(r"`[^`\n]+`", "code", 1)
+        for m in re.finditer(r"\[([^\]\0]+)\]\((?:https?://|mailto:)[^)\s\0]+\)", line):   # [words](address)
+            mark = seen(m.start(), m.end())
+            out += [("link", m.start(1), m.end(1)), (mark, m.start(), m.start(1)), (mark, m.end(1), m.end())]
+            line = line[:m.end(1)] + "\0" * (m.end() - m.end(1)) + line[m.end():]
+        out += [("link", m.start(), m.end()) for m in re.finditer(r"https?://[^\s)\0]+|(?<![^\s(])@[\w./~-]*\w/?", line)]
+        marked(r"\*\*(?![\s*]).+?(?<!\s)\*\*", "bold", 2)
+        marked(r"(?<![\w*])\*(?![\s*]).+?(?<!\s)\*(?![\w*])", "italic", 1)
+        return out
+
+    def caret(self):
+        """(its line, its place in it)"""
+        at = self.get_buffer().get_iter_at_mark(self.get_buffer().get_insert())
+        return at.get_line(), at.get_line_offset()
+
+    def block(self, n):
+        """The first and last line of the block of code line n is in, or None."""
+        if n >= len(self.lines) or not (self.lines[n][1] or FENCE.match(self.lines[n][0])):
+            return None
+        a = b = n
+        while a and self.lines[a][1]:
+            a -= 1
+        b = a + 1
+        while b < len(self.lines) and not FENCE.match(self.lines[b][0]):
+            b += 1
+        return a, min(b, len(self.lines) - 1)
+
+    def draw_line(self, n, caret, anew=False):
+        """Line n's looks, if they aren't these already."""
+        line, fenced = self.lines[n]
+        spans = self.spans(line, fenced, caret[1] if caret[0] == n else None, caret[0] == n or n in self.open)
+        if n == 0 and (m := re.match(r"/[\w:-]+(?=\s|$)", line)):
+            spans.append(("link", 0, m.end()))
+        if spans == self.shown[n] and not anew:
+            return
+        self.shown[n] = spans
+        buf = self.get_buffer()
+        at = buf.get_iter_at_line(n)[1].get_offset()
+        put = lambda i: buf.get_iter_at_offset(at + i)
+        for t in self.looks.values():   # (the line's end too: a block's plate is as wide as the box)
+            buf.remove_tag(t, put(0), put(len(line) + 1))
+        for look, i, j in spans:
+            if look in self.looks:
+                buf.apply_tag(self.looks[look], put(i), put(j + (look == "block")))
+
+    def follow(self):
+        """The caret moved: the marks it left go, those where it is are seen."""
+        if len(self.lines) != self.get_buffer().get_line_count():   # (in the middle of a change: paint is next)
+            return
+        caret = self.caret()
+        was, block = self.open, self.block(caret[0])
+        self.open = {caret[0], *(block or ())}
+        for n in was | self.open:
+            if n < len(self.lines):
+                self.draw_line(n, caret)
+        self.queue_draw()
+
+    def paint(self, buf):
+        """Only the lines that changed are looked at again: a long prompt is typed in as fast as a short one."""
+        now, fenced = [], False
+        for line in buf.get_slice(buf.get_start_iter(), buf.get_end_iter(), True).split("\n"):
+            fence = FENCE.match(line)
+            now.append((line, fenced))
+            fenced = fenced != bool(fence)
+        was, a, b = self.lines, 0, 0
+        while a < min(len(was), len(now)) and was[a] == now[a]:
+            a += 1
+        while b < min(len(was), len(now)) - a and was[-1 - b] == now[-1 - b]:
+            b += 1
+        a = max(0, a - 1)   # (from the line before: a break put after a line of code is new, the line isn't)
+        more, end = len(now) - len(was), len(now) - b
+        self.open = {n if n < a else n + more for n in self.open if n < a or n + more >= end}
+        self.shown = self.shown[:a] + [None] * (end - a) + (self.shown[-b:] if b else [])
+        self.lines = now
+        caret = self.caret()
+        for n in range(a, end):
+            self.draw_line(n, caret, anew=True)
+        self.follow()
+
+    def here(self):
+        """(the buffer, the caret's place, its line's start, that line)"""
+        buf = self.get_buffer()
+        at = buf.get_iter_at_mark(buf.get_insert())
+        ok, start = buf.get_iter_at_line(at.get_line())
+        end = start.copy()
+        if not end.ends_line():
+            end.forward_to_line_end()
+        return buf, at, start, buf.get_slice(start, end, True)
+
+    def new_line(self):
+        """A new line within a list or a quote goes on with it, from an empty item it leaves it. False: a plain one."""
+        buf, at, start, line = self.here()
+        m = re.match(r"(\s*)([-*+]|\d+[.)]|>)( +)(\[[ xX]\] )?", line)
+        if not m or buf.get_has_selection() or at.get_line_offset() < m.end() or self.lines[at.get_line()][1]:
+            return False
+        buf.begin_user_action()
+        if not line[m.end():].strip():
+            end = start.copy()
+            end.forward_chars(len(line))
+            buf.delete(start, end)
+        else:
+            n = re.match(r"\d+", m[2])
+            buf.insert_at_cursor("\n" + m[1] + (f"{int(n[0]) + 1}{m[2][-1]}" if n else m[2]) + m[3] + "[ ] " * bool(m[4]))
+        buf.end_user_action()
+        self.scroll_mark_onscreen(buf.get_insert())
+        return True
+
+    def shift(self, back):
+        """Tab in a list: its item a level in, Shift+Tab out again. False: not in one."""
+        buf, _, start, line = self.here()
+        if not LISTED.match(line) or self.lines[start.get_line()][1]:
+            return False
+        if back:
+            end = start.copy()
+            end.forward_chars(min(2, len(line) - len(line.lstrip())))
+            buf.delete(start, end)
+        else:
+            buf.insert(start, "  ")
+        return True
+
+    def back(self):
+        """Backspace at an item's or a quote's first letter: out a level, then no item. False: a plain one."""
+        buf, at, start, line = self.here()
+        m = re.match(r"(\s*)(?:(?:[-*+]|\d+[.)]) (\[[ xX]\] )?|> ?)", line)
+        if not m or buf.get_has_selection() or at.get_line_offset() != m.end() or self.lines[at.get_line()][1]:
+            return False
+        if m[1]:
+            return self.shift(True)
+        buf.delete(start, at)
+        return True
+
+    def style(self, mark, lead=""):
+        """mark round what's selected (or where you write), off again if it's there; lead: before each of its lines."""
+        buf = self.get_buffer()
+        a, b = (buf.get_selection_bounds() or [buf.get_iter_at_mark(buf.get_insert())] * 2)
+        a, b = a.get_offset(), b.get_offset()
+        words = buf.get_slice(buf.get_start_iter(), buf.get_end_iter(), True)
+        if lead or mark == "`" and "\n" in words[a:b]:   # whole lines
+            a, b = words.rfind("\n", 0, a) + 1, (words.find("\n", b) if "\n" in words[b:] else len(words))
+        said = words[a:b]
+        buf.begin_user_action()
+        def put(at, text, cut=0):
+            """Only the marks change: the words between keep what's on them (an image's plate)."""
+            if cut:
+                buf.delete(buf.get_iter_at_offset(at), buf.get_iter_at_offset(at + cut))
+            if text:
+                buf.insert(buf.get_iter_at_offset(at), text)
+        if lead:
+            lines, on = said.split("\n"), all(x.startswith(lead) for x in said.split("\n"))
+            for i in reversed(range(len(lines))):
+                put(a + sum(len(x) + 1 for x in lines[:i]), "" if on else lead, len(lead) * on)
+            b += (-1 if on else 1) * len(lead) * len(lines)
+            a = b if len(lines) == 1 else a
+        elif mark == "`" and "\n" in said:
+            put(b, "\n```")
+            put(a, "```\n")
+            a, b = a, b + 8
+        else:
+            n = len(mark)
+            on = words[max(0, a - n):a] == mark == words[b:b + n] and not (n == 1 and words[max(0, a - 2):a] == mark * 2)
+            put(b, "" if on else mark, n * on)
+            put(a - n * on, "" if on else mark, n * on)
+            a, b = (a - n, b - n) if on else (a + n, b + n)
+        buf.end_user_action()
+        buf.select_range(buf.get_iter_at_offset(b), buf.get_iter_at_offset(a))
+
+    def put_mark(self, it, n):
+        buf, a = self.get_buffer(), it.get_offset()
+        buf.insert_with_tags(it, mark(n), self.image)
+        b = a + len(mark(n))
+        for i in (a, b - 1):
+            buf.apply_tag(self.ends, buf.get_iter_at_offset(i), buf.get_iter_at_offset(i + 1))
+
+    def do_snapshot_layer(self, layer, snap):
+        if layer != Gtk.TextViewLayer.BELOW_TEXT:
+            return
+        buf = self.get_buffer()
+        words = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+        for m in MARK.finditer(words):
+            first = buf.get_iter_at_offset(m.start())
+            if first.has_tag(self.image):
+                # from the word, not its brackets: Pango halves their room where a line starts or ends
+                a, b = (self.get_iter_location(buf.get_iter_at_offset(i)) for i in (m.start() + 1, m.end() - 2))
+                plate(snap, a.x - 6, a.y, b.x + b.width - a.x + 12, a.height, True)
+        self.draw_marks(snap)
+
+    def draw_marks(self, snap):
+        """What stands in a mark's place: a list's dots and boxes, a quote's line, a rule."""
+        def color(name, alpha=1):
+            c = Gdk.RGBA()
+            c.parse(recolor(name))
+            c.alpha = alpha
+            return c
+        def shape(x, y, w, h, r, c, line=0):
+            rr = Gsk.RoundedRect()
+            rr.init_from_rect(Graphene.Rect().init(x, y, w, h), r)
+            if line:
+                return snap.append_border(rr, [line] * 4, [c] * 4)
+            snap.push_rounded_clip(rr)
+            snap.append_color(c, Graphene.Rect().init(x, y, w, h))
+            snap.pop()
+        buf, view, square = self.get_buffer(), self.get_visible_rect(), themelib.style() == themelib.TERMINAL
+        first, last = (self.get_line_at_y(y)[0].get_line() for y in (view.y, view.y + view.height))
+        for n in range(first, min(last + 1, len(self.shown))):
+            start = buf.get_iter_at_line(n)[1]
+            for look, i, j in self.shown[n] or ():
+                if look in ("dot", "todo"):
+                    at = self.get_iter_location(buf.get_iter_at_offset(start.get_offset() + j))   # (the space after it)
+                    x, mid = at.x, at.y + at.height / 2
+                    if look == "dot":
+                        deep = self.shown[n][0][2] >= 2
+                        shape(x - 7, mid - 2, 5, 5, 0 if square else 2.5, color("#a9b1d6"), 1 if deep else 0)
+                    else:
+                        done = self.lines[n][0][j - 2] in "xX"
+                        shape(x - 14, mid - 6, 12, 12, 0 if square else 3, color("#6b8fe0" if done else "#a9b1d6", 1 if done else .7), 0 if done else 1)
+                        if done:
+                            tick = Gsk.PathBuilder()
+                            tick.move_to(x - 11, mid)
+                            tick.line_to(x - 8.8, mid + 2.4)
+                            tick.line_to(x - 5, mid - 2.4)
+                            snap.append_stroke(tick.to_path(), Gsk.Stroke.new(1.6), color("#16161e"))
+                elif look in ("quoted", "rule"):
+                    y, high = self.get_line_yrange(start)
+                    if look == "quoted":
+                        shape(4, y, 3, high, 0, color("#565f89"))
+                    else:
+                        shape(3, y + high // 2, view.width - 15, 1, 0, color("#3b4261"))
+
+
+def quoted(path):
+    return f"'{path}'" if " " in path else path
+
+
+def place_images(text, always=False):
+    """(paths, the words with [Image 1] where each is, whether they have any). Images that all come before the words
+    aren't marked, unless always: there's nothing to tell apart."""
+    spans = image_spans(text)
+    paths = list(dict.fromkeys(p for _, _, p in spans))
+    if not spans or not always and not split_images(text[:spans[-1][1]])[1].strip():
+        return paths, split_images(text)[1], False
+    for a, b, p in reversed(spans):
+        text = f"{text[:a]}{mark(paths.index(p) + 1)}{text[b:]}"
+    return paths, text, True
+
+
+def put_images(text, spots):
+    """The words with the image's path at each spot [(start, end, path or None)], apart from what's around it: an agent
+    finds it where you put it."""
+    for a, b, p in reversed(spots):
+        before, after = text[:a], text[b:]
+        if p:
+            text = before + " " * bool(before and not before[-1].isspace()) + quoted(p) + " " * bool(after and not after[0].isspace()) + after
+        else:
+            text = before + (after.lstrip(" ") if not before or before[-1].isspace() else after)
+    return text
+
+
+def numbered(shot, n):
+    """A picture with its number, the one its [Image n] has among the words."""
+    no = label(str(n), "am-shot-no", xalign=0.5)
+    no.set_halign(Gtk.Align.START)
+    no.set_valign(Gtk.Align.END)
+    no.set_can_target(False)
+    over = Gtk.Overlay(child=shot, valign=Gtk.Align.CENTER, halign=Gtk.Align.START)
+    over.add_overlay(no)
+    return over
+
+
 FILE = re.compile(r"\s*(?:'(/[^'\n]+)'|(/[^\s/']+/\S+))(?:\s|$)")
 
 
@@ -375,6 +765,80 @@ def picture(path, width, height, least=48):
             pass   # nothing here opens images
     b.connect("clicked", show)
     return b
+
+
+class Divider(Gtk.Box):
+    """A line across the chat with words in it: a turn's length, a compaction, a command that ended. What comes right after
+    one goes into the same line (a line each, under one another, looked like a table); an error keeps its own."""
+
+    def __init__(self, item):
+        super().__init__(spacing=10, css_classes=["chat-row", "chat-row-divider"])
+        self.said, self.error = [item["text"]], bool(item.get("error"))
+        self.words = readable(label(item["text"], "chat-divider", *(("chat-divider-error",) if self.error else ()), wrap=True))
+        self.words.set_justify(Gtk.Justification.CENTER)
+        for w in (box(False, 0, classes=("chat-rule",)), self.words, box(False, 0, classes=("chat-rule",))):
+            if w is not self.words:
+                w.set_hexpand(True)
+                w.set_valign(Gtk.Align.CENTER)
+                w.set_size_request(24, -1)
+            self.append(w)
+
+    def takes(self, item):
+        return item["kind"] == "divider" and not self.error and not item.get("error")
+
+    def add(self, item, first=False):
+        self.said.insert(0 if first else len(self.said), item["text"])
+        self.words.set_text(" \u00b7 ".join(self.said))
+
+
+class Shots(Gtk.Widget):
+    """A message's pictures, two to a row, or one where the chat is too narrow for that: side by side whatever the room,
+    they kept the chat so wide that the terminals beside it couldn't be. (Not a FlowBox: its rows share their columns, and a
+    wide picture under a narrow one stuck out of the bubble.)"""
+    GAP = 6
+
+    def __init__(self, shots):
+        super().__init__()
+        for w in shots:
+            w.set_parent(self)
+
+    def rows(self, width):
+        """[[(picture, its width, its height)]] in so much room (-1: any)."""
+        out = []
+        for w in self:
+            wide = w.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+            one = (w, wide, w.measure(Gtk.Orientation.VERTICAL, wide)[1])
+            if out and len(out[-1]) == 1 and (width < 0 or out[-1][0][1] + self.GAP + wide <= width):
+                out[-1].append(one)
+            else:
+                out.append([one])
+        return out
+
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+    def do_measure(self, orientation, for_size):
+        rows = self.rows(for_size if orientation == Gtk.Orientation.VERTICAL else -1)
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            return (max((wide for r in rows for _, wide, _ in r), default=0),
+                    max((sum(wide for _, wide, _ in r) + self.GAP * (len(r) - 1) for r in rows), default=0), -1, -1)
+        high = sum(max(h for _, _, h in r) for r in rows) + self.GAP * max(0, len(rows) - 1)
+        return high, high, -1, -1
+
+    def do_size_allocate(self, width, _height, _baseline):
+        y = 0
+        for r in self.rows(width):
+            x, high = 0, max(h for _, _, h in r)
+            for w, wide, h in r:
+                at = Graphene.Point()
+                at.x, at.y = x, y + (high - h) // 2
+                w.allocate(wide, h, -1, Gsk.Transform.new().translate(at))
+                x += wide + self.GAP
+            y += high + self.GAP
+
+    def do_dispose(self):
+        while w := self.get_first_child():
+            w.unparent()
 
 
 # ---- your own messages ------------------------------------------------------------------------------
@@ -487,7 +951,14 @@ class Mine(Gtk.Box):
 
     def send(self):
         """Its pictures go along, by their paths (as the box below sends them). Waits for the window's word."""
-        text = " ".join([f"'{p}'" if " " in p else p for p in self.kept] + ([self.written()] if self.written() else []))
+        words, spots, put = self.written(), [], set()
+        for m in MARK.finditer(words):   # one among the words goes back there; taken out, its mark goes too
+            p = self.files[int(m[1]) - 1] if 0 < int(m[1]) <= len(self.files) else ""
+            if p:
+                spots.append((m.start(), m.end(), p if p in self.kept else None))
+                put.add(p)
+        words = put_images(words, spots).strip()
+        text = " ".join([quoted(p) for p in self.kept if p not in put] + ([words] if words else []))
         if text and not self.going:
             self.busy(True)
             Mine.resend(self, text)
@@ -515,20 +986,18 @@ class Mine(Gtk.Box):
 def item_widget(item):
     kind = item["kind"]
     if kind == "user":
-        named, text = split_images(item["text"])
-        shots = [w for w in (picture(p, 300, 190) for p in named + item.get("files", [])) if w]
+        named, text, marked = place_images(item["text"])
+        shots = [numbered(w, n) if marked and n <= len(named) else w
+                 for n, w in enumerate((picture(p, 300, 190) for p in named + item.get("files", [])), 1) if w]
         lost = item.get("images", 0) - len(item.get("files", [])) + len(named + item.get("files", [])) - len(shots)
         if shots:
             text = NUMBERED.sub("", text)
         if lost > 0:   # (its file is gone, or the agent doesn't say where it is)
-            text += f"\n[{lost} image{'s' * (lost > 1)}]"
+            text = f"{NUMBERED.sub('', text).strip()}\n\n*{'A picture' if lost == 1 else f'{lost} pictures'}, no longer here*".strip()
         bubble = box(True, 0, *(markdown(text) if text.strip() else ()), classes=("chat-user",))
         if shots:
-            wall = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=min(2, len(shots)),
-                               min_children_per_line=min(2, len(shots)), column_spacing=6, row_spacing=6, halign=Gtk.Align.END)
-            for w in shots:
-                wall.append(w)
-                w.get_parent().set_focusable(False)
+            wall = Shots(shots)
+            wall.set_margin_bottom(8 if text.strip() else 0)
             bubble.prepend(wall)
         return Mine(item, bubble, [p for p in named + item.get("files", []) if os.path.exists(p)], NUMBERED.sub("", item["text"] if not named else text).strip())
     if kind == "text":
@@ -545,14 +1014,7 @@ def item_widget(item):
             return fold(box(False, 10, icon("\uf0eb", "chat-tool-icon", size=14), w), lambda: markdown(item["text"]), "chat-tool")
         return box(False, 6, label("\uf0eb", "chat-thought"), w, classes=("chat-row",))
     if kind == "divider":
-        line = lambda: box(False, 0, classes=("chat-rule",))
-        a, b = line(), line()
-        a.set_hexpand(True)
-        b.set_hexpand(True)
-        a.set_valign(Gtk.Align.CENTER)
-        b.set_valign(Gtk.Align.CENTER)
-        words = readable(label(item["text"], "chat-divider", *(("chat-divider-error",) if item.get("error") else ()), wrap=True))
-        return box(False, 10, a, words, b, classes=("chat-row", "chat-row-divider"))
+        return Divider(item)
     if kind == "tool":
         return tool_widget(item)
     if kind == "plan":
@@ -592,7 +1054,65 @@ def told(item):
     words = i.get("description")
     if isinstance(words, str) and words.strip():
         return words.strip().split("\n")[0], False
-    return (summary(item) or name), bool(summary(item)) and name in ("Bash", "Grep", "Glob")
+    if name.startswith("mcp__") and not summary(item):   # "mcp__browser__close_page"
+        whose, _, tool = name[5:].partition("__")
+        return f"{spoken(whose)}: {tool.replace('_', ' ').replace('-', ' ')}", False
+    return (summary(item) or SAID.get(name) or plainly(name)), bool(summary(item)) and name in ("Bash", "Grep", "Glob")
+
+
+# tools that say nothing of themselves
+SAID = {"TaskStop": "Stopped what ran in the background", "KillShell": "Stopped a command", "TaskOutput": "Read a command's output",
+        "BashOutput": "Read a command's output", "SendMessage": "Wrote to an agent", "ListAgents": "Looked at the agents",
+        "TodoWrite": "Updated its to-dos", "EnterPlanMode": "Started a plan", "EnterWorktree": "Went to a worktree", "ExitWorktree": "Left the worktree"}
+
+
+def plainly(name):
+    """A tool's name as words: "CronCreate" is Cron create."""
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name.replace("_", " "))
+    return words[:1].upper() + words[1:].lower() if " " in words else name
+
+
+def spoken(server):
+    """An MCP server's name as words: "plugin_design_figma" is Figma."""
+    name = server.rpartition("_")[2] if server.startswith(("plugin_", "claude_ai_")) else server
+    return name[:1].upper() + name[1:].replace("-", " ").replace("_", " ")
+
+
+DOING = {"Bash": ("Running a command", "Running {} commands"), "Task": ("Waiting for an agent", "Waiting for {} agents"),
+         "Read": ("Reading a file", "Reading {} files"), "Edit": ("Editing a file", "Editing {} files"),
+         "Grep": ("Searching the files",) * 2, "WebSearch": ("Looking on the web",) * 2, "Skill": ("Reading a skill",) * 2,
+         "TodoWrite": ("Updating its to-dos",) * 2, "ToolSearch": ("Looking for a tool",) * 2}
+SAME = {**dict.fromkeys(EDITS, "Edit"), "Agent": "Task", "Glob": "Grep", "WebFetch": "WebSearch"}
+
+
+def doing(items, agents=0):
+    """What an agent that works is at, from the chat's last items: (words, since when: 0 when that isn't known).
+    agents: how many of its own work meanwhile."""
+    on = []
+    for i in reversed(items):
+        if i["kind"] in ("user", "text", "divider"):   # (a step from before that has no result never gets one)
+            break
+        if i["kind"] == "tool" and i.get("result") is None:
+            on.append(i)
+    if not on:
+        return ("Waiting for an agent" if agents == 1 else f"Waiting for {agents} agents" if agents else "Thinking"), 0
+    since = min(i.get("ts") or 0 for i in on)
+    kinds = {SAME.get(i["name"], i["name"]) for i in on}
+    if len(kinds) > 1:
+        return f"Running {len(on)} steps", since
+    kind, given = kinds.pop(), on[0].get("input") or {}
+    path = given.get("file_path") or given.get("path")
+    if len(on) == 1 and kind in ("Read", "Edit") and isinstance(path, str) and path:
+        return f"{'Reading' if kind == 'Read' else 'Editing'} {os.path.basename(path)}", since
+    if kind in DOING:
+        return DOING[kind][len(on) > 1].format(len(on)), since
+    server = kind[5:].partition("__")[0] if kind.startswith("mcp__") else kind.partition(".")[0]   # (Codex: server.tool)
+    return f"Using {spoken(server) if kind.startswith('mcp__') or '.' in kind else plainly(kind)}", since
+
+
+def lasted(secs):
+    """A time that runs: "42s", "3m 49s", "1h 05m"."""
+    return f"{secs}s" if secs < 60 else f"{secs // 60}m {secs % 60:02d}s" if secs < 3600 else f"{secs // 3600}h {secs % 3600 // 60:02d}m"
 
 
 def did(items):
@@ -607,7 +1127,10 @@ def did(items):
         n = len(files) if files and None not in files else len(mine)   # a file read twice is one file
         parts.append((items.index(mine[0]), f"{verb} {n} {what}{'s' * (n != 1)}" if what else verb))
     if not parts:   # only tools without words of their own
-        return f"Used {', '.join(sorted(rest)[:2])}" + (" …" if len(rest) > 2 else "")
+        if len(rest) == 1 and rest <= set(SAID):
+            return SAID[rest.pop()]
+        used = sorted({spoken(n[5:].partition("__")[0]) if n.startswith("mcp__") else plainly(n) for n in rest - set(SAID) or rest})
+        return f"Used {', '.join(used[:2])}" + (" …" if len(used) > 2 else "")
     words = [w for _, w in sorted(parts)]
     words = ", ".join(words[:3]) + (" …" if len(words) > 3 else "")
     return words[:1].upper() + words[1:]
@@ -849,20 +1372,25 @@ class Clamp(Gtk.Widget):
 
 
 class Sweep:
-    """A selection across the chat's texts. Each paragraph, list item and table cell is a label, and GTK selects in one at a
-    time: a drag that stays in one is left to it; as soon as it reaches another, this takes over: it says what's selected
-    (drawn by Column), scrolls at the view's edges, and hands it out to Ctrl+C and the middle click."""
+    """A selection across the texts of the chat (or of a card, a plan: Texts). Each paragraph, list item and table cell is a
+    label, and GTK selects in one at a time: a drag that stays in one is left to it; as soon as it reaches another, this takes
+    over: it says what's selected (drawn by its Column or Texts), scrolls at the view's edges, and hands it out to Ctrl+C and
+    the middle click."""
     EDGE = 28   # px from the view's top and bottom where a drag scrolls
 
     def __init__(self, chat):
-        self.chat, self.parts = chat, []   # parts: [(label, from, to)], in bytes of its text
+        self.holder, self.parts = chat.weak_ref(), []   # (weak: a card goes, and its own controller holds this)  parts: [(label, from, to)], in bytes of its text
         self.start = self.on = self.at = None   # the press: (label, byte, x, y, on a text); sweeping; the pointer, in the window
         self.tick, self.mine = 0, None   # mine: what the middle click was given
         raw = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         raw.connect("event", self.event)
         chat.add_controller(raw)
         self.primary = Gdk.Display.get_default().get_primary_clipboard()
-        self.primary.connect("changed", self.claimed)
+        hears = []   # (only while it's there: the clipboard outlives every card)
+        chat.connect("realize", lambda *_: hears.append(self.primary.connect("changed", self.claimed)))
+        chat.connect("unrealize", lambda *_: hears and self.primary.disconnect(hears.pop()))
+
+    chat = property(lambda self: self.holder())
 
     def claimed(self, clip):
         """Something else was selected, here or in another window: this isn't the selection any more (as GTK's texts do)."""
@@ -882,14 +1410,16 @@ class Sweep:
         e = c.get_current_event()   # (PyGObject hands the signal's own over as None)
         kind = e.get_event_type() if e else None
         if kind == Gdk.EventType.BUTTON_PRESS and e.get_button() == 1:
+            had = any(a != b for _w, a, b in self.parts)
             self.clear()
             self.at = e.get_position()[1:]
             x, y = self.here()
             w, on = self.chat.pick(x, y, Gtk.PickFlags.DEFAULT), False
             while w and w is not self.chat:
-                if isinstance(w, (Gtk.Button, Gtk.TextView, Gtk.Scrollbar)):   # its own press
+                if isinstance(w, (Gtk.Button, Gtk.TextView, Gtk.Scrollbar)) and not (on and w.has_css_class("ask-option")):   # its own press
                     return False
-                on = on or isinstance(w, Gtk.Label) and w.get_selectable()
+                if isinstance(w, Gtk.Label) and w.get_selectable():
+                    on, w.swept = True, had   # (a click that only takes a selection away does nothing else)
                 w = w.get_parent()
             spot = self.spot(x, y)
             self.start = spot and (*spot, x, y, on)
@@ -927,7 +1457,7 @@ class Sweep:
         if not self.on:
             if spot[0] is first and on or abs(x - x0) + abs(y - y0) < 6:
                 return False   # in one text: its own
-            self.on = True
+            self.on = first.swept = True
             for ctl in list(first.observe_controllers()):   # it lets go of the drag
                 if isinstance(ctl, Gtk.Gesture):
                     ctl.reset()
@@ -944,6 +1474,8 @@ class Sweep:
     def edge(self):
         """How far past the view's edge (or near it) the pointer is: px to scroll by."""
         adj, y = self.chat.adj, self.here()[1]
+        if not adj:
+            return 0
         top = adj.get_value()
         over = min(0, y - top - self.EDGE) or max(0, y - top - adj.get_page_size() + self.EDGE)
         return max(-30, min(30, over / 3))
@@ -965,7 +1497,7 @@ class Sweep:
         """The texts in w that can be selected and are seen, in reading order."""
         if isinstance(w, Gtk.Label):
             return [w] if w.get_selectable() and w.get_mapped() and w.get_text() else []
-        if not w.get_mapped() or isinstance(w, (Gtk.Button, Gtk.TextView)):
+        if not w.get_mapped() or isinstance(w, (Gtk.Button, Gtk.TextView)) and not w.has_css_class("ask-option"):   # (a choice is read too)
             return []
         return [t for c in children_of(w) for t in cls.texts(c)]
 
@@ -1029,7 +1561,9 @@ class Sweep:
                 if grid and grid is inside(last, "md-table"):
                     out += "\t" if grid.query_child(w)[1] == grid.query_child(last)[1] else "\n"
                 else:
-                    out += " " if level else "\n" if rows and rows is inside(last, "md-list") else "\n\n"
+                    one = rows and rows is inside(last, "md-list") or item and inside(last, "md-item") or (choice := inside(w, "ask-option")) and choice is inside(last, "ask-option") \
+                        or (given := inside(w, "ask-fields")) and given is inside(last, "ask-fields")
+                    out += " " if level else "\n" if one else "\n\n"
             if item and not a:
                 out += "  " * round(item.get_margin_start() / 18) + item.get_first_child().get_text() + " "
             out, last = out + said, w
@@ -1047,6 +1581,12 @@ class Sweep:
             ok, at = w.compute_point(self.chat, Graphene.Point())
             if not ok or y1 < top or y0 > foot:
                 continue
+            box = w.get_parent()
+            while box is not self.chat and not isinstance(box, Gtk.ScrolledWindow):   # (one that scrolls in it: no further than it shows)
+                box = box.get_parent()
+            inner = box is not self.chat
+            if inner:
+                snap.push_clip(box.compute_bounds(self.chat)[1])
             left, over = w.get_layout_offsets()
             it = w.get_layout().get_iter()
             while True:
@@ -1058,6 +1598,28 @@ class Sweep:
                         at.x + left + log.x / Pango.SCALE + x0, at.y + over + log.y / Pango.SCALE, x1 - x0, log.height / Pango.SCALE))
                 if not it.next_line():
                     break
+            if inner:
+                snap.pop()
+
+
+class Texts(Gtk.Box):
+    """A card's or a page's texts, one under the other: a drag selects across them, as in the chat."""
+    __gtype_name__ = "ChatTexts"
+
+    def __init__(self, spacing=0, classes=()):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=spacing, css_classes=list(classes))
+        self.adj = None   # what it scrolls in, if it does
+        self.sweep = Sweep(self)
+
+    rows = property(lambda self: [w for w in children_of(self) if w.get_visible()])
+
+    def remove(self, w):
+        self.sweep.clear()
+        Gtk.Box.remove(self, w)
+
+    def do_snapshot(self, snap):
+        Gtk.Box.do_snapshot(self, snap)
+        self.sweep.draw(snap, 0, self.get_height())
 
 
 class Column(Gtk.Grid):
@@ -1269,7 +1831,7 @@ class Rail(Gtk.Box):
         items, n = self.view.all_items, self.turns[i]
         till = self.turns[i + 1] if i + 1 < len(self.turns) else len(items)
         said = next((x["text"] for x in reversed(items[n + 1:till]) if x["kind"] == "text" and x["text"].strip()), "")
-        self.asked.set_text(plain(NUMBERED.sub("", split_images(items[n]["text"])[1])) or "A picture")
+        self.asked.set_text(plain(NUMBERED.sub("", place_images(items[n]["text"])[1])) or "A picture")
         self.said.set_text(plain(said))
         self.said.set_visible(bool(said))
         ok, at = self.marks.compute_point(self.card.get_parent(), Graphene.Point().init(0, self.marks.y(self.marks.mark(i))))
@@ -1486,8 +2048,8 @@ def whole(w, lines, chars):
     """A question's text, all of it: past a dozen lines it scrolls, and says how long it is."""
     if lines <= LONG_LINES and chars <= LONG_CHARS:
         return w
-    scroll = Gtk.ScrolledWindow(child=w, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
-                                max_content_height=260, overlay_scrolling=False)
+    scroll = gliding(Gtk.ScrolledWindow(child=w, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
+                                        max_content_height=260, overlay_scrolling=False))
     return box(True, 6, scroll, label(f"{lines:,} line{'s' * (lines != 1)}, {chars:,} characters: scroll to read all of it", "ask-long"))
 
 
@@ -1495,8 +2057,8 @@ def framed(child, lines, chars, head=None):
     """What it was given in one box (head: a line over it), scrolling inside it once it's long; and what to say then."""
     long = lines > LONG_LINES or chars > LONG_CHARS
     if long:
-        child = Gtk.ScrolledWindow(child=child, hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.ALWAYS,
-                                   propagate_natural_height=True, max_content_height=230, overlay_scrolling=False)
+        child = gliding(Gtk.ScrolledWindow(child=child, hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.ALWAYS,
+                                           propagate_natural_height=True, max_content_height=230, overlay_scrolling=False))
     return box(True, 0, *(w for w in (head, child) if w), classes=("ask-frame",)), \
         f"{lines:,} line{'s' * (lines != 1)}, {chars:,} characters: scroll to read it all" if long else ""
 
@@ -1521,7 +2083,8 @@ def children_of(w):
 
 class AskCard(Gtk.Box):
     """A permission (Deny / Allow / on its screen) or the agent's own question.
-    on_answer(answer) with the answer for the daemon: {"allow": bool} / {"answers": {question: label}} / None."""
+    on_answer(answer) with the answer for the daemon: {"allow": bool} / {"answers": {question: label}} / None.
+    kind "screen": one that's only on the agent's own screen now ("on": effort.asked's); on_answer(its option's number)."""
 
     def __init__(self, ask, on_answer):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10,
@@ -1542,15 +2105,16 @@ class AskCard(Gtk.Box):
         item = {"name": self.ask.get("tool", ""), "input": self.ask.get("input") or {}}
         given, name = item["input"], item["name"]
         edit = name in ("Edit", "MultiEdit", "Write", "Patch")
-        top = readable(label(wants(name), "ask-title", wrap=True))
+        top = readable(label(wants(name) if name else (self.ask.get("on") or {}).get("title") or "It asks you something on its screen", "ask-title", wrap=True))
         top.set_hexpand(True)
         top.set_tooltip_text(reveal(name))
         shield = icon("\U000f0582" if themelib.style() != themelib.TERMINAL else "\uf132", "ask-icon", size=16)
         self.count = label("", "ask-count")
         self.append(box(False, 8, shield, top, self.count, *self.screen_button(), classes=("ask-bar", "ask-wants")))
-        self.inner = box(True, 8, classes=("ask-body", "ask-given"))
+        self.inner = Texts(8, ("ask-body", "ask-given"))
         why = given.get("description")
         why = why.strip() if isinstance(why, str) and name == "Bash" else ""   # (another tool's is one of the things it was given)
+        why = (self.ask.get("on") or {}).get("why") or why   # (its screen's: why it asks)
         if why:
             self.inner.append(readable(label(reveal(why), "ask-why", wrap=True)))
         # all of what it may do, never a part: the file or command, then every other thing it was given
@@ -1599,11 +2163,36 @@ class AskCard(Gtk.Box):
                 long = long or more
             self.inner.append(grid)
         self.append(self.inner)
+        if self.ask["kind"] == "screen":
+            return self.append(self.screen_options(long))
         self.keys = {"y": lambda: self.on_answer({"allow": True}), "n": lambda: self.on_answer({"allow": False})}
         note = label(long, "ask-long")
         note.set_hexpand(True)
         self.append(box(False, 8, note, keyed("Deny", "Alt+N", self.keys["n"], "ask-deny"), keyed("Allow", "Alt+Y", self.keys["y"], "primary"),
                         classes=("ask-foot",)))
+
+    def screen_options(self, long):
+        """What its screen lets you choose, by its numbers; none it could read: only the way there."""
+        self.keys = {}
+        if not self.ask.get("on"):
+            return box(False, 8, keyed("Open its screen", "Ctrl+T", lambda: self.on_answer(None), "primary"), classes=("ask-foot",))
+        def pick(n):   # (once: a second press would be the next question's)
+            self.keys = {}
+            self.opts.set_sensitive(False)
+            self.on_answer(n)
+        if self.ask["on"].get("cut") and not self.ask.get("tool"):
+            long = "Only its end is here. Its screen has all of it (Ctrl+T)"
+        self.opts = opts = box(True, 0, *([label(long, "ask-long")] if long else []), classes=("ask-options", "ask-screen-options"))
+        for n, says in enumerate(self.ask["on"]["options"], 1):
+            words, key = label(reveal(says), "ask-option-label", wrap=True), label(f"Alt+{n}", "ask-key")
+            words.set_hexpand(True)
+            words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            key.set_valign(Gtk.Align.START)
+            b = Gtk.Button(child=box(False, 10, words, key), css_classes=["flat", "ask-option"])
+            b.connect("clicked", lambda _b, n=n: pick(n))
+            self.keys[str(n)] = lambda n=n: pick(n)
+            opts.append(b)
+        return opts
 
     def more(self, n):
         """How many others wait behind this one."""
@@ -1638,8 +2227,9 @@ class AskCard(Gtk.Box):
         for w in (self.top_said, self.top_more):
             readable(w, lambda: head.emit("clicked"))
         self.append(box(False, 2, head, *self.screen_button(), classes=("ask-bar",)))
-        self.inner = box(True, 0, classes=("ask-body",))
-        self.scroll = Gtk.ScrolledWindow(child=self.inner, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=340)
+        self.inner = Texts(0, ("ask-body",))
+        self.scroll = gliding(Gtk.ScrolledWindow(child=self.inner, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=340))
+        self.inner.adj = self.scroll.get_vadjustment()
         self.back = button("Back", lambda: self.show_question(self.at - 1), "flat")
         self.send = keyed("", "Alt+Y", self.forward, "primary")   # (the key only where it sends)
         self.send_said, self.send_key = children_of(self.send.get_child())

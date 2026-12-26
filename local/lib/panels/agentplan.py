@@ -12,7 +12,7 @@ import agentchat
 import plans
 import uikit
 
-MODES = [("acceptEdits", "Edit files without asking"), ("default", "Ask before each edit")]
+MODES = [("auto", "Continue in auto mode"), ("acceptEdits", "Edit files without asking"), ("default", "Ask before each edit")]
 WIDE = 780   # px: the plan's column at most, for lines that stay readable
 GONE_SHOWN = 6   # versions' chips beside each other; more of them are a list
 
@@ -27,29 +27,48 @@ class PlanCard(Gtk.Box):
         self.since = GLib.get_monotonic_time()   # nothing for its first half second, as any question's card
         self.set_can_target(False)
         GLib.timeout_add(agentchat.READ_MS, lambda: self.set_can_target(True) or False)
+        self.plan, self.version = plan, version
         name = agentchat.readable(label(plans.title(plan["text"]), "ask-title", ellipsize=True))
-        name.set_hexpand(True)
-        self.count = label("", "ask-count")
-        self.version = version
-        screen = [button("", on_screen, "flat", "ask-screen", tooltip="Answer on its screen", icon="\uea85")] if plan["via"] != "codex" else []
-        self.append(box(False, 8, icon("\uf15c", "ask-icon", size=16), label("Plan ready", "plan-ready"), self.count, box(False, 0), classes=("ask-bar", "ask-wants")))
-        bar = self.get_first_child()
-        bar.get_last_child().set_hexpand(True)
-        for b in screen:
-            bar.append(b)
-        self.append(box(True, 0, name, classes=("ask-body", "ask-given")))
+        self.count = agentchat.readable(label("", "ask-count", ellipsize=True))
+        self.inner = agentchat.Texts(2, ("plan-words",))
+        for w in (name, self.count):
+            self.inner.append(w)
+        about = plans.summary(plan["text"])
+        if about:
+            said = agentchat.marked_lines(agentchat.reveal(about), 2, "plan-about")
+            agentchat.readable_all(said)
+            said.set_margin_top(4)   # (its own: a margin of the words would come off its last line)
+            self.inner.append(said)
+        self.inner.set_hexpand(True)
+        tile = box(False, 0, icon("\uf15c", "ask-icon", size=18), classes=("plan-tile",))
+        tile.get_first_child().set_hexpand(True)
+        tile.set_hexpand(False)   # (its icon's wish ends here)
+        top = box(False, 12, tile, self.inner, classes=("plan-top",))
+        if plan["via"] == "hook":   # (Codex's has no screen; one that asks on its screen has the button below)
+            top.append(button("", on_screen, "flat", "ask-screen", tooltip="Answer on its screen", icon="\uea85"))
+        for w in (tile, top.get_last_child()):
+            w.set_valign(Gtk.Align.START)
+        self.append(top)
+        self.note = label("", "plan-says", ellipsize=True)
+        self.note.set_hexpand(True)
         self.keys = {"1": on_review}
-        review = agentchat.keyed("Review", "Alt+1", on_review, *(("ask-deny",) if plan["via"] != "screen" else ("primary",)))
-        foot = box(False, 8, review, classes=("ask-foot",))
-        foot.set_halign(Gtk.Align.END)
-        if plan["via"] != "screen":
+        foot = box(False, 8, self.note, agentchat.keyed("Review", "Alt+1", on_review, "ask-deny"), classes=("ask-foot", "plan-card-foot"))
+        if plan["via"] == "screen":
+            foot.append(button("Open its screen", on_screen, "primary"))
+        else:
             self.keys["y"] = on_start
             foot.append(agentchat.keyed("Start working", "Alt+Y", on_start, "primary"))
         self.append(foot)
         self.more(0)
 
+    def say(self, mode):
+        """Beside the buttons: what you wrote and haven't sent, else what Start working lets it do."""
+        comments, words = plans.draft(self.plan["text"])
+        n = len(comments) + bool(words.strip())
+        self.note.set_text(f"{n} comment{'s' * (n != 1)} not sent yet" if n else {"hook": {"auto": "It continues in auto mode", "acceptEdits": "It edits files without asking", "default": "It asks before each edit"}[mode], "screen": "It asks on its own screen"}.get(self.plan["via"], ""))
+
     def more(self, n):
-        self.count.set_text(" \u00b7 ".join(x for x in (f"version {self.version}" if self.version > 1 else "", f"{n} more waiting" if n else "") if x))
+        self.count.set_text(" \u00b7 ".join(x for x in ("Plan ready", f"version {self.version}" if self.version > 1 else "", f"{n} more waiting" if n else "") if x))
 
     def stop_going(self):
         pass
@@ -164,8 +183,9 @@ class PlanPane(Gtk.Box):
                          button("", self.close, "flat", "am-tool", tooltip="Close (Esc): your comments are kept", icon="\uf00d"),
                          classes=("am-head", "plan-head"))
         self.bar = box(False, 8, classes=("plan-bar",))
-        self.page = box(True, 0, classes=("plan-page",))
+        self.page = agentchat.Texts(0, ("plan-page",))
         self.scroll = scrolled(agentchat.Clamp(self.page, WIDE))
+        self.page.adj = self.scroll.get_vadjustment()
         self.note = uikit.text_area("", "Anything else to change (optional)", lines=1, most=6)
         self.note.buffer.connect("changed", lambda *_: self.noted())
         keys = Gtk.EventControllerKey()

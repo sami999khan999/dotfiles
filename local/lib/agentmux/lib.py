@@ -325,7 +325,7 @@ def ordered(ts, state=None):
     return [x for t in out if up[t["name"]] not in here for x in [t] + kids.get(t["name"], [])]
 
 
-# ---- marks: pinned, snoozed, settled, shelved (state "marks": thread -> {"pin": 1, "snooze": until, "settle": 1,
+# ---- marks: pinned, snoozed, settled, shelved (said Archived; state "marks": thread -> {"pin": 1, "snooze": until, "settle": 1,
 # "shelve": 1}) ----
 # Pinned threads list first; settled ones (done for now) at the bottom, dimmed, until their next turn;
 # snoozed ones fold into one row until their time comes, or sooner when they need you or fail.
@@ -402,6 +402,17 @@ def move_item(key, among, item, to, keep=None):
     for i, x in zip(slots, seq):
         full[i] = x
     update_state(**{key: full})
+
+
+def mark_project(path, mark):
+    """The app's list: a project "pin"ned to its top, "archive"d behind a line at its end (its threads go on), or "" neither
+    (state "project_marks")."""
+    def put(s):
+        marks = s.setdefault("project_marks", {})
+        marks.pop(path, None)
+        if mark:
+            marks[path] = mark
+    edit_state(put)
 
 
 def subagents_of(t):
@@ -548,7 +559,7 @@ OPTIONS = [
     ("notify-done-quick", "Notifications", "Also when a turn took under a minute (off: only longer ones)", True),
     ("resume-on-open", "Projects", "Opening a project resumes its agents' last sessions", True),
     ("subthread-hint", "Threads", "Tell an agent how to hand a task to another (one line, only on messages naming one)", True),
-    ("auto-shelve", "Threads", f"Shelve threads left waiting {SHELVE_DAYS} days (folded at the bottom of Threads)", True),
+    ("auto-shelve", "Threads", f"Archive threads left waiting {SHELVE_DAYS} days (folded at the bottom of Threads)", True),
     ("thread-numbers", "Threads", "Ctrl+1 … Ctrl+9 show the project's 1st … 9th thread (Projects focused: project)", True),
 ]
 
@@ -1321,6 +1332,36 @@ def claude_window(model):
     return 200_000 if version <= 4.5 else 1_000_000
 
 
+_compact_set = [None, {}]   # its settings file's time, what it says
+
+
+def claude_compacts(model, used=0):
+    """The tokens at which Claude Code compacts a conversation by itself: what its context is full against. It leaves
+    33K free of its window, which is 400K on today's 1M models unless /autocompact set another (kept in settings.json,
+    which the accounts share), and the whole 1M for a conversation resumed when already past that
+    (code.claude.com/docs/en/model-config, "Default auto-compact thresholds", 2026-12-26). 0 if it isn't a Claude model."""
+    window = claude_window(model)
+    if not window:
+        return 0
+    path = f"{HOME}/.claude/settings.json"
+    try:
+        at = os.stat(path).st_mtime_ns
+        if at != _compact_set[0]:
+            with open(path) as f:
+                _compact_set[:] = at, json.load(f)
+    except (OSError, ValueError):
+        pass
+    given = _compact_set[1]
+    if given.get("autoCompactEnabled") is False:
+        return window
+    own = ((given.get("modelSettings") or {}).get(model) or {}).get("autoCompactWindow") or given.get("autoCompactWindow")
+    if isinstance(own, int) and own >= 100_000:
+        window = min(window, own)
+    elif window == 1_000_000 and not re.match(r"claude-(opus|sonnet)-4-6", model) and used <= 400_000:
+        window = 400_000
+    return window - 33_000
+
+
 def _iso(ts):
     from datetime import datetime
     try:
@@ -1331,7 +1372,7 @@ def _iso(ts):
 
 def thread_context(harness, rec):
     """How full the thread's context is, from its conversation's last answer: {"used": tokens it held,
-    "window": the model's window (0: unknown), "ended": when that answer came (epoch), "ttl": how long the
+    "window": how many it holds (Claude's: until it compacts; 0: unknown), "ended": when that answer came (epoch), "ttl": how long the
     prompt cache keeps it (s)}, or {} when unknown. Read from the agent's own files, again only once they
     change; nothing is asked of the agent."""
     if not rec or not rec.get("id"):
@@ -1352,7 +1393,7 @@ def thread_context(harness, rec):
                     else 3600 if rec.get("ttl") == 3600 else 300
                 used = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens",
                                                          "cache_creation_input_tokens", "output_tokens"))
-                return {"used": used, "window": claude_window(model), "ended": _iso(d.get("timestamp")), "ttl": ttl}
+                return {"used": used, "window": claude_compacts(model, used), "ended": _iso(d.get("timestamp")), "ttl": ttl}
         elif harness == "codex":
             path = conversation_file(harness, project, sid)
             if not path:
@@ -1460,10 +1501,14 @@ def agy_transcript(sid):
                      + glob.glob(f"{ACCOUNTS}/agy/*/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl")), None)
 
 
+# Claude Code puts a long paste between these (more than 3 lines or 800 characters), for itself: its own screen hides them
+PASTED = re.compile(r'<pasted_content id="(\w+)"[^>\n]*>\n?(.*?)\n?</pasted_content id="\1">', re.S)
+
+
 def _prompt(text):
     """Your words, or "" for what the agent adds as a user message (a command's output, its instructions file)."""
     text = (text or "").strip()
-    return "" if not text or text.startswith(NOT_PROMPTS) else text
+    return "" if not text or text.startswith(NOT_PROMPTS) else PASTED.sub(lambda m: m[2], text).strip()
 
 
 def _lines(path, needles):
@@ -1988,7 +2033,7 @@ def sandbox_hooks():
     return path
 
 
-def agent_script(harness, account, prompt_file=None, resume=False, session=None, plan=False):
+def agent_script(harness, account, prompt_file=None, resume=False, session=None, mode=""):
     """The thread's sh -c script: the agent on that account (its config folder exported, so an agent
     started again by hand in the shell after it quits is on the same one), then a shell."""
     cmd = HARNESSES.get(harness, ("", harness))[1]
@@ -1999,8 +2044,8 @@ def agent_script(harness, account, prompt_file=None, resume=False, session=None,
         cmd = f"{cmd} {CONTINUE_ARGS[harness]}"
     if NS and harness == "claude":   # the installed hooks are the live agentmux's: a sandbox's own ask hook, for its threads
         cmd += f" --settings {shlex.quote(sandbox_hooks())}"
-    if plan and harness == "claude":
-        cmd += " --permission-mode plan"
+    if mode and harness in ("claude", "agy"):   # (effort.STARTS)
+        cmd += f" {'--permission-mode' if harness == 'claude' else '--mode'} {shlex.quote(mode)}"
     script = 'exec "${SHELL:-/bin/sh}"'
     if cmd:
         if prompt_file and how:
@@ -2014,14 +2059,14 @@ def agent_script(harness, account, prompt_file=None, resume=False, session=None,
     return script
 
 
-def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None, cwd=None, branch="", plan=False):
+def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None, cwd=None, branch="", mode=""):
     """A new agent thread in path running the harness: a fresh session, (resume) the latest one of
     that agent in path, or (session) that exact conversation. prompt_file's text, if given, is its
     first message (the file is removed). Quitting the agent leaves a shell in the thread. Any number
     of threads, of any agent, per project: each is its own session named <project>·<n> (name: that
     one, if it's free). account: the one it runs on (by default the harness's default account). cwd: the
-    folder it runs in when that isn't the project (a worktree thread's own, its branch named). plan: Claude Code
-    starts in its plan mode."""
+    folder it runs in when that isn't the project (a worktree thread's own, its branch named). mode: the one Claude Code or agy
+    starts in ("": its usual one)."""
     if not name or agents("has-session", "-t", f"={name}")[0] == 0:
         name = next_name(path)
     drop_checkpoints(name, path)   # an earlier thread's of the same name
@@ -2041,7 +2086,7 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
     if not session and not resume and harness == "opencode":   # no hooks to tell its id: name it now
         session = opencode_id()
     cmd = HARNESSES.get(harness, ("", harness))[1]
-    script = agent_script(harness, account, prompt_file, resume, session, plan)
+    script = agent_script(harness, account, prompt_file, resume, session, mode)
     new_session(name, cwd or path, "agent", harness, ["sh", "-c", script, "agentmux", prompt_file or ""],
                 project=path, account=account)
     if cwd and branch:   # a worktree thread: its folder kept with its conversation, so it reopens there
@@ -2225,7 +2270,7 @@ ARCHIVE_KEEP = 40
 
 
 def archive(name):
-    """A thread being closed on purpose: its conversation kept in the archive (the home screen's Archived,
+    """A thread being closed on purpose: its conversation kept in the archive (the home screen's Closed,
     `agentmux reopen`), if the agent told agentmux which one it was."""
     rec = load_state().get("sessions", {}).get(name) or {}
     if not rec.get("id") or not rec.get("harness"):
@@ -2467,12 +2512,39 @@ def type_message(name, text):
         return paste_message(name, text)
 
 
+def send_waiting(name):
+    """What you sent Claude Code while it worked, read right away: its own send-now key (Ctrl+X Ctrl+S gets through every
+    terminal; Ctrl+Enter doesn't). A command that runs goes on in the background, an answer being written is cut short.
+    Not while a dialog is on its screen (False)."""
+    with typing(name):
+        if shows_dialog(name) or not Tasks(name).to_main():
+            return False
+        return agents("send-keys", "-t", f"={name}:", "C-x", "C-s")[0] == 0
+
+
+def pieces(text):
+    """text in pastes of at most two line breaks and 600 characters. Claude Code takes a longer one for something copied
+    from elsewhere and tells the agent so (PASTED): your own message isn't. A cut falls inside a word, not before it: a
+    piece that is only an image's path would be taken as the image."""
+    out, piece, breaks, since = [], "", 0, 0   # since: characters after the last line break
+    for c in text:
+        if breaks == 2 and (c == "\n" or since == 3) or len(piece) == 600:
+            out.append(piece)
+            piece, breaks, since = "", 0, 0
+        piece += c
+        breaks, since = (breaks + 1, 0) if c == "\n" else (breaks, since + 1)
+    return out + [piece]
+
+
 def paste_message(name, text):
-    try:
-        subprocess.run(AGENTS + ["load-buffer", "-b", "agentmux-queue", "-"], input=plain(text).encode(), timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    agents("paste-buffer", "-p", "-d", "-b", "agentmux-queue", "-t", f"={name}:")
+    text = plain(text)
+    claude = (load_state().get("sessions", {}).get(name) or {}).get("harness") == "claude"
+    for piece in pieces(text) if claude and len(text) <= 8000 else [text]:   # (longer: it is a paste, and folded on its screen)
+        try:
+            subprocess.run(AGENTS + ["load-buffer", "-b", "agentmux-queue", "-"], input=piece.encode(), timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        agents("paste-buffer", "-p", "-d", "-b", "agentmux-queue", "-t", f"={name}:")
     time.sleep(0.3)   # the agent takes the paste in before the Enter that sends it
     return agents("send-keys", "-t", f"={name}:", "Enter")[0] == 0
 

@@ -56,7 +56,9 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    - rows to put in another order → `uikit.Reorder(moved, order)`: the row is lifted and the others make room, never GTK's drag and drop inside one list;
    - a menu → a `Gtk.Popover` opened with `popup()`, a question → `Gtk.AlertDialog`: `popups.py` keeps both inside the window
      (a `Gtk.MenuButton`'s menu needs `set_create_popup_func(lambda b: popups.fit(b.get_popover()))`);
-   - what scrolls → `scrolled(child)`, not a `Gtk.ScrolledWindow` of your own: Modern fades it out at each edge that has more;
+   - what scrolls → `scrolled(child)`, not a `Gtk.ScrolledWindow` of your own: Modern fades it out at each edge that has more, and the wheel glides
+     and what a click folds or opens in it slides: `folds.fold(head, self.paint, key)` instead of `self.paint()`, its arrow `folds.caret(key, on)`;
+     (one you must make yourself: `gliding(…)`; "is it at the end?" asks `scroller.glide.going()`, where it will be);
    - an icon → `icon(glyph)`, never a glyph inside a text: only then can a style draw its own;
    - a form's fields → `uikit.field(title, control, help)`, its `error()` for what's wrong; `uikit.search`, `password`,
      `readonly`, `text_area`; one of 2 to 5 → `uikit.segments`, of more → `dropdown` (`search=True` over 7);

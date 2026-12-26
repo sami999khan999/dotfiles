@@ -61,3 +61,5 @@ window.panel columnview > header > button { color: var(--text-2); }
 .ws-pic.kind-postgres > .icon.icon, .icon.db-glyph.kind-postgres { color: var(--icon-blue); } .ws-pic.kind-redis > .icon.icon, .icon.db-glyph.kind-redis { color: var(--icon-rose); }
 .ws-pic.kind-mongo > .icon.icon, .icon.db-glyph.kind-mongo { color: var(--icon-sage); } .ws-pic.kind-s3 > .icon.icon, .icon.db-glyph.kind-s3 { color: var(--icon-lavender); }
 .ws-pic.kind-sqlite > .icon.icon, .icon.db-glyph.kind-sqlite { color: var(--icon-sky); }
+/* the list reaches into the gap before the page, its scrollbar there: the rows as far from the page as from the window */
+.split-side scrolledwindow { margin-right: -8px; }

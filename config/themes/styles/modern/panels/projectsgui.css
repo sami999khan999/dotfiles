@@ -25,7 +25,7 @@ separator.branch-rule { background: var(--hairline); margin: 5px 0; }
 .folders { background: var(--field); border: 1px solid var(--field-line); border-radius: var(--r); padding: 4px; }
 .folders > row:selected { background: var(--selected); }
 .changes > row { padding: 4px 8px; }
-.changes > row:hover { background: var(--hover); }
+.changes > row.activatable:hover { background: var(--hover); }   /* (not what says there are none) */
 .pj-facts, .pj-facts .dim, .pj-facts .sub { font-size: 13px; color: var(--quiet); }
 .manage .icon { color: var(--muted); }
 button.pinned .icon { color: var(--accent-text); }
@@ -53,3 +53,5 @@ window.panel .folders.move-tree > row { margin-right: 0; padding: 6px 10px; }   
 .move-way { background: var(--field); border: 1px solid var(--hairline); border-radius: var(--r); padding: 11px 14px; }
 .new-makes { padding: 12px 14px; }   /* New project's "Creates" */
 .new-goes { font-weight: 600; }
+/* the list reaches into the gap before the page, its scrollbar there: the rows as far from the page as from the window */
+.split-side scrolledwindow { margin-right: -8px; }

@@ -11,7 +11,7 @@ import gc, json, os, subprocess, sys, threading
 from collections import OrderedDict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import (Gdk, Gio, GLib, Graphene, Gtk, PanelApp, View, box, button, clear, collect, label, rgbf,
+from gtkkit import (Gdk, Gio, GLib, Graphene, Gtk, PanelApp, View, box, button, clear, collect, gliding, label, rgbf,
                     scrolled, themelib)
 import gi
 gi.require_version("Gsk", "4.0")
@@ -196,7 +196,7 @@ class Documents(View):
         self.msg = label("No document open  ·  Ctrl+O to open one, or drop it here", "canvas-msg", xalign=0.5)
         self.msg.set_vexpand(True)
         self.column.append(self.msg)
-        self.scroll = Gtk.ScrolledWindow(child=self.column, hexpand=True, vexpand=True)
+        self.scroll = gliding(Gtk.ScrolledWindow(child=self.column, hexpand=True, vexpand=True))
         self.vadj, self.hadj = self.scroll.get_vadjustment(), self.scroll.get_hadjustment()
         self.vadj.connect("value-changed", lambda *_: self.view_moved())
         self.vadj.connect("changed", lambda *_: self.apply_restore())

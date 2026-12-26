@@ -14,8 +14,8 @@ textview, textview text { color: var(--text-2); }
 .off-icon { color: var(--muted); }
 .off-card .heading { font-size: 18px; }
 .split-side .tabs { border-bottom: none; padding: 0 6px; }
-.split-side list { padding: 0 6px; }
-.off-page { margin-left: 6px; }
+.split-side list { padding: 0 8px; }   /* (the scrollbar's place at the right, the same at the left) */
+.split-side viewport > list:not(.nav):not(.cards) > row { margin-right: 0; }
 .off-pic { background: var(--field); border: 1px solid var(--hairline); border-radius: var(--r-card); min-width: 60px; min-height: 60px; }
 .off-pic > .icon { color: var(--text-2); margin: 0 16px; }
 .off-card .display { font-size: 20px; }

@@ -50,8 +50,8 @@ def hook_reply(event, thread):
         answer = ask({"thread": thread, "kind": "plan", "tool": tool, "input": given}, PLAN_WAIT)
         if not isinstance(answer, dict):
             return ""
-        if answer.get("allow"):   # and how it goes on: editing by itself, or asking before each edit
-            mode = answer.get("mode") if answer.get("mode") in ("acceptEdits", "default") else "default"
+        if answer.get("allow"):   # and how it goes on: in auto mode, editing by itself, or asking before each edit
+            mode = answer.get("mode") if answer.get("mode") in ("auto", "acceptEdits", "default") else "default"
             decision = {"behavior": "allow", "updatedInput": given,
                         "updatedPermissions": [{"type": "setMode", "mode": mode, "destination": "session"}]}
         else:   # it only stops, still planning: what you want changed comes as your own message (daemon.change_plan);

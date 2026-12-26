@@ -24,6 +24,7 @@ import json, os, re, shlex, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dockerlogs
 import dockerpanel as dp
+import folds
 import popups
 from gtkkit import (Gdk, GLib, Gtk, Pango, View, box, button, clear, hypr_socket, icon, label, recolor, run_windows, scrolled, styled,
                     themelib, wrap_box)
@@ -733,8 +734,9 @@ class Docker(View):
             folded = p in self.folded
             line = self.cols(p, (note, -30, cls), name_cls=("bold",))
             toggle = button("" if MODERN else "+" if folded else "−", lambda: self.fold(eid), "flat", "fold",
-                            icon=styled("\uf054" if folded else "\uf078"),
                             tooltip="Expand (Enter)" if folded else "Collapse (Enter)")
+            if MODERN:
+                toggle.set_child(folds.caret(("docker", p), not folded))
             if MODERN:   # a stack's letters in its colour, as a project's in Projects and Overview
                 line.prepend(mark(p, "dock-mark", *(() if up else ("faded",))))
             line.prepend(toggle)
@@ -826,7 +828,7 @@ class Docker(View):
         if eid and dp.is_project({"ID": eid}):
             name = eid[len(dp.PROJECT):]
             self.folded ^= {name}
-            self.update()
+            folds.fold(next((r for r in self.list if getattr(r, "eid", None) == eid), None), self.update, eid)
 
     def move(self, step):
         ids = [i for k, i, _ in self.layout() if i]
@@ -990,7 +992,7 @@ class Docker(View):
             lines = [ln for ln in in_lines(segments) if q in "".join(t for t, _ in ln).casefold()]
             segments = [s for ln in lines for s in ln] or [(f"no line has “{self.pane_query}”", "dim")]
         adj = self.text_scroll.get_vadjustment()
-        at_end = adj.get_value() >= adj.get_upper() - adj.get_page_size() - 40
+        at_end = self.text_scroll.glide.going() >= adj.get_upper() - adj.get_page_size() - 40
         buf = self.text.get_buffer()
         buf.set_text("")
         for text, tag in segments:

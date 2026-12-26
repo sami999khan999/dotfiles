@@ -114,7 +114,7 @@ class Gallery(View):
         left.set_size_request(200, -1)
         if True:
             side.set_margin_start(10)
-            side.set_margin_end(8)
+            side.set_margin_end(10)
             return uiframe.split(left, box(True, 0, self.stack))
         return box(False, 0, left, self.stack)
 

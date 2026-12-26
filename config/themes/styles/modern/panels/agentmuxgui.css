@@ -12,3 +12,5 @@ button.keycap { color: var(--text); font-weight: 500; }
 button.keycap.recording { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .changed { color: var(--quiet); font-size: 12px; }
 .settings-page > .rule-head { margin-bottom: 6px; }
+/* the list reaches into the gap before the page, its scrollbar there: the rows as far from the page as from the window */
+.split-side scrolledwindow { margin-right: -8px; }

@@ -3,3 +3,5 @@
 .ask-you, .ask-ai { color: var(--quiet); font-size: 12px; font-weight: 500; }
 .ask-looked { color: var(--quiet); font-size: 12px; }
 .ask-log .notice { padding: 28px 90px; }
+/* the list reaches into the gap before the page, its scrollbar there: the rows as far from the page as from the window */
+.split-side scrolledwindow { margin-right: -8px; }

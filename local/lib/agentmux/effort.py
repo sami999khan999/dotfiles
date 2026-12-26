@@ -369,31 +369,102 @@ def change(name, harness, level):
     return {"opencode": set_opencode, "codex": set_codex}.get(harness, lambda *_: "This agent has no effort levels")(name, level)
 
 
-# ---- Claude Code's plan mode ------------------------------------------------------------------------
-MODE = re.compile(r"(plan mode|accept edits|auto mode|manual mode|bypass permissions) on\b")
+# ---- an agent's modes: each has its own, and goes round them with Shift+Tab ------------------------------
+# in that key's order. Claude Code's are named as --permission-mode does, agy's as its --mode
+MODES = {"claude": ["auto", "manual", "acceptEdits", "plan"],
+         "agy": ["auto", "plan", "default", "accept-edits"],
+         "opencode": ["build", "plan"],   # (its agents: one of your own is read too, as the one it's on)
+         "codex": ["default", "plan"]}
+STARTS = {"claude": ("--permission-mode", MODES["claude"]), "agy": ("--mode", ["auto", "plan", "accept-edits"])}   # what one can start in
+CLAUDE_SAYS = {"auto mode": "auto", "manual mode": "manual", "accept edits": "acceptEdits", "plan mode": "plan",
+               "bypass permissions": "bypassPermissions"}   # (the last only in a thread started with it)
 
 
-def mode_now(name):
-    """The mode Claude Code's last line names ("plan mode", "accept edits"…), "" if it names none (its usual one)."""
-    rows = [r for r in Screen(name).rows() if r.strip()][-3:]
-    return next((m[1] for r in reversed(rows) if (m := MODE.search(r))), "")
+def mode_now(name, harness="claude"):
+    """The mode the agent's own screen names, "" while it names none (a question lies over it)."""
+    rows = [r for r in Screen(name).rows() if r.strip()]
+    if harness == "claude":
+        return next((CLAUDE_SAYS[m[1]] for r in reversed(rows[-3:]) if (m := re.search(rf"({'|'.join(CLAUDE_SAYS)}) on\b", r))), "")
+    if harness == "agy":   # its last line, "plan · Gemini Helium · high"; in its default one only the model
+        m = re.search(r"(?:^|\s)(?:(auto|plan|accept-edits) · )?[A-Z][^·]* · (?:l|m|hi|xh)\w*\s*$", rows[-1]) if rows else None
+        return m[1] or "default" if m else ""
+    if harness == "opencode":   # "┃  Build · Big Pickle OpenCode"
+        return next((m[1].lower() for r in reversed(rows) if (m := re.match(r"\s*┃\s+(\w[\w-]*) · \S", r))), "")
+    if harness == "codex":   # said only while it plans, on the line under its model's
+        last = "\n".join(rows[-4:])
+        return "plan" if "Plan mode (" in last else "default" if re.search(r" · [~/]", last) else ""
+    return ""
 
 
-def set_plan(name, on):
-    """Plan mode on or off with its own key, Shift+Tab, a press at a time, reading what it says after each. Off: "accept
-    edits" isn't chosen for you, nor "auto": it's the mode that asks. None, or why not (then it's back where it was)."""
-    scr, was = Screen(name), mode_now(name)
-    if (was == "plan mode") == on:
+def usual_mode(harness="claude"):
+    """The mode new threads start in: for Claude Code settings.json's (the accounts share it), else the agent's own."""
+    if harness != "claude":
+        return MODES.get(harness, [""])[0]
+    try:
+        with open(f"{lib.HOME}/.claude/settings.json") as f:
+            mode = (json.load(f).get("permissions") or {}).get("defaultMode")
+    except (OSError, ValueError, AttributeError):
+        mode = ""
+    return mode if mode in MODES["claude"] else "manual" if mode == "default" else "auto"
+
+
+def set_mode(name, mode, harness="claude"):
+    """The agent in that mode, with its own key, Shift+Tab, a press at a time, reading what it says after each; also while
+    it works, as in its own window. None, or why not."""
+    scr, was = Screen(name), mode_now(name, harness)
+    # (agy writes "esc to cancel" also while it works: its dialogs are known by their list)
+    asks = (lambda: any("Navigate" in r for r in scr.rows()[-12:])) if harness == "agy" else lambda: lib.shows_dialog(name)
+    for _ in range(8):   # (round once; not there: on to where it stood)
+        now = mode_now(name, harness)
+        if now == mode:
+            return None
+        if asks() or not now:   # before every press: in a permission's question this key says yes
+            return "It asks you something: answer that first"
+        scr.press("BTab")
+        if not scr.until(lambda: mode_now(name, harness) not in (now, ""), 1.5):
+            return "It didn't change its mode"
+        time.sleep(0.1)
+        if mode_now(name, harness) == was:
+            return "It doesn't offer that mode there"
+    return "It didn't change its mode"
+
+
+# ---- a question on Claude Code's own screen (no hook waits for the answer any more: client.ASK_WAIT) -----
+def asked(name):
+    """The permission its screen asks for: {"why", "title", "shown": what it would do, as much as the screen has of it,
+    "options", "cut": there's more above}, or None. Only its numbered permissions: anything else is answered on its screen."""
+    rows = [r.rstrip() for r in Screen(name).rows()]
+    at = max((i for i, r in enumerate(rows) if r.strip().startswith("Do you want to ")), default=None)
+    if at is None or not any("esc to cancel" in r.lower() for r in rows[at:]):
         return None
-    if lib.shows_dialog(name):
-        return "A dialog is open in it: answer that first"
-    want = (lambda m: m == "plan mode") if on else (lambda m: m in ("", "manual mode"))
-    for round_ in (want, lambda m: m == was):   # once round for it; not there: on to where it stood
-        for _ in range(6):
-            now = mode_now(name)
-            scr.press("BTab")
-            scr.until(lambda: mode_now(name) != now, 1.5)
-            time.sleep(0.15)   # (a line half drawn names none)
-            if round_(mode_now(name)):
-                return None if round_ is want else "Claude Code doesn't offer plan mode there"
-    return "Claude Code didn't change its mode"
+    options = []
+    for r in rows[at + 1:]:
+        m = re.match(r"\s*(?:❯\s*)?(\d)\. (.+)", r)
+        if m and int(m[1]) == len(options) + 1:
+            options.append(m[2].strip())
+        elif options and re.match(r"\s{4,}\S", r) and "esc to cancel" not in r.lower():   # (one that wrapped)
+            options[-1] += " " + r.strip()
+        elif options:
+            break
+    edge = max((i for i, r in enumerate(rows[:at]) if re.match(r"\s*[╌─]{8,}", r)), default=-1)
+    why = " ".join(r.strip() for r in rows[edge + 1:at] if r.strip()) if edge >= 0 else ""
+    shown = "\n".join(r.strip()[1:].removeprefix(" ") for r in rows[:at] if r.strip().startswith("│"))
+    if not shown and edge >= 0:   # (a short one has no bar at its left: all between its two lines)
+        top = max((i for i, r in enumerate(rows[:edge]) if re.match(r"\s*[╌─]{8,}", r)), default=edge)
+        shown = "\n".join(r.strip() for r in rows[top + 1:edge] if r.strip())
+    return {"why": why, "title": rows[at].strip(), "shown": shown, "options": options,
+            "cut": any(re.search(r"\d+ more lines", r) for r in rows[at:])} if len(options) > 1 else None
+
+
+def choose(name, question, n):
+    """Its nth option, if it still asks exactly that. None, or why not."""
+    if asked(name) != question:
+        return "It asks something else now"
+    scr = Screen(name)
+    for _ in range(4):   # (it takes no keys in its first moment)
+        if asked(name) != question:
+            return None
+        scr.press("-l", str(n))
+        if scr.until(lambda: asked(name) != question, 1.2):
+            return None
+    return "It didn't take the answer: open its screen (Ctrl+T)"

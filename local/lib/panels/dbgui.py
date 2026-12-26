@@ -41,7 +41,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dbagent
 import dbdiagram
 import dblib as db
-from gtkkit import tip, hushed, Stays, Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, icon, label, recolor, run, scrolled, styled, themelib
+import folds
+from gtkkit import tip, hushed, Stays, Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, gliding, icon, label, recolor, run, scrolled, styled, themelib
 from uiframe import mark, split, tile
 from uikit import beside, empty, empty_row, failed, field, form_head, loading, part, tiles
 from gi.repository import GObject
@@ -52,7 +53,6 @@ drawn = icon if MODERN else label   # Terminal's icons are glyphs in the text
 
 INDENT = 16
 GROUP_GLYPH = "\uf07b"   # nf-fa-folder: a group of your own
-FOLD_GLYPHS = ("\uf054", "\uf078")   # a group's button: folded / open (nf-fa-chevron_right, chevron_down)
 DOCKER_GLYPH = "\uf308"   # nf-linux-docker: a group or connection Docker made
 SCAN_EVERY = 10   # seconds: the window coming on screen again looks in Docker at most this often
 GLYPHS = {"schema": "", "database": "", "folder": "", "bucket": "", "table": "",
@@ -185,8 +185,8 @@ class FormField:
         self.view.add_css_class("rec-field")
         # in a box as tall as its text up to FIELD_MAX, then it scrolls: a wrapping text view measured before
         # the form has its width (a long name with no spaces, wrapped a letter a line) took the whole window
-        self.widget = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
-                                         max_content_height=FIELD_MAX, hexpand=True, valign=Gtk.Align.START)
+        self.widget = gliding(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
+                                                 max_content_height=FIELD_MAX, hexpand=True, valign=Gtk.Align.START))
         self.widget.set_child(self.view)
         buf = self.view.get_buffer()
         buf.set_text(value or "")
@@ -364,7 +364,7 @@ class Databases(View):
         self.run_btn = button("Run", self.run_query, "primary", tooltip="Ctrl+Enter")
         self.stop_btn = button("Stop", self.cancel, "danger", tooltip="cancel the running statement")
         self.stop_btn.set_visible(False)   # until something runs
-        qs = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        qs = gliding(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER))
         qs.set_child(self.query)
         self.query_scroll = qs
         self.query_ghost = label("", "dim", "query-ghost", ellipsize=True)   # what goes in it, while it's empty
@@ -433,7 +433,7 @@ class Databases(View):
         self.rowview.add_css_class("rowview")
         buf = self.rowview.get_buffer()
         buf.create_tag("key", foreground=recolor("#737aa2"), pixels_above_lines=8)
-        rs = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, visible=False, css_classes=["row-side"])
+        rs = gliding(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, visible=False, css_classes=["row-side"]))
         rs.set_child(self.rowview)
         self.rowpane = rs   # shown while a row is selected
 
@@ -615,8 +615,8 @@ class Databases(View):
             f"{up} of {len(conns)} running" if up < len(conns) else f"{up} running"
         if MODERN and not docker:   # some aren't Docker's: whether those run isn't known
             note = str(len(conns))
-        fold = button(FOLD_GLYPHS[project not in self.folds()], lambda: self.fold(row.group), "db-fold",
-                      tooltip="collapse / expand (Enter)")
+        fold = button("", lambda: self.fold(row.group), "db-fold", tooltip="collapse / expand (Enter)")
+        fold.set_child(folds.caret(("db", project or ""), project not in self.folds()))
         fold.set_focusable(False)
         lead = (mark(project, "db-mark", *(() if up else ("faded",))) if MODERN and docker and project else
                 drawn(DOCKER_GLYPH if docker and project else GROUP_GLYPH, "db-glyph"))   # Modern: a stack's letters, as Docker's
@@ -629,9 +629,13 @@ class Databases(View):
     def fold(self, project):
         """Enter / double-click on a group: show it as just its row, or open it again."""
         self.folds().symmetric_difference_update({project})
-        self.paint_tree()
+        folds.fold(self.row_of(project), self.paint_tree, project)
         if self.group == project:
             self.picked_group(project)
+
+    def row_of(self, group, key=None):
+        """The row of a group (its project; None: a connection or node's row, by key)."""
+        return next((r for r in self.tree if (r.group == group if group is not None else r.key == key)), None)
 
     def add_kids(self, cid, path, depth, text):
         for n in self.kids.get((cid, path), []):
@@ -716,17 +720,17 @@ class Databases(View):
             return self.picked(key)
         if key in self.open:
             self.open.discard(key)
-            return self.paint_tree()
+            return folds.fold(self.row_of(None, key), self.paint_tree, key)
         self.open.add(key)
         if key in self.kids:
-            return self.paint_tree()
+            return folds.fold(self.row_of(None, key), self.paint_tree, key)
         self.fetch_kids(cid, path)
 
     def fetch_kids(self, cid, path, then=None):
         def done(nodes):
             self.kids[(cid, path)] = nodes
             if (cid, path) in self.open:   # a schema only picked, not unfolded: the tree stays as it is
-                self.paint_tree()
+                folds.fold(self.row_of(None, (cid, path)), self.paint_tree, (cid, path))
             self.contents_changed(cid, path)
             if then:
                 then()
@@ -1120,7 +1124,7 @@ class Databases(View):
             value = Gtk.TextView(monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False, top_margin=4,
                                  bottom_margin=4)
             value.add_css_class("query")
-            vs = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            vs = gliding(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER))
             vs.set_size_request(-1, 160)
             vs.set_child(value)
             how = label(db.Redis.NEW_KEY["string"], "form-type")
@@ -2048,7 +2052,7 @@ class Databases(View):
                                bottom_margin=4, vexpand=True)
             doc.add_css_class("query")
             doc.get_buffer().set_text(text)
-            ds = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+            ds = gliding(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True))
             ds.set_size_request(-1, 320)
             ds.set_child(doc)
             page.append(ds)

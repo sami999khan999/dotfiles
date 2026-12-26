@@ -25,6 +25,7 @@ import uiframe
 from gtkkit import themelib
 from uikit import empty
 import closedlib
+import folds
 import sessionlib
 
 MODERN = True   # one layout in every style
@@ -63,7 +64,6 @@ button.ws-add { margin: 2px 0 4px 24px; font-weight: normal; }
 progressbar.setup-bar trough { min-height: 4px; background: #292e42; border: none; border-radius: 0; }
 progressbar.setup-bar progress { min-height: 4px; background: #6b8fe0; border: none; border-radius: 0; }
 """
-CHEVRON = {False: "\U000f0142", True: "\U000f0140"}   # nf-md-chevron_right / chevron_down
 
 
 def shown_name(item):
@@ -362,7 +362,7 @@ class Setups(View):
         count = label("", "ws-count", xalign=1.0)
         line = box(False, 10)
         if not self.opening:
-            line.append(icon(CHEVRON[shown], "ws-chevron", size=14))
+            line.append(folds.caret(("ws", self.selected, ws), shown, "ws-chevron", size=14))
         if group:
             line.append(label(ws, "ws-num", xalign=0.5))
             line.get_last_child().set_valign(Gtk.Align.CENTER)
@@ -456,7 +456,8 @@ class Setups(View):
             return
         shown = self.expanded.setdefault(self.selected, set())
         shown.symmetric_difference_update({ws})
-        self.paint_detail()
+        head = self.ws_counts[ws][0].get_ancestor(Gtk.Button)
+        folds.fold(head, self.paint_detail, (self.selected, ws))
 
     def item_row(self, i, item, saved):
         detail = label(item.get("detail", ""), "dim", "end-detail", ellipsize=True)

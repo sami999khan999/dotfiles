@@ -189,7 +189,7 @@ class Commit(View):
                     box(True, 0, diffview.framed(self.diff), classes=("diff-box",)))
         right.set_hexpand(True)
         if MODERN:
-            for w, edges in ((left, (16, 14, 4, 10)), (right, (16, 16, 14, 16))):
+            for w, edges in ((left, (16, 16, 4, 10)), (right, (16, 16, 14, 16))):
                 for edge, px in zip(("start", "end", "top", "bottom"), edges):
                     getattr(w, f"set_margin_{edge}")(px)
             page = uiframe.split(left, box(True, 0, right))

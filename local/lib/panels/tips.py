@@ -5,6 +5,9 @@
 # background. This one is a label inside the panel's window: always sharp, never outside it. A key at the end in
 # brackets, or a tooltip that is only a key, is drawn as a key cap.
 #
+# A menu (a popover) is a surface of its own that a label in the window can't lie over: its items' tooltips are a small
+# popover beside it (MenuTips), in the same look.
+#
 # A widget whose tooltip depends on where the mouse is (a chart, a label that's cut) has tip_at(x, y) instead:
 # the text or None, or (text, (x, y, width, height)) for a part of it.
 import re
@@ -31,6 +34,17 @@ def parts(text):
         return "", text
     m = re.fullmatch(rf"(.*\S) \(({KEYS})\)", text, re.S)
     return (m[1][0].upper() + m[1][1:], m[2]) if m and m[2] else (text, "")
+
+
+def snug(label, text, wide):
+    """The text in the label, broken where it wraps: a label that wraps by itself is as wide as if it hadn't, and the
+    tooltip had an empty strip at its right."""
+    layout = label.create_pango_layout(text)
+    layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+    layout.set_width(layout.get_context().get_metrics(None, None).get_approximate_char_width() * wide)
+    raw = text.encode()
+    lines = [raw[l.start_index:l.start_index + l.length].decode().rstrip() for l in layout.get_lines_readonly()]
+    label.set_text("\n".join(lines))
 
 
 class Tips:
@@ -125,13 +139,13 @@ class Tips:
             self.on = None
             return False
         words, keys = parts(text)
-        self.words.set_text(words or "Press")
         (self.words.remove_css_class if words else self.words.add_css_class)("press")
         self.cap.set_text(keys)
         self.cap.set_visible(bool(keys))
         self.box.set_margin_start(0)
         self.box.set_margin_top(0)
         self.box.set_visible(True)
+        snug(self.words, words or "Press", WIDE)   # (seen first: its font is known then)
         width, height = self.win.get_width(), self.win.get_height()
         wide = min(self.box.measure(Gtk.Orientation.HORIZONTAL, -1)[1], width - 2 * EDGE)
         high = self.box.measure(Gtk.Orientation.VERTICAL, wide)[1]
@@ -145,3 +159,75 @@ class Tips:
         self.box.set_margin_top(round(max(EDGE, min(below, height - EDGE - high))))
         GLib.idle_add(lambda: self.box.add_css_class("shown") and False)
         return False
+
+
+class MenuTips:
+    """The tooltips of what's in a popover: to the right of the item, where the pointer isn't on its way to the next one."""
+    def __init__(self, pop):
+        self.pop, self.on, self.timer, self.up, self.last = pop, None, 0, None, 0
+        motion = Gtk.EventControllerMotion(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        motion.connect("enter", self.moved)
+        motion.connect("motion", self.moved)
+        motion.connect("leave", lambda *_: self.hide())
+        pop.add_controller(motion)
+        click = Gtk.GestureClick(button=0, propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        click.connect("pressed", lambda *_: self.hide())
+        pop.add_controller(click)
+        pop.connect("closed", lambda *_: self.hide())
+
+    def moved(self, _c, x, y):
+        w = self.pop.pick(x, y, Gtk.PickFlags.INSENSITIVE)
+        while w is not None and w is not self.pop and not w.get_tooltip_text():
+            w = w.get_parent()
+        if w is None or w is self.pop:
+            return self.hide()
+        if w.get_has_tooltip():
+            w.set_has_tooltip(False)   # GTK's own stays away; the text is kept
+        if self.on is w:
+            return
+        soon = GLib.get_monotonic_time() - self.last < 300_000
+        self.hide()
+        self.on = w
+        self.timer = GLib.timeout_add(NEXT if soon else DELAY, self.show, w)
+
+    def hide(self):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        if self.up:
+            self.up.popdown()
+            self.up.unparent()
+            self.up, self.last = None, GLib.get_monotonic_time()
+        self.on = None
+
+    def show(self, w):
+        self.timer = 0
+        ok, r = w.compute_bounds(self.pop)
+        if not w.get_mapped() or not ok:
+            self.on = None
+            return False
+        words, keys = parts(w.get_tooltip_text() or "")
+        line = Gtk.Box(spacing=8, css_classes=["tip", "shown"])
+        if words:
+            line.append(Gtk.Label(label=words, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=34))
+        if keys:
+            line.append(Gtk.Label(label=keys, css_classes=["cap"], valign=Gtk.Align.CENTER))
+        at = Gdk.Rectangle()
+        at.x, at.y, at.width, at.height = round(r.get_x()), round(r.get_y()), round(r.get_width()), round(r.get_height())
+        up = self.up = Gtk.Popover(child=line, autohide=False, has_arrow=False, can_target=False, can_focus=False,
+                                   position=Gtk.PositionType.RIGHT, css_classes=["tip-menu"])
+        up.set_parent(self.pop)
+        up.set_pointing_to(at)
+        up.set_offset(GAP + 2, 0)
+        if words:
+            snug(line.get_first_child(), words, 34)
+        SHOW(up)
+        return False
+
+
+SHOW = Gtk.Popover.popup   # GTK's own: popups.popup is for menus
+
+
+def on_menu(pop):
+    if not hasattr(pop, "tips"):
+        pop.tips = MenuTips(pop)

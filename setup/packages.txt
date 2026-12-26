@@ -242,6 +242,7 @@ vulkan-intel
 walker
 waybar
 wayvnc
+webkit2gtk-4.1
 webkitgtk-6.0
 wget
 which

@@ -4,7 +4,7 @@
   agentmux                     open the workspace (builds it the first time, then reattaches)
   agentmux project <dir>       switch to a project (opens it if it isn't yet)
   agentmux show <thread>       show a thread in the middle
-  agentmux new-thread [h] [--account a] [--worktree] [--plan]
+  agentmux new-thread [h] [--account a] [--worktree] [--mode m]
                                new agent thread in the current project (h: claude, opencode, agy, codex;
                                without it a picker asks; a: on that account, not the default), also
                                opened in the project's VS Code kitty; --worktree: in a git worktree of its own
@@ -47,7 +47,8 @@
   agentmux diff [thread]       the diff panel (Ctrl+Alt+G): what the thread (the shown one) changed, per turn;
                                rewind a turn's files, Commit…, VS Code
   agentmux queue [thread]      the queue (Ctrl+Alt+J): messages for a thread (the shown one), typed in one at a
-                               time as it finishes a turn; queue add <thread> <text>, queue send <thread>
+                               time as it finishes a turn; queue add <thread> <text>, queue send <thread>,
+                               queue now <thread> [n]: without waiting for the turn to end
   agentmux attention [--raise]  the next thread that needs you, failed or finished, in any project (Ctrl+Alt+U)
   agentmux restart [thread]    an agent that quit, again on its last conversation
   agentmux copy-reply [thread] its agent's last answer to the clipboard
@@ -65,11 +66,11 @@
                                more work for subthread #n (when it's at its prompt), reported back the same way
   agentmux result <n>          where subthread #n's last reply was saved
   agentmux mark pin|settle|shelve|snooze|wake [thread]
-                               pin a thread (listed first), settle it (done for now: dimmed, last), shelve it
+                               pin a thread (listed first), settle it (done for now: dimmed, last), archive it (shelve)
                                (folded at the bottom until it works again), snooze it (30 min, 2 h,
                                tomorrow 9:00: folded away; it wakes early if it needs you)
   agentmux reopen <conversation id>
-                               an archived (closed) thread's conversation back as a thread
+                               a closed thread's conversation back as a thread
   agentmux checkpoints on|off [dir] | [thread]
                                checkpoints as each turn starts, on / off for a project; or list a thread's
   agentmux settings            the settings panel (Ctrl+Alt+S): shortcuts, notifications, options
@@ -512,8 +513,8 @@ def new_from_desktop():
                        "--class", "agentmux", "-e", SELF])
 
 
-def new_thread(harness=None, prompt_file=None, account=None, worktree=False, plan=False):
-    """A new thread in the shown project (worktree: in a worktree of its own, on a new branch; plan: it plans first)."""
+def new_thread(harness=None, prompt_file=None, account=None, worktree=False, mode=""):
+    """A new thread in the shown project (worktree: in a worktree of its own, on a new branch; mode: Claude Code's or agy's, effort.STARTS)."""
     project = lib.load_state().get("project")
     if not project:   # nothing to start it in: pick a project first
         return popup("project")
@@ -529,7 +530,7 @@ def new_thread(harness=None, prompt_file=None, account=None, worktree=False, pla
         if err:
             return msg(f"No worktree: {err}")
     name = lib.new_thread(project, harness, prompt_file, account=account,
-                          cwd=folder or None, branch=branch, plan=plan)
+                          cwd=folder or None, branch=branch, mode=mode)
     lib.wait_started(name, harness)   # show it running, not half-started
     show(name)
     if folder:   # not in the VS Code kitty: that's the project's own folder
@@ -1069,6 +1070,7 @@ def close_project(path):
     s = lib.load_state()
     s["projects"] = [p for p in s.get("projects", []) if p != path]
     s.get("threads", {}).pop(path, None)
+    s.get("project_marks", {}).pop(path, None)
     current = s.get("project") == path
     if current:
         s["project"] = ""
@@ -1574,6 +1576,8 @@ def queue_cmd(args):
         return send_queued(args[1])
     if args[:1] == ["send"] and len(args) >= 2:
         return send_queued(args[1])
+    if args[:1] == ["now"] and len(args) >= 2:
+        sys.exit(0 if queue_now(args[1], int(args[2]) if len(args) > 2 else None) else 1)
     if args[:1] == ["wait"] and len(args) >= 2:   # its first message, held up by a dialog: in once it's gone
         end = time.time() + QUEUE_WAIT
         while lib.queued(args[1]) and time.time() < end and lib.agents("has-session", "-t", f"={args[1]}")[0] == 0:
@@ -1587,6 +1591,27 @@ def queue_cmd(args):
 
 
 QUEUE_WAIT = 180   # how long a subthread's first message waits for a dialog to be answered (s)
+
+
+def queue_now(name, n=None):
+    """The queue's message n typed in though the thread works (n None: what Claude Code itself still holds). False: a
+    dialog is open there, and the message stays in the queue."""
+    t = next((t for t in lib.threads() if t["name"] == name), None)
+    if not t:
+        return False
+    if n is not None:
+        items = lib.queued(name)
+        if not 0 <= n < len(items):
+            return False
+        text = items.pop(n)
+        lib.set_queue(name, items)   # (off it first: the turn may end meanwhile, and it would go twice)
+        if not lib.type_message(name, text):
+            left = lib.queued(name)
+            lib.set_queue(name, left[:n] + [text] + left[n:])
+            return False
+        poke()
+        time.sleep(0.4)   # (it's in Claude Code's own queue then)
+    return lib.send_waiting(name) if t["harness"] == "claude" and lib.state_of(t) == "working" else True
 
 
 def send_queued(name):
@@ -1820,7 +1845,7 @@ def close_done(args):
         return msg("No settled or finished threads to close")
     if "--yes" not in args:
         n = len(names)
-        lib.app("confirm-before", "-p", f"Close {n} settled / finished thread{'s' * (n != 1)}? They go to the archive. (y/n)",
+        lib.app("confirm-before", "-p", f"Close {n} settled / finished thread{'s' * (n != 1)}? Their conversations are kept. (y/n)",
                 f"run-shell -b {shlex.quote(f'{SELF} close-done --yes')}")
         return
     for name in names:
@@ -1828,7 +1853,7 @@ def close_done(args):
         clear_notices(name)
         lib.agents("kill-session", "-t", f"={name}")
     switch_project(project)
-    msg(f"Closed {len(names)} thread{'s' * (len(names) != 1)}: in the archive on the home screen")
+    msg(f"Closed {len(names)} thread{'s' * (len(names) != 1)}: reopen them from the home screen")
 
 
 def ask_hook():
@@ -1892,7 +1917,7 @@ def mark(args):
             say = "back in the list"
         else:
             lib.set_mark(name, shelve=True, pin=None, unshelved=None)
-            say = "shelved: folded at the bottom"
+            say = "archived: folded at the bottom, still open"
     else:
         step = -1 if what == "wake" or not lib.snooze_until(name, s) else m.get("zstep", -1)
         step = 3 if what == "wake" else (step + 1) % 4
@@ -1904,11 +1929,11 @@ def mark(args):
 
 
 def reopen(sid):
-    """An archived thread's conversation back as a thread (the home screen's Archived): in its project, on
+    """A closed thread's conversation back as a thread (the home screen's Closed): in its project, on
     its account, in its worktree if it had one and that's still there."""
     item = lib.unarchive(sid)
     if not item:
-        return msg("Not in the archive any more")
+        return msg("Not among the closed threads any more")
     cwd = item.get("worktree") or item.get("cwd")
     if cwd and not os.path.isdir(cwd):
         return msg(f"Its folder is gone ({item.get('branch') or cwd}): the conversation lived there")
@@ -2512,7 +2537,8 @@ def main(argv):
     actions = {
         "project": lambda: switch_project(args[0]), "show": lambda: show(args[0]),
         "new-thread": lambda: new_thread(next((a for a in args if not a.startswith("--") and a not in pfile + acct), None),
-                                         pfile[0] if pfile else None, acct[0] if acct else None, "--worktree" in args, "--plan" in args),
+                                         pfile[0] if pfile else None, acct[0] if acct else None, "--worktree" in args,
+                                         "plan" if "--plan" in args else (args[args.index("--mode") + 1:] or [""])[0] if "--mode" in args else ""),
         "worktree-tidy": lambda: msg(lib.tidy_worktree(args[0]) or "worktree left as it is"),
         "open": lambda: popup("project"), "first-run": first_run, "new": new_from_desktop,
         "next-thread": lambda: next_thread(int(args[0]) if args else 1), "thread": lambda: nth_thread(int(args[0])),

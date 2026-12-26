@@ -9,6 +9,8 @@
 # A menu a Gtk.MenuButton opens doesn't come through popup(): pick.set_create_popup_func(lambda b: fit(b.get_popover())).
 from gi.repository import Gdk, Graphene, Gtk
 
+import tips
+
 EDGE = 8   # px between a menu and the window's edge
 
 CSS = """
@@ -64,6 +66,7 @@ def fit(pop):
 
 def popup(pop):
     fit(pop)
+    tips.on_menu(pop)
     if pop.get_root():
         pop.get_root().menu_up = pop   # (tips.py: none under it)
     _popup(pop)

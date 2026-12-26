@@ -67,7 +67,7 @@ window.panel.windowed:backdrop .win-title, .win-bar .dim { color: var(--quiet); 
 .win-card { background: var(--stage, var(--bg)); border: 1px solid var(--hairline); border-radius: 10px; margin: 0 12px 12px 12px; padding-top: 8px; }
 /* a workspace app (uiframe.split): its list is on the frame, the page on the card */
 .split-side.side, .split-side.split-side { border: none; padding: 0; }
-.split-stage { margin-left: 2px; padding: 0; }
+.split-stage { margin-left: 0; padding: 0; }   /* (the list's own margin is the gap, the same on both its sides) */
 .split-side .chips { padding: 2px; }
 .split-side .chips button.chip { padding: 0 6px; font-size: 13px; }
 .split-side dropdown > button { min-height: 28px; font-size: 13px; }
@@ -149,6 +149,9 @@ list > row:selected { background: var(--selected); color: var(--text); }
 .side list > row { color: var(--text-2); }
 .side list > row:selected, .side list > row.activatable:hover { color: var(--text); }
 list > row:focus { outline: none; }
+/* a heading's arrow (folds.caret): right, turned down while its rows show */
+.fold-caret { min-width: 14px; color: var(--quiet); transition: transform 200ms ease-out; }
+.fold-caret.open { transform: rotate(90deg); }
 list > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* a row being dragged (uikit.Reorder): it lies on a card of its own, and the others aren't pointed at */
 list.moving > row:hover:not(:selected), list > row.lifted { background: none; }
@@ -409,9 +412,17 @@ popover > contents { background: var(--card); color: var(--text); border: 1px so
 .tip { background: var(--raised); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r); padding: 6px 10px;
        font-size: 12.5px; font-weight: 400; box-shadow: 0 4px 12px alpha(black, .35); }
 .tip .press { color: var(--text-2); }
+window.panel popover.tip-menu > contents { background: none; border: none; box-shadow: none; padding: 0; min-width: 0; min-height: 0; }
 .tip .cap { color: var(--text-2); background: alpha(var(--text), .08); border-radius: 5px; padding: 0 6px; font-size: 11.5px; }
 window.motion .tip { opacity: 0; }
 window.motion .tip.shown { opacity: 1; transition: opacity 120ms ease-out; }
+/* a message in a window without a status line (gtkkit's show_toast) */
+.toast { background: var(--raised); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r); padding: 9px 14px;
+         font-size: 13px; box-shadow: 0 6px 18px alpha(black, .4); }
+.toast .icon { color: var(--success); }
+.toast.bad .icon { color: var(--danger); }
+window.motion .toast { opacity: 0; transform: translateY(6px); transition: opacity 140ms ease-in, transform 140ms ease-in; }
+window.motion .toast.shown { opacity: 1; transform: none; transition: opacity 180ms ease-out, transform 180ms ease-out; }
 tooltip { background: var(--card); color: var(--text); border: 1px solid var(--field-line); border-radius: var(--r-small); }
 scrollbar, scrollbar trough { background: transparent; border: none; box-shadow: none; }
 scrollbar button { min-width: 0; min-height: 0; padding: 0; -gtk-icon-source: none; border: none; }
@@ -469,6 +480,6 @@ flowbox.mtiles > flowboxchild:hover .mtile, flowbox.mtiles > flowboxchild:focus 
 .composer > entry, .composer > entry:focus-within { background: transparent; border: none; box-shadow: none; outline: none; }
 window.panel .composer dropdown > button { background: transparent; border-color: transparent; box-shadow: none; }
 window.panel .composer dropdown > button:hover { background: var(--hover); }
-/* lifted: a card and the stage float over what's under them — a light top edge, a soft shadow below */
-.card, .win-card { box-shadow: inset 0 1px alpha(var(--text), .04), 0 1px 2px alpha(black, .18), 0 10px 24px -16px alpha(black, .40); }
-.card .card { box-shadow: inset 0 1px alpha(var(--text), .04); }   /* one inside another: only its edge */
+/* a card and the stage have one plain hairline, the same on all four sides: a lit row under the top one and a soft shadow
+   under the bottom one, a few levels off black, are what a
+   cheap panel (6 bits, dithered) shimmers on */

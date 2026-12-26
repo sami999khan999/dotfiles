@@ -14,7 +14,9 @@ from gi.repository import GLib
 
 import lib
 import plans
+from chat import _duration
 
+PRINTED = 32 << 10   # characters kept of what a command in the background printed
 CLIENT = {"name": "agentmux", "title": "agentmux", "version": "1"}
 
 
@@ -25,6 +27,8 @@ class Thread:
         self.tid, self.items, self.by_codex = tid, [], {}   # Codex item id -> our item
         self.state, self.turn, self.context, self.model = "idle", None, 0, ""
         self.effort, self.next_effort = "", None   # how hard it thinks; the level you chose for the next turn
+        self.left, self.began, self.printed = {}, {}, {}   # commands left running: Codex item id -> its process, when
+        # it began, the end of what it printed since (what it said in its first second Codex keeps until it ends)
         self.plan = None   # plan mode for the next turns: True, False, None (never touched: Codex's own way)
         self.window, self.next_model = 0, None   # its context window (Codex says); a model you chose for the next turn
 
@@ -51,6 +55,11 @@ class Thread:
         mine.clear()
         mine.update(new)
         return [["update", mine]]
+
+    def running(self):
+        """What it left running in the background, as items (chat.Reader.left's, "process" instead of a task)."""
+        return [{**self.by_codex[cid], "background": True, "process": pid, "ts": self.began.get(cid), "printed": self.printed.get(cid, "")}
+                for cid, pid in self.left.items() if cid in self.by_codex]
 
     def answered(self, text):
         """Your message after a plan is what you say to it: go, or changes."""
@@ -275,6 +284,25 @@ class Server:
                  m.get("defaultReasoningEffort") or "")
         self.request("model/list", {}, got)
 
+    def ask_left(self, tid):
+        """Which of its commands run in the background now (Codex's own list; no model is asked)."""
+        def got(r):
+            th = self.thread(tid)
+            if "data" not in (r or {}):   # (an older Codex: none known)
+                return
+            now = {t["itemId"]: t["processId"] for t in r["data"]}
+            if now != th.left:
+                th.left = now
+                self.on_event("left", tid)
+        self.request("thread/backgroundTerminals/list", {"threadId": tid}, got)
+
+    def end(self, tid, process, done):
+        """One of those ended: done(None, or why not)."""
+        def got(r):
+            done(None if (r or {}).get("terminated") else "Codex didn't find it: it may have ended already")
+            self.ask_left(tid)
+        self.request("thread/backgroundTerminals/terminate", {"threadId": tid, "processId": process}, got)
+
     def interrupt(self, tid):
         th = self.threads.get(tid)
         if th and th.turn:
@@ -284,7 +312,23 @@ class Server:
         tid = p.get("threadId")
         th = self.thread(tid) if tid else None
         if method in ("item/started", "item/completed") and th:
-            self.on_event("ops", (tid, th.item(p.get("item") or {}, method == "item/completed")))
+            it = p.get("item") or {}
+            if it.get("type") == "commandExecution":
+                if method == "item/started":
+                    th.began[it.get("id")] = (it.get("startedAtMs") or 0) / 1000 or time.time()
+                else:
+                    th.left.pop(it.get("id"), None)
+                    th.began.pop(it.get("id"), None)
+                    th.printed.pop(it.get("id"), None)
+            self.on_event("ops", (tid, th.item(it, method == "item/completed")))
+            if th.began and it.get("id") not in th.began:   # it goes on to something else while a command runs
+                self.ask_left(tid)
+        elif method == "item/commandExecution/outputDelta" and th:
+            cid = p.get("itemId")
+            if cid in th.began:
+                th.printed[cid] = (th.printed.get(cid, "") + p.get("delta", ""))[-PRINTED:]
+                if cid in th.left:
+                    self.on_event("left", tid)
         elif method == "item/agentMessage/delta" and th:
             self.on_event("ops", (tid, th.delta(p.get("itemId"), p.get("delta", ""))))
         elif method == "item/plan/delta" and th:
@@ -297,11 +341,13 @@ class Server:
         elif method == "turn/completed" and th:
             turn = p.get("turn") or {}
             th.turn, th.state = None, "error" if turn.get("error") else "done"
-            ops = th.add({"kind": "divider", "text": f"Worked for {round((turn.get('durationMs') or 0) / 1000)}s",
+            ops = th.add({"kind": "divider", "text": f"Worked for {_duration(turn.get('durationMs') or 0)}",
                           "turn": True}) if turn.get("durationMs") else []
             if ops:
                 self.on_event("ops", (tid, ops))
             self.on_event("state", (tid, th.state))
+            if th.began:
+                self.ask_left(tid)
         elif method == "thread/tokenUsage/updated" and th:
             usage = (p.get("tokenUsage") or {}).get("last") or (p.get("tokenUsage") or {}).get("total") or {}
             th.context = usage.get("inputTokens") or usage.get("totalTokens") or th.context

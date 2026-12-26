@@ -16,6 +16,7 @@ import functools, json, os, re, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import folds
 from gtkkit import hushed, Gdk, GLib, Gtk, View, box, button, clear, icon, label, level, rule_heading, run, scrolled, themelib
 
 MODERN = True   # one layout in every style
@@ -359,7 +360,8 @@ class Storage(View):
     def item_row(self, key, title, what, how, paths, biggest):
         size = self.sizes.get(key)
         unfolds = key in ("node-modules", "cache") and self.lists.get(key)
-        fold = button("\uf078" if key in self.open else "\uf054", lambda key=key: self.toggle(key), "fold")
+        fold = button("", lambda key=key: self.toggle(key, fold), "fold")
+        fold.set_child(folds.caret(("storage", key), key in self.open))
         if not unfolds:   # kept, unseen: every row's title starts at the same place
             fold.set_opacity(0)
             fold.set_sensitive(False)
@@ -399,9 +401,9 @@ class Storage(View):
         return box(False, 12, label(name, ellipsize=True), label(note, "dim"), label(human(bytes_), "dim", xalign=1.0),
                    o, b, classes=("sub-row",))
 
-    def toggle(self, key):
+    def toggle(self, key, b):
         self.open ^= {key}
-        self.paint()
+        folds.fold(b.get_parent(), self.paint, key)
 
     # ---- cleaning ----------------------------------------------------------------------------------
     def confirm(self, key, what):

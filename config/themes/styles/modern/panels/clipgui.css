@@ -7,3 +7,5 @@
 .clip-text { font-family: inherit; }
 .clip-body { padding: 16px 18px; }
 .clip-foot { padding: 12px 14px; border-top: 1px solid var(--hairline); }
+/* the list's own margin is the scrollbar's place: the rows as far from the page as from the window */
+.split-side viewport > list.clip-list:not(.nav):not(.cards) > row { margin-right: 0; }

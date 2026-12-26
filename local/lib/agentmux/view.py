@@ -36,7 +36,7 @@ FILTERS = {
         ("cold", "Cold cache", lambda m: m["cold"]),
         ("noted", "Has a note", lambda m: bool(m["note"])),
         ("snoozed", "Snoozed", lambda m: m["fold"] == "snoozed"),
-        ("shelved", "Shelved", lambda m: m["fold"] == "shelved"),
+        ("shelved", "Archived", lambda m: m["fold"] == "shelved"),
     ],
 }
 AGENT_NAMES = {"claude": "Claude", "codex": "Codex", "opencode": "opencode", "agy": "Antigravity", "": "Shell"}

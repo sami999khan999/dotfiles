@@ -11,3 +11,5 @@ button.ag-copy { min-height: 24px; padding: 0 8px; color: var(--quiet); font-siz
 .ag-log .notice { padding: 28px 90px; }
 .ask-about { color: var(--quiet); }
 button.ask-use { min-height: 26px; padding: 0 9px; font-size: 14px; }
+/* the list reaches into the gap before the page, its scrollbar there: the rows as far from the page as from the window */
+.split-side scrolledwindow { margin-right: -8px; }

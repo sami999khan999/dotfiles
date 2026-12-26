@@ -14,7 +14,7 @@
 #        /  search as you type (Esc clears; `>words` searches the threads' prompts)   f / F  filter   S  sort
 #        (view.py: the line under the header shows them; a click on a part changes it, × clears)
 #        projects: o open project     threads: n new · ↵ on a ⚠ row adopts it · r rescan the VS Code kittys
-#                 a every project's threads · p pin · z snooze · s settle · A shelve · e name it · N note
+#                 a every project's threads · p pin · z snooze · s settle · A archive · e name it · N note
 #                 i details (I: the other style's) · R restart an agent that quit · y copy its last answer
 #                 X close the settled and finished threads (asks)
 #        c or the header's ‹: collapse to a strip of the rows' icons (› or c again: back to its width)
@@ -531,7 +531,7 @@ class Sidebar(App):
                 for fold, opened in (("snoozed", self.show_snoozed), ("shelved", self.show_shelved)):
                     n = folded.get(fold, 0) + (sum(1 for r in shown_rows if r.meta["fold"] == fold) if opened else 0)
                     if n and not self.view["q"] and self.view["filter"] != fold:
-                        rows.append(Row(f"{n} {fold}", (fold,), "▸" if not opened else "▾",
+                        rows.append(Row(f"{n} {'archived' if fold == 'shelved' else fold}", (fold,), "▸" if not opened else "▾",
                                         "muted", "muted", "hide" if opened else "show"))
                 if not mine:
                     rows.append(Row("No threads yet", kind="note"))

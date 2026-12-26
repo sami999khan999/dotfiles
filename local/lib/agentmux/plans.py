@@ -67,6 +67,12 @@ def parts(text):
     return out
 
 
+def summary(text):
+    """What it's about: its first paragraph as plain words, "" without one."""
+    first = next((p for p in parts(text) if not (HEADING.match(p) or ITEM.match(p) or FENCE.match(p) or p.lstrip()[:1] in ("|", ">"))), "")
+    return " ".join(re.sub(r"\*\*|__|`", "", re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", first)).split())[:600]
+
+
 def title(text):
     """What it's called: its first heading, else its first words."""
     first = next((p for p in parts(text) if HEADING.match(p)), None) or next(iter(parts(text)), "")

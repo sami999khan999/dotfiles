@@ -34,6 +34,7 @@ from uiframe import card, mark, split, tile
 from uikit import beside, carded, empty, empty_row, failed, field, form_head, loading, part, tiles
 from keys import fuzzy
 import envgui
+import folds
 
 MODERN = True   # one layout in every style
 from keysgui import marked
@@ -117,7 +118,7 @@ button.danger-fill { background: alpha(#f7768e, .16); color: #f7768e; }
 button.danger-fill:hover { background: alpha(#f7768e, .26); }
 button.danger-fill:disabled { background: alpha(#c0caf5, .04); color: #565f89; }
 .changes > row { padding: 2px 4px; }
-.changes > row:hover { background: #292e42; }
+.changes > row.activatable:hover { background: #292e42; }
 .st { min-width: 22px; font-weight: 700; }
 """
 
@@ -1124,7 +1125,8 @@ class Projects(View):
     def fold(self, key, shut=None):
         shut = key not in self.folded if shut is None else shut
         (self.folded.add if shut else self.folded.discard)(key)
-        self.paint_tree(keep_scroll=True)   # the list stays where it was: the folded group under the pointer
+        head = next((r for r in self.tree if r.key == key), None)
+        folds.fold(head, lambda: self.paint_tree(keep_scroll=True), key)   # the list stays where it was: the folded group under the pointer
         self.select_rel(key)
 
     def select_rel(self, key):

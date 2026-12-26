@@ -17,6 +17,7 @@ from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, cle
                     themelib)
 import diffview
 import fileicons
+import folds
 import uikit
 
 MODERN = True   # one layout in every style
@@ -155,7 +156,10 @@ class Code(View):
         make = Gtk.SignalListItemFactory()
         make.connect("setup", self.row_made)
         make.connect("bind", self.row_filled)
-        self.list = Gtk.ListView(model=self.pick, factory=make, single_click_activate=False, css_classes=["code-tree"])
+        make.connect("unbind", lambda _f, item: self.bound.get(item.get_item().path) is item and self.bound.pop(item.get_item().path))
+        self.rest = None   # (where, lines) still to add to a folder that opened
+        self.bound = {}   # path → the list's line for it, of those that are made
+        self.list = folds.FoldList(model=self.pick, factory=make, single_click_activate=False, css_classes=["code-tree"])
         self.pick.connect("notify::selected", self.selected)
         self.list.connect("activate", lambda _l, i: self.activated(self.store.get_item(i)))   # Enter, a double click
         click = Gtk.GestureClick()   # a folder opens and folds on one click, too
@@ -322,6 +326,7 @@ class Code(View):
 
     def row_filled(self, _f, item):
         node, row = item.get_item(), item.get_child()
+        self.bound[node.path] = item
         guides, caret, picture, name, where, dot, st = row.parts
         clear(guides)
         for _ in range(node.deep):   # a line down from each folder it's in
@@ -395,8 +400,8 @@ class Code(View):
         self.only = which
         self.fill()
 
-    def fill(self):
-        """The lines shown: the open folders' (or what's typed finds, or the changed files), the open file selected."""
+    def lines(self):
+        """The lines to show: the open folders' (or what's typed finds, or the changed files)."""
         words, nodes = self.find.get_text().lower().split(), []
         if words or self.only == "changed":
             some = [f for f in (sorted(self.state) if self.only == "changed" else self.files) if all(w in f.lower() for w in words)]
@@ -413,6 +418,11 @@ class Code(View):
                     if sub is not None and path + name in self.open_dirs:
                         walk(sub, path + name, deep + 1)
             walk(self.tree, "", 0)
+        return nodes
+
+    def fill(self):
+        """Every line made again, the open file selected."""
+        nodes, self.rest = self.lines(), None
         self.painting = True
         self.store.splice(0, self.store.get_n_items(), nodes)
         at = next((i for i, n in enumerate(nodes) if n.path == self.shown), None)
@@ -430,13 +440,36 @@ class Code(View):
         """A folder opened or folded (to: only that way)."""
         if not node or not node.folder or to is not None and to == (node.path in self.open_dirs):
             return
+        self.add_rest(all=True)
         self.open_dirs ^= {node.path}
         i = next((i for i in range(self.store.get_n_items()) if self.store.get_item(i).path == node.path), 0)
-        self.fill()
-        self.painting = True
-        self.pick.set_selected(i)
-        self.painting = False
-        self.list.scroll_to(i, Gtk.ListScrollFlags.FOCUS, None)
+
+        def change():   # only the lines that come or go: with all of them made again the list lost its place, and took 0.1 s
+            nodes, had = self.lines(), self.store.get_n_items()
+            more = len(nodes) - had
+            self.painting = True
+            new = nodes[i + 1:i + 1 + max(0, more)]
+            fit = self.list.get_height() // 20 + 2   # (a view's worth at most, the rest once it has slid open: a long folder's lines took 0.1 s to make)
+            self.store.splice(i + 1, max(0, -more), new[:fit])
+            if new[fit:]:
+                self.rest = i + 1 + fit, new[fit:]
+                GLib.timeout_add(folds.FOLD_MS + 130, self.add_rest)
+            self.pick.set_selected(i)
+            self.painting = False
+            if item := self.bound.get(node.path):   # its arrow, its picture, its dot
+                self.row_filled(None, item)
+            self.list.scroll_to(i, Gtk.ListScrollFlags.FOCUS, None)
+        self.list.fold(i, change, node.path)
+
+    def add_rest(self, all=False):
+        """What's below the view of a long folder just opened, a few lines at a time."""
+        if self.rest:
+            (at, nodes), n = self.rest, len(self.rest[1]) if all else 12
+            self.rest = (at + n, nodes[n:]) if nodes[n:] else None
+            self.store.splice(at, 0, nodes[:n])
+            if self.rest:
+                GLib.timeout_add(16, self.add_rest)
+        return False
 
     def clicked(self, x, y):
         w = self.list.pick(x, y, Gtk.PickFlags.DEFAULT)

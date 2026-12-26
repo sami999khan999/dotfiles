@@ -18,7 +18,7 @@ from gtkkit import (GLib, Gdk, Gtk, View, box, button, fading_lines, hypr_query,
                     run, scrolled, switch, themelib)
 from gi.repository import GdkPixbuf
 from uikit import carded_rows, empty, segments
-import lib, notices, uiframe
+import folds, lib, notices, uiframe
 
 _loader = importlib.machinery.SourceFileLoader("notifications", os.path.expanduser("~/.config/hypr/scripts/notifications.py"))
 notes = importlib.util.module_from_spec(importlib.util.spec_from_loader("notifications", _loader))
@@ -264,7 +264,7 @@ class Notifications(View):
         if said["text"]:
             under.append(fading_lines(said["text"], 3, "note-body"))
         if fold:
-            more = button("Show less" if fold in self.unfolded else f"{earlier} earlier", lambda: self.fold(fold), "flat", "note-more")
+            more = button("Show less" if fold in self.unfolded else f"{earlier} earlier", lambda: self.fold(fold, more), "flat", "note-more")
             more.set_halign(Gtk.Align.START)
             more.set_focusable(False)
             under.append(more)
@@ -360,10 +360,10 @@ class Notifications(View):
         self.kind, self.stamp, self.shots = kind, None, {}
         self.fill()
 
-    def fold(self, key):
+    def fold(self, key, more):
         self.unfolded ^= {key}
         self.stamp = None
-        self.fill()
+        folds.fold(more.get_ancestor(Gtk.ListBoxRow), self.fill, key)
 
     # ---- acting ----
     def picture(self, path):

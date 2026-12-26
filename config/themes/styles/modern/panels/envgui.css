@@ -10,3 +10,5 @@
 .env-eye { border: none; box-shadow: none; color: var(--quiet); }
 .env-eye.on { color: var(--accent-text); }
 .env-banner { background: alpha(var(--warning), .10); border: 1px solid alpha(var(--warning), .4); border-radius: var(--r-card); padding: 12px 16px; }
+/* the list reaches into the gap before the page, its scrollbar there: the rows as far from the page as from the window */
+.split-side scrolledwindow { margin-right: -8px; }

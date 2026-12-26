@@ -51,6 +51,15 @@ elif npm install --silent --no-fund --no-audit --prefix "$bdir" "chrome-devtools
 else
   say "FAILED   chrome-devtools-mcp (network?) - re-run setup/setup-dev.sh"
 fi
+# Audio Cursor (npm: audio-cursor), reads the selected text aloud: `audio-cursor gui` opens it and sets its keys
+if npm ls -g audio-cursor >/dev/null 2>&1; then
+  say "ok       audio-cursor"
+elif npm install -g --silent --no-fund --no-audit audio-cursor >/dev/null; then
+  mise reshim
+  say "installed audio-cursor"
+else
+  say "FAILED   audio-cursor (network?) - re-run setup/setup-dev.sh"
+fi
 # agentmux hears from the agents through their own hooks (Claude Code, Codex, agy configs live
 # outside this repo): install them, merged into whatever is there; it also gives each the browser
 [[ -x "$HOME/.local/bin/agentmux" ]] && "$HOME/.local/bin/agentmux" hooks | sed 's/^/  /'

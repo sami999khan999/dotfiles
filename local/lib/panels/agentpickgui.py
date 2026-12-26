@@ -273,6 +273,8 @@ class Picker(View):
 
     def done(self, *args):
         """Hand the choice to agentmux and close."""
+        if args[0] == "project" and (lib.read_state().get("project_marks") or {}).get(args[1]) == "archive":
+            lib.mark_project(args[1], "")   # opened again: back in the app's list
         subprocess.Popen([AGENTMUX, *args], start_new_session=True)
         self.close()
 
