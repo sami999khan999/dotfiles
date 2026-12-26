@@ -8,6 +8,7 @@
 #                       multiple-choice question (a button per option)
 #   markdown(text)      Markdown as widgets: paragraphs, headings, lists, tables, quotes, code
 import bisect, difflib, json, math, os, re, textwrap, unicodedata
+from urllib.parse import unquote
 
 import gi
 gi.require_version("Graphene", "1.0")
@@ -16,6 +17,7 @@ from gi.repository import GdkPixbuf, Gio, Graphene, Gsk
 
 from gtkkit import CutLines, Gdk, GLib, Gtk, Pango, animations_on, box, button, gliding, icon, label, recolor, show_icon, themelib
 import plans
+import effort
 import uikit
 
 TOOL_LINES = 40     # a tool's input / result shown at most this many lines (the rest: "… n more lines")
@@ -99,7 +101,13 @@ def inline(text):
     def image(m):
         codes.append(image_words(m))
         return f"\ue000{len(codes) - 1}\ue000"
+    def local(m):   # a file of this PC, as Codex ([a.py](/home/…/a.py:12)) and agy (file://…) write them: its name; no link
+        words, path = m[1], unquote(m[2].removeprefix("file://"))
+        if words.startswith("\ue000") or words in path or os.path.basename(re.split(r"[#:]", path)[0]) in words:
+            return words if words.startswith("\ue000") else aside(re.match(r"(?s)(.*)", words))
+        return f"{words} ({path.replace(GLib.get_home_dir(), '~', 1)})"
     t = MARK.sub(image, re.sub(r"`([^`\n]+)`", aside, text.replace("\ue000", "")))
+    t = re.sub(r"\[([^\]\n]+)\]\((file:///[^)\s]+|(?![a-zA-Z][\w+.-]*:(?!\d))(?=[^)\s]*[/.])[^)\s]+)\)", local, t)
     t = GLib.markup_escape_text(t)
     # only web and mail links open, their address in the tooltip: an agent repeats what it read on some page, and another
     # scheme starts whatever app has claimed it. Those stay text, with their address.
@@ -242,15 +250,113 @@ def md_list(items):
     return rows
 
 
+class Table(Gtk.Widget):
+    """A table's cells (rows of labels). Each column gets what its words need, and the room left goes to the ones
+    that need little of it first; no word is broken before it's WORD wide. Too wide even so, it scrolls sideways in its own place: a grid of
+    GTK's asked for all of it, and made the whole window wider than the screen. long: the column that takes what's left over."""
+    __gtype_name__ = "ChatTable"
+    WORD, LEAST, MOST = 150, 120, 420   # px: a word at most, the table at least, a column's wish at most
+
+    def __init__(self, cells, long):
+        super().__init__(css_classes=["md-table"], overflow=Gtk.Overflow.HIDDEN, hexpand=True)
+        self.cells, self.long, self.known = cells, long, {}
+        self.adj = Gtk.Adjustment(step_increment=40)
+        self.adj.connect("value-changed", lambda *_: self.queue_allocate())
+        self.bar = Gtk.Scrollbar(orientation=Gtk.Orientation.HORIZONTAL, adjustment=self.adj)
+        for w in (*(c for row in cells for c in row), self.bar):
+            w.set_parent(self)
+        wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES)
+        wheel.connect("scroll", self.scrolled)
+        self.add_controller(wheel)
+
+    def query_child(self, w):   # (as Gtk.Grid's: column, row, and how many of each)
+        return next(((x, y, 1, 1) for y, row in enumerate(self.cells) for x, c in enumerate(row) if c is w), (0, 0, 1, 1))
+
+    def scrolled(self, c, dx, dy):
+        dx = dx or (dy if c.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK else 0)
+        if not dx or self.adj.get_upper() <= self.adj.get_page_size():
+            return False
+        self.adj.set_value(self.adj.get_value() + 40 * dx)
+        return True
+
+    def needs(self, w):
+        """(its longest word's width, all of it on one line) in px, its padding with it."""
+        nat = w.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+        if self.known.get(w, (0, 0))[1] != nat:   # (its font changed)
+            words = w.get_layout().copy()
+            words.set_width(-1)
+            pad = nat - words.get_pixel_size()[0]
+            words.set_text(words.get_text().replace(" ", "\n"), -1)   # (as long as it was: its bold stays where it is)
+            self.known[w] = min(nat, min(self.WORD, words.get_pixel_size()[0]) + pad + 1), nat
+        return self.known[w]
+
+    def columns(self, room):
+        """Each column's width in so much room (-1: as much as it wants)."""
+        both = [[self.needs(c) for c in column] for column in zip(*self.cells)]
+        low = [max(a for a, _ in c) for c in both]
+        want = [max(l, min(self.MOST, max(b for _, b in c))) for l, c in zip(low, both)]
+        if room < 0:
+            return want
+        if sum(want) <= room:
+            want[self.long] += room - sum(want)
+            return want
+        if sum(low) >= room:
+            return low
+        spare, out = room - sum(low), list(low)
+        for n, x in enumerate(sorted(range(len(low)), key=lambda x: want[x] - low[x])):   # (the short ones whole: "1.0 GB")
+            more = min(want[x] - low[x], spare // (len(low) - n))
+            out[x], spare = low[x] + more, spare - more
+        out[self.long] += room - sum(out)
+        return out
+
+    def heights(self, widths):
+        return [max(c.measure(Gtk.Orientation.VERTICAL, w)[1] for c, w in zip(row, widths)) for row in self.cells]
+
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+    def do_measure(self, orientation, for_size):
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            want = sum(self.columns(-1))
+            return min(self.LEAST, want), want, -1, -1
+        widths = self.columns(for_size)
+        high = sum(self.heights(widths)) + (self.bar.measure(Gtk.Orientation.VERTICAL, -1)[1] if 0 <= for_size < sum(widths) else 0)
+        return high, high, -1, -1
+
+    def do_size_allocate(self, width, height, _baseline):
+        widths = self.columns(width)
+        all_, y = sum(widths), 0
+        self.adj.configure(min(self.adj.get_value(), max(0, all_ - width)), 0, all_, 40, width, width)
+        x0 = -round(self.adj.get_value())
+        def put(w, x, y, wide, high):
+            at = Graphene.Point()
+            at.x, at.y = x, y
+            w.allocate(wide, high, -1, Gsk.Transform.new().translate(at))
+        for row, high in zip(self.cells, self.heights(widths)):
+            x = x0
+            for c, wide in zip(row, widths):
+                put(c, x, y, wide, high)
+                x += wide
+            y += high
+        self.bar.set_child_visible(all_ > width)
+        if all_ > width:
+            high = self.bar.measure(Gtk.Orientation.VERTICAL, -1)[1]
+            put(self.bar, 0, height - high, max(width, self.bar.measure(Gtk.Orientation.HORIZONTAL, -1)[0]), high)
+
+    def do_dispose(self):
+        while w := self.get_first_child():
+            w.unparent()
+
+
 def table(rows):
     """A table's rows as cells that wrap; a line under each row; each column to the side its |--:| says."""
     cells = lambda row: [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", re.sub(r"^\||(?<!\\)\|$", "", row.strip()))]
     head, sides = cells(rows[0]), cells(rows[1])
-    grid = Gtk.Grid(css_classes=["md-table"])
-    body = [head] + [cells(r) for r in rows[2:]]
+    body, made = [head] + [cells(r) for r in rows[2:]], []
     across = range(max(map(len, body)))
     long = max(across, key=lambda x: max(len(r[x]) for r in body if x < len(r)))
     for y, row in enumerate(body):
+        made.append([])
         for x in across:
             said = row[x] if x < len(row) else ""
             side = sides[x] if x < len(sides) else ""
@@ -258,13 +364,10 @@ def table(rows):
             w = md_label(said, "md-cell", *(("md-th",) if not y else ()), *(("md-end",) if y == len(body) - 1 else ()), xalign=xalign)
             w.set_valign(Gtk.Align.FILL)
             w.set_yalign(0)
-            w.set_hexpand(x == long)   # the most to say gets the room there is
             if said.startswith("`"):
                 w.add_css_class("md-coded")   # its plate, not its first letter, in line with the cells above
-            w.set_width_chars(min(14, max(len(r[x]) if x < len(r) else 0 for r in body)))   # (its words don't break up)
-            w.set_max_width_chars(44)
-            grid.attach(w, x, y, 1, 1)
-    return copied(box(True, 0, grid, classes=("md-frame",)), "\n".join(rows))
+            made[-1].append(w)
+    return copied(box(True, 0, Table(made, long), classes=("md-frame",)), "\n".join(rows))
 
 
 def md_label(text, *classes, xalign=0.0):
@@ -399,6 +502,7 @@ class Writing(Gtk.TextView):
         self.ends = make("image-ends", scale=.01, letter_spacing=7 * Pango.SCALE)   # (GTK draws a see-through colour black)
         code = {"family": MONO, "scale": .92}
         self.looks = {"bold": make("bold", weight=700), "italic": make("italic", style=Pango.Style.ITALIC),
+                      "cells": make("cells", family=MONO, scale=.86),
                       "code": make("code", **code, background=recolor("#292e42")), "block": make("block", **code, paragraph_background=recolor("#292e42")),
                       "quote": make("quote", foreground=recolor("#a9b1d6")), "link": make("link", foreground=recolor("#6b8fe0")),
                       "faint": make("faint", foreground=recolor("#565f89")), "number": make("number", foreground=recolor("#a9b1d6")),
@@ -427,6 +531,8 @@ class Writing(Gtk.TextView):
         """What's to see in a line: [(look, from, to)]. at: the caret's place in it, whose marks are seen; inside: the
         caret is in the block of code this line begins or ends."""
         end = len(line)
+        if not fenced and line.startswith("|"):   # a table's row: its lines under each other
+            return [("cells", 0, end)]
         if fenced or FENCE.match(line):
             return [("block", 0, end)] + [("faint" if inside else "gone", 0, end)] * bool(FENCE.match(line))
         out = []
@@ -737,8 +843,8 @@ def split_files(text):
     return paths, text
 
 
-def picture(path, width, height, least=48):
-    """The image at most width x height (a long thin one: its middle, `least` across); a click opens it. None if
+def picture(path, width, height, least=48, top=False):
+    """The image at most width x height (a long thin one: its middle, or top, `least` across); a click opens it. None if
     it can't be read."""
     try:
         _fmt, w, h = GdkPixbuf.Pixbuf.get_file_info(path)
@@ -748,7 +854,7 @@ def picture(path, width, height, least=48):
         w, h = pix.get_width(), pix.get_height()
         if w > width or h > height:
             cw, ch = min(w, width), min(h, height)
-            pix = pix.new_subpixbuf((w - cw) // 2, (h - ch) // 2, cw, ch).copy()
+            pix = pix.new_subpixbuf((w - cw) // 2, 0 if top else (h - ch) // 2, cw, ch).copy()
     except (GLib.Error, TypeError, ZeroDivisionError):
         return None
     shot = Gtk.Picture.new_for_paintable(Gdk.Texture.new_for_pixbuf(pix))
@@ -789,6 +895,37 @@ class Divider(Gtk.Box):
     def add(self, item, first=False):
         self.said.insert(0 if first else len(self.said), item["text"])
         self.words.set_text(" \u00b7 ".join(self.said))
+
+
+class Note(Gtk.Box):
+    """Something said to you or to the agent that's no answer and no message of yours: where things stand after a while
+    away, another session's message, a pull request (a click opens it)."""
+    WHAT = {"recap": ("\uf1da", "While you were away"), "peer": ("\U000f0369", "From another Claude session"), "pr": ("\uf417", "")}
+
+    def __init__(self, item):
+        super().__init__(css_classes=["chat-row", "chat-note-row"])
+        glyph, name = self.WHAT.get(item.get("what"), ("\uf05a", "Note"))
+        mark, url = icon(glyph, "chat-tool-icon", size=15), str(item.get("url") or "")
+        if url:
+            where = label(item.get("from", ""), "chat-note-kind", ellipsize=True)
+            b = Gtk.Button(child=box(False, 10, mark, label(item["text"], "chat-plan-name"), where, icon("\uf08e", "chat-note-go", size=13)),
+                           css_classes=["flat", "chat-plan"], hexpand=True, tooltip_text=url)
+
+            def go(*_):
+                try:
+                    Gio.AppInfo.launch_default_for_uri(url, None)
+                except GLib.Error:
+                    pass
+            if url.startswith("https://"):
+                b.connect("clicked", go)
+            return self.append(b)
+        mark.set_valign(Gtk.Align.START)
+        whose = item.get("from", "")
+        words = readable(label(item["text"], "chat-note-text", wrap=True)) if item.get("what") == "recap" else box(True, 0, *markdown(item["text"]))
+        inner = box(True, 3, label(name + (f": {whose[:80]}" if whose else ""), "chat-note-kind", ellipsize=True), words)
+        inner.set_hexpand(True)
+        self.append(box(False, 10, mark, inner, classes=("chat-note",)))
+        self.get_first_child().set_hexpand(True)
 
 
 class Shots(Gtk.Widget):
@@ -1015,11 +1152,27 @@ def item_widget(item):
         return box(False, 6, label("\uf0eb", "chat-thought"), w, classes=("chat-row",))
     if kind == "divider":
         return Divider(item)
+    if kind == "note":
+        return Note(item)
     if kind == "tool":
         return tool_widget(item)
     if kind == "plan":
         return PlanRow(item)
     return box(False, 0)
+
+
+def step_words(s, running=False):
+    """A step in a browser (agentmux/browsing.py) in words."""
+    return f"{s['now' if running else 'did']} {s['what']}".strip()
+
+
+def web_words(item):
+    """What a call to a browser does: its first step, and how many follow."""
+    steps, running = item["web"]["steps"], item.get("result") is None
+    if len(steps) > 1 and item["web"]["why"]:   # (its own words for all of it)
+        return item["web"]["why"].split("\n")[0]
+    s = steps[0] if running else steps[-1]
+    return step_words(s, running) + (f", then {len(steps) - 1} more" if running and len(steps) > 1 else "")
 
 
 def summary(item):
@@ -1041,6 +1194,10 @@ def told(item):
     """What a tool call does, as words to read: (text, whether it's code). The agent's own description of a command,
     a file by its name, else the command itself."""
     i, name = item.get("input") or {}, item.get("name", "")
+    if item.get("web"):
+        return web_words(item), False
+    if item.get("yours"):
+        return f"You ran {summary(item)}", False
     path = i.get("file_path") or i.get("path")
     if name in ("Read", "Edit", "MultiEdit", "Write") and isinstance(path, str) and path:
         return f"{'Read' if name == 'Read' else 'Wrote' if name == 'Write' else 'Edited'} {os.path.basename(path)}", False
@@ -1097,6 +1254,8 @@ def doing(items, agents=0):
     if not on:
         return ("Waiting for an agent" if agents == 1 else f"Waiting for {agents} agents" if agents else "Thinking"), 0
     since = min(i.get("ts") or 0 for i in on)
+    if len(on) == 1 and on[0].get("web"):
+        return web_words(on[0]), since
     kinds = {SAME.get(i["name"], i["name"]) for i in on}
     if len(kinds) > 1:
         return f"Running {len(on)} steps", since
@@ -1132,6 +1291,8 @@ def did(items):
         used = sorted({spoken(n[5:].partition("__")[0]) if n.startswith("mcp__") else plainly(n) for n in rest - set(SAID) or rest})
         return f"Used {', '.join(used[:2])}" + (" …" if len(used) > 2 else "")
     words = [w for _, w in sorted(parts)]
+    if items[0].get("yours"):
+        return f"You {words[0]}"
     words = ", ".join(words[:3]) + (" …" if len(words) > 3 else "")
     return words[:1].upper() + words[1:]
 
@@ -1339,9 +1500,12 @@ class Clamp(Gtk.Widget):
     """Its child at most `most` px wide, centred in whatever room it has (T3 Code's reading column): long
     lines stay readable on a wide screen. One child; Adwaita's AdwClamp without loading Adwaita."""
 
-    def __init__(self, child, most):
+    def __init__(self, child, most, least=None):
+        """least: it never asks for more than this; a child that can't get as narrow is cut at its end."""
         super().__init__(hexpand=True, vexpand=child.get_vexpand())
-        self.child, self.most = child, most
+        self.child, self.most, self.least = child, most, least
+        if least is not None:
+            self.set_overflow(Gtk.Overflow.HIDDEN)
         child.set_parent(self)
         self.set_visible(child.get_visible())   # hidden with its child (the composer on the real screen)
         child.connect("notify::visible", lambda c, _p: self.set_visible(c.get_visible()))
@@ -1349,6 +1513,7 @@ class Clamp(Gtk.Widget):
     def do_measure(self, orientation, for_size):
         if orientation == Gtk.Orientation.HORIZONTAL:
             low, nat, _, _ = self.child.measure(orientation, -1)
+            low = low if self.least is None else min(low, self.least)
             return low, max(low, min(nat, self.most)), -1, -1
         # asked without a width, the column's own: a wrapped text on its own answers for its narrowest, a letter a line, and
         # a permission's long command made the window 8000 px tall (the box to write in far under the screen's edge)
@@ -1934,6 +2099,7 @@ class Steps(Gtk.Box):
 
     def __init__(self):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["chat-row", "chat-steps"])
+        self.first = None   # (the first of them: yours and the agent's aren't told together)
         self.all, self.items, self.rows = [], [], None   # its steps; the tool calls of them; their widgets, once opened
         self.mark = box(False, 0, classes=("chat-tool-icon",))
         self.caret = icon("\uf054", "chat-caret", size=11)
@@ -1954,6 +2120,9 @@ class Steps(Gtk.Box):
         for w in (self.what, self.latest, self.state):
             readable(w, toggle)
         self.head.set_cursor_from_name("pointer")
+
+    def takes(self, item):
+        return not item.get("web") and bool((self.first or item).get("yours")) == bool(item.get("yours"))
 
     def open(self, on):
         if on and self.rows is None:   # made when first opened: closed, a long run costs one line
@@ -1983,6 +2152,7 @@ class Steps(Gtk.Box):
 
     def add(self, *items):
         """More steps at its end."""
+        self.first = self.first or next(iter(items), None)
         for item in items:
             self.all.append(item)
             if item["kind"] == "tool":
@@ -2071,6 +2241,9 @@ def wants(name):
     if name in known:
         return known[name]
     whose, _, tool = name[5:].partition("__") if name.startswith("mcp__") else ("", "", name)
+    ours = {"browser": "its background browser", "my-chrome": "your Chrome"}.get(whose)
+    if ours and tool:
+        return f"Use \u201c{reveal(tool).replace('_', ' ')}\u201d in {ours}?"
     return f"Use {reveal(tool)} from {reveal(whose)}?" if whose and tool else f"Use {reveal(name)}?"
 
 
@@ -2084,7 +2257,8 @@ def children_of(w):
 class AskCard(Gtk.Box):
     """A permission (Deny / Allow / on its screen) or the agent's own question.
     on_answer(answer) with the answer for the daemon: {"allow": bool} / {"answers": {question: label}} / None.
-    kind "screen": one that's only on the agent's own screen now ("on": effort.asked's); on_answer(its option's number)."""
+    kind "screen": one that's only on the agent's own screen now ("on": effort.asked's); on_answer(its option's number; 0:
+    don't go on by itself after its usage limit)."""
 
     def __init__(self, ask, on_answer):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10,
@@ -2092,6 +2266,7 @@ class AskCard(Gtk.Box):
         # nothing for its first half second: a key or click meant for what was there before never answers it
         self.going, self.waits = 0, False   # a choice about to go on; the box holds a message written before this came
         self.ask, self.on_answer, self.since = ask, on_answer, GLib.get_monotonic_time()
+        self.qs, self.choices, self.cursor = [], [], None   # its questions; what the arrows go through ([(…, its button)]), and where they are
         self.set_can_target(False)
         GLib.timeout_add(READ_MS, lambda: self.set_can_target(True) or False)
         if ask["kind"] == "question":
@@ -2099,9 +2274,53 @@ class AskCard(Gtk.Box):
         else:
             self.permission()
 
+    def limit(self, on):
+        """Its usage limit: nothing to answer, so one line, when it goes on and how long that is, and the way to stop it."""
+        self.add_css_class("ask-limit")
+        said = readable(label("", "ask-count", ellipsize=True))
+        self.inner = Texts(1, ("ask-limit-words",))
+        self.inner.append(readable(label(on["title"], "ask-title", ellipsize=True)))
+        self.inner.append(said)
+        self.inner.set_hexpand(True)
+        tile = box(False, 0, icon("\uf017", "ask-icon", size=18), classes=("plan-tile", "ask-limit-tile"))
+        tile.get_first_child().set_hexpand(True)
+        tile.set_hexpand(False)
+        row = box(False, 12, tile, self.inner, classes=("ask-limit-row",))
+        self.keys = {}
+        if on["limit"]:
+            def stop():   # (once)
+                self.keys = {}
+                quiet.set_sensitive(False)
+                self.on_answer(0)
+            quiet = keyed("Don't continue", "Alt+N", stop, "ask-deny")
+            quiet.set_tooltip_text("It then waits for you, also after the reset")
+            self.keys = {"n": stop}
+            row.append(quiet)
+        for w in self.screen_button():
+            row.append(w)
+        for w in children_of(row):
+            w.set_valign(Gtk.Align.CENTER)
+        self.append(row)
+        def tell():
+            when, left = on["when"], effort.left_until(on["when"])
+            said.set_text(" \u00b7 ".join(x for x in (
+                (f"Continues by itself at {when}" if when else "Continues by itself in a moment") if on["limit"] else when and f"Resets at {when}",
+                left and f"in {left}", "" if on["limit"] else "write to it then to go on") if x))
+            return True
+        clock = [0]
+        def seen(on_it):   # (counted down only while it's looked at)
+            if clock[0]:
+                GLib.source_remove(clock[0])
+            clock[0] = GLib.timeout_add_seconds(20, tell) if on_it and tell() else 0
+        self.connect("map", lambda *_: seen(True))
+        self.connect("unmap", lambda *_: seen(False))
+        tell()
+
     def permission(self):
         """What it wants to do in plain words, all of what it was given, then Deny and Allow."""
         self.set_spacing(0)
+        if "limit" in (self.ask.get("on") or {}):
+            return self.limit(self.ask["on"])
         item = {"name": self.ask.get("tool", ""), "input": self.ask.get("input") or {}}
         given, name = item["input"], item["name"]
         edit = name in ("Edit", "MultiEdit", "Write", "Patch")
@@ -2176,10 +2395,12 @@ class AskCard(Gtk.Box):
         self.keys = {}
         if not self.ask.get("on"):
             return box(False, 8, keyed("Open its screen", "Ctrl+T", lambda: self.on_answer(None), "primary"), classes=("ask-foot",))
+        on = self.ask["on"]
         def pick(n):   # (once: a second press would be the next question's)
             self.keys = {}
+            self.choices = []
             self.opts.set_sensitive(False)
-            self.on_answer(n)
+            self.on_answer(None if n and on.get("own") and on["own"][n - 1] else n)   # (one that wants words next: on its screen)
         if self.ask["on"].get("cut") and not self.ask.get("tool"):
             long = "Only its end is here. Its screen has all of it (Ctrl+T)"
         self.opts = opts = box(True, 0, *([label(long, "ask-long")] if long else []), classes=("ask-options", "ask-screen-options"))
@@ -2187,10 +2408,12 @@ class AskCard(Gtk.Box):
             words, key = label(reveal(says), "ask-option-label", wrap=True), label(f"Alt+{n}", "ask-key")
             words.set_hexpand(True)
             words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            key.set_valign(Gtk.Align.START)
-            b = Gtk.Button(child=box(False, 10, words, key), css_classes=["flat", "ask-option"])
+            key.set_valign(Gtk.Align.CENTER)
+            about = (on.get("about") or [""] * n)[n - 1]
+            b = Gtk.Button(child=box(False, 10, box(True, 1, words, label(reveal(about), "ask-field", wrap=True)) if about else words, key), css_classes=["flat", "ask-option"])
             b.connect("clicked", lambda _b, n=n: pick(n))
             self.keys[str(n)] = lambda n=n: pick(n)
+            self.choices.append((None, b))
             opts.append(b)
         return opts
 
@@ -2221,12 +2444,19 @@ class AskCard(Gtk.Box):
         self.top_said, self.top_more = label("", "ask-head", ellipsize=True), label("", "ask-head-more", ellipsize=True)
         self.top_said.set_hexpand(False)
         self.count = label("", "ask-count")
-        head = Gtk.Button(child=box(False, 8, self.top_said, self.top_more, self.count, icon("\uf078", "ask-caret", size=12)),
+        head = Gtk.Button(child=box(False, 8, self.top_said, self.top_more),
                           css_classes=["flat", "ask-top"], hexpand=True, tooltip_text="Show or hide the question")
+        shut = button("", lambda: head.emit("clicked"), "flat", "ask-screen", tooltip="Show or hide the question")
+        shut.set_child(icon("\uf078", "ask-caret", size=12))
         head.connect("clicked", lambda *_: self.fold(self.body.get_visible()))
         for w in (self.top_said, self.top_more):
             readable(w, lambda: head.emit("clicked"))
-        self.append(box(False, 2, head, *self.screen_button(), classes=("ask-bar",)))
+        self.cursor = None   # the choice the arrows are at
+        self.before = button("", lambda: self.step(-1), "flat", "ask-screen", "ask-step", tooltip="The question before (\u2190)", icon="\uf053")
+        self.after = button("", lambda: self.step(1), "flat", "ask-screen", "ask-step", tooltip="The next one (\u2192)", icon="\uf054")
+        for w in (self.before, self.after):
+            w.set_visible(len(self.qs) > 1)
+        self.append(box(False, 2, head, self.before, self.count, self.after, shut, *self.screen_button(), classes=("ask-bar",)))
         self.inner = Texts(0, ("ask-body",))
         self.scroll = gliding(Gtk.ScrolledWindow(child=self.inner, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=340))
         self.inner.adj = self.scroll.get_vadjustment()
@@ -2254,15 +2484,17 @@ class AskCard(Gtk.Box):
         self.at, self.reviewed = len(self.qs), True
         while self.inner.get_first_child():
             self.inner.remove(self.inner.get_first_child())
-        self.keys, self.choices = {}, []
+        self.keys, self.choices, self.cursor = {}, [], None
         self.top_said.set_text("Review your answers")
         self.of = ""
+        self.before.set_sensitive(True)
+        self.after.set_sensitive(False)
         self.more(self.behind)
         rows = box(True, 0, classes=("ask-options", "ask-review"))
         for n, q in enumerate(self.qs):
             back = lambda n=n: self.show_question(n)
             asked = label(inline(q.get("question", "")), "ask-option-sub", wrap=True, markup=True)
-            said = label(self.answer_of(n), "ask-option-label", wrap=True)
+            said = label(self.answer_of(n) or "Not answered yet", "ask-option-label", wrap=True)
             says = box(True, 2, asked, said)
             for w in (asked, said):
                 w.set_hexpand(True)
@@ -2274,8 +2506,10 @@ class AskCard(Gtk.Box):
                 self.keys[str(n + 1)] = back
             pen = icon("\uf044", "ask-change", size=13)
             pen.set_valign(Gtk.Align.START)
-            b = Gtk.Button(child=box(False, 10, says, pen, *([key] if key else [])), css_classes=["flat", "ask-option", "on"], tooltip_text="Change this answer")
+            b = Gtk.Button(child=box(False, 10, says, pen, *([key] if key else [])), css_classes=["flat", "ask-option", *(["on"] if self.answer_of(n) else [])],
+                           tooltip_text="Change this answer")
             b.connect("clicked", lambda _b, back=back: back())
+            self.choices.append((None, b))
             rows.append(b)
         self.inner.append(rows)
         self.scroll.get_vadjustment().set_value(0)
@@ -2288,6 +2522,48 @@ class AskCard(Gtk.Box):
         order = [o.get("label", "") for o in self.qs[n].get("options") or []]
         return self.own[n] or ", ".join(sorted(self.given[n], key=order.index))
 
+    def todo(self):
+        """The first question without an answer, None when all have one."""
+        return next((n for n in range(len(self.qs)) if not self.answer_of(n)), None)
+
+    def step(self, by):
+        """The question before or after, answered or not; after the last one, the review."""
+        at = self.at + by
+        if len(self.qs) > 1 and 0 <= at <= len(self.qs):
+            self.show_review() if at == len(self.qs) else self.show_question(at)
+
+    def arrow(self, keyval):
+        """While nothing is written: Left / Right between the questions, Up / Down among the choices, Enter or Space takes
+        the one they're at. True if it was one of these."""
+        if self.qs and keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
+            self.step(1 if keyval == Gdk.KEY_Right else -1)
+            return len(self.qs) > 1
+        if not self.choices or self.qs and not self.body.get_visible():
+            return False
+        if keyval in (Gdk.KEY_Up, Gdk.KEY_Down):
+            down, last = keyval == Gdk.KEY_Down, len(self.choices) - 1
+            self.point((0 if down else last) if self.cursor is None else max(0, min(last, self.cursor + (1 if down else -1))))
+            return True
+        if self.cursor is None or keyval not in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space) \
+                or GLib.get_monotonic_time() - self.since < READ_MS * 1000:
+            return False
+        b = self.choices[self.cursor][1]
+        if self.qs and keyval != Gdk.KEY_space and b.has_css_class("on") and not self.reviewing():   # it's chosen: Enter goes on
+            return False
+        b.emit("clicked")
+        return True
+
+    def point(self, n):
+        self.cursor = n
+        for i, (_c, b) in enumerate(self.choices):
+            (b.add_css_class if i == n else b.remove_css_class)("at")
+        if not self.qs:   # (a list from its screen: all of it is shown)
+            return
+        ok, at = self.choices[n][1].compute_bounds(self.inner)
+        if ok:   # (the first one with the question over it)
+            adj = self.scroll.get_vadjustment()
+            adj.clamp_page(at.get_y() if n else 0, at.get_y() + at.get_height())
+
     stepped = lambda self: None   # the window's: another step is shown (its box says what can be written)
 
     def show_question(self, at):
@@ -2295,7 +2571,9 @@ class AskCard(Gtk.Box):
         self.at = at
         while self.inner.get_first_child():
             self.inner.remove(self.inner.get_first_child())
-        self.keys, self.choices = {}, []
+        self.keys, self.choices, self.cursor = {}, [], None
+        self.before.set_sensitive(at > 0)
+        self.after.set_sensitive(True)
         q = self.qs[at] if self.qs else {}
         self.top_said.set_text(q.get("header") or "Question")
         self.of = f"{at + 1}/{len(self.qs)}" if len(self.qs) > 1 else ""
@@ -2341,12 +2619,12 @@ class AskCard(Gtk.Box):
         """Which are chosen (none while you write your own), and what can be pressed."""
         many, sends = len(self.qs) > 1, self.at >= len(self.qs) - (len(self.qs) == 1)
         self.back.set_visible(self.at > 0)
-        self.send_said.set_text(("Send answers" if many else "Send answer") if sends else "Review" if self.reviewed or self.at == len(self.qs) - 1 else "Next")
+        self.send_said.set_text(("Send answers" if many else "Send answer") if sends else "Next" if self.next_one() is not None else "Review")
         self.send_key.set_visible(sends)
         if sends:
             self.keys["y"] = self.forward
         if self.reviewing():
-            return self.send.set_sensitive(True)
+            return self.send.set_sensitive(self.todo() is None)
         for c, b in self.choices:
             on = c in self.given[self.at] and not self.own[self.at]
             (b.add_css_class if on else b.remove_css_class)("on")
@@ -2386,13 +2664,21 @@ class AskCard(Gtk.Box):
         self.own[self.at] = words
         self.forward()
 
+    def next_one(self):
+        """The question that comes after this one: the one below it, else one you passed over; None: the review."""
+        if self.at < len(self.qs) - 1 and not self.reviewed:
+            return self.at + 1
+        return next((n for n in range(len(self.qs)) if n != self.at and not self.answer_of(n)), None)
+
     def forward(self):
         self.stop_going()
         if not self.reviewing():
             if not self.qs or not (self.given[self.at] or self.own[self.at]):
                 return
-            if self.at < len(self.qs) - 1 and not self.reviewed:
-                return self.show_question(self.at + 1)
+            if self.next_one() is not None:
+                return self.show_question(self.next_one())
             if len(self.qs) > 1:
                 return self.show_review()
+        elif self.todo() is not None:   # nothing goes without all of them
+            return self.show_question(self.todo())
         self.on_answer({"answers": {q.get("question", ""): self.answer_of(n) for n, q in enumerate(self.qs)}})

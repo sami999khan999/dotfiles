@@ -429,11 +429,240 @@ def set_mode(name, mode, harness="claude"):
     return "It didn't change its mode"
 
 
-# ---- a question on Claude Code's own screen (no hook waits for the answer any more: client.ASK_WAIT) -----
+# ---- what an agent's own screen asks (no hook waits for the answer) --------------------------------------
+FOOT = re.compile(r"\b(enter|esc) (to )?(confirm|select|continue|cancel|exit|go back)\b|\u2191/\u2193 navigate", re.I)   # under a list to choose from
+RULE = re.compile(r"\s*[\u2500\u2501\u254c\u2581\u2594]{8,}")
+TICK = re.compile(r"\[.\]|[\u2610\u2611\u2612\u25ef\u25c9]")   # several can be chosen: that one is done on its screen
+OWN_WORDS = re.compile(r"(type something|write-in|other\b|tell claude|no, and tell|chat about)", re.I)   # it wants words next: on its screen
+
+
 def asked(name):
-    """The permission its screen asks for: {"why", "title", "shown": what it would do, as much as the screen has of it,
-    "options", "cut": there's more above}, or None. Only its numbered permissions: anything else is answered on its screen."""
+    """What its screen asks: {"title", "why", "options"…}, or None. A permission ("shown": what it would do, as much as the
+    screen has of it, "cut": there's more above); any other list to choose from (listed); its usage limit (limited)."""
     rows = [r.rstrip() for r in Screen(name).rows()]
+    return limited(rows) or permission(rows) or opencode_permission(rows) or opencode_question(name, rows) or (listed(rows) or (None,))[0]
+
+
+# ---- opencode's two dialogs, at the foot of its screen behind a ┃ ------------------------------------
+OC_CHOICES = ["Allow once", "Always allow", "Reject"]
+
+
+def opencode_permission(rows):
+    """Its choices stand side by side, so they're taken with the arrows and Enter (choose_opencode)."""
+    foot = max((i for i, r in enumerate(rows) if re.search(r"┃\s+Allow once\s+Always allow\s+Reject", r)), default=None)
+    if foot is None:
+        return None
+    top = max((i for i, r in enumerate(rows[:foot]) if "Permission required" in r), default=None)
+    said = [r.strip().removeprefix("┃").rstrip() for r in rows[(foot - 14 if top is None else top + 1):foot]]
+    said = [r.strip() for r in said if r.strip() and not r.strip().startswith(("This will always allow", "- "))]
+    why = next((r[2:] for r in said if r.startswith("→ ")), "")
+    shown = "\n".join(r.removeprefix("$ ") for r in said if not r.startswith("→ "))
+    return {"title": "Permission required", "why": why, "shown": shown, "options": list(OC_CHOICES), "beside": True, "cut": top is None}
+
+
+def opencode_at(name):
+    """Which of a permission's choices is marked (by its colour only): 0…2, or None."""
+    for r in reversed(lib.agents("capture-pane", "-p", "-e", "-t", f"={name}:")[1].splitlines()):
+        backs, back, last = [], "", 0
+        if "Allow once" not in r or "Reject" not in r:
+            continue
+        for m in re.finditer(r"\x1b\[([\d;]*)m|(" + "|".join(OC_CHOICES) + ")", r):
+            if m[2]:
+                backs.append(back)
+            elif "48;2;" in m[1]:
+                back = m[1].split("48;2;")[1]
+        alone = [i for i, b in enumerate(backs) if backs.count(b) == 1]
+        return alone[0] if len(backs) == 3 and len(alone) == 1 else None
+    return None
+
+
+def choose_opencode(name, question, n):
+    scr = Screen(name)
+    asks = lambda: opencode_permission([r.rstrip() for r in scr.rows()])
+    def same(on):   # (on "Always allow" it says what that allows instead of what it asks)
+        now = asks()
+        return now and (on == 1 or (now["shown"], now["why"]) == (question["shown"], question["why"]))
+    for _ in range(12):
+        on = opencode_at(name)
+        if not same(on):
+            return None if not asks() else "It asks something else now"
+        if on is None:
+            time.sleep(0.15)
+        elif on == n - 1:
+            scr.press("Enter")
+            if scr.until(lambda: not same(opencode_at(name)), 1.5):
+                return None
+        else:
+            scr.press("Right" if on < n - 1 else "Left")
+            scr.until(lambda: opencode_at(name) != on, 0.8)
+    return "It didn't take the answer: open its screen (Ctrl+T)"
+
+
+def opencode_question(name, rows):
+    """Its question as its own database has it: {"title", "questions": as Claude Code's…}, while its first one is on the screen."""
+    if not any(re.search(r"↑↓ select\s+enter (submit|confirm|toggle)\s+esc dismiss", r) for r in rows[-8:]):
+        return None
+    import json, sqlite3
+    sid = (lib.load_state().get("sessions", {}).get(name) or {}).get("id")
+    try:
+        db = sqlite3.connect(f"file:{lib.HOME}/.local/share/opencode/opencode.db?mode=ro", uri=True, timeout=0.5)
+        got = db.execute("SELECT data FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY time_created DESC LIMIT 6", (sid,)).fetchall()
+        db.close()
+    except sqlite3.Error:
+        return None
+    for (data,) in got:
+        d = json.loads(data)
+        st = d.get("state") or {}
+        qs = (st.get("input") or {}).get("questions")
+        if d.get("name") == "question" and st.get("status") in ("pending", "running") and isinstance(qs, list) and qs:
+            qs = [{"question": q.get("question", ""), "header": q.get("header", ""), "multiSelect": bool(q.get("multiple")),
+                   "options": [{"label": o.get("label", ""), "description": o.get("description", "")} for o in q.get("options") or []]} for q in qs]
+            if on_screen(rows, qs[0]["question"]) and all(0 < len(q["options"]) < 9 for q in qs):
+                return {"title": qs[0]["question"], "why": "", "shown": "", "options": [], "questions": qs}
+    return None
+
+
+def on_screen(rows, text):
+    bare = lambda x: re.sub(r"[\s┃]+", "", x)
+    return bare(text) in bare("".join(rows))
+
+
+def answer_opencode(name, question, answers):
+    """Your answers pressed into it, each question looked at first. None, or why not. answers: {question: "a, b" or your own words}."""
+    if asked(name) != question:
+        return "It asks something else now"
+    scr, qs = Screen(name), question["questions"]
+    for q in qs:
+        if not scr.until(lambda: on_screen(scr.rows(), q["question"]) and any("esc dismiss" in r for r in scr.rows()), 3):
+            return "Its question isn't on its screen: open it (Ctrl+T)"
+        labels, said = [o["label"] for o in q["options"]], str(answers.get(q["question"]) or "").strip()
+        if said in labels:
+            picked, own = [said], ""
+        elif q["multiSelect"]:
+            parts = [p for p in said.split(", ") if p]
+            picked, own = [p for p in parts if p in labels], ", ".join(p for p in parts if p not in labels)
+        else:
+            picked, own = [], said
+        for label in picked:
+            scr.press("-l", str(labels.index(label) + 1))
+            time.sleep(0.25)
+        if own:
+            scr.press("-l", str(len(labels) + 1))
+            if not scr.until(lambda: any("esc close" in r for r in scr.rows()), 2):
+                return "It didn't take your words: open its screen (Ctrl+T)"
+            scr.press("-l", " ".join(lib.plain(own).split()))
+            time.sleep(0.3)
+            scr.press("Enter")
+            scr.until(lambda: not any("esc close" in r for r in scr.rows()), 2)
+        if q["multiSelect"] or not said:
+            scr.press("Tab")
+            time.sleep(0.25)
+    if len(qs) > 1 or qs[0]["multiSelect"]:   # its last page: what you said, and Enter
+        last = lambda: any(re.search(r"enter submit\s+esc dismiss", r) and "select" not in r for r in scr.rows())
+        if not scr.until(last, 3):
+            return "It didn't take all the answers: open its screen (Ctrl+T)"
+        scr.press("Enter")
+    return None if scr.until(lambda: not lib.shows_dialog(name), 3) else "It didn't take the answer: open its screen (Ctrl+T)"
+
+
+def limited(rows):
+    """Claude Code out of usage: {"limit": it goes on by itself then, "when": as it says it, "title", "options": []}, from its line under
+    the box."""
+    end = [r.strip() for r in rows if r.strip()][-6:]
+    at = next((i for i, r in enumerate(end) if re.search(r"usage limit reached", r, re.I)), None)
+    if at is None:
+        return None
+    resets = re.search(r"resets? (?:at )?([^\u00b7]+)", end[at])
+    on = next((m for r in end[at:] if (m := re.search(r"continuing (?:automatically|shortly)(?: at ([^\u00b7]+))?", r, re.I))), None)
+    when = (on and on[1] or resets and resets[1] or "").strip()
+    return {"limit": bool(on), "when": when, "title": "Usage limit reached", "shown": "", "options": []}
+
+
+def left_until(when, now=None):
+    """"1 h 38 min" until a time of day ("12:20am", "3pm"); "" for a time said any other way (a date with it), or one just past."""
+    m = re.fullmatch(r"(\d{1,2})(?::(\d\d))?\s*([ap])m", when.strip(), re.I)
+    if not m:
+        return ""
+    now = time.localtime(now)
+    left = (int(m[1]) % 12 + 12 * (m[3].lower() == "p")) * 60 + int(m[2] or 0) - now.tm_hour * 60 - now.tm_min
+    left %= 1440
+    if not left or left > 1430:   # (the reset has come: not tomorrow's)
+        return ""
+    return " ".join(x for x in (f"{left // 60} h" if left >= 60 else "", f"{left % 60} min" if left % 60 else "") if x)
+
+
+def listed(rows):
+    """(the question, the option the pointer is on) of a list on the screen, one to be chosen with the arrows and Enter; None: none
+    that can surely be read. "facts": its "name   value" lines; "about": a line under each option; "own": those that want words next."""
+    at = max((i for i, r in enumerate(rows) if re.match(r"\s*[\u276f\u203a>]\s+\S", r)), default=None)
+    if at is None or not any(FOOT.search(r) for r in rows[at + 1:]):
+        return None
+    left = re.match(r"\s*[\u276f\u203a>]\s+", rows[at]).end()   # where the options' words begin
+    numbered = bool(re.match(r"\d+\. ", rows[at][left:]))
+    mine = lambda r: len(r) > left and not r[:left].strip() and not r[left].isspace() and not FOOT.search(r) and bool(re.match(r"\d+\. ", r[left:])) == numbered
+    under = lambda r: len(r) > left and not r[:left + 1].strip() and not FOOT.search(r)
+    first = last = at
+    while first and (mine(rows[first - 1]) or under(rows[first - 1])):
+        first -= 1
+    if numbered and not rows[first][left:].startswith("1. "):   # (options that wrap to the screen's edge, agy's)
+        first = max((i for i in range(at) if rows[i][left:].startswith("1. ") and not rows[i][:left].strip()), default=first)
+    while first < at and not mine(rows[first]):   # (what's over the first option isn't one's)
+        first += 1
+    options, about = [], []
+    for i in range(first, len(rows)):
+        r = rows[i]
+        if i == at or mine(r):
+            options.append(r[left:].strip())
+            about.append("")
+        elif under(r) and options:
+            about[-1] = f"{about[-1]} {r.strip()}".strip()
+        elif numbered and r.strip() and options and not RULE.match(r) and not FOOT.search(r) and (
+                any(re.match(rf"\s*(?:[\u276f\u203a>]\s+)?{len(options) + 1}\. ", x) for x in rows[i + 1:i + 5])):
+            options[-1] += " " + r.strip()   # (the rest of one that wrapped to the edge)
+        elif not (numbered and (not r.strip() or RULE.match(r)) and any(re.match(rf"\s*{len(options) + 1}\. ", x) for x in rows[i + 1:i + 3])):
+            break   # (a numbered one may go on after a line or a gap)
+        last = i
+    above = rows[:first]
+    edge = max((i for i, r in enumerate(above) if RULE.match(r)), default=-1)
+    if edge == first - 1 or len(options) < 2 or any(TICK.match(re.sub(r"^\d+\. ", "", o)) for o in options):
+        return None   # (right under a line: the box you write in, not a list)
+    head = [r.strip() for r in above[max(edge + 1, first - 24):]]
+    while head and (not head[0] or TICK.match(head[0])):   # (a question's name in a word or two)
+        head.pop(0)
+    if not head or head[0].startswith("\u2190"):   # (several questions: its tabs)
+        return None
+    if numbered:
+        if [re.match(r"\d+", o)[0] for o in options] != [str(n) for n in range(1, len(options) + 1)]:
+            return None
+        options = [re.sub(r"^\d+\. (?:\u2713 )?", "", o) for o in options]
+    codex = max((i for i, h in enumerate(head) if re.match(r"Would you like to .*\?$", h)), default=None)
+    if codex is not None:   # Codex's permission: its question, "Reason: …", then the command or the file
+        why, shown = [], []
+        for h in head[codex + 1:]:
+            if h.startswith("Reason:"):
+                why.append(h[7:].strip())
+            elif h.startswith("$ ") or shown:
+                shown.append(h.removeprefix("$ ") if not shown else h)
+            elif why and h:   # (a reason that wrapped)
+                why.append(h)
+        options = [re.sub(r"\s*\((?:[a-z]|esc)\)$", "", f"{o} {a}".strip()) for o, a in zip(options, about)]
+        return {"title": head[codex], "why": " ".join(why), "shown": "\n".join(shown).strip(), "facts": {}, "options": options,
+                "about": [""] * len(options), "own": [False] * len(options)}, sum(i == at or mine(rows[i]) for i in range(first, at))
+    agy = next((i for i, h in enumerate(head) if h.startswith("Requesting permission for:")), None)
+    if agy is not None and head[-1].endswith("?"):   # "Run this command?", what it is over it
+        return {"title": head[-1], "why": "", "shown": "\n".join(h for h in head[agy + 1:-1] if h), "facts": {}, "options": options,
+                "about": about, "own": [False] * len(options)}, sum(i == at or mine(rows[i]) for i in range(first, at))
+    head[0] = re.sub(r"^Question 1/1: ", "", head[0])   # (agy's)
+    facts = {m[1]: m[2] for h in head[1:] if (m := re.match(r"(\S(?:.{0,22}\S)?)\s{2,}(\S.*)$", h))}
+    said = "\n".join("" if re.match(r"\S(?:.{0,22}\S)?\s{2,}\S", h) else h for h in head[1:])
+    why = "\n".join(" ".join(part.split()) for part in re.split(r"\n\s*\n", said) if part.strip()).removesuffix(" Learn more")
+    on = sum(i == at or mine(rows[i]) for i in range(first, at))
+    return {"title": head[0], "why": why, "shown": "", "facts": facts, "options": options, "about": about,
+            "own": [bool(OWN_WORDS.match(o)) for o in options]}, on
+
+
+def permission(rows):
+    """Claude Code's numbered permission."""
     at = max((i for i, r in enumerate(rows) if r.strip().startswith("Do you want to ")), default=None)
     if at is None or not any("esc to cancel" in r.lower() for r in rows[at:]):
         return None
@@ -456,11 +685,41 @@ def asked(name):
             "cut": any(re.search(r"\d+ more lines", r) for r in rows[at:])} if len(options) > 1 else None
 
 
+def stop_waiting(name):
+    """Claude Code doesn't go on by itself when its usage limit resets: its own Esc for that. None, or why not."""
+    scr = Screen(name)
+    waits = lambda: (limited([r.rstrip() for r in scr.rows()]) or {}).get("limit")
+    if not waits():
+        return "It isn't waiting any more"
+    scr.press("Escape")
+    return None if scr.until(lambda: not waits(), 2) else "It still goes on by itself: open its screen (Ctrl+T)"
+
+
 def choose(name, question, n):
     """Its nth option, if it still asks exactly that. None, or why not."""
+    if question.get("beside"):
+        return choose_opencode(name, question, n)
     if asked(name) != question:
         return "It asks something else now"
     scr = Screen(name)
+    if "about" in question:   # a list: the pointer onto it, looked at after every key, then Enter
+        now = lambda: listed([r.rstrip() for r in scr.rows()]) or (None, None)
+        for _ in range(3 * len(question["options"])):
+            q, on = now()
+            if q != question:
+                return "It asks something else now"
+            if on == n - 1:
+                time.sleep(0.1)
+                if now() != (q, on):
+                    continue
+                scr.press("Enter")
+                ticked = lambda: any(re.match(rf"\s*[\u276f\u203a>]\s+{n}\. \u2713 ", r) for r in scr.rows())
+                if scr.until(lambda: now()[0] != question or ticked(), 3) and now()[0] == question:   # (agy: ticked first, then sent)
+                    scr.press("Enter")
+                return None if scr.until(lambda: now()[0] != question, 3) else "It didn't take the answer: open its screen (Ctrl+T)"
+            scr.press("Down" if on < n - 1 else "Up")
+            scr.until(lambda: now()[1] != on, 0.6)
+        return "It didn't take the answer: open its screen (Ctrl+T)"
     for _ in range(4):   # (it takes no keys in its first moment)
         if asked(name) != question:
             return None

@@ -10,13 +10,16 @@ An item is a dict with "id" and "kind":
   thinking  {"text"}                                     its reasoning ("" when the agent keeps it to itself)
   tool      {"name", "input", "result", "error", "ts"}   a tool call; "result" None until it has one; "background"
                                                          True while an agent or command it started runs on by itself
-  divider   {"text"}                                     a compaction, a turn's length, a command you ran
+                                                         "yours": a command of yours (! or /); "web": see browsing.py
+  divider   {"text", "error"}                            a compaction, a turn's length, that you stopped it, a limit
+  note      {"what", "text", "from"?, "url"?}            "recap" (where things stand, after a while away), "peer" (another
+                                                         session wrote to it), "pr" (its pull request)
 Reader.feed(line) returns [(op, item)] with op "add" or "update" (a tool call getting its result).
 Reader.context is the context's size after the newest answer (input + cache tokens), "model" its model."""
-import glob, json, os, re, time
+import glob, html, json, os, re, time
 from datetime import datetime
 
-import lib
+import browsing, lib, plans
 
 
 def _ts(d):
@@ -47,6 +50,7 @@ def _duration(ms):
 # Claude Code's word that something it left running is done (an agent, a command), written as if you had said it
 OUTPUT = re.compile(r"[Oo]utput is being written to: (/\S+\.output)")
 NOTICE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+MOVED = re.compile(r'MCP tool "[^"]*" is still running after \d+s\. It was moved to the background as task (\w+)')
 SIGNALLED = re.compile(r"\bexit (?:code )?(?:137|143|144)\b")
 TASK_IDS = re.compile(r"\bTask ids: ([\w, -]+)")   # (several commands a restart cut off, told in one notice)
 
@@ -65,6 +69,13 @@ def _tag(text, name):
 # your message to an agent Claude Code started, as it passes it on
 PASSED_ON = re.compile(r"\s*The user sent a new message while you were working:\n(.*?)(?:\n\nThis is how Claude Code surfaces messages.*)?$", re.S)
 
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+PEER = re.compile(r'<cross-session-message\b([^>]*)>\n?(.*?)(?:</cross-session-message>|$)', re.S)
+YOURS = re.compile(r"\s*<bash-(input|stdout|stderr)>")
+SAID = re.compile(r"\s*<local-command-(?:stdout|stderr)>(.*?)(?:</local-command-(?:stdout|stderr)>|$)", re.S)
+# Claude Code's notes that say nothing you can use (the compaction has a line of its own)
+QUIET = "Compacted while idle", "New session.", "Your organization may apply", "Raised this conversation's", "Claude can't use thinking"
+
 SOURCE = re.compile(r"\[Image: source: ([^\]\n]+)\]")
 
 
@@ -75,6 +86,8 @@ class Reader:
     def __init__(self, side=False):
         self.side = side
         self.items, self.tools = [], {}   # every item; tool_use id -> its item
+        self.web = browsing.Pages()
+        self.command, self.mine, self.prs = "", None, set()   # your last /command; your ! command still without its output; pull requests told
         self.behind = {}                  # the id of an agent or command left running -> the item that started it
         self.context, self.model, self.effort = 0, "", ""   # effort: the level it last thought at, or was set to
         self.base = 0   # its context at its first answer: about what its own instructions and tools take
@@ -82,6 +95,7 @@ class Reader:
         self.queue = []   # that queue, with its own notes in it too
         self.plan_file = ""   # what the file of its plan holds: some versions hand the plan in without its text
         self.plan_olds = set()   # what it held before
+        self.plan_saves = {}     # a save of it not known to have worked yet: its tool_use id -> what the file held before
         # a message edited and sent again (/rewind) hangs on an older line than the newest: what followed that one
         # is no longer the conversation. branched: that happened (what a window shows is to be sent anew)
         self.seen, self.typed, self.compacted, self.branched = {}, [], False, False   # uuid -> its line; [(line, items before it)]
@@ -96,12 +110,17 @@ class Reader:
                 i, n = left
                 del self.items[n:], self.typed[i:]
                 self.tools = {k: v for k, v in self.tools.items() if v["id"] < n}
+                self.web.told = {k: v for k, v in self.web.told.items() if k < n}
                 self.branched = True
         self.typed.append((line, len(self.items)))
 
     def add(self, item):
         item["id"] = len(self.items)
         self.items.append(item)
+        plan = next((i for i in reversed(self.items) if i["kind"] == "plan"), None) if item["kind"] == "user" and plans.starts(item["text"]) else None
+        if plan and plan["state"] == "changes":   # (started after you had asked about it: its own answer was "not yet")
+            plan["state"] = "approved"
+            return [("add", item), ("update", plan)]
         return [("add", item)]
 
     def sources(self, d):
@@ -138,6 +157,7 @@ class Reader:
             return [("update", item)]
         item["error"] = bool(b.get("is_error"))
         agent = item["name"] in ("Agent", "Task")
+        moved = item["name"].startswith("mcp__") and MOVED.match(_result_text(b.get("content")))
         if not item["error"] and (how.get("status") == "async_launched" and how.get("agentId") or how.get("backgroundTaskId")):
             item["result"], item["background"] = "", True
             told = OUTPUT.search(_result_text(b.get("content")))
@@ -151,6 +171,9 @@ class Reader:
             item["result"], item["background"] = "", True
             item["began"], item["session"] = _ts(d), d.get("sessionId") or ""
             self.behind[how["taskId"]] = item
+        elif not item["error"] and moved:   # an MCP server's tool that took too long: it goes on, until its notice
+            item["result"], item["background"] = "", True
+            self.behind[moved[1]] = item
         elif agent and how.get("status") == "completed" and isinstance(how.get("content"), list):
             item["result"] = _result_text(how["content"])   # (its answer, without the ids and counts added for the agent)
         else:
@@ -168,17 +191,33 @@ class Reader:
         if not isinstance(path, str) or not path.endswith(".md") or "/plans/" not in path:
             return
         self.plan_olds.add(self.plan_file.strip())
+        self.plan_saves[b.get("id")] = self.plan_file
         if b.get("name") == "Write":
             self.plan_file = str(given.get("content") or "")
         elif b.get("name") == "Edit" and given.get("old_string"):
             self.plan_file = self.plan_file.replace(str(given["old_string"]), str(given.get("new_string") or ""),
                                                     -1 if given.get("replace_all") else 1)
 
+    def not_saved(self, use):
+        """That save failed: the file is as it was, and a plan handed in with it is the one that was handed in."""
+        if use not in self.plan_saves:
+            return []
+        wrong, self.plan_file = self.plan_file, self.plan_saves.pop(use)
+        self.plan_olds.discard(self.plan_file.strip())
+        out = []
+        for item in self.items:
+            if item["kind"] == "plan" and item["state"] == "waiting" and item["text"] == wrong:
+                item["text"] = item.get("given") or self.plan_file
+                out.append(("update", item))
+        return out
+
     def handback(self, origin, line=True):
         """A background agent's answer: its step gets it, and a line says so where the conversation is now."""
         item = self.behind.get(origin.get("senderTaskId") or origin.get("from"))
-        if item is None or not origin.get("handbackReportText"):
+        if not origin.get("handbackReportText"):
             return []
+        if item is None:   # (started by something without a step here)
+            return self.add({"kind": "note", "what": "peer", "from": str(origin.get("name") or ""), "text": origin["handbackReportText"]}) if line else []
         item["result"] = origin["handbackReportText"]
         item.pop("background", None)
         return [("update", item)] + (self.add({"kind": "divider", "text": f"Finished: {self.called(item)}"}) if line else [])
@@ -186,6 +225,8 @@ class Reader:
     @staticmethod
     def called(item):
         given = item.get("input") or {}
+        if item["name"].startswith("mcp__"):
+            return " ".join(item["name"][5:].replace("__", ": ").replace("_", " ").split())[:80]
         words = given.get("description") or ("Agent" if item["name"] in ("Agent", "Task") else given.get("command") or "Command")
         return str(words).strip().split("\n")[0][:80]
 
@@ -195,6 +236,9 @@ class Reader:
         for note in NOTICE.findall(text):
             item, status = self.tools.get(_tag(note, "tool-use-id")), _tag(note, "status")
             event = _tag(note, "event")
+            if item is None:   # (an MCP tool's names the task only)
+                item = self.behind.get(_tag(note, "task-id"))
+                item = item if item and item["name"].startswith("mcp__") else None
             if item is None and "[Monitor expired" in event:   # (this one names the task only)
                 item, status = self.behind.get(_tag(note, "task-id")), "expired"
             elif item is not None and item["name"] == "Monitor" and not status:   # it saw something, and goes on
@@ -223,6 +267,48 @@ class Reader:
             ops.append(("update", item))
         return ops
 
+    def peer(self, text):
+        """What another Claude session wrote to this one."""
+        m = PEER.search(text or "")
+        name = re.search(r'from-name="([^"]*)"', m[1]) if m else None
+        return self.add({"kind": "note", "what": "peer", "from": html.unescape(name[1]) if name else "", "text": html.unescape(m[2]).strip()}) if m and m[2].strip() else []
+
+    def noted(self, text, ts):
+        """What Claude Code notes as a message of yours and isn't one: that you stopped it, a /command and what it said, a
+        ! command and what it printed. None for anything else."""
+        if text.lstrip().startswith("[Request interrupted by user"):
+            ops = []
+            for i in reversed(self.items):   # what it was at got no answer
+                if i["kind"] in ("user", "divider"):
+                    break
+                if i["kind"] == "tool" and i.get("result") is None and not i.get("background"):
+                    i["result"] = "Stopped"
+                    ops.append(("update", i))
+            return ops + self.add({"kind": "divider", "text": "You stopped it"})
+        if YOURS.match(text):
+            ops, cmd = [], _tag(text, "bash-input")
+            if cmd:
+                self.mine = {"kind": "tool", "name": "Bash", "yours": True, "input": {"command": html.unescape(cmd)}, "result": None, "error": False, "ts": ts}
+                ops = self.add(self.mine)
+            if self.mine and re.search(r"<bash-std(?:out|err)>", text):
+                out = [html.unescape(_tag(text, k)) for k in ("bash-stdout", "bash-stderr")]
+                self.mine["result"] = ANSI.sub("", "\n".join(filter(None, out)))
+                ops, self.mine = ops or [("update", self.mine)], None
+            return ops
+        if text.lstrip().startswith("<command-name>"):
+            self.command = " ".join(filter(None, (_tag(text, "command-name"), _tag(text, "command-args"))))
+            return []
+        said = SAID.match(text)
+        if not said:
+            return None
+        words = html.unescape(ANSI.sub("", said[1])).strip()
+        if not words or words.startswith("Compacted"):
+            return []
+        if "\n" in words or len(words) > 220:
+            return self.add({"kind": "tool", "name": "Bash", "yours": True, "input": {"command": self.command or "a command"}, "result": words,
+                             "error": False, "ts": ts})
+        return self.add({"kind": "divider", "text": re.sub(r"^(Set effort level to \w+).*", r"\1", words).replace("`", "")})
+
     def queued(self, a, ts):
         """What reached the agent in the middle of a turn: your message sent while it worked, or word of something it
         left running (its step gets that; no line of its own between the turn's steps)."""
@@ -231,6 +317,8 @@ class Reader:
         text = said if isinstance(said, str) else _result_text([b for b in said or [] if b.get("type") == "text"])
         if origin.get("handback") or a.get("commandMode") == "task-notification":
             return self.handback(origin, line=False) if origin.get("handback") else self.notices(text, line=False)
+        if origin.get("kind") == "peer" or "<cross-session-message" in text[:80]:
+            return self.peer(text)
         text = lib._prompt(text)
         images = sum(b.get("type") == "image" for b in said) if isinstance(said, list) else 0
         if origin.get("kind") != "human" or not (text or images):
@@ -265,12 +353,15 @@ class Reader:
         ops = self.line(d)
         if d.get("uuid") and not d.get("isSidechain"):
             self.seen[d["uuid"]] = len(self.seen)
-        return ops
+        return self.web.mark(ops)
 
     def line(self, d):
         if d.get("isMeta") and not d.get("isSidechain") and d.get("type") != "attachment":
-            origin = d.get("origin") or {}
-            return self.handback(origin) if isinstance(origin, dict) and origin.get("handback") else self.sources(d)
+            origin = d.get("origin") if isinstance(d.get("origin"), dict) else {}
+            if origin.get("kind") == "peer" and not origin.get("handback"):
+                said = (d.get("message") or {}).get("content")
+                return self.peer(said if isinstance(said, str) else _result_text(said))
+            return self.handback(origin) if origin.get("handback") else self.sources(d)
         if self.side and d.get("isMeta") and d.get("type") == "user" and (d.get("origin") or {}).get("kind") == "human":
             said = (d.get("message") or {}).get("content")
             told = PASSED_ON.match(said if isinstance(said, str) else _result_text(said))
@@ -283,8 +374,20 @@ class Reader:
         if kind == "attachment":
             a = d.get("attachment") or {}
             return self.queued(a, _ts(d)) if a.get("type") == "queued_command" else []
+        if kind == "pr-link":
+            url = str(d.get("prUrl") or "")
+            if self.side or not url.startswith("https://") or url in self.prs:   # (noted again each time it comes up)
+                return []
+            self.prs.add(url)
+            return self.add({"kind": "note", "what": "pr", "text": f"Pull request #{d.get('prNumber')}", "from": str(d.get("prRepository") or ""), "url": url})
         if kind == "system":
-            sub = d.get("subtype")
+            sub, said = d.get("subtype"), str(d.get("content") or "")
+            if sub == "local_command":
+                return self.noted(said, _ts(d)) or []
+            if sub == "informational" and said.strip() and not said.startswith(QUIET):
+                return self.add({"kind": "divider", "text": said.strip().split("\n")[0][:300], "error": d.get("level") in ("warning", "error")})
+            if sub == "away_summary" and said.strip():
+                return self.add({"kind": "note", "what": "recap", "text": re.sub(r"\s*\([^()]*/config\)\s*$", "", said)})
             if sub == "compact_boundary":
                 self.compacted = True
                 how = d.get("compactMetadata") or {}
@@ -296,6 +399,9 @@ class Reader:
             if sub == "turn_duration" and d.get("durationMs"):
                 return self.add({"kind": "divider", "text": f"Worked for {_duration(d['durationMs'])}", "turn": True})
             return []
+        if kind == "assistant" and d.get("isApiErrorMessage"):   # (a limit, a server's error: said as an answer)
+            said = " ".join(_result_text(msg.get("content")).split())
+            return self.add({"kind": "divider", "text": said[:400], "error": True}) if said else []
         if kind == "assistant":
             usage = msg.get("usage") or {}
             size = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
@@ -319,7 +425,8 @@ class Reader:
                     text = str((b.get("input") or {}).get("plan") or "")
                     if text.strip() in self.plan_olds and self.plan_file.strip():
                         text = self.plan_file   # (written and handed in at once: noted with what was there before)
-                    item = {"kind": "plan", "name": "ExitPlanMode", "state": "waiting", "ts": _ts(d), "text": text or self.plan_file}
+                    item = {"kind": "plan", "name": "ExitPlanMode", "state": "waiting", "ts": _ts(d), "text": text or self.plan_file,
+                            "given": str((b.get("input") or {}).get("plan") or "")}
                     self.tools[b.get("id")] = item
                     out += self.add(item)
                 elif t == "tool_use":
@@ -339,6 +446,11 @@ class Reader:
                 told = re.match(r"<local-command-stdout>Set effort level to (\w+)", content)
                 if told:
                     self.effort = told[1]
+                noted = self.noted(content, _ts(d))
+                if noted is not None:
+                    return noted
+                if "<cross-session-message" in content[:120]:
+                    return self.peer(content)
                 text = lib._prompt(content)
                 if text:
                     self.branch(d)
@@ -348,6 +460,10 @@ class Reader:
                 t = b.get("type")
                 if t == "tool_result":
                     item = self.tools.get(b.get("tool_use_id"))
+                    if b.get("is_error"):
+                        out += self.not_saved(b.get("tool_use_id"))
+                    else:
+                        self.plan_saves.pop(b.get("tool_use_id"), None)
                     if item is not None:
                         out += self.returned(item, b, d.get("toolUseResult"), d)
                 elif t == "text":
@@ -356,6 +472,9 @@ class Reader:
                     images += 1
             if words and words[0].lstrip().startswith("<task-notification>"):
                 return out + self.notices("\n".join(words))
+            noted = self.noted(words[0], _ts(d)) if len(words) == 1 and not images else None
+            if noted is not None:
+                return out + noted
             text = lib._prompt("\n".join(words))
             if text or images and words:
                 self.branch(d)
@@ -441,6 +560,7 @@ OPENCODE_TOOLS = {   # opencode's tool -> the name and input keys the chat draws
     "grep": ("Grep", {"pattern": "pattern", "path": "path", "include": "glob"}),
     "webfetch": ("WebFetch", {"url": "url"}),
     "todowrite": ("TodoWrite", {"todos": "todos"}),
+    "question": ("AskUserQuestion", {"questions": "questions"}),
     "task": ("Agent", {"description": "description", "prompt": "prompt"}),
 }
 
@@ -452,31 +572,37 @@ class OpencodeReader:
     def __init__(self, sid):
         self.sid, self.items, self.context, self.model, self.effort = sid, [], 0, "", ""
         self.rows = {}   # message id -> (time_updated, [our item ids])
-        self.seq = -1
+        self.seq, self.folder, self.web = -1, None, browsing.Pages()
 
     def poll(self):
         """What changed since the last poll: [(op, item)]."""
         import sqlite3
         try:
             db = sqlite3.connect(f"file:{OPENCODE_DB}?mode=ro", uri=True, timeout=0.5)
-            rows = db.execute("SELECT id, type, seq, time_updated, data FROM session_message WHERE session_id = ? "
-                              "AND (seq > ? OR time_updated > ?) ORDER BY seq",
+            parts = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'session_part'").fetchone()
+            # (since 2.6 what it says is in rows of its own, which change without the message's own row changing)
+            changed = "max(m.time_updated, ifnull((SELECT max(p.time_updated) FROM session_part p WHERE " \
+                "p.session_id = m.session_id AND p.message_id = m.id), 0))" if parts else "m.time_updated"
+            rows = db.execute(f"SELECT * FROM (SELECT m.id, m.type, m.seq AS seq, {changed} AS updated, m.data FROM session_message m "
+                              "WHERE m.session_id = ?) WHERE seq > ? OR updated > ? ORDER BY seq",
                               (self.sid, self.seq, self.newest())).fetchall()
+            rows = [(*r[:4], json.loads(r[4])) for r in rows]
+            if self.folder is None:
+                self.folder = (db.execute("SELECT directory FROM session_v2 WHERE id = ?", (self.sid,)).fetchone() or ("",))[0] or ""
+            for mid, kind, _s, _u, d in rows:
+                if kind == "assistant":
+                    d["content"] = lib.opencode_parts(db, mid, d)
             db.close()
         except Exception:   # locked mid-write, or gone: the next change reads again
             return []
         ops = []
-        for mid, kind, seq, updated, data in rows:
+        for mid, kind, seq, updated, d in rows:
             self.seq = max(self.seq, seq)
             seen = self.rows.get(mid)
             if seen and seen[0] == updated:
                 continue
-            try:
-                d = json.loads(data)
-            except ValueError:
-                continue
             ops += self.message(mid, kind, updated, d)
-        return ops
+        return self.web.mark(ops)
 
     def newest(self):
         return max((u for u, _ in self.rows.values()), default=0)
@@ -502,7 +628,9 @@ class OpencodeReader:
                 elif c.get("type") == "tool":
                     new.append(self.tool(c))
             if d.get("error"):
-                new.append({"kind": "divider", "text": (d["error"].get("message") or "Error")[:200], "error": True})
+                said = d["error"].get("message") or "Error"
+                stopped = said == "Step interrupted"   # (by you)
+                new.append({"kind": "divider", "text": "Stopped" if stopped else said[:200], "error": not stopped})
         elif kind == "model-switched":
             new.append({"kind": "divider", "text": f"Model: {(d.get('model') or {}).get('id', '')}"})
         old = self.rows.get(mid, (0, []))[1]
@@ -520,16 +648,19 @@ class OpencodeReader:
         self.rows[mid] = (updated, ids)
         return ops
 
-    @staticmethod
-    def tool(c):
+    def tool(self, c):
         st = c.get("state") or {}
         name, keys = OPENCODE_TOOLS.get(c.get("name"), (c.get("name", "tool").capitalize(), None))
         raw = st.get("input") or {}
         given = {keys.get(k, k): v for k, v in raw.items()} if keys else raw
-        status = st.get("status")
+        for k in ("file_path", "path"):   # (as it gave it: from the session's folder)
+            if isinstance(given.get(k), str) and self.folder and given[k] and not given[k].startswith(("/", "~")):
+                given[k] = os.path.normpath(os.path.join(self.folder, given[k]))
+        status, wrong = st.get("status"), st.get("error")
+        wrong = str(wrong.get("message") or wrong.get("type") or "Failed") if isinstance(wrong, dict) else wrong
         out = "\n".join(p.get("text", "") for p in st.get("content") or [] if isinstance(p, dict))
         return {"kind": "tool", "name": name, "input": given,
-                "result": None if status in ("pending", "running", None) else out or (st.get("error") or ""),
+                "result": None if status in ("pending", "running", None) else out or wrong or "",
                 "error": status == "error"}
 
 
@@ -552,6 +683,7 @@ class AgyReader:
 
     def __init__(self):
         self.items, self.context, self.model, self.effort, self.waiting = [], 0, "", "", []
+        self.web = browsing.Pages()
 
     def add(self, item):
         item["id"] = len(self.items)
@@ -568,8 +700,9 @@ class AgyReader:
             text = d.get("content") or ""
             if "<USER_REQUEST>" in text:
                 text = text.split("<USER_REQUEST>", 1)[1].split("</USER_REQUEST>", 1)[0]
+            text = text.strip().removeprefix("/plan ")   # (agy puts that before what you write in its plan mode)
             if text.strip():
-                ops.append(self.add({"kind": "user", "text": text.strip(), "images": 0, "ts": 0}))
+                ops.append(self.add({"kind": "user", "text": text.strip(), "images": 0, "ts": lib._iso(d.get("created_at")) or 0}))
         elif kind == "PLANNER_RESPONSE":
             self.model = d.get("model") or self.model
             self.context = (d.get("input_tokens") or 0) + (d.get("cache_read_tokens") or 0) or self.context
@@ -585,12 +718,29 @@ class AgyReader:
                 self.waiting.append(item)
         elif kind == "GENERIC" and self.waiting:
             item = self.waiting.pop(0)
-            item["result"] = d.get("content") or ""
+            item["result"] = self.said(d.get("content") or "")
             item["error"] = (d.get("exit_code") or 0) != 0
             ops.append(("update", item))
         elif kind == "ERROR_MESSAGE":
-            ops.append(self.add({"kind": "divider", "text": (d.get("error") or "Error")[:200], "error": True}))
-        return ops
+            again = re.match(r"API error \(attempt (\d+)\): (?:transport error \([^)]*\): )?(.*)", d.get("error") or "", re.S)
+            if again:   # it tries again by itself: one line, brought up to date, not an error of yours to solve
+                text = f"Attempt {again[1]} failed: {again[2].split(': UNAVAILABLE')[0]}"[:200]
+                last = self.items[-1] if self.items else {}
+                if last.get("attempt"):
+                    last["text"] = text
+                    ops.append(("update", last))
+                else:
+                    ops.append(self.add({"kind": "divider", "text": text, "attempt": True}))
+            else:
+                ops.append(self.add({"kind": "divider", "text": (d.get("error") or "Error")[:200], "error": True}))
+        return self.web.mark(ops)
+
+    @staticmethod
+    def said(text):
+        """A tool's result without what agy writes round it (when it ran, how it ended when that was well)."""
+        text = re.sub(r"\ACreated At: .*\n(?:Completed At: .*\n)?", "", text.replace("\r\n", "\n"))
+        text = re.sub(r"\A\s*Command exited with code 0\.\s*(?:Command output:\n)?", "", text)
+        return re.sub(r"\A(\s*Command exited with code \d+\.)\s*Command output:\n", r"\1\n", text)
 
     @staticmethod
     def tool(call):
@@ -600,6 +750,18 @@ class AgyReader:
                 args[k] = json.loads(v, strict=False) if isinstance(v, str) else v
             except ValueError:
                 args[k] = v
+        if call.get("name") == "ask_question":
+            qs = args.get("questions")
+            try:
+                qs = json.loads(qs, strict=False) if isinstance(qs, str) else qs
+            except ValueError:
+                qs = None
+            return {"kind": "tool", "name": "AskUserQuestion", "result": None, "error": False, "input": {"questions": [
+                {"question": q.get("question", ""), "header": "", "multiSelect": bool(q.get("is_multi_select")),
+                 "options": [{"label": str(o), "description": ""} for o in q.get("options") or []]} for q in qs or [] if isinstance(q, dict)]}}
+        if call.get("name") == "call_mcp_tool" and args.get("ToolName"):
+            return {"kind": "tool", "name": f"mcp__{args.get('ServerName', '')}__{args['ToolName']}", "result": None, "error": False,
+                    "input": args["Arguments"] if isinstance(args.get("Arguments"), dict) else {}}
         name, keys = AGY_TOOLS.get(call.get("name"), (call.get("name", "tool"), None))
         given = {keys[k]: v for k, v in args.items() if k in keys} if keys else \
             {k: v for k, v in args.items() if k not in ("toolAction", "toolSummary")}

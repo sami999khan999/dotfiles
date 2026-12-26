@@ -56,9 +56,9 @@ COLD = "\u2744"   # ❄: idle past its prompt cache's lifetime, the next message
 # needs: a permission prompt or question waits for you; working: the agent is running; done: it
 # finished since you last looked at that thread; idle: waiting for you, already seen; shell: it quit
 STATE_GLYPH = lib.STATE_GLYPH
-STATE_WORD = {"needs": "needs you", "error": "error", "working": "working", "done": "done", "idle": "waiting",
-              "shell": "agent exited"}
-RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "idle": 4, "shell": 5}   # a badge: its most urgent thread
+STATE_WORD = {"needs": "needs you", "error": "error", "working": "working", "done": "done", "limit": "usage limit", "idle": "waiting",
+              "asleep": "asleep", "shell": "agent exited"}
+RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "limit": 4, "idle": 5, "asleep": 6, "shell": 7}   # a badge: its most urgent thread
 FOLD, UNFOLD = "\ueab5", "\ueab6"   # chevrons: ‹ collapses the sidebar to its strip, › opens it
 STRIP = 9   # narrower than this (collapsed: agentmux COLLAPSED), only the rows' icons are drawn
 SHORT = {"claude": "claude", "opencode": "opencode", "codex": "codex", "agy": "agy", "shell": "shell"}
@@ -283,7 +283,7 @@ class Sidebar(App):
         def look(t):
             if t["name"] not in looked:
                 st = lib.state_of(t)
-                looked[t["name"]] = "done" if st == "idle" and t["name"] in finished else st
+                looked[t["name"]] = "done" if st in lib.RESTS and t["name"] in finished else st
             return looked[t["name"]]
         rows = []
         # the bar's agentmux icon (both sidebars keep it: either may be hidden; it's written only on a change)

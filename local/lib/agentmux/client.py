@@ -52,6 +52,8 @@ def hook_reply(event, thread):
             return ""
         if answer.get("allow"):   # and how it goes on: in auto mode, editing by itself, or asking before each edit
             mode = answer.get("mode") if answer.get("mode") in ("auto", "acceptEdits", "default") else "default"
+            if isinstance(answer.get("plan"), str) and answer["plan"].strip():   # with what you changed in it
+                given = {**given, "plan": answer["plan"]}
             decision = {"behavior": "allow", "updatedInput": given,
                         "updatedPermissions": [{"type": "setMode", "mode": mode, "destination": "session"}]}
         else:   # it only stops, still planning: what you want changed comes as your own message (daemon.change_plan);

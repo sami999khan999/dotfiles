@@ -12,6 +12,7 @@ import json, os, re, shlex, subprocess, time
 
 from gi.repository import GLib
 
+import browsing
 import lib
 import plans
 from chat import _duration
@@ -30,6 +31,7 @@ class Thread:
         self.left, self.began, self.printed = {}, {}, {}   # commands left running: Codex item id -> its process, when
         # it began, the end of what it printed since (what it said in its first second Codex keeps until it ends)
         self.plan = None   # plan mode for the next turns: True, False, None (never touched: Codex's own way)
+        self.web = browsing.Pages()
         self.window, self.next_model = 0, None   # its context window (Codex says); a model you chose for the next turn
 
     def add(self, item):
@@ -46,7 +48,7 @@ class Thread:
             return []
         if mine is None:
             self.by_codex[cid] = new
-            return (self.answered(new["text"]) if kind == "userMessage" else []) + self.add(new)
+            return self.web.mark((self.answered(new["text"]) if kind == "userMessage" else []) + self.add(new))
         if new["kind"] == "plan":   # (what became of it is ours to know, not Codex's)
             new["state"] = mine.get("state", new["state"])
         new["id"] = mine["id"]
@@ -54,7 +56,38 @@ class Thread:
             new["text"] = mine["text"]
         mine.clear()
         mine.update(new)
+        return self.web.mark([["update", mine]])
+
+    def said(self, key, text, error=True):
+        """A line of its own in the chat (what stopped a turn, a try that failed), brought up to date under the same key."""
+        mine = self.by_codex.get(key)
+        if mine is None:
+            mine = self.by_codex[key] = {"kind": "divider", "text": text, "error": error}
+            return self.add(mine)
+        if mine["text"] == text and mine["error"] == error:
+            return []
+        mine.update(text=text, error=error)
         return [["update", mine]]
+
+    def ended(self, turn):
+        """How a turn ended, when that wasn't well."""
+        if turn.get("error"):
+            return self.said(f"end:{turn.get('id')}", why(turn["error"]))
+        if turn.get("status") != "interrupted":
+            return []
+        after = f" after {_duration(turn['durationMs'])}" if turn.get("durationMs") else ""
+        return self.said(f"end:{turn.get('id')}", f"Stopped{after}", False)
+
+    def todos(self, turn, plan):
+        """Its to-do list, one for each turn (turn/plan/updated)."""
+        key, new = f"todos:{turn}", {"kind": "tool", "name": "TodoWrite", "result": "", "error": False, "input": {"todos": [
+            {"content": s.get("step", ""), "activeForm": s.get("step", ""),
+             "status": {"inProgress": "in_progress"}.get(s.get("status"), s.get("status"))} for s in plan]}}
+        if key in self.by_codex:
+            self.by_codex[key].update(new)
+            return [["update", self.by_codex[key]]]
+        self.by_codex[key] = new
+        return self.add(new)
 
     def running(self):
         """What it left running in the background, as items (chat.Reader.left's, "process" instead of a task)."""
@@ -63,10 +96,10 @@ class Thread:
 
     def answered(self, text):
         """Your message after a plan is what you say to it: go, or changes."""
-        plan = self.waiting_plan()
-        if not plan:
+        plan = next((i for i in reversed(self.items) if i["kind"] == "plan"), None)
+        if not plan or plan.get("state") == "approved" or plan.get("state") == "changes" and not plans.starts(text):
             return []
-        plan["state"] = "approved" if text.strip() == plans.START else "changes"
+        plan["state"] = "approved" if plans.starts(text) else "changes"
         return [["update", plan]]
 
     def waiting_plan(self):
@@ -83,6 +116,29 @@ class Thread:
             ops = [["update", mine]]
         mine["text"] = mine.get("text", "") + text
         return ops
+
+
+def why(error):
+    """Codex's error as one line: some are the server's JSON as it came."""
+    text = str((error or {}).get("message") or "Codex stopped with an error").strip()
+    try:
+        d = json.loads(text)
+        d = d.get("error") if isinstance(d.get("error"), dict) else d
+        text = str(d.get("message") or d.get("detail") or text)
+    except (ValueError, AttributeError):
+        pass
+    return " ".join(text.split())[:400]
+
+
+def mcp_said(it):
+    """What an MCP server's tool answered: its words, a picture as a word."""
+    wrong, got = it.get("error"), it.get("result")
+    if wrong:
+        return str(wrong.get("message") if isinstance(wrong, dict) else wrong)
+    parts = got.get("content") if isinstance(got, dict) else None
+    if not isinstance(parts, list):
+        return json.dumps(got or "")[:4000]
+    return "\n".join(str(p.get("text") or "") if p.get("type") == "text" else f"[{p.get('type', 'data')}]" for p in parts if isinstance(p, dict))
 
 
 def bare(cmd):
@@ -123,10 +179,21 @@ def convert(it):
     if t == "mcpToolCall":
         done = it.get("status") not in ("inProgress", None)
         return {"kind": "tool", "name": f"{it.get('server', '')}.{it.get('tool', '')}", "input": it.get("arguments") or {},
-                "result": json.dumps(it.get("result") or it.get("error") or "")[:4000] if done else None,
+                "result": mcp_said(it) if done else None,
                 "error": bool(it.get("error"))}
     if t == "webSearch":
         return {"kind": "tool", "name": "WebSearch", "input": {"query": it.get("query", "")}, "result": "", "error": False}
+    if t == "imageView":
+        return {"kind": "tool", "name": "Read", "input": {"file_path": it.get("path", "")}, "result": "", "error": False}
+    if t in ("dynamicToolCall", "imageGeneration"):
+        done, failed = it.get("status") not in ("inProgress", "in_progress", None), it.get("success") is False or it.get("failure")
+        said = "\n".join(c.get("text", "") for c in it.get("contentItems") or [] if isinstance(c, dict)) or it.get("savedPath") or ""
+        return {"kind": "tool", "name": it.get("tool") or "Image", "input": it.get("arguments") or {"prompt": it.get("revisedPrompt") or ""},
+                "result": said if done else None, "error": bool(failed)}
+    if t == "collabAgentToolCall" and it.get("prompt"):
+        done = it.get("status") not in ("inProgress", None)
+        return {"kind": "tool", "name": "Agent", "input": {"description": it["prompt"].split("\n")[0][:80], "prompt": it["prompt"]},
+                "result": "" if done else None, "error": it.get("status") == "failed"}
     if t == "contextCompaction":
         return {"kind": "divider", "text": "Context compacted"}
     return None
@@ -140,6 +207,7 @@ class Server:
     def __init__(self, account, on_event):
         self.account, self.on_event = account, on_event
         self.next_id, self.waiting, self.threads, self.buf = 1, {}, {}, b""
+        self.sides = {}   # side chats (aside): their id -> {"told", "text", "turn"}
         env = dict(lib.no_tmux_env())
         if account != "main":
             env["CODEX_HOME"] = lib.account_dir("codex", account)
@@ -203,8 +271,9 @@ class Server:
     def thread(self, tid):
         return self.threads.setdefault(tid, Thread(tid))
 
-    def start(self, cwd, text, on_started, plan=False):
-        """A new conversation in cwd, its first message what you wrote (plan: it plans first)."""
+    def start(self, cwd, text, on_started, plan=False, on_untrusted=None):
+        """A new conversation in cwd, its first message what you wrote (plan: it plans first). on_untrusted(tid): Codex may only
+        read there, as you never said it can trust that folder (its terminal asks as it starts): the message isn't sent yet."""
         def started(r):
             tid = ((r or {}).get("thread") or {}).get("id")
             if tid:
@@ -215,8 +284,18 @@ class Server:
             self.thread(tid).joined = True
             self.thread(tid).plan = True if plan else None
             on_started(tid, None)
+            if on_untrusted and (r.get("sandbox") or {}).get("type") == "readOnly":
+                self.request("config/read", {"cwd": cwd}, lambda c: self.send(tid, text) if ((c or {}).get("config") or {}).get("sandbox_mode")
+                             else on_untrusted(tid))   # (set so in your config: that's how you want it)
+                return
             self.send(tid, text)
         self.request("thread/start", {"cwd": cwd}, started)
+
+    def trust(self, folder, done):
+        """That folder trusted, kept in Codex's own config as its terminal's question does. done(None, or why not)."""
+        self.request("config/value/write", {"keyPath": f"projects.{json.dumps(folder)}", "mergeStrategy": "upsert",
+                                            "value": {"trust_level": "trusted"}},
+                     lambda r: done(why(r["error"]) if (r or {}).get("error") else None))
 
     def read(self, tid, again=False):
         """An existing conversation, only read (thread/read): shown without joining it. Read again (its
@@ -236,6 +315,7 @@ class Server:
                     for op in th.item(it, True):
                         if op[0] == "add" or op[1] != old:
                             ops.append(op)
+                ops += th.ended(turn)
             if again:
                 self.on_event("ops", (tid, ops))
             else:
@@ -259,11 +339,72 @@ class Server:
             if th.plan is not None and th.model:   # (Codex stays in the mode of the last turn: said each time)
                 params["collaborationMode"] = {"mode": "plan" if th.plan else "default", "settings": {
                     "model": th.model, "reasoning_effort": level or th.effort or None, "developer_instructions": None}}
-            self.request("turn/start", params)
+            if (resumed or {}).get("error"):
+                return begun(resumed)
+            self.request("turn/start", params, begun)
+
+        def begun(r):
+            if not (r or {}).get("error"):
+                return
+            th.joined, th.state = False, "error"   # it never began: your words stay in the chat, and why
+            self.on_event("ops", (tid, th.add({"kind": "user", "text": text, "images": 0})
+                                  + th.add({"kind": "divider", "text": "Not sent: " + (
+                                      "Codex doesn't have this conversation any more" if "no rollout" in str(r["error"]) else why(r["error"])), "error": True})))
+            self.on_event("state", (tid, "error"))
         if getattr(th, "joined", False):
             return turn()
         th.joined = True
         self.request("thread/resume", {"threadId": tid}, turn)
+
+    def aside(self, tid, side, text, told):
+        """A question beside conversation tid, as Codex's /side: a fork of it that's never saved and may only read, so
+        nothing it does reaches the thread, which goes on. side: the fork the last one was asked in (None: a new one). told(side, answer so
+        far, "asking" | "done" | "error", why)."""
+        def ask(side):
+            s = self.sides[side] = {"told": lambda *a: told(side, *a), "text": "", "turn": None}
+
+            def begun(r):
+                if (r or {}).get("error"):
+                    return s["told"]("", "error", why(r["error"]))
+                s["turn"] = ((r or {}).get("turn") or {}).get("id")
+            self.request("turn/start", {"threadId": side, "input": [{"type": "text", "text": text}]}, begun)
+
+        def forked(r):
+            new = ((r or {}).get("thread") or {}).get("id")
+            if not new:
+                err = (r or {}).get("error")
+                return told(None, "", "error", "Nothing has been said in it yet" if "no rollout" in str(err) else why(err) if err else "Codex didn't answer")
+            ask(new)
+        if side in self.sides:
+            return ask(side)
+
+        def fork(r):   # (without your MCP servers: each fork starts them anew, and waited for them up to half a minute)
+            off = {name: {"enabled": False} for name in ((r or {}).get("config") or {}).get("mcp_servers") or {}}
+            self.request("thread/fork", {"threadId": tid, "ephemeral": True, "excludeTurns": True, "sandbox": "read-only",
+                                         "approvalPolicy": "never", **({"config": {"mcp_servers": off}} if off else {})}, forked)
+        self.request("config/read", {}, fork)
+
+    def aside_over(self, side):
+        s = self.sides.pop(side, None)
+        if s:
+            if s["turn"]:
+                self.request("turn/interrupt", {"threadId": side, "turnId": s["turn"]})
+            self.request("thread/unsubscribe", {"threadId": side})
+
+    def aside_said(self, side, method, p):
+        s, it = self.sides[side], p.get("item") or {}
+        if method == "item/agentMessage/delta":
+            if p.get("itemId") != s.get("item"):   # (what it said before it looked something up isn't the answer)
+                s["item"], s["text"] = p.get("itemId"), ""
+            s["text"] += p.get("delta", "")
+            s["told"](s["text"], "asking", "")
+        elif method == "item/completed" and it.get("type") == "agentMessage":
+            s["item"], s["text"] = it.get("id"), it.get("text") or s["text"]
+        elif method == "turn/started":
+            s["turn"] = (p.get("turn") or {}).get("id")
+        elif method == "turn/completed":
+            s["turn"], err = None, (p.get("turn") or {}).get("error")
+            s["told"](s["text"], "error" if err or not s["text"] else "done", why(err) if err else "" if s["text"] else "It gave no answer")
 
     def models(self, done):
         """[(id, name)] of the models this account can use (Codex's model/list)."""
@@ -310,6 +451,8 @@ class Server:
 
     def notification(self, method, p):
         tid = p.get("threadId")
+        if tid in self.sides:
+            return self.aside_said(tid, method, p)
         th = self.thread(tid) if tid else None
         if method in ("item/started", "item/completed") and th:
             it = p.get("item") or {}
@@ -342,7 +485,8 @@ class Server:
             turn = p.get("turn") or {}
             th.turn, th.state = None, "error" if turn.get("error") else "done"
             ops = th.add({"kind": "divider", "text": f"Worked for {_duration(turn.get('durationMs') or 0)}",
-                          "turn": True}) if turn.get("durationMs") else []
+                          "turn": True}) if turn.get("durationMs") and turn.get("status") != "interrupted" else []
+            ops = th.ended(turn) + ops
             if ops:
                 self.on_event("ops", (tid, ops))
             self.on_event("state", (tid, th.state))
@@ -352,6 +496,12 @@ class Server:
             usage = (p.get("tokenUsage") or {}).get("last") or (p.get("tokenUsage") or {}).get("total") or {}
             th.context = usage.get("inputTokens") or usage.get("totalTokens") or th.context
             th.window = (p.get("tokenUsage") or {}).get("modelContextWindow") or th.window
+        elif method == "error" and th and p.get("willRetry"):   # (one that ends the turn comes with it)
+            self.on_event("ops", (tid, th.said(f"try:{p.get('turnId')}", f"Trying again: {why(p.get('error'))}", False)))
+        elif method == "turn/plan/updated" and th and p.get("plan"):
+            self.on_event("ops", (tid, th.todos(p.get("turnId"), p["plan"])))
+        elif method == "serverRequest/resolved":   # answered elsewhere, or its turn was stopped: nothing waits any more
+            self.on_event("asked", p.get("requestId"))
         elif method == "account/rateLimits/updated":
             self.on_event("limits", p.get("rateLimits") or p)
 
@@ -360,6 +510,8 @@ class Server:
         with your choice (reply_to)."""
         p, method = msg.get("params") or {}, msg["method"]
         tid = p.get("threadId", "")
+        if tid in self.sides:   # (it may only read and say)
+            return self.write({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": "not in a side question"}})
         if method in ("item/commandExecution/requestApproval", "execCommandApproval"):
             cmd = bare(p.get("command") or " ".join(p.get("command_argv") or []))
             ask = {"kind": "permission", "tool": "Bash", "input": {"command": cmd, "description": p.get("reason") or ""}}
@@ -372,6 +524,16 @@ class Server:
                    "options": [{"label": o.get("label", ""), "description": o.get("description", "")}
                                for o in q.get("options") or []]} for q in p.get("questions") or []]
             ask = {"kind": "question", "tool": "AskUserQuestion", "input": {"questions": qs}}
+        elif method == "item/permissions/requestApproval":
+            wants = p.get("permissions") or {}
+            files = wants.get("fileSystem") or {}
+            said = {"read": ", ".join(files.get("read") or []), "write": ", ".join(files.get("write") or []) or (
+                    json.dumps(files["entries"]) if files.get("entries") else ""), "network": "yes" if (wants.get("network") or {}).get("enabled") else ""}
+            ask = {"kind": "permission", "tool": "More access", "input": {k: v for k, v in {"reason": p.get("reason") or "", **said}.items() if v},
+                   "wants": wants}
+        elif method == "mcpServer/elicitation/request" and p.get("mode") != "url" and not ((p.get("requestedSchema") or {}).get("properties")):
+            # a yes or no of an MCP server (or of Codex, before one of its tools runs); one that wants fields filled in isn't
+            ask = {"kind": "permission", "tool": p.get("serverName") or "A tool", "input": {"asks": p.get("message") or ""}}
         else:   # anything else (an MCP sign-in, a login refresh): declined, the agent's own way to ask stays
             self.write({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": "not handled by agentmux"}})
             return
@@ -390,6 +552,10 @@ class Server:
             self.reply(rid, {"answers": out})
             return
         ok = isinstance(answer, dict) and answer.get("allow")
+        if method == "item/permissions/requestApproval":
+            return self.reply(rid, {"permissions": ask.get("wants") or {} if ok else {}, "scope": "turn"})
+        if method == "mcpServer/elicitation/request":
+            return self.reply(rid, {"action": "accept", "content": {}} if ok else {"action": "decline"})
         if method in ("execCommandApproval", "applyPatchApproval"):   # the older requests' own words
             self.reply(rid, {"decision": "approved" if ok else "denied"})
         else:

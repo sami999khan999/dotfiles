@@ -54,7 +54,9 @@ HARNESSES = {
     "claude": ("Claude Code", "claude"),
     "opencode": ("opencode", "opencode"),
     "agy": ("Antigravity (agy)", "agy"),
-    "codex": ("Codex", "codex"),
+    # --no-daemon: else every Codex shares one server, started in whichever thread came first. Its hooks then report for
+    # that thread, and once that folder is deleted (a worktree) no Codex starts any more ("failed to load workspace")
+    "codex": ("Codex", "codex --no-daemon"),
 }
 # how each takes a first message on its command line ($p)
 PROMPT_ARGS = {"claude": '"$p"', "codex": '"$p"', "opencode": '--prompt "$p"', "agy": '--prompt-interactive "$p"'}
@@ -70,7 +72,7 @@ PROCESS = {"claude": {"claude"}, "opencode": {"opencode", ".opencode"}, "agy": {
 
 
 def installed_harnesses():
-    return [(k, label) for k, (label, cmd) in HARNESSES.items() if shutil.which(cmd)]
+    return [(k, label) for k, (label, cmd) in HARNESSES.items() if shutil.which(cmd.split()[0])]
 
 
 # ---- running things ----------------------------------------------------------------------------
@@ -265,17 +267,27 @@ def anywhere(pattern):
 
 # agy draws only as tall as its content (blank rows below), so its footer is found anywhere on screen
 BUSY = per_harness([("agy", "#{?#{&&:" + anywhere("esc to cancel") + ",#{!:" + anywhere("↑/↓ navigate") + "}},1,0}"),
-                    ("claude", "#{||:" + near("esc*interrupt", 6) + "," + near("◯ ", 10) + "}")],
+                    ("claude", "#{||:" + near("esc*interrupt", 6) + "," + near("◯ ", 10) + "}"),
+                    # (its first Esc makes that "esc again to interrupt", cut in the middle when there's no room)
+                    ("opencode", "#{||:" + near("esc*interrupt", 6) + "," + near("esc ag*errupt", 6) + "}")],
                    near("esc*interrupt", 6))
-ASKS = per_harness([("codex", "#{||:" + near("press a number to choose", 10) + "," + near("implement this plan", 16) + "}"),
-                    ("opencode", near("permission required", 20)),
-                    ("agy", anywhere("↑/↓ navigate")),
+ASKS = per_harness([("codex", "#{||:#{||:#{||:" + near("esc to cancel", 4) + "," + near("press a number to choose", 10) + "}," + near("implement this plan", 16) + "},#{||:"
+                     # as it starts: its folder's trust, hooks that changed
+                     + "#{&&:" + anywhere("hooks need review") + "," + anywhere("enter confirm") + "},"
+                     + "#{&&:" + anywhere("trust this folder") + "," + anywhere("enter continue") + "}}}"),
+                    # (its question: the last line; a permission's stands under a file's changes, however long)
+                    ("opencode", "#{||:" + near("enter * esc dismiss", 5) + ",#{||:" + near("allow once*always allow", 5) + "," + near("esc close", 5) + "}}"),
+                    # "3": at its prompt. No hook of its tells of a turn you stopped: it would be "working" for ever
+                    ("agy", "#{?" + anywhere("↑/↓ navigate") + ",1,#{?#{&&:" + anywhere("? for shortcuts") + ",#{!:" + anywhere("esc to cancel")
+                     + "}},3,}}"),
                     # Claude's "Trust this folder?" fills a new thread's screen from the top: not near the bottom
                     # and its "This session belongs to another account" (whose conversation it is: yours to answer)
-                    ("claude", "#{||:#{||:#{&&:" + anywhere("session belongs to another") + "," + anywhere("exit claude code")
-                     + "},#{&&:" + anywhere("copy this session to") + "," + anywhere("go back") + "}},"
-                     + "#{||:" + near("esc to cancel", 6) + "," + "#{&&:" + anywhere("yes, i trust this") + ","
-                     + anywhere("enter to confirm") + "}" + "}" + "}")],
+                    # "2": nothing to answer, it waits for its usage limit to reset (its line there says "esc to cancel" too)
+                    ("claude", "#{?#{||:#{&&:" + anywhere("session belongs to another") + "," + anywhere("exit claude code")
+                     + "},#{&&:" + anywhere("copy this session to") + "," + anywhere("go back") + "}},1,"
+                     + "#{?#{||:" + near("continuing automatically*esc to cancel", 7) + "," + near("usage limit reached*limit resets", 7) + "},2,"
+                     + "#{||:#{||:" + near("esc to cancel", 6) + "," + near("esc to exit", 6) + "}," + "#{&&:" + anywhere("yes, i trust this") + ","
+                     + anywhere("enter to confirm") + "}}}}")],
                    near("esc to cancel", 6))
 # reported: the state the agent's hooks last reported (agentmux notify sets @agent_state); subs: how
 # many of its subagents run (@subagents)
@@ -427,10 +439,13 @@ HOOK_DONE = {"claude", "codex", "agy"}           # agents whose hooks say when t
 
 
 def state_of(t):
-    """needs (a permission prompt or question waits for you), error (it stopped on an error), working,
-    idle, or shell (no agent running in it). The screen and the hooks' report together: a dialog on
+    """needs (a permission prompt or question waits for you), error (it stopped on an error), limit (Claude Code waits for
+    its usage limit to reset, then goes on by itself), working,
+    idle, asleep (not started since a restart: wake), or shell (no agent running in it). The screen and the hooks' report together: a dialog on
     screen always counts; a reported "needs" / "error" until the agent works again; "working" from the
     screen, or from the hooks for an agent whose screen we can't read (agy)."""
+    if t.get("reported") == "asleep":   # its agent hasn't been started since the restart (doze)
+        return "asleep"
     if t.get("command") in SHELLS:
         return "shell"
     busy, said = str(t.get("busy")) == "1", t.get("reported", "")
@@ -438,9 +453,13 @@ def state_of(t):
     # stays set when you dismiss the dialog with Esc: no hook fires for that)
     if str(t.get("asks")) == "1" or (said == "needs" and not busy and t.get("harness") not in SCREEN_READ):
         return "needs"
+    if t.get("harness") == "codex" and re.match(r"\[ .? ?\] Action Required", t.get("title", "")):   # (a question it goes on past)
+        return "needs"
+    if str(t.get("asks")) == "2" and not busy:
+        return "limit"
     if said == "error" and not busy:
         return "error"
-    if busy or (t.get("title", "")[:1] in WORKING) or (said == "working" and t.get("harness") == "agy"):
+    if busy or (t.get("title", "")[:1] in WORKING) or (said == "working" and t.get("harness") == "agy" and str(t.get("asks")) != "3"):
         return "working"
     if subagents_of(t) or said == "background":   # its prompt is idle, but subagents / background work run
         return "working"
@@ -448,8 +467,9 @@ def state_of(t):
 
 
 # each state's glyph and colour, wherever a thread is listed (the sidebars, the home screen)
-STATE_GLYPH = {"needs": ("!", "red"), "error": ("✗", "red"), "working": ("◐", "green"), "done": ("✓", "amber"),
-               "idle": ("✳", "sub"), "shell": ("$", "muted")}
+STATE_GLYPH = {"needs": ("!", "red"), "error": ("✗", "red"), "working": ("◐", "green"), "done": ("✓", "amber"), "limit": ("\uf017", "amber"),
+               "idle": ("✳", "sub"), "asleep": ("\uf186", "muted"), "shell": ("$", "muted")}
+RESTS = ("idle", "asleep")   # nothing to do for it, nothing it waits for
 
 
 # interactive shells: a thread showing one has no agent running. Not "sh": that's the wrapper an
@@ -471,7 +491,9 @@ def runs_agent(t):
 def clean_title(title):
     """The thread's title without the harness's spinner / status glyph; "" while it has none of its
     own (tmux's default title is the host name)."""
-    t = re.sub(r"^[^\w(\[]+\s*", "", title or "").strip()
+    t = re.sub(r"^\[ .? ?\] Action Required( \| )?", "", title or "")   # (Codex's, while it waits for an answer)
+    t = re.sub(r"^(?:\W*\d+ needs? you · )?Antigravity CLI(?: · |$)", "", t)   # (agy's own, before the title)
+    t = re.sub(r"^[^\w(\[]+\s*", "", t).strip()
     return "" if t == HOSTNAME else t
 
 
@@ -487,7 +509,7 @@ def session_base(path):
 
 
 def next_name(path):
-    base, used = session_base(path), {t["name"] for t in threads()}
+    base, used = session_base(path), {t["name"] for t in threads()} | set(read_state().get("app_threads", {}))   # (the app's own too)
     n = 1
     while f"{base}{SEP}{n}" in used:
         n += 1
@@ -558,6 +580,7 @@ OPTIONS = [
     ("notify-exited", "Notifications", "When an agent quits", True),
     ("notify-done-quick", "Notifications", "Also when a turn took under a minute (off: only longer ones)", True),
     ("resume-on-open", "Projects", "Opening a project resumes its agents' last sessions", True),
+    ("start-all", "Threads", "Start every thread's agent after a restart (off: each when you open or message it)", False),
     ("subthread-hint", "Threads", "Tell an agent how to hand a task to another (one line, only on messages naming one)", True),
     ("auto-shelve", "Threads", f"Archive threads left waiting {SHELVE_DAYS} days (folded at the bottom of Threads)", True),
     ("thread-numbers", "Threads", "Ctrl+1 … Ctrl+9 show the project's 1st … 9th thread (Projects focused: project)", True),
@@ -1445,6 +1468,17 @@ def thread_context(harness, rec):
         return {}
 
 
+def opencode_parts(db, mid, d):
+    """An opencode message's content, in order: since 2.6 its parts are rows of their own (session_part), before that
+    they were in the message (d: its data)."""
+    if d.get("content"):
+        return [c for c in d["content"] if isinstance(c, dict)]
+    try:
+        return [json.loads(r[0]) for r in db.execute("SELECT data FROM session_part WHERE message_id = ? ORDER BY ordinal", (mid,))]
+    except Exception:   # an older opencode: no such table
+        return []
+
+
 def last_reply(harness, rec):
     """The thread's last answer as text (what a subthread reports to its parent), from the agent's own
     conversation file; "" when unknown. Its final text only: no tool calls, no thinking."""
@@ -1475,14 +1509,15 @@ def last_reply(harness, rec):
         if harness == "opencode":
             import sqlite3
             db = sqlite3.connect(f"file:{HOME}/.local/share/opencode/opencode.db?mode=ro", uri=True, timeout=0.5)
-            rows = db.execute("SELECT data FROM session_message WHERE session_id = ? AND type = 'assistant' "
-                              "ORDER BY rowid DESC LIMIT 20", (sid,)).fetchall()
-            db.close()
-            for (data,) in rows:
-                content = json.loads(data).get("content") or []
-                said = "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text").strip()
-                if said:
-                    return said
+            try:
+                rows = db.execute("SELECT id, data FROM session_message WHERE session_id = ? AND type = 'assistant' "
+                                  "ORDER BY rowid DESC LIMIT 20", (sid,)).fetchall()
+                for mid, data in rows:
+                    said = "\n".join(c.get("text", "") for c in opencode_parts(db, mid, json.loads(data)) if c.get("type") == "text").strip()
+                    if said:
+                        return said
+            finally:
+                db.close()
     except Exception:   # unreadable: the report says so, and you can look at the thread
         return ""
     return ""
@@ -1492,7 +1527,8 @@ def last_reply(harness, rec):
 # before any JSON is parsed (a long thread's file is tens of MB, mostly tool output).
 NOT_PROMPTS = ("<command-", "<local-command", "# AGENTS.md", "<environment_context", "<user_instructions",
                "<permissions", "<turn_aborted", "Caveat:", "<system-reminder>", "[Request interrupted",
-               "<task-notification>", "<agent-message", "<artifact-content")
+               "<task-notification>", "<agent-message", "<artifact-content", "<bash-", "<cross-session-message",
+               "Another Claude session sent a message:")
 
 
 def agy_transcript(sid):
@@ -1872,6 +1908,7 @@ def restart_agent(t, account):
     agents("respawn-pane", "-k", "-t", f"={name}:", "sh", "-c", script, "agentmux", "")
     agents("set-option", "-t", f"={name}:", "@account", account)
     agents("set-option", "-t", f"={name}:", "@agent_state", "")   # its usage-limit error is the old account's
+    agents("set-option", "-t", f"={name}:", "@woke", str(int(time.time())))
     if rec:   # reopened on this account after a restart
         remember_session(name, rec["project"], harness, rec["id"], account)
 
@@ -1967,6 +2004,22 @@ def remember_session(name, project, harness, sid, account="", **extra):
         save_state(s)
 
 
+def codex_side(sid, of):
+    """Whether Codex's conversation sid is a side chat (/side) of the one named of: a fork that only stands beside it.
+    None: another one it hasn't written yet (its next hook tells)."""
+    import glob
+    if not of or sid == of:
+        return False
+    for path in glob.glob(f"{HOME}/.codex/sessions/*/*/*/rollout-*-{sid}.jsonl"):   # (shared by all accounts)
+        try:
+            with open(path) as f:
+                meta = json.loads(f.readline()).get("payload") or {}
+        except (OSError, ValueError, AttributeError):
+            continue
+        return bool(meta.get("attached_thread")) and meta.get("forked_from_id") == of
+    return None
+
+
 def forget_session(name):
     s = load_state()
     if name in s.get("sessions", {}):
@@ -2059,14 +2112,144 @@ def agent_script(harness, account, prompt_file=None, resume=False, session=None,
     return script
 
 
-def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None, cwd=None, branch="", mode=""):
+# ---- asleep: after a restart a thread is there, its agent isn't started until it's needed ----------
+# An agent waiting at its prompt takes ~85 MB (its MCP servers too), and most of the reopened ones aren't used that
+# day. So the thread's pane runs a small shell that waits on a pipe, then starts the agent as it would have been.
+# Opening it wakes it (a client attached to it: the workspace, a VS Code kitty; or the app shows it), so does typing
+# into it (type_message). An agent that runs is never put to sleep.
+def bell(name):
+    return f"{RUN}/wake-{hashlib.sha1(name.encode()).hexdigest()[:12]}"
+
+
+def doze(name, script):
+    """The sh -c script of a thread that sleeps, then runs `script`."""
+    pipe = shlex.quote(bell(name))
+    return f"printf '\\n  Asleep: it starts when you open it\\n'; rm -f {pipe}; mkfifo -m 600 {pipe}; trap : INT; read -r _ < {pipe}; " \
+           f"trap - INT; rm -f {pipe}; clear; {script}"
+
+
+def wake(name):
+    """The agent of a thread that sleeps, started. True if it slept."""
+    with open(f"{bell(name)}.lock", "w") as f:   # (opened in two places at once: started once)
+        fcntl.flock(f, fcntl.LOCK_EX)
+        if agents("display-message", "-p", "-t", f"={name}:", "#{@agent_state}")[1].strip() != "asleep":
+            return False
+        end = time.time() + 2
+        while True:
+            try:   # (only a pipe somebody reads opens like this)
+                pipe = os.open(bell(name), os.O_WRONLY | os.O_NONBLOCK)
+            except OSError:
+                if time.time() < end:   # its shell may still be starting
+                    time.sleep(0.05)
+                    continue
+                t = next((t for t in threads() if t["name"] == name), None)   # it's gone: the agent is started over it
+                if t:
+                    restart_agent(t, t["account"] or "main")
+                break
+            os.write(pipe, b"\n")
+            os.close(pipe)
+            break
+        for hook in WAKERS:
+            agents("set-hook", "-u", "-t", f"={name}:", hook)
+        agents("set-option", "-t", f"={name}:", "@woke", str(int(time.time())))
+        agents("set-option", "-t", f"={name}:", "@agent_state", "")
+    return True
+
+
+WAKERS = ("client-attached", "client-session-changed")   # tmux's hooks: somebody looks at it
+BOX = re.compile(r"\s*[❯>›┃]")   # the mark the agents' boxes to write in begin with
+SETTLES = {"codex": 2.5}   # s its box stands before it's believed: Codex draws it first, then may ask about its hooks
+
+
+def ready(name, most=45):
+    """Woken if it sleeps, and until its box can be written in when it was woken a moment ago. False: it isn't there."""
+    out = agents("display-message", "-p", "-t", f"={name}:", "#{@agent_state}\t#{@woke}\t#{@harness}")[1].split("\t")
+    if out[0] != "asleep" and out[-1].strip() == "opencode":
+        until = time.time() + 25
+        while not opencode_open(screen := agents("capture-pane", "-p", "-t", f"={name}:")[1]) and not DIALOG.search(screen):
+            if time.time() > until:
+                return False
+            time.sleep(0.2)
+    if out[0] == "asleep":
+        wake(name)
+    elif len(out) < 2 or not out[1].strip().isdigit() or time.time() - int(out[1]) > most:
+        return True
+    end, seen = time.time() + most, None
+    settled = SETTLES.get(out[-1].strip(), 0.6)
+    while time.time() < end:
+        at = agents("display-message", "-p", "-t", f"={name}:", "#{cursor_y}")[1].strip()
+        rows = agents("capture-pane", "-p", "-t", f"={name}:")[1].splitlines()
+        if DIALOG.search("\n".join([r for r in rows if r.strip()][-10:])):   # (it asks something first: yours to answer)
+            return True
+        there = at.isdigit() and int(at) < len(rows) and BOX.match(rows[int(at)])
+        seen = (seen or time.time()) if there else None
+        if seen and time.time() - seen > settled:   # there, and still there
+            agents("set-option", "-u", "-t", f"={name}:", "@woke")
+            return True
+        time.sleep(0.1)
+    return False
+
+
+TITLES = f"{CACHE}/titles.json"   # conversation -> what its agent called it
+
+
+def keep_titles(rows, sessions, had):
+    """The titles of the threads that run, kept by their conversation (had: what's kept already, brought up to date)."""
+    now = dict(had)
+    for t in rows:
+        sid, title = (sessions.get(t["name"]) or {}).get("id"), clean_title(t.get("title", ""))
+        if sid and title and title != now.get(sid) and t.get("reported") != "asleep" and title not in {x[0] for x in HARNESSES.values()}:
+            now.pop(sid, None)   # (a new one goes last)
+            now[sid] = title
+    if now != had:
+        now = dict(list(now.items())[-300:])
+        os.makedirs(CACHE, exist_ok=True)
+        with open(f"{TITLES}.new", "w") as f:
+            json.dump(now, f)
+        os.replace(f"{TITLES}.new", TITLES)
+    return now
+
+
+def last_title(harness, rec):
+    """What the agent last called that conversation, for a thread that sleeps ("" if it isn't known): as agentmuxd saw it,
+    else Claude Code's file has it."""
+    try:
+        with open(TITLES) as f:
+            seen = json.load(f).get(rec.get("id") or "-")
+        if seen:
+            return str(seen)
+    except (OSError, ValueError, AttributeError):
+        pass
+    if harness != "claude" or not rec.get("id"):
+        return ""
+    import mmap
+    path = f"{HOME}/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", rec_dir(rec)) + f"/{rec['id']}.jsonl"
+    try:
+        with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+            end = len(m)
+            while (at := m.rfind(b'"type":"ai-title"', 0, end)) >= 0:
+                start, stop = m.rfind(b"\n", 0, at) + 1, m.find(b"\n", at)
+                try:
+                    d = json.loads(m[start:stop if stop >= 0 else len(m)])
+                    if isinstance(d, dict) and d.get("type") == "ai-title":
+                        return str(d.get("aiTitle") or "")
+                except ValueError:
+                    pass   # (the words inside a message)
+                end = start
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None, cwd=None, branch="", mode="",
+               asleep=False):
     """A new agent thread in path running the harness: a fresh session, (resume) the latest one of
     that agent in path, or (session) that exact conversation. prompt_file's text, if given, is its
     first message (the file is removed). Quitting the agent leaves a shell in the thread. Any number
     of threads, of any agent, per project: each is its own session named <project>·<n> (name: that
     one, if it's free). account: the one it runs on (by default the harness's default account). cwd: the
     folder it runs in when that isn't the project (a worktree thread's own, its branch named). mode: the one Claude Code or agy
-    starts in ("": its usual one)."""
+    starts in ("": its usual one). asleep: its agent only starts once it's needed (wake)."""
     if not name or agents("has-session", "-t", f"={name}")[0] == 0:
         name = next_name(path)
     drop_checkpoints(name, path)   # an earlier thread's of the same name
@@ -2087,8 +2270,15 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
         session = opencode_id()
     cmd = HARNESSES.get(harness, ("", harness))[1]
     script = agent_script(harness, account, prompt_file, resume, session, mode)
-    new_session(name, cwd or path, "agent", harness, ["sh", "-c", script, "agentmux", prompt_file or ""],
+    new_session(name, cwd or path, "agent", harness, ["sh", "-c", doze(name, script) if asleep else script, "agentmux", prompt_file or ""],
                 project=path, account=account)
+    if asleep:
+        agents("set-option", "-t", f"={name}:", "@agent_state", "asleep")
+        title = last_title(harness, load_state().get("sessions", {}).get(name) or {})
+        if title:
+            agents("select-pane", "-t", f"={name}:", "-T", title)
+        for hook in WAKERS:
+            agents("set-hook", "-t", f"={name}:", hook, f"run-shell -b {shlex.quote(shlex.join([BIN, 'wake', name]))}")
     if cwd and branch:   # a worktree thread: its folder kept with its conversation, so it reopens there
         remember_session(name, path, harness, session or "", account, worktree=cwd, branch=branch)
     elif session:   # its conversation, to reopen after a restart (the others report theirs: agentmux notify)
@@ -2468,15 +2658,20 @@ def queue_pop(name):
 
 # any dialog of any agent, wherever it's drawn: a startup one (Claude's "Trust this folder?") sits at the top
 # of a tall pane, above the rows ASKS looks at
-DIALOG = re.compile(r"esc to cancel|enter to confirm|enter confirm|yes, i trust this|press a number to choose|"
-                    r"implement this plan|permission required|session belongs to another|copy this session to|\u2191/\u2193 navigate", re.I)
+DIALOG = re.compile(r"esc to cancel|enter to confirm|enter confirm|enter continue|yes, i trust this|press a number to choose|"
+                    r"esc to exit|implement this plan|permission required|allow once\s+always allow|(?:↑↓ select|⇆ tab)\s+enter \w+\s+esc dismiss|enter confirm\s+esc close|enter done\s+esc close|"
+                    r"session belongs to another|copy this session to|\u2191/\u2193 navigate", re.I)
+
+
+LIMIT_WAIT = re.compile(r"continuing (automatically|shortly)", re.I)   # "… at 12:20am · esc to cancel": no dialog, it takes messages
+AGY_WORKS = re.compile(r"^esc to cancel\s{2,}\S.* \u00b7 ")   # agy's last line while it works, its model after it: it takes messages too
 
 
 def shows_dialog(name):
     """True if the thread's screen shows a dialog (or can't be read): nothing is typed into it then, as
     its Enter would answer the dialog."""
     rc, screen = agents("capture-pane", "-p", "-t", f"={name}:")
-    rows = [r for r in screen.splitlines() if r.strip()][-10:]   # a dialog is the last thing drawn
+    rows = [r for r in screen.splitlines() if r.strip() and not LIMIT_WAIT.search(r) and not AGY_WORKS.match(r)][-10:]   # a dialog is the last thing drawn
     return rc != 0 or bool(DIALOG.search("\n".join(rows)))
 
 
@@ -2506,8 +2701,10 @@ def typing(name, most=25):
 def type_message(name, text):
     """text into the thread's agent as you'd type it: pasted (bracketed, so its new lines don't send it
     early), then Enter. Not while a dialog is on its screen (False)."""
-    with typing(name):
-        if shows_dialog(name) or not Tasks(name).to_main():
+    import aside
+    with typing(name, 60):   # (one that wakes takes its time)
+        aside.close_card(name)   # (a side question's card open there takes the keys: the message would be lost)
+        if not ready(name) or shows_dialog(name) or not Tasks(name).to_main():
             return False
         return paste_message(name, text)
 
@@ -2520,6 +2717,19 @@ def send_waiting(name):
         if shows_dialog(name) or not Tasks(name).to_main():
             return False
         return agents("send-keys", "-t", f"={name}:", "C-x", "C-s")[0] == 0
+
+
+def stop_agent(name):
+    """What it does stopped, as Esc in its own window does (opencode wants it twice, the second within seconds)."""
+    import aside
+    aside.close_card(name)   # (a side question's card open there: Esc would only close that)
+    agents("send-keys", "-t", f"={name}:", "Escape")
+    end = time.time() + 0.8
+    while agents("display-message", "-p", "-t", f"={name}:", "#{@harness}")[1].strip() == "opencode" and time.time() < end:
+        time.sleep(0.08)
+        if re.search(r"esc ag.*errupt", agents("capture-pane", "-p", "-t", f"={name}:")[1]):
+            agents("send-keys", "-t", f"={name}:", "Escape")
+            break
 
 
 def pieces(text):
@@ -2539,14 +2749,71 @@ def pieces(text):
 def paste_message(name, text):
     text = plain(text)
     claude = (load_state().get("sessions", {}).get(name) or {}).get("harness") == "claude"
+    buffer = f"agentmux-queue-{name}"   # (its own: two messages sent at once to two threads would swap places in one)
     for piece in pieces(text) if claude and len(text) <= 8000 else [text]:   # (longer: it is a paste, and folded on its screen)
         try:
-            subprocess.run(AGENTS + ["load-buffer", "-b", "agentmux-queue", "-"], input=piece.encode(), timeout=5)
+            subprocess.run(AGENTS + ["load-buffer", "-b", buffer, "-"], input=piece.encode(), timeout=5)
         except (OSError, subprocess.SubprocessError):
             return False
-        agents("paste-buffer", "-p", "-d", "-b", "agentmux-queue", "-t", f"={name}:")
+        agents("paste-buffer", "-p", "-d", "-b", buffer, "-t", f"={name}:")
+    opencode = agents("display-message", "-p", "-t", f"={name}:", "#{@harness}")[1].strip() == "opencode"
+    if opencode and not opencode_has(name, text):
+        return False
     time.sleep(0.3)   # the agent takes the paste in before the Enter that sends it
-    return agents("send-keys", "-t", f"={name}:", "Enter")[0] == 0
+    rows = [r for r in agents("capture-pane", "-p", "-t", f"={name}:")[1].splitlines() if r.strip()]
+    if rows and re.match(r"\s*enter (confirm|continue)\b", rows[-1]):   # a question came up meanwhile: that Enter would answer it
+        return False
+    if agents("send-keys", "-t", f"={name}:", "Enter")[0] != 0:
+        return False
+    return not opencode or opencode_took(name, text)
+
+
+def opencode_open(screen):
+    """Whether opencode takes a message now. Just started, it shows its box seconds before it has its model: what's typed
+    before is lost, and Enter opens its sign-in instead. Nor while a menu lies over the box (its lower edge is broken)."""
+    rows = screen.splitlines()
+    foot = next((n for n in range(len(rows) - 1, 0, -1) if re.match(r"\s*\u2579\u2580", rows[n])), 0)
+    return bool(foot and re.match(r"\s*\u2579\u2580+(?!.*\u2580)", rows[foot]) and " \u00b7 " in rows[foot - 1] and "No provider" not in rows[foot - 1])
+
+
+def opencode_box(rows):
+    """What's written in opencode's box: the last block with a bar at its left, without the line of its model under it."""
+    foot = next((n for n in range(len(rows) - 1, -1, -1) if rows[n].lstrip().startswith("\u2579")), 0)
+    out = []
+    for r in reversed(rows[:foot]):
+        if not r.lstrip().startswith("\u2503"):
+            break
+        out.append(r.lstrip()[1:].strip())
+    return " ".join(reversed(out[1:])).strip()
+
+
+def opencode_holds(name, text):
+    """Whether text is in opencode's box, whole or as the mark it puts for a longer one."""
+    box = opencode_box(agents("capture-pane", "-p", "-t", f"={name}:")[1].splitlines())
+    return "[Pasted ~" in box or " ".join(text.split())[:16] in box
+
+
+def opencode_has(name, text):
+    end = time.time() + 4
+    while time.time() < end:
+        if opencode_holds(name, text):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def opencode_took(name, text):
+    """Whether opencode sent what was typed. Just started, it lets an Enter go by (the message stayed in its box, unsent):
+    then once more, until the box is empty."""
+    end = time.time() + 12
+    while time.time() < end:
+        time.sleep(0.4)
+        if not opencode_holds(name, text):
+            return True
+        if not opencode_open(agents("capture-pane", "-p", "-t", f"={name}:")[1]):
+            return False
+        agents("send-keys", "-t", f"={name}:", "Enter")
+    return False
 
 
 class Tasks:
@@ -2695,7 +2962,9 @@ def message_agent(name, title, text):
     stopped). None, or what stopped it. Claude Code then tells the thread what the agent answers, as after its task."""
     if text and re.match(r"/[\w:-]+(\s|$)", text):   # (/clear, /model…: they'd act on the whole thread)
         return "Commands go to its thread: an agent takes messages only"
-    with typing(name):
+    with typing(name, 60):
+        if not ready(name):
+            return "Its thread is still starting"
         if shows_dialog(name):
             return "A dialog is open in its thread: answer that first"
         on = Tasks(name)

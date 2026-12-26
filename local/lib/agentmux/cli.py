@@ -440,12 +440,13 @@ def switch_project(path, build_only=False):
         poke()
 
 
-def resume_project(path, quiet=False):
+def resume_project(path, quiet=False, asleep=False):
     """Bring back the project's threads that aren't running: each one remembered with its conversation
     (state "sessions") reopens on that exact conversation under its old name; with nothing remembered
     but no thread open at all, the latest session of every agent used there continues (lib.project_agents;
     none remembered: nothing, the home screen asks). Skipped for an agent whose conversation already
-    runs straight in the project's VS Code kitty (it would run twice). Returns the thread to show (the one shown last, else the last started) or None."""
+    runs straight in the project's VS Code kitty (it would run twice). asleep: they're there, each agent starts
+    once its thread is opened or written to (lib.wake). Returns the thread to show (the one shown last, else the last started) or None."""
     live = {t["name"]: t for t in lib.threads()}
     mine = [n for n, t in live.items() if t["project"] == path and lib.runs_agent(t)]
     saved = sorted(((n, r) for n, r in lib.load_state().get("sessions", {}).items()
@@ -467,15 +468,15 @@ def resume_project(path, quiet=False):
         where = dict(cwd=cwd, branch=r.get("branch", "")) if cwd else {}
         if sid and lib.session_exists(cwd or path, harness, sid):
             started.append((lib.new_thread(path, harness, session=sid, name=name, account=r.get("account", "main"),
-                                           **where), harness))
+                                           asleep=asleep, **where), harness))
         elif harness not in continued or cwd:   # its conversation is gone: the latest one there, once
             continued.add(harness)
             started.append((lib.new_thread(path, harness, resume=True, name=name, account=r.get("account", "main"),
-                                           **where), harness))
+                                           asleep=asleep, **where), harness))
     if not mine and not started:   # nothing remembered thread by thread: the agents used here
         for harness in lib.project_agents(path):
             if harness in installed and harness not in in_kitty and lib.has_history(path, harness):
-                started.append((lib.new_thread(path, harness, resume=True), harness))
+                started.append((lib.new_thread(path, harness, resume=True, asleep=asleep), harness))
     if not started:
         return None
     if not quiet:
@@ -488,7 +489,8 @@ def resume_project(path, quiet=False):
 
 def restore():
     """agentmux opened on a fresh agents server (after a restart or a logout): every open project gets
-    its threads back, the current one first, then the thread you had in front of you is shown."""
+    its threads back, the current one first, then the thread you had in front of you is shown. That one's agent
+    starts with it; the others sleep until they're opened (option start-all: all start now)."""
     s = lib.load_state()
     current = s.get("project", "")
     projects = [current] + [p for p in s.get("projects", []) if p != current]
@@ -496,7 +498,7 @@ def restore():
     for p in projects:
         if p and os.path.isdir(p):
             before = len(lib.threads())
-            resume_project(p, quiet=True)
+            resume_project(p, quiet=True, asleep=not lib.option("start-all"))
             count += len(lib.threads()) - before
     if current and os.path.isdir(current):
         switch_project(current)
@@ -1491,7 +1493,10 @@ def notify(args):
         project, harness, account, folder = (lib.agents("display-message", "-p", "-t", f"={name}:",
                                                         "#{@project}\t#{@harness}\t#{@account}\t#{session_path}")[1]
                                              .split("\t") + ["", "", ""])[:4]
-        if project and harness == src:   # and the folder it runs in, if not the project's (Claude files it there)
+        beside = harness == src == "codex" and lib.codex_side(sid, (lib.load_state().get("sessions", {}).get(name) or {}).get("id"))
+        if beside:
+            return   # a side chat (/side) says so: the thread is still its main conversation
+        if project and harness == src and beside is not None:   # and the folder it runs in, if not the project's (Claude files it there)
             lib.remember_session(name, project, harness, sid, account,
                                  cwd=folder if folder and folder.rstrip("/") != project.rstrip("/") else "")
     state, note = hook_event(src, event, data)
@@ -1618,7 +1623,7 @@ def send_queued(name):
     """The thread's next queued message typed in, if it's idle: not while it works, asks you something,
     stopped on an error, or isn't an agent."""
     t = next((t for t in lib.threads() if t["name"] == name), None)
-    if not t or lib.state_of(t) != "idle" or not lib.queued(name) or lib.shows_dialog(name):
+    if not t or lib.state_of(t) not in lib.RESTS or not lib.queued(name) or lib.shows_dialog(name):
         return
     text = lib.queue_pop(name)
     if text:
@@ -1674,7 +1679,7 @@ def tell_cmd(args):
     if s["subthreads"][child].get("report"):
         sys.exit(f"agentmux tell: #{args[0]} is still on your last task: its reply comes when it's done")
     t = next(t for t in ts if t["name"] == child)
-    if lib.state_of(t) != "idle":
+    if lib.state_of(t) not in lib.RESTS:
         sys.exit(f"agentmux tell: #{args[0]} is busy ({lib.state_of(t)}): ask the user")
     why = lib.sub_refusal(parent, s, ts)
     if why:
@@ -1716,7 +1721,7 @@ def waiting_threads():
         if not lib.runs_agent(t):
             continue
         st = lib.state_of(t)
-        st = "done" if st == "idle" and t["name"] in finished else st
+        st = "done" if st in lib.RESTS and t["name"] in finished else st
         if st in ATTENTION:
             out.append((ATTENTION[st], t["activity"], st, t))
     return [(st, t) for _, _, st, t in sorted(out, key=lambda x: x[:2])]
@@ -1826,7 +1831,7 @@ def tidy_candidates(project):
     finished, subs = set(s.get("finished", [])), s.get("subthreads", {})
     out = []
     for t in lib.threads():
-        if t["project"] != project or not lib.runs_agent(t) or lib.state_of(t) != "idle":
+        if t["project"] != project or not lib.runs_agent(t) or lib.state_of(t) not in lib.RESTS:
             continue
         m = lib.marks(t["name"], s)
         if m.get("pin") or (subs.get(t["name"]) or {}).get("report"):
@@ -2384,10 +2389,10 @@ def paste(pane_id):
         return
     try:
         text = subprocess.run(["wl-paste", "-n"], capture_output=True, timeout=5).stdout
-        subprocess.run(lib.AGENTS + ["load-buffer", "-b", "agentmux-paste", "-"], input=text, timeout=5)
+        subprocess.run(lib.AGENTS + ["load-buffer", "-b", f"agentmux-paste-{pane_id}", "-"], input=text, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return
-    lib.agents("paste-buffer", "-p", "-d", "-b", "agentmux-paste", "-t", pane_id)
+    lib.agents("paste-buffer", "-p", "-d", "-b", f"agentmux-paste-{pane_id}", "-t", pane_id)
 
 
 def help_line():
@@ -2550,7 +2555,7 @@ def main(argv):
         "close-project": lambda: close_project(args[0]),
         "kill-thread": lambda: kill_thread(args[0]), "focus": lambda: focus(args[0]),
         "click": lambda: click(args[0] if args else ""), "save-widths": save_widths, "idle": idle, "reap": reap,
-        "toggle": lambda: toggle(args[0]), "reload": reload, "restore": restore, "quit": lambda: quit_agentmux(args), "maximize": lambda: maximize(args[0] if args else None),
+        "toggle": lambda: toggle(args[0]), "reload": reload, "restore": restore, "wake": lambda: lib.wake(args[0]), "quit": lambda: quit_agentmux(args), "maximize": lambda: maximize(args[0] if args else None),
         "notify": lambda: notify(args), "notify-screen": lambda: notify_screen(args[0], args[1]),
         "clear-notices": lambda: clear_notices(args[0]),
         "hooks": install_hooks, "apply-keys": apply_keys, "focus-next": focus_next, "settings": settings,

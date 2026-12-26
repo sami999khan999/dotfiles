@@ -9,7 +9,7 @@ from keysgui import marked
 
 # each agent's own commands (the ones worth typing; the rest are on its real screen)
 BUILTIN = {
-    "claude": [("clear", "a new conversation"), ("compact", "summarise the conversation so far"),
+    "claude": [("btw", "a question beside the conversation, while it works too"), ("clear", "a new conversation"), ("compact", "summarise the conversation so far"),
                ("context", "what fills the context"), ("model", "choose the model"), ("cost", "what it has cost"),
                ("review", "review a pull request"), ("init", "write a CLAUDE.md"), ("memory", "edit its memory files"),
                ("resume", "go back to an earlier conversation"), ("rewind", "go back to an earlier point"),
@@ -17,14 +17,14 @@ BUILTIN = {
                ("permissions", "what it may do unasked"), ("hooks", "its hooks"), ("usage", "its plan's limits"),
                ("status", "version, model, account"), ("export", "save the conversation"),
                ("add-dir", "another folder it may work in"), ("login", "log in"), ("doctor", "check the install")],
-    "codex": [("new", "a new conversation"), ("compact", "summarise the conversation so far"), ("model", "choose the model"),
+    "codex": [("btw", "a question beside the conversation, while it works too (its /side)"), ("new", "a new conversation"), ("compact", "summarise the conversation so far"), ("model", "choose the model"),
               ("review", "review the current changes"), ("diff", "the git diff"), ("status", "session and limits"),
               ("init", "write an AGENTS.md"), ("mention", "attach a file"), ("approvals", "what it may do unasked"),
               ("mcp", "its MCP tools"), ("undo", "undo its last turn")],
-    "opencode": [("new", "a new session"), ("compact", "summarise the session"), ("models", "choose the model"),
+    "opencode": [("btw", "a question beside the conversation, while it works too"), ("new", "a new session"), ("compact", "summarise the session"), ("models", "choose the model"),
                  ("undo", "undo the last message"), ("redo", "redo it"), ("share", "share the session"),
                  ("init", "write an AGENTS.md"), ("sessions", "earlier sessions")],
-    "agy": [("clear", "a new conversation"), ("model", "choose the model"), ("compact", "summarise the conversation"),
+    "agy": [("btw", "a question beside the conversation, while it works too"), ("clear", "a new conversation"), ("model", "choose the model"), ("compact", "summarise the conversation"),
             ("help", "its commands")],
 }
 SHOWN = 40     # files at most (the list scrolls)

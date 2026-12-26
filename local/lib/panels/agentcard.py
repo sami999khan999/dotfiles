@@ -6,10 +6,10 @@
 #                              in a menu under the header's button
 #   branch_menu(app, anchor)   the branches; app.switch(name, how) does it
 #   switch(root, name, how)    git switch, which refuses rather than lose a change. (ok, what to say, files in the way)
-import os, re, subprocess
+import os, re, subprocess, time
 
 from gtkkit import GLib, Gtk, box, button, clear, icon, label, scrolled
-import lib, themelib
+import agentchat, lib, plans, themelib
 
 WIDE = 264              # the card's width
 ASIDE = WIDE + 14 + 12  # what the chat makes way for: the card, its margin, a gap
@@ -133,6 +133,10 @@ def counts(into, facts):
     into.set_visible(bool(into.get_first_child()))
 
 
+SAID = {"approved": "Approved", "changes": "Sent back"}   # what became of a plan; else it waits for you
+PLANS_HIGH = 200   # px of the card its plans take at most, then they scroll
+
+
 class Card(Gtk.Box):
     """The rows: a glyph, words, what there is to say at the right."""
 
@@ -153,13 +157,25 @@ class Card(Gtk.Box):
         self.changes, self.what, self.nums = self.row("\uf440", "Changes", app.uncommitted, "What isn't committed yet")
         for w in (self.branch, self.commit, self.changes):
             self.append(w)
+        self.app, self.rows, self.shown = app, [], None   # the thread's plans, each the row of its versions; what's drawn of them
+        self.plan, self.plan_said, self.plan_state = self.row("\uf15c", "Plan", self.open_plans, "The plans of this thread")
+        self.plan.set_visible(False)
+        self.append(self.plan)
+        self.list = box(True, 0, classes=("am-info-plans",))
+        room = scrolled(self.list, vexpand=False)
+        room.set_propagate_natural_height(True)
+        room.set_max_content_height(PLANS_HIGH)
+        self.slide = agentchat.Slide(room)
+        self.append(self.slide)
+        self.open = bool(lib.read_state().get("app_plans_open"))
+        self.versions = set()   # the plans (by their first version) whose versions are shown
         self.leaving = code, self.commit, self.changes   # what opens a window of its own
 
     def high(self):
         """px it takes with its margin, also while it's hidden (GTK says 0 then)."""
         out, child = 28, self.get_first_child()   # its padding, its margin over it
         while child:
-            out += child.measure(Gtk.Orientation.VERTICAL, -1)[1]
+            out += child.measure(Gtk.Orientation.VERTICAL, -1)[1] if child is not self.slide else 0   # (it's as long as it is open)
             child = child.get_next_sibling()
         return out
 
@@ -171,10 +187,70 @@ class Card(Gtk.Box):
         b.connect("clicked", lambda *_: fn())
         return b, words, end
 
+    def plans(self, rows):
+        """How many plans the thread made (each with its versions), and what became of the last one; open, all of them."""
+        self.rows = rows
+        self.plan.set_visible(bool(rows))
+        self.line.set_visible(bool(rows) or self.branch.get_visible())
+        clear(self.plan_state)
+        if rows:
+            state, many = rows[-1][-1]["state"], self.many()
+            self.plan_said.set_text(f"{len(rows)} plan{'s' * (len(rows) != 1)}" if many else "Plan")
+            self.plan_state.append(label(SAID.get(state, "Ready to review"), "am-info-quiet", f"plan-{state}"))
+            if many:
+                self.plan_state.append(icon("\uf077" if self.open else "\uf078", "am-caret", size=11))
+        self.paint_plans()
+
+    def many(self):
+        return len(self.rows) > 1 or len(self.rows[0]) > 1 if self.rows else False
+
+    def open_plans(self):
+        """A click on the row: its one plan, or the list of them open and shut (kept so)."""
+        if not self.many():
+            return self.app.open_plan(self.rows[-1][-1]["text"])
+        self.open = not self.open
+        lib.update_state(app_plans_open=self.open)
+        self.plans(self.rows)
+
+    def paint_plans(self):
+        """The newest first; one with versions opens too, as each may have another name."""
+        on = self.open and self.many()
+        reads = self.app.plan_shown()
+        now = [[(p["text"], p["state"], p.get("ts")) for p in row] for row in self.rows], reads, set(self.versions)
+        if on and now != self.shown:
+            self.shown = now
+            clear(self.list)
+            for row in reversed(self.rows):
+                key, last = row[0]["text"], row[-1]
+                opened = key in self.versions
+                self.list.append(self.plan_row(plans.title(last["text"]), last, reads, len(row), opened, lambda k=key: self.unfold(k)))
+                if opened:
+                    for n in range(len(row) - 1, -1, -1):
+                        self.list.append(self.plan_row(f"{n + 1}.  {plans.title(row[n]['text'])}", row[n], reads, under=True))
+        self.slide.open(on)
+
+    def unfold(self, key):
+        self.versions ^= {key}
+        self.paint_plans()
+
+    def plan_row(self, name, plan, reads, versions=1, opened=False, unfold=None, under=False):
+        words = label(name, "am-info-words", ellipsize=True)
+        words.set_hexpand(True)
+        at = time.strftime("%H:%M", time.localtime(plan["ts"])) if plan.get("ts") else ""
+        end = label(at, "am-info-quiet") if under else icon(*{"approved": ("\uf00c", "plan-approved"), "changes": ("\uf0e2", "plan-changes")}.get(plan["state"], ("\uf111", "plan-waiting")), size=12)
+        b = Gtk.Button(child=box(False, 8, words, end), css_classes=["flat", "am-info-row", "am-info-plan", *(["under"] if under else []), *(["on"] if plan["text"] == reads and (under or not opened) else [])],
+                       tooltip_text=f"{plans.title(plan['text'])}\n{SAID.get(plan['state'], 'Ready to review')}" + (f" \u00b7 {at}" if at else ""), hexpand=True)
+        b.connect("clicked", lambda *_: self.app.open_plan(plan["text"]))
+        row = box(False, 2, b)
+        if versions > 1:
+            row.append(button(f"{versions}", unfold, "flat", "am-info-versions", *(["on"] if opened else []), tooltip=f"{versions} versions"))
+        return row
+
     def paint(self, facts):
         repo = bool(facts.get("root"))
-        for w in (self.line, self.branch, self.commit, self.changes):
+        for w in (self.branch, self.commit, self.changes):
             w.set_visible(repo)
+        self.line.set_visible(repo or self.plan.get_visible())
         if not repo:
             return
         self.on.set_text(facts["branch"] or "No branch")

@@ -174,9 +174,9 @@ whole. Settings → Top bar → height works from 27 px up.
 on the frame, the page on a card beside it. Databases opens on a page of the connections you can open now; a
 click on a workspace in the Control Center goes there, and the arrow in a card's corner opens the whole panel. A panel is a floating window: drag it by its title bar, resize it at its edges, keep several
 open. `Ctrl + M` (or the − in its title bar) minimizes it into a dock at the bottom of the screen; a click there, or the
-panel's own key, brings it back where it was. A minimized panel rests: nothing in it is refreshed. The dock closes
+panel's own key, brings it back where it was. Drag the dock, by any part of it, to have it anywhere else: it stays there, also after a restart. A minimized panel rests: nothing in it is refreshed. The dock closes
 with its last panel. What you pick from and leave (launcher, clipboard, power, theme picker) is still a pop-up over
-the blurred screen.
+the blurred screen. A question a panel asks (close, delete, discard…) looks the same, over its own window blurred.
 
 **Overview** (`~/.local/lib/panels/overviewgui.py`, no key yet) shows your projects in numbers and charts: commits per
 day, a year of activity, languages, what isn't committed or pushed. It only reads.
@@ -316,6 +316,11 @@ for the toolchains that don't come from pacman.
   at once, the browser's idle tabs go to swap first. Both need `system/root-setup.sh` once; a dev
   server started before that keeps idle priority until restarted. Check: `chrt -p $(pgrep -f next-server)`
   says `SCHED_OTHER`.
+- Your windows come first while every core is busy (`setup/systemd/`, systemd's `CPUWeight`: a share of a full CPU,
+  nothing while a core is free): apps 100, a tmux pane (agents, dev servers, tests) 30. Chrome puts each of its
+  instances in one slice, the hidden ones agents test with as well: those get 20, one with a window 400
+  (`closed-windows.service` sees the window). With nine test browsers and four busy panes a page went from 30 to 60
+  frames a second. Check: `systemctl --user show 'app-com.google.Chrome-*.scope' -p Id,CPUWeight`.
 - Per-project versions: put a `mise.toml` in the project (`mise use node@22`).
 - `Super + Shift + C` jumps to or opens VS Code.
 
@@ -1715,7 +1720,12 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   (`opencode --session <id>`). When agentmux opens after a restart or a logout, every open project
   gets its threads back at once, each on its exact conversation (`claude --resume <id>`,
   `codex resume <id>`, `agy --conversation <id>`, `opencode --session <id>`) under its old name, and
-  the thread you had in front of you is shown. Opening a project later brings back any of its
+  the thread you had in front of you is shown. **The others sleep** (a moon in the lists, *Asleep* in the
+  filter): they're there with their titles, but an agent only starts, in a second or three, once you open
+  its thread or something is written to it (your message, a queued one, a subthread's report). A sleeping
+  thread takes under 1 MB, a waiting agent 100–300 MB. An agent that runs is never put to sleep, and waking
+  one sends it nothing. Settings → Threads → *Start every thread's agent after a restart* starts them all
+  at once instead. Opening a project later brings back any of its
   threads that should be running but aren't. A thread without a known conversation (one that hadn't
   heard from its agent yet) continues the latest session of its agent there instead (`--continue`,
   `codex resume --last`). Closing a thread yourself (`x`, `×`, `Ctrl+Alt+X`) or quitting its agent forgets
@@ -1815,7 +1825,7 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   `~/.claude/settings.json`, `~/.codex/hooks.json` + `codex_hooks` in `~/.codex/config.toml`,
   `~/.gemini/config/hooks.json`; `setup/setup-dev.sh` runs it), and the screen, read by tmux in the
   sidebars' subscription: "esc to interrupt" (agy: "esc to cancel") = working, a dialog's footer
-  ("Esc to cancel", Codex "Press a number to choose", opencode "Permission required", agy "↑/↓
+  ("Esc to cancel", Codex "Press a number to choose", opencode the choices of its permission or question, agy "↑/↓
   Navigate") = needs you. opencode 2.x has no hooks: screen only. **Subagents count as working**: a
   thread stays *working* ("· 2 agents") while its subagents or background agents run, even after its
   own turn ended, and notifies *done* when the last one finishes (SubagentStart / SubagentStop hooks,
@@ -1898,13 +1908,13 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   several: one goes in per finished turn, oldest first, never while the thread asks you something or after an
   error. The popup lists what's queued: a click takes one back into the line to edit, `×` drops it. The thread's row
   says `⧗ 2 queued`. Claude Code, Codex and agy: their Stop hook; opencode: its screen going idle (seen by the
-  Threads sidebar). Closing the thread drops its queue. Only your text goes in: nothing is added, and nothing is
+  Threads sidebar, or by the app's service while only the app runs). Closing the thread drops its queue. Only your text goes in: nothing is added, and nothing is
   sent on a timer (`agentmux queue add <thread> <text>` from a script).
 - **Checkpoints:** with them on for a project (`agentmux checkpoints on [dir]`; `off` stops them), each turn
   starts by saving the project's files as they are: a commit object of the whole working tree (untracked files
   too, ignored ones not) under `refs/agentmux/<thread>/<n>`, made with a copy of the index, so the agent's index,
   branch, HEAD, stash and files are never touched. Claude Code and Codex: their prompt hook; agy: its
-  `PreInvocation`; opencode: when its screen turns *working* (seen by the Threads sidebar, so while agentmux is
+  `PreInvocation`; opencode: when its screen turns *working* (seen by the Threads sidebar or the app's service, so while either is
   open). A turn that changed nothing adds none. The last 50 per thread are kept, and they go when the thread is
   closed. `agentmux checkpoints [thread]` lists them. A worktree thread always has them. They are what the diff
   panel's *last turn* and its rewind work from. 0 tokens: the agent never hears of them.
@@ -2078,6 +2088,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   A permission says what it is for in plain words, then all it was given (a command, a file's change, the other settings by name); several wait their turn.
   With no window open the agent shows its own dialog, as before. Nothing is ever answered for you.
   A question is T3 Code's: over the box, one at a time (*2/3*, *Back*); a click on a choice, or `Alt+1` … `Alt+9`, goes on to the next (several choices: tick them, then *Next*).
+  While the box is empty `←` / `→` (or the arrows by *2/3*) go between the questions, answered or not, and `↑` / `↓` between the choices (`Enter` takes one).
   After the last one comes a review of every answer: click one (or its `Alt+number`) to change it, and nothing goes before *Send answers* (`Alt+Y`, or `Enter`).
   A single question waits for *Send answer* too. Or write your own answer in the box and press `Enter`. What
   you were already writing when it came stays a message. Its header folds it away.
@@ -2108,12 +2119,27 @@ what you send. Codex threads started here run on Codex's own app-server.
   git is asked when a thread is opened, when its agent finishes a step, and after a commit or a switch made anywhere; never on a timer.
 - **Its plan** (Claude Code's plan mode, Codex's): when one is ready the thread says *Plan ready*, and a card over the box says what it's about and how it goes on, with *Review*
   (`Alt+1`) and *Start working* (`Alt+Y`). Review opens it beside the chat, to read whole: point at any part and its button writes a
-  comment under it (`Ctrl+Enter` keeps it), and the box at the bottom is for the rest. *Modify* sends them all as your message, and the
-  agent makes a new version, still changing nothing; what you write in the chat's own box while a plan waits does the same. Versions are at the top: *Changes* marks what's new and what's gone since the one before,
+  comment under it (`Ctrl+Enter` keeps it), and the box at the bottom is for the rest: a question about the plan, or what to change. *Send* (`Enter`) sends them all as your message, and the
+  agent answers in the chat (a panel that fills the window goes back beside it), or makes a new version, still changing nothing; go on as long as you like. *Start working* stays while the thread is in plan mode: Claude Code goes into the mode at the arrow, Codex into its default one, and gets "Implement the plan." as your message, with your changes under it. What you write in the chat's own box while a plan waits does the same. Versions are at the top: *Changes* marks what's new and what's gone since the one before,
   under what you had asked for. *Start working* lets it begin; the arrow beside it says how Claude Code goes on (*Continue in auto mode*, *Edit files
-  without asking* or *Ask before each edit*, remembered). Comments you haven't sent are kept, also when the window closes (30 days), and it asks before
+  without asking* or *Ask before each edit*, remembered); the card has the same arrow. Comments you haven't sent are kept, also when the window closes (30 days), and it asks before
   starting without them. `Esc` closes it; a plan's row in the chat opens it again.
+  **Click anywhere in the plan and write**: it's one text, with the caret where you clicked. It looks as when you read it (a table shows as its `| … |` lines), a drag still
+  selects and links open. `Ctrl+Z` undoes, `Esc` or a click beside the panel goes back to reading; what you wrote is kept, also with the window closed. Your changes are marked,
+  *Undo my changes* takes them all back. A new version opens whole, a green line beside what's new; the versions are a list at the top. Claude Code starts
+  with the plan as you left it, with no turn in between; Codex can't be handed one, so *Send* sends it your changes.
+  All the thread's plans are in the card at the top right: *3 plans* opens the list in place (kept open or shut), the newest first, the one you're reading marked; the number on
+  one opens its versions, each with its own name and time. A plan that waits for no answer, also an **approved** one, can be
+  changed and commented on the same way: the arrow in the box (`Enter`) sends a message with only those parts, also while the agent works, and your changes stay in the plan you see.
   A permission nobody answers for 10 minutes goes to Claude Code's own screen: the card then has that screen's choices (`Alt+1` …), and answers there.
+  So do the other lists an agent shows on its own screen (*This session belongs to another account*, *Trust this folder?*, a question of its own): the
+  card shows what it says and its choices, and picks the one you click, or go to with `↑` `↓` and take with `Enter`. One it can't read for sure (several ticks, words to type) has *Open its screen* only.
+  opencode's permissions (*Allow once*, *Always allow*, *Reject*) are answered there too, and its questions get the same card as Claude Code's, with several questions,
+  ticks and your own words. While any of them waits, no message is typed into it.
+- **Codex and a new folder:** Codex only reads in a folder you haven't told it to trust. A thread started in the app asks *Trust this folder?* first, as Codex's own
+  terminal does, and keeps your answer in Codex's own config.
+- **Out of usage:** a thread waiting for Claude Code's limit to reset says *Limit*, not *Needs you*, and the card says when it goes on by itself, and how long that is;
+  *Don't continue* (`Alt+N`) stops that.
   **Its mode**, under the box: each agent's own, also while it works. Claude Code: *Auto*, *Manual*, *Accept edits*, *Plan*. Antigravity: *Auto*, *Plan*,
   *Default*, *Accept edits*. opencode: its agents (*Build*, *Plan*, one of yours). Codex: *Default*, *Plan*. `Shift+Tab` in the box goes to the next, as in the
   agent itself. The button says the one it's in. A new thread of Claude Code, Antigravity or Codex starts in the one you pick.
@@ -2126,8 +2152,8 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **The list** is grouped by project, in your order: a click on a project's heading folds its threads (kept for next time), and
   folded it says how many there are and the most pressing of what they're up to. Point at it for a new thread there and its
   menu (⋯, or a right click: its terminals, pin, its place, its picture, archive, close, *Fold all projects*). Drag it by its
-  heading to another place, its threads with it (Esc puts it back). A **pinned** project stays over the others, with a pin, also
-  with no thread in it; an **archived** one waits behind *Archived* at the list's end: nothing of it stops, it still counts
+  heading to another place, its threads with it (Esc puts it back). A project with no
+  thread yet (one you just opened) has its heading too: a click on it opens a new thread's page. A **pinned** project stays over the others, with a pin; an **archived** one waits behind *Archived* at the list's end: nothing of it stops, it still counts
   when it needs you, a search or a filter finds its threads, and *Unarchive* in its menu, *Unarchive project* in a thread's of it (or *Open a project* on it) brings it back.
   Both are the app's only: the lists on `Super + A` don't change. While you search or filter, all are
   open at first. Opening a thread by a key or the search opens its project. Pinned threads stay over the projects; snoozed and archived
@@ -2151,14 +2177,29 @@ what you send. Codex threads started here run on Codex's own app-server.
   and how it was answered, click it to go there; the arrows over and under them go to the message before and the next one.
 - **Its steps** between two answers are one line in words (*Ran 2 commands, read 1 file*, then the newest one as the agent
   describes it, and a failure); a click opens them, and a step opens to its command and what came back.
+- **In a browser** its steps are a card: *Background browser* (its own) or *Your Chrome*, the page it's on (a click on the address
+  opens it in your Chrome), what it's doing in words (*Clicking Sign in*, *Waiting for "Jobs"*) and the newest picture it took (a click
+  opens it). A click on the card shows every step, with its pictures and what went wrong; a step opens to what was sent and what came
+  back. A password it types is never shown. The pictures are Claude Code's; the other agents keep theirs to themselves.
+- **Lines and notes in between**: *You stopped it*, a usage limit and when it goes on, what a `/command` answered, your own `!` commands
+  (*You ran git status*), Claude's recap after you've been away, a message from another Claude session, and a pull request it opened (a
+  click opens it).
 - **While it works**, the chat ends in a line with a turning ring: how long the turn has run, and what the agent is at (*Thinking*,
   *Running a command*, *Editing notes.md*, *Waiting for 2 agents*), with that step's own time once it has taken ten seconds.
-- **What runs in the background** (a dev server, a long test run, a watcher, an agent) stays in a card over the box, while the agent
+- **What runs in the background** (a dev server, a long test run, a watcher, an agent, an MCP server's tool that takes over two minutes) stays in a card over the box, while the agent
   works and after: what it is, the last line it printed, its address once it answers there (a click opens it), how long it has run.
   *Details* (or a click on the row) opens the command and what it prints, live, with *Copy output* and *Open it whole*; an agent's opens
-  its conversation. *Stop* (twice) ends that one and what it started; the agent that started it may be told, and go on from there. More
+  its conversation. *Stop* (twice) ends that one and what it started; the agent that started it may be told, and go on from there (an MCP tool has
+  neither: ask the agent to stop it). More
   than two fold under one line. Claude Code's threads, and Codex's started in the app (what one of its commands printed in its first
   second shows only once it ends); a Codex in a terminal keeps its own list (`/ps`).
+- **Side questions**: `/btw` and a question asks the agent something beside its conversation, also while it works or a question or plan of
+  its waits. The question and its answer stand on a card over the box and never get into the conversation. *Ask another* begins the next
+  one, *Copy* takes the last answer, × or `Esc` closes the card (closed, they're gone: no agent keeps them). It works in all four, each its own
+  way: Claude Code's and Antigravity's own `/btw` is typed in, its card read and closed again; opencode's own server answers, with the
+  words its `/btw` sends; Codex gets a fork of the conversation that isn't saved and can only read (its `/side`, which works as a name for it
+  too), and there the next question knows the ones before it, until you close the card. Each costs what a question costs. A message
+  you send while Claude Code answers one goes in right after it.
 - **Queued messages** (sent while it works) wait at the end of the chat in dashed bubbles; each says when it goes, and the × takes a queued
   one back. *Send now* doesn't wait: Claude Code reads it right away (its own `Ctrl+X Ctrl+S`: a command that runs goes on in the background, an
   answer it's writing is cut short), a Codex thread of the app is stopped and given it, and the others get it typed in while they work. It
@@ -2222,8 +2263,8 @@ agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. 
 - **Nothing sent on your behalf.** What goes into an agent is what you wrote, or what you asked for: a queued
   message is typed in once, when that thread is idle; a subthread's task is the prompt the agent you asked
   wrote; its reply goes back to that agent once per task. Never in a loop, never on a timer, never into a dialog
-  an agent opened: permissions, questions and whose account a conversation is are yours to answer. Two of Claude Code's
-  own menus are worked for you, only when you click for it: `/rewind` (Edit on a message), `/tasks` (a message to an agent it started, or its Stop), `/model` and `/effort`.
+  an agent opened: permissions, questions and whose account a conversation is are yours to answer. A few of Claude Code's
+  own menus are worked for you, only when you ask for it: `/btw` (a side question's card; Antigravity's too), `/rewind` (Edit on a message), `/tasks` (a message to an agent it started, or its Stop), `/model` and `/effort`.
 - **Subthreads are ordinary threads.** Each is the agent's own interactive CLI, visible in Threads, on your
   default account, using that agent's usage as if you had started it. agentmux never runs an agent headless
   (`claude -p`, `codex exec`, `agy -p`): Anthropic asks that scripted use go through API keys. Antigravity's
@@ -2322,6 +2363,11 @@ The header sums it up: how many run and are stopped, what the images and volumes
   gone, gets a notification with a **Stop** button (`docker compose -p NAME stop`, as Stop all). It
   never stops one itself and asks once per idle stretch. `stacks` lists them (in use / idle for how
   long); `local/bin/stacks`, `setup/install.sh` enables the timer where Docker is installed.
+- **Dev servers nobody uses:** an agent starts one and leaves it running, up to 1 GB each. Every 15 min (`devservers.timer`) one in an
+  agentmux thread that has been unused for an hour gets a notification with *Stop*. In use: it sent something (a page, a hot reload), used real
+  CPU, or its thread's agent is working; a tab that's only open doesn't count (the notification says there's one). It never stops
+  one itself and asks once per idle stretch. Servers in your own terminals aren't looked at. When a background command ends, Claude Code tells its agent, which may
+  take a short turn. `devservers` lists them; `local/bin/devservers`.
 
 ### Dokploy
 

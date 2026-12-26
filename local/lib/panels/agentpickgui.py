@@ -345,8 +345,8 @@ class Harness(Picker):
 
 # ---- Go to a thread: any project's, by typing part of its name ----------------------------------
 SWITCH_WORD = {"needs": ("!", "red", "needs you"), "error": ("\u2717", "red", "failed"), "done": ("\u2713", "amber", "finished"),
-               "working": ("\u25d0", "green", "working"), "idle": ("\u2733", "accent", "waiting"),
-               "shell": ("$", "dim", "agent exited")}
+               "working": ("\u25d0", "green", "working"), "idle": ("\u2733", "accent", "waiting"), "limit": ("\uf017", "amber", "usage limit"),
+               "asleep": ("\uf186", "dim", "asleep"), "shell": ("$", "dim", "agent exited")}
 
 
 class Switch(Picker):
@@ -367,7 +367,7 @@ class Switch(Picker):
             if not lib.runs_agent(t) or t["name"] == shown:
                 continue
             st = lib.state_of(t)
-            st = "done" if st == "idle" and t["name"] in finished else st
+            st = "done" if st in lib.RESTS and t["name"] in finished else st
             title = names.get(t["name"]) or lib.clean_title(t["title"]) or \
                 lib.HARNESSES.get(t["harness"], (t["harness"] or "shell",))[0]
             where = f"{lib.project_name(t['project'])} #{t['name'].rsplit(lib.SEP, 1)[-1]}"

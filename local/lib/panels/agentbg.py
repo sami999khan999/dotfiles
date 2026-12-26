@@ -1,5 +1,5 @@
-# agentbg.py — what a thread's agent left running in the background (a dev server, a long test run, a watcher, an agent), over
-# the box to write in of the agentmux app (agentsgui.py).
+# agentbg.py — what a thread's agent left running in the background (a dev server, a long test run, a watcher, an agent, an
+# MCP server's tool that takes long), over the box to write in of the agentmux app (agentsgui.py).
 #
 #   Strip(...)       a card with a row for each: what it is, the last line it printed, its address once it answers there, how
 #                    long it has run, Details and Stop. Details opens what it prints, live (an agent's: its conversation). Over
@@ -145,6 +145,11 @@ def stop_watcher(command, session, began):
     return pid is not None and ended(lambda: of_session(pid))
 
 
+def named(item):
+    """What it is, as agentchat.told; an MCP server's tool by its name ("Browser: new page"), not by what it was given."""
+    return agentchat.told({"name": item["name"]} if item["name"].startswith("mcp__") else item)
+
+
 # ---- the strip ---------------------------------------------------------------------------------------------
 class Row(Gtk.Box):
     """One of them. Details, or a click on it, opens what it prints under it."""
@@ -154,15 +159,15 @@ class Row(Gtk.Box):
         self.item, self.strip, self.thread, self.path = item, strip, thread, item.get("output") or ""
         self.process, self.halting = item.get("process"), 0   # (a Codex command's number, when Stop was pressed)
         self.size, self.text, self.ports, self.shown = -1, "", {}, None
-        words, code = agentchat.told(item)
-        agent = item["name"] in ("Agent", "Task")
+        words, code = named(item)
+        agent, tool = item["name"] in ("Agent", "Task"), item["name"].startswith("mcp__")
         name = label(words, "am-bg-name", *(("code",) if code else ()), ellipsize=True)
         name.set_hexpand(False)
-        self.last = label("", "am-bg-last", ellipsize=True)
+        self.last = label(agentchat.summary(item) if tool else "", "am-bg-last", ellipsize=True)   # (a tool prints nothing: what it's at)
         self.last.set_max_width_chars(1)   # what it is goes before what it says: this gets the room left over
         self.links = box(False, 4)
         self.time = label("", "am-bg-time", xalign=1.0)
-        glyph = "\U000f06a9" if agent else "\uf06e" if item["name"] == "Monitor" else "\uf120"
+        glyph = "\U000f06a9" if agent else "\uf06e" if item["name"] == "Monitor" else "\U000f0570" if tool else "\uf120"
         head = box(False, 10, icon(glyph, "am-bg-icon"), name, self.last, self.links, self.time,
                    classes=("am-bg-head",))
         self.append(head)
@@ -363,7 +368,7 @@ class Strip(Gtk.Box):
                     self.rows[k] = Row(i, self, thread)
                     self.inside.append(self.rows[k])
             self.count.set_text(f"{len(now)} running in the background")
-            self.names.set_text(", ".join(agentchat.told(i)[0] for i in now.values()))
+            self.names.set_text(", ".join(named(i)[0] for i in now.values()))
             self.head.set_visible(many)
             if many != had or not many:
                 self.open(not many)

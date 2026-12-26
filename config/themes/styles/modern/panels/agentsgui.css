@@ -173,6 +173,8 @@ button.am-send spinner { color: var(--on-accent); }
 .ask-bar { padding: 6px 8px 0 8px; }
 button.ask-top { padding: 0 6px 0 8px; min-height: 28px; border-radius: 8px; background: none; }
 .ask-head, .ask-count { color: var(--text-2); font-size: 12.5px; font-weight: 400; } .ask-head-more { color: var(--quiet); font-size: 12.5px; font-weight: 400; }
+.ask-question.folded { padding-bottom: 22px; }   /* 16 of it are behind the box */
+button.ask-option.at { background: var(--selected); } button.ask-step:disabled { opacity: .35; }
 .ask-caret { color: var(--text-2); transition: transform 150ms ease-out; }
 button.ask-screen { min-width: 28px; min-height: 28px; padding: 0; border-radius: 8px; } button.ask-screen .icon { color: var(--text-2); }
 .ask-body { padding: 2px 8px 4px 8px; } .ask-asked { color: alpha(var(--text), .9); font-size: 14px; line-height: 1.35; padding: 0 8px 6px 8px; }
@@ -234,6 +236,8 @@ button.am-home-btn:hover .am-home-project { color: var(--text-2); }
 .am-note { color: var(--warning); font-size: 13px; }
 popover.am-menu > contents { border-radius: 10px; padding: 4px; }
 button.am-menu-item { border-radius: 6px; padding: 2px 8px; min-height: 24px; font-size: 14px; font-weight: 400; }
+button.am-menu-item.chosen, .am-view-menu button.am-menu-item.chosen { background: var(--selected); }
+popover.am-menu button .icon.am-tick { color: var(--text); }
 .am-menu-line { background: var(--hairline); }
 /* the filter's menu: quiet icons, only what needs you or works in its colour; a filter with nothing in it steps back */
 .am-view-menu stack { min-width: 236px; } .am-view-menu button.am-menu-item { min-height: 28px; }
@@ -241,7 +245,7 @@ button.am-menu-item { border-radius: 6px; padding: 2px 8px; min-height: 24px; fo
 .am-view-menu .am-said-needs .am-view-icon { color: mix(var(--accent-text), var(--special), .4); }
 .am-view-menu .am-said-working .am-view-icon, .am-view-menu .am-said-running .am-view-icon { color: var(--accent-text); }
 .am-view-menu .am-menu-item.none:not(.chosen) { color: var(--quiet); } .am-view-menu .none .am-view-icon { color: var(--quiet); }
-.am-view-menu button.am-menu-item.chosen { background: var(--hover); } .am-view-menu .am-count { margin-right: 2px; font-feature-settings: "tnum"; }
+.am-view-menu .am-count { margin-right: 2px; font-feature-settings: "tnum"; }
 .am-view-menu .am-view-back { color: var(--text-2); }
 .am-closed { margin: 20px 48px 0 48px; }
 .am-closed-top { padding: 0 12px; min-height: 28px; } .am-closed-head { color: var(--quiet); font-size: 12.5px; }
@@ -253,6 +257,13 @@ button.am-closed-row:hover { background: var(--hover); }
 .am-queue { margin: 0 48px 12px; }
 /* what runs in the background: a card of rows over the box to write in */
 .am-bg { margin: 0 48px 8px; padding: 4px; background: var(--raised); border: 1px solid var(--hairline); border-radius: 12px; }
+.am-aside { margin: 0 48px 8px; background: var(--raised); border: 1px solid var(--hairline); border-radius: 12px; }
+.am-aside-head { padding: 7px 8px 5px 14px; } .am-aside-icon, .am-aside-icon .icon { color: var(--text-2); } .am-aside-title { color: var(--text); font-size: 14px; font-weight: 500; }
+.am-aside-about, .am-aside-wait { color: var(--quiet); font-size: 13px; }
+button.am-aside-more { min-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--accent-text); }
+button.am-aside-act { min-height: 24px; min-width: 24px; padding: 0; border-radius: 6px; } .am-aside-list { padding: 0 16px 12px 16px; }
+.am-aside-row + .am-aside-row { border-top: 1px solid var(--hairline); padding-top: 10px; margin-top: 10px; } .am-aside-q { color: var(--text-2); font-size: 14px; }
+.am-aside-why { color: var(--quiet); font-size: 13.5px; }
 .am-bg-head { min-height: 28px; padding: 2px 8px 2px 10px; border-radius: 8px; } .am-bg-head:hover { background: alpha(var(--text), .04); }
 .am-bg-icon, .am-bg-icon .icon { color: var(--text-2); } .am-bg-name { color: var(--text); font-size: 14px; }
 .am-bg-last { color: var(--quiet); font-size: 13px; } .am-bg-time { color: var(--text-2); font-size: 13px; }
@@ -362,9 +373,9 @@ levelbar.am-ctx trough { min-height: 5px; padding: 0; border: none; background: 
 button.am-foot { color: var(--text-2); min-width: 34px; min-height: 34px; padding: 0; border-radius: var(--r); }
 button.am-foot:hover { background: var(--hover); }
 .am-thread-age { color: var(--quiet); font-size: 13px; }
-.am-said-error, .am-said-error .icon { color: var(--danger); } .am-said-allow, .am-said-allow .icon { color: var(--warning); }
+.am-said-error, .am-said-error .icon { color: var(--danger); } .am-said-allow, .am-said-allow .icon, .am-said-limit, .am-said-limit .icon { color: var(--warning); }
 .am-said-needs, .am-said-needs .icon { color: mix(var(--accent-text), var(--special), .4); }
-.am-said-working, .am-said-working .icon { color: var(--accent-text); } .am-said-done, .am-said-done .icon { color: var(--success); }
+.am-said-working, .am-said-working .icon { color: var(--accent-text); } .am-said-done, .am-said-done .icon { color: var(--success); } .am-said-asleep .icon { color: var(--quiet); }
 .am-working { padding: 2px 52px 12px; } .am-working-text, .am-working-at { color: var(--text); font-size: 14px; font-feature-settings: "tnum"; } .am-working-at { color: var(--quiet); }
 .am-turning { color: var(--accent-text); }
 .am-list.moving row:hover .am-said { opacity: 1; }
@@ -372,14 +383,22 @@ button.am-foot:hover { background: var(--hover); }
 /* a plan's review (agentplan.py) */
 .ask-plan .ask-icon, .plan-icon { color: var(--accent); } .plan-top { padding: 14px 10px 4px 16px; }
 .plan-tile { min-width: 36px; min-height: 36px; border-radius: 10px; background: alpha(var(--accent), .14); }
+.plan-tile.ask-limit-tile { background: alpha(var(--warning), .14); } .ask-limit-tile image.icon.ask-icon.ask-icon { color: var(--warning); } .ask-limit-row { padding: 12px 12px 10px 14px; }
 .plan-about { color: var(--text-2); font-size: 13.5px; } .ask-foot.plan-card-foot { padding: 8px 16px 8px 16px; }
 .ask-plan .ask-title { font-size: 15px; }
 .plan-head { padding: 0 8px 0 18px; } .plan-bar { padding: 2px 18px 10px 18px; border-bottom: 1px solid var(--hairline); }
 .plan-page { padding: 12px 12px 28px 12px; }
 .plan-part { padding: 6px 8px 6px 12px; border-left: none; border-radius: 10px; }
 .chat-answer.plan-text .md-heading { margin: 10px 0 0 0; } .chat-answer.plan-text .md-p, .chat-answer.plan-text .md-list, .chat-answer.plan-text .md-block { margin-bottom: 0; }
+.plan-part.plan-out { background: alpha(var(--danger), .06); margin: 2px 0; } .plan-part.plan-fresh { box-shadow: inset 2px 0 var(--success); border-radius: 0 10px 10px 0; }
+button.am-info-row.am-info-plan { font-size: 13px; min-height: 28px; padding: 1px 10px 1px 36px; } button.am-info-row.am-info-plan.under { padding-left: 48px; color: var(--text-2); }
+button.am-info-row.am-info-plan.on { background: var(--selected); color: var(--text); } button.am-info-plan .icon.plan-approved { color: var(--success); } button.am-info-plan .icon.plan-waiting { color: var(--accent); }
+button.am-info-versions { min-width: 26px; min-height: 26px; padding: 0; border-radius: 8px; color: var(--text-2); font-size: 12px; font-weight: 500; } button.am-info-versions.on { background: var(--selected); color: var(--text); }
+.plan-marks { padding: 4px 12px 4px 18px; border-bottom: 1px solid var(--hairline); } .plan-write-page { margin: 10px 14px 0 22px; }
+textview.plan-write, textview.plan-write text { background: none; color: var(--text); font-size: 14px; }
+.plan-part.commented, .plan-part.plan-edited { margin: 2px 0; } .plan-mine { margin: 4px 0 0 4px; }
 .plan-part:hover { background: alpha(var(--text), .03); }
-.plan-part.commented { background: alpha(var(--accent), .08); }
+.plan-part.commented { background: alpha(var(--accent), .08); } .plan-part.plan-edited { background: alpha(var(--warning), .07); }
 .plan-new { background: alpha(var(--success), .08); } .plan-gone { background: alpha(var(--danger), .08); } .plan-new, .plan-gone { margin: 2px 0; }
 .plan-sign { color: var(--success); } .plan-gone .plan-sign { color: var(--danger); }
 button.plan-say { min-width: 28px; min-height: 28px; border-radius: 8px; } button.plan-say .icon, button.plan-do .icon { color: var(--text-2); }
@@ -394,5 +413,19 @@ button.plan-more { color: var(--text-2); font-size: 12.5px; font-weight: 400; }
 .plan-start-row button.plan-start:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 button.plan-how { border-top-left-radius: 0; border-bottom-left-radius: 0; min-width: 28px; }
 .plan-state { color: var(--text-2); font-size: 12px; } .plan-approved { color: var(--success); } .plan-waiting { color: var(--accent); }
+.chat-browse, .chat-note { border: 1px solid var(--hairline); border-radius: 12px; background: mix(var(--bg), var(--text), .045); }
+.chat-row.chat-browse, .chat-row.chat-note-row { margin-bottom: 16px; }
+.chat-browse-head { padding: 12px 14px; border-radius: 11px; } .chat-browse.open .chat-browse-head { border-radius: 11px 11px 0 0; }
+.chat-browse-head:hover { background: var(--hover); }
+.chat-browse-who, .chat-browse-count, .chat-note-kind { color: var(--text-2); font-size: 12.5px; }
+.chat-browse-page { color: var(--text); font-size: 14px; font-weight: 500; }
+button.chat-browse-at { padding: 0; min-height: 0; background: none; border: none; font-weight: 400; }
+button.chat-browse-at label { color: var(--quiet); font-size: 12.5px; } button.chat-browse-at:hover label { color: var(--text); }
+.chat-browse-what { color: var(--text-2); font-size: 14px; } .chat-browse-what.failed { color: var(--danger); }
+.chat-browse-body { padding: 8px 14px 12px 14px; border-top: 1px solid var(--hairline); }
+.chat-browse-call { margin-bottom: 2px; } .chat-browse .chat-row { margin-bottom: 0; }
+.chat-browse .chat-fold-head { padding: 2px 0; } .chat-browse-line { padding: 2px 0; min-height: 24px; }
+.chat-browse-shots { margin: 6px 0 10px 30px; }
+.chat-note { padding: 12px 14px; } .chat-note-text { color: var(--text-2); font-size: 14px; }
 button.chat-plan { padding: 10px 14px; border: 1px solid var(--hairline); border-radius: 12px; background: mix(var(--bg), var(--text), .045); font-weight: 400; }
 button.chat-plan:hover { background: var(--hover); } .chat-plan-kind { color: var(--text-2); font-size: 12.5px; } .chat-plan-name { color: var(--text); font-size: 14px; }

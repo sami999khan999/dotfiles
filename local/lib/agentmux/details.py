@@ -16,7 +16,7 @@ from term import PAD, App, Line, fit, header, hints, rule, width
 
 SPARK = "▁▂▃▄▅▆▇█"
 STATES = {"needs": ("needs you", "red"), "error": ("error", "red"), "working": ("working", "green"),
-          "done": ("done", "amber"), "idle": ("waiting", "muted"), "shell": ("agent exited", "muted")}
+          "done": ("done", "amber"), "limit": ("usage limit", "amber"), "idle": ("waiting", "muted"), "asleep": ("asleep", "muted"), "shell": ("agent exited", "muted")}
 DAYS = "Mon Tue Wed Thu Fri Sat Sun".split()
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
