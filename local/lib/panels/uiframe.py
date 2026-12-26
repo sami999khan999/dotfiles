@@ -59,6 +59,9 @@ def rounded(builder, x, y, w, h, r, square_foot=False):
     builder.add_rounded_rect(shape)
 
 
+LIST = 356   # px a workspace app's list takes, its margins with it (Projects, Databases): the same place for the page in each
+
+
 def split(side, stage):
     """A workspace app in a style: its list on the window's frame, the page on a card beside it (its view says
     framed = False: the window adds no card of its own)."""

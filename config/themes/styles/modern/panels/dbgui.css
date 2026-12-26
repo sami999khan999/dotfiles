@@ -50,16 +50,18 @@ window.panel columnview > header > button { color: var(--text-2); }
 .db-tile-note { font-size: 11.5px; }
 /* a stack's letters in the list, as Docker's; each kind's icon its own colour on the home page; stopped ones quieter */
 .mark.db-mark { min-width: 20px; min-height: 20px; border-radius: 6px; font-size: 8.5px; }
-.mark.db-mark.faded { opacity: .5; }
-.ws-pic.kind-postgres { color: var(--icon-blue); background: alpha(var(--icon-blue), .14); }
-.ws-pic.kind-redis { color: var(--icon-rose); background: alpha(var(--icon-rose), .12); }
-.ws-pic.kind-mongo { color: var(--icon-sage); background: alpha(var(--icon-sage), .12); }
-.ws-pic.kind-s3 { color: var(--icon-lavender); background: alpha(var(--icon-lavender), .12); }
-.ws-pic.kind-sqlite { color: var(--icon-sky); background: alpha(var(--icon-sky), .12); }
+.mark.db-mark.faded { opacity: .7; }
+.ws-pic, .ws-pic > .icon.icon { background: oklch(from var(--mark) .44 .075 h); color: oklch(from var(--mark) .94 .03 h); }
+.ws-pic > .icon.icon { background: none; -gtk-icon-palette: success currentColor, warning alpha(currentColor, .6); }
+.ws-pic.kind-postgres { --mark: var(--icon-blue); }
+.ws-pic.kind-redis { --mark: var(--icon-rose); }
+.ws-pic.kind-mongo { --mark: var(--icon-sage); }
+.ws-pic.kind-s3 { --mark: var(--icon-lavender); }
+.ws-pic.kind-sqlite { --mark: var(--icon-sky); }
 .db-card.off { opacity: .6; }
 .db-card.off:hover { opacity: 1; }
-.ws-pic.kind-postgres > .icon.icon, .icon.db-glyph.kind-postgres { color: var(--icon-blue); } .ws-pic.kind-redis > .icon.icon, .icon.db-glyph.kind-redis { color: var(--icon-rose); }
-.ws-pic.kind-mongo > .icon.icon, .icon.db-glyph.kind-mongo { color: var(--icon-sage); } .ws-pic.kind-s3 > .icon.icon, .icon.db-glyph.kind-s3 { color: var(--icon-lavender); }
-.ws-pic.kind-sqlite > .icon.icon, .icon.db-glyph.kind-sqlite { color: var(--icon-sky); }
+.icon.db-glyph.kind-postgres { color: var(--icon-blue); } .icon.db-glyph.kind-redis { color: var(--icon-rose); }
+.icon.db-glyph.kind-mongo { color: var(--icon-sage); } .icon.db-glyph.kind-s3 { color: var(--icon-lavender); }
+.icon.db-glyph.kind-sqlite { color: var(--icon-sky); }
 /* the list reaches into the gap before the page, its scrollbar there: the rows as far from the page as from the window */
 .split-side scrolledwindow { margin-right: -8px; }

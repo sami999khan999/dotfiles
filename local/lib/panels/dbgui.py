@@ -43,7 +43,7 @@ import dbdiagram
 import dblib as db
 import folds
 from gtkkit import tip, hushed, Stays, Gdk, Gio, GLib, Gtk, View, box, button, clear, dropdown, gliding, icon, label, recolor, run, scrolled, styled, themelib
-from uiframe import mark, split, tile
+from uiframe import LIST, mark, split, tile
 from uikit import beside, empty, empty_row, failed, field, form_head, loading, part, tiles
 from gi.repository import GObject
 
@@ -288,9 +288,9 @@ class Databases(View):
             self.kind.set_size_request(120, -1)
         top = box(not MODERN, 6, self.filter, self.kind)
         for edge in ("top", "start", "end", "bottom"):
-            getattr(top, f"set_margin_{edge}")(10)
+            getattr(top, f"set_margin_{edge}")(10 if not MODERN else 4 if edge == "top" else 8)   # (as in Projects)
         left = box(True, 0, top, scrolled(self.tree), classes=("side",))
-        left.set_size_request(320, -1)
+        left.set_size_request(LIST if MODERN else 320, -1)
         left.set_hexpand(False)   # the filter's hexpand mustn't widen the side: the results get the room
 
         self.stack = Gtk.Stack(hexpand=True)
@@ -655,7 +655,7 @@ class Databases(View):
         if conn:
             kind = db.KINDS[conn["kind"]]
             glyph = drawn(kind[1], "db-glyph", f"kind-{conn['kind']}")
-            name = label(conn["name"], "db-conn")
+            name = label(conn["name"], "db-conn", ellipsize=True)   # (a container's long one made the list wider)
             if conn.get("docker"):   # where Docker publishes it; dimmed while its container is stopped
                 port = conn.get("port") or conn.get("endpoint", "").rsplit(":", 1)[-1]
                 up = conn["docker"] in self.docker_up

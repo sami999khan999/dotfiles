@@ -18,6 +18,7 @@ from gi.repository import GdkPixbuf, GObject, Graphene
 
 HOME = os.path.expanduser("~")
 MODERN = True   # one layout in every style
+DRAWN = themelib.style() != themelib.TERMINAL   # the list's icons: the style's pictures, or the font's glyphs
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state", "files", "state.json")
 G_FOLDER, G_FILE, G_LINK = "\uf07b", "\uf15b", "\uf0c1"
 G_HOME, G_DRIVE, G_ROOT, G_UP = "\uf015", "\uf0a0", "\uf0a0", "\uf062"
@@ -241,7 +242,7 @@ class Files(View):
         cols = {}
         for title, kind, sort_key, width in (("Name", "name", lambda e: e.key, 0),
                                              ("Size", "size", lambda e: e.count if e.is_dir else e.size, 110),
-                                             ("Modified", "mtime", lambda e: e.mtime, styled(130) or 170),
+                                             ("Modified", "mtime", lambda e: e.mtime, 130 if DRAWN else 150),
                                              ("Type", "type", lambda e: e.type.casefold(), styled(150) or 190)):
             factory = Gtk.SignalListItemFactory()
             factory.connect("setup", self.cell_setup, kind)
@@ -319,7 +320,7 @@ class Files(View):
 
     def cell_setup(self, _f, item, kind):
         if kind == "name":
-            w = box(False, 8, Gtk.Image(pixel_size=16, css_classes=["icon", "file-icon"]) if MODERN else label("", "file-glyph"), label("", ellipsize=True))
+            w = box(False, 8, Gtk.Image(pixel_size=16, css_classes=["icon", "file-icon"]) if DRAWN else label("", "file-glyph"), label("", ellipsize=True))
             if isinstance(w.get_last_child(), Gtk.Label):   # a fading one keeps the name's start in view: fades can't be in the middle
                 w.get_last_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         else:
@@ -336,7 +337,7 @@ class Files(View):
         if kind == "name":
             glyph, name = w.get_first_child(), w.get_last_child()
             drawn = e.glyph if not e.link or e.is_dir else G_LINK
-            if MODERN:
+            if DRAWN:
                 draw_icon(glyph, drawn) or draw_icon(glyph, G_FILE)
             else:
                 glyph.set_text(drawn)

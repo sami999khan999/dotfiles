@@ -278,6 +278,10 @@ class DockerPanel(Panel):
     def watch_events(self):
         """docker events: a container started, an image was pulled…: reload now, not on a timer."""
         while True:
+            self.awake.wait()
+            if self.docker_off:   # off or locked: refused at once, over and over (tick says when it's back)
+                time.sleep(2)
+                continue
             try:
                 p = subprocess.Popen(["docker", "events", "--format", "{{.Type}} {{.Action}}",
                                       *[f"--filter=event={e}" for e in EVENTS]],
@@ -288,7 +292,7 @@ class DockerPanel(Panel):
                 p.wait()
             except OSError:
                 pass
-            time.sleep(5)   # docker not running (yet)
+            time.sleep(5)   # it ended: Docker stopped, or was locked again
 
     def load_resources(self, sizes=True):
         """sizes: from docker system df -v (every volume measured: over a second of dockerd's CPU);

@@ -10,6 +10,7 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import (hushed, GLib, Gtk, Pango, View, box, button, dropdown, icon, label, rule_heading, run, scrolled, setting_row,
                     slider, spin, switch, themelib, wrap_box)
+import popups
 import uiframe
 from uikit import Reorder, actions, busy, carded_rows, confirm, empty, failed, field, group, item, loading, off, pages, password, readonly, search, segments, text_area
 
@@ -72,7 +73,7 @@ class Gallery(View):
     # (group, [(name, icon, what fills it)]): a new component gets its page here
     pages = [("Foundations", [("Colours", "\U000f03d8", "colours"), ("Text", "\uf031", "text"), ("Icons", "\uf0c8", "icons")]),
              ("Components", [("Buttons", "\uf245", "buttons"), ("Fields", "\uf246", "fields"),
-                             ("Settings", "\uf1de", "settings"), ("Lists", "\uf03a", "lists"), ("States", "\uf05a", "states"),
+                             ("Settings", "\uf1de", "settings"), ("Lists", "\uf03a", "lists"), ("States", "\uf05a", "states"), ("Dialogs", "\uf27a", "dialogs"),
                              ("Pages", "\uf2d0", "stage_parts")])]
 
     def header_extra(self):
@@ -199,6 +200,51 @@ class Gallery(View):
                         confirm("Clear all", "Clear all?", nothing, "flat", "danger")),
                 card(box(True, 2, label("Under a form", "bold"), label("On the right, the main one last.", "setting-sub")),
                      actions(button("Cancel", nothing, "flat"), button("Save as…", nothing), button("Save", nothing, "primary"))))
+
+    def dialogs(self):
+        """Over the page, which is blurred and darkened behind them (popups.py)."""
+        def ask(message, detail, does, main=0, icon=""):
+            return lambda: Gtk.AlertDialog(message=message, detail=detail, buttons=["Cancel", does], cancel_button=0,
+                                           default_button=main, icon=icon).choose(self.host.win, None, nothing)
+
+        def form(title, does, kind, *widgets, wide=560, icon=""):
+            """One with more in it than words. widgets: what makes each."""
+            def show():
+                d = popups.Layer(wide, lambda: d.close())
+                no = button("Cancel", d.close)
+                d.fill(title, [w() for w in widgets], [no, *(button(t, d.close, kind) for t in does)], icon)
+                d.open(self.host)
+                no.grab_focus()
+            return show
+
+        def words(text, cls="sub"):
+            return lambda: label(text, cls, wrap=True)
+
+        def entry(name, optional=False, **kw):
+            return lambda: field(name, Gtk.Entry(**kw), optional=optional)
+        return (example("agentmux", "Red ends something, and Enter says no. The accent colour goes on.",
+                        button("Close a thread\u2026", ask("Close Shadow flicker?", "Its agent stops. The conversation is kept: reopen it from the project's closed threads.", "Close thread", icon="\uf27a")),
+                        button("Close a project\u2026", ask("Close dotfiles?", "Its 3 threads and its terminals stop. Their conversations are kept.", "Close project", icon="\uf07b")),
+                        button("Close a terminal\u2026", ask("Close this terminal?", "\u201cnpm run dev\u201d is running in it and stops.", "Close it", icon="\uf120")),
+                        button("Switch branch\u2026", ask("Can't switch to main yet", "It would overwrite changes that aren't committed: notes.md. Nothing was touched. Commit them first.", "Commit\u2026", 1, "\ue725"))),
+                example("Projects", "Some have fields, or a warning in red.",
+                        button("Move\u2026", form("Move atlas", ["Move"], "primary", entry("Name", text="atlas"),
+                                               entry("New folder inside it", True, placeholder_text="e.g. archive"), icon="\uf07b")),
+                        button("Delete the folder\u2026", form("Delete atlas?", ["Delete folder"], "danger-fill", words("~/code/atlas goes, and it's dropped from the list."),
+                                                            words("Only this copy has: 1 stash.", "red"),
+                                                            words("If codesync backs it up, the HDD copy goes to its trash (kept 30 days).", "dim"), icon="\uf1f8")),
+                        button("Delete on GitHub\u2026", form("Delete sami/atlas on GitHub?", ["Delete on GitHub"], "danger-fill",
+                                                           words("The repository goes with its issues, pull requests, releases and wiki. GitHub can restore it for 90 days."),
+                                                           entry("Type its name to delete it", placeholder_text="sami/atlas"), icon="\uf1f8")),
+                        button("GitHub permission\u2026", form("GitHub needs your permission first", ["Grant permission"], "primary",
+                                                            words("gh can't delete repositories yet. Grant it once (a browser page asks you), then delete again."), icon="\uf023")),
+                        button("Remove from the list\u2026", form("Remove atlas from the list?", ["Remove"], "danger-fill",
+                                                               words("It's dropped from the list. Nothing else changes: on GitHub, or on another PC."), icon="\uf1f8"))),
+                example("Commit", "Two answers that both throw changes away.",
+                        button("Discard changes\u2026", form("Discard changes?", ["Discard notes.md", "Discard 3 ticked files"], "danger-fill",
+                                                          words("The file goes back to how the last commit has it (a new file is removed). Kept in a git stash: git stash pop in the project brings it back."), wide=520, icon="\uf0e2"))),
+                example("A very long name", "It wraps, and is never cut.",
+                        button("Delete it\u2026", ask(f"Delete {LONG}?", "It goes for good.", "Delete", icon="\uf1f8"))))
 
     def fields(self):
         def wide(w, px=340):

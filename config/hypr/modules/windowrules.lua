@@ -127,9 +127,9 @@ hl.window_rule({ match = { tag = "floating-window" }, float = true, center = tru
 hl.window_rule({ match = { tag = "floating-window", title = "^(syncpanel\\.py)$" }, size = { 1180, 640 } })
 -- GUI panels (local/lib/panels, GTK): sized here, not by the app, so they open the same every time.
 -- A light pop-in: windowsIn's zoom from 87 % came on top of the panel's own start and made a click feel
--- ~1 s slow; none at all just blinked it in. From 95 % the zoom is small enough to be done at a glance,
+-- ~1 s slow; none at all just blinked it in. From 92 % the zoom is small enough to be done at a glance,
 -- and the fade (fadeIn, 173 ms) goes with the backdrop's
-hl.window_rule({ match = { class = "^(panels\\..*)$", title = "negative:^(panels-backdrop)$" }, animation = "popin 95%" })
+hl.window_rule({ match = { class = "^(panels\\..*)$", title = "negative:^(panels-backdrop)$" }, animation = "popin 92%" })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.workspaces)$" }, size = { 940, 680 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.system)$" }, size = { 980, 700 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.audio)$" }, size = { 820, 630 } })
@@ -234,6 +234,7 @@ hl.layer_rule({
   blur = true,
   ignore_alpha = 0.5,
 })
+hl.layer_rule({ name = "dock-noanim", match = { namespace = "^panels-dock$" }, no_anim = true })   -- it's dragged: at the mouse, not after it
 hl.layer_rule({ name = "walker-noanim", match = { namespace = "^walker$" }, no_anim = true })
 -- the bar's tooltip cards (config/waybar/bartips): frosted like the bar, fading in and out
 hl.layer_rule({

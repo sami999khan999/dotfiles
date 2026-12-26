@@ -234,6 +234,7 @@ button:disabled { opacity: .5; }
 /* half of the accent under dark words can't be read: grey until it can be pressed */
 button.primary:disabled { opacity: 1; background: var(--hover); border-color: var(--hairline); box-shadow: none; color: var(--quiet); }
 button.primary:disabled .icon { color: var(--muted); }
+button.primary popover button .icon { color: var(--text-2); }   /* a menu that hangs on it is not on its colour */
 /* pressed, it goes down one pixel. Never a scale: GTK then draws the letters at a size between two and cuts their edges */
 window.motion button:active, window.motion button.keyboard-activating { transform: translateY(1px); }
 window.motion spinbutton button:active, window.motion .tab:active, window.motion .segments button:active { transform: none; }
@@ -368,12 +369,19 @@ window.panel columnview listview > row:hover { background: var(--hover); }
 window.panel columnview listview > row:selected { background: var(--selected); color: var(--text); }
 window.panel columnview listview > row > cell { padding: 5px 10px; }
 window.panel paned > separator { background: var(--hairline); }
-window.panel .dialog { background: var(--card); border: 1px solid var(--field-line); border-radius: var(--r-card); padding: 20px 22px; }
 /* a question over the panel (popups.py) */
-.ask-dim { background: alpha(var(--page), .72); }
-.ask { background: var(--card); border: 1px solid var(--field-line); border-radius: var(--r-card); padding: 20px 22px; box-shadow: 0 12px 32px alpha(black, .45); }
-.ask-title { font-size: 16px; font-weight: 600; }
-window.panel .dialog-title { font-size: 16px; font-weight: 600; }
+.ask { background: var(--bg); border: 1px solid var(--field-line); border-radius: var(--r-card); box-shadow: 0 16px 40px alpha(black, .5); }
+.ask-head-row { padding: 14px 18px 12px 18px; }
+.ask-question { font-size: 16px; font-weight: 600; }
+.ask-paper { background: var(--page); border: 1px solid var(--hairline); border-radius: 10px; margin: 0 12px; padding: 16px 18px; }   /* (as .win-card) */
+.ask-paper .sub { font-size: 14px; color: var(--text-2); }
+.ask-buttons { padding: 12px; }
+window.panel .ask button.danger-fill { background: mix(var(--danger), black, .3); border-color: mix(var(--danger), black, .3); color: white; }   /* (the bare red glared) */
+window.panel .ask button.danger-fill:hover { background: mix(var(--danger), black, .2); border-color: mix(var(--danger), black, .2); }
+window.motion .ask-dim { opacity: 0; transition: opacity 140ms ease-in; }   /* closing: quicker than opening */
+window.motion .ask-dim.shown { opacity: 1; transition: opacity 200ms ease-out; }
+window.motion .ask { transform: scale(.94); transition: transform 140ms ease-in; }
+window.motion .ask-dim.shown .ask { transform: none; transition: transform 260ms cubic-bezier(.22, 1, .36, 1); }
 window.panel button.danger-fill { background: var(--danger); border-color: var(--danger); color: var(--bg); font-weight: 600; }
 window.panel button.danger-fill:hover { background: mix(var(--danger), white, .18); }
 window.panel button.danger-fill:disabled { background: var(--hover); border-color: transparent; color: var(--quiet); }
@@ -469,7 +477,8 @@ flowbox.mtiles > flowboxchild { padding: 0; border-radius: var(--r); }
 .mtile { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r); padding: 9px 11px; }
 flowbox.mtiles > flowboxchild:hover .mtile, flowbox.mtiles > flowboxchild:focus .mtile { background: var(--hover); border-color: var(--field-line); }
 .mtile .fact { min-width: 30px; min-height: 30px; border-radius: var(--r-small); }
-.mark { border-radius: 7px; min-width: 26px; min-height: 26px; font-size: 10px; font-weight: 700; color: var(--mark); background: alpha(var(--mark), .18); }
+.mark { border-radius: 7px; min-width: 26px; min-height: 26px; font-size: 10px; font-weight: 600; background: oklch(from var(--mark) .44 .075 h); color: oklch(from var(--mark) .94 .03 h); }
+/* (every colour as light and as strong as the others, whatever the theme's are: none shouts, none turns to mud) */
 .mark.blue { --mark: var(--accent-text); } .mark.green { --mark: var(--success); } .mark.violet { --mark: var(--special); }
 .mark.amber { --mark: mix(var(--special), var(--danger), .5); } .mark.red { --mark: var(--danger); } .mark.cyan { --mark: var(--info); }
 .mark.big { min-width: 40px; min-height: 40px; border-radius: 11px; font-size: 14px; }

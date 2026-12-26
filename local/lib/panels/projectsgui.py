@@ -28,13 +28,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from gtkkit import (Stays, Gdk, Gio, GLib, Gtk, Pango, View, backdrop_setting, window_blur, box, button, clear, dropdown, icon, label, recolor, rgbf, rule_heading, wrap_box,
+from gtkkit import (Stays, Gdk, Gio, GLib, Gtk, Pango, View, box, button, clear, dropdown, icon, label, recolor, rgbf, rule_heading, wrap_box,
                     run, scrolled, setting_row, styled, switch, themelib)
-from uiframe import card, mark, split, tile
+from uiframe import LIST, card, mark, split, tile
 from uikit import beside, carded, empty, empty_row, failed, field, form_head, loading, part, tiles
 from keys import fuzzy
 import envgui
 import folds
+import popups
 
 MODERN = True   # one layout in every style
 from keysgui import marked
@@ -109,8 +110,6 @@ button.branch-chip:hover { background: alpha(#c0caf5, .1); }
 .form-label { color: #a9b1d6; min-width: 120px; }
 .tabs.inner { padding: 0; margin-top: 14px; }
 /* the panel's own popups (Move, Delete…): a dimmed panel, a bordered card in the middle */
-.dialog { background: #1a1b26; border: 1px solid alpha(#3b4261, .7); padding: 20px 22px; }
-.dialog-title { font-weight: 700; font-size: 12pt; }
 .folders { background: #16161e; border: 1px solid alpha(#3b4261, .7); }
 .folders > row { padding: 4px 10px; }
 .folders > row:selected { background: #292e42; }
@@ -480,7 +479,7 @@ class Projects(View):
         top.set_margin_bottom(8)
         left = box(True, 0, top, scrolled(self.tree))
         left.add_css_class("side")
-        left.set_size_request(340 if MODERN else 400, -1)
+        left.set_size_request(LIST - 2 * 8 if MODERN else 400, -1)   # (its margins)
         left.set_hexpand(False)   # its rows expand; without this the column takes a share of the spare width
         for edge in ("start", "end", "top"):
             getattr(left, f"set_margin_{edge}")(14 if not MODERN else 4 if edge == "top" else 8)
@@ -509,25 +508,9 @@ class Projects(View):
         GLib.idle_add(lambda: (self.update_counts(), self.focus_list()) and False)
         # the panel's popups (Move, Delete…) are a card over the dimmed panel, not windows of their own:
         # a window of this class would be tiled on the workspace like the panel itself
-        self.card = box(True, 10, classes=("dialog",))
-        self.card.set_halign(Gtk.Align.CENTER)
-        self.card.set_valign(Gtk.Align.CENTER)
-        self.card.set_vexpand(True)   # the dimmed layer's height is the card's to centre in
-        self.card.set_size_request(560, -1)
-        self.dim = box(True, 0, self.card, classes=("dialog-dim",))
-        self.dim.set_visible(False)
+        self.dialog = popups.Layer(560)
         self.content = split(left, box(True, 0, self.pages)) if MODERN else box(False, 0, left, self.pages)
-        overlay = Gtk.Overlay(child=self.content)
-        overlay.add_overlay(self.dim)
-        # behind a dialog the panel is blurred (the windows' blur, Appearance → Blur) and darkened like the
-        # screen behind a popup (Appearance → Panels)
-        on, dark = backdrop_setting()
-        blur = window_blur()
-        css = Gtk.CssProvider()
-        css.load_from_string(recolor(f".blurred {{ filter: blur({max(blur // 2, 1) if on and blur else 0}px); }}\n"
-                                     f".dialog-dim {{ background: alpha(#16161e, {min(dark + 0.3, 0.9) if on else 0.72}); }}"))
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 2)
-        return overlay
+        return self.content
 
     def build_detail(self):
         self.heading = label("", "heading", ellipsize=True)
@@ -1380,7 +1363,7 @@ class Projects(View):
         if time.time() - self.running_at > RUNNING_EVERY:
             self.check_running()
         p = self.current()
-        if (not p or p.kind != "repo" or self.live_busy or self.dim.get_visible()
+        if (not p or p.kind != "repo" or self.live_busy or self.dialog.up
                 or self.pages.get_visible_child_name() != "detail"):
             return
         self.live_busy = True
@@ -1750,26 +1733,22 @@ class Projects(View):
         threading.Thread(target=save, daemon=True).start()
 
     # ---- the popups: move, delete, delete on GitHub, forget ------------------------------------------
-    def open_dialog(self, title, *widgets, focus=None, handlers=(), width=560):
+    def open_dialog(self, title, *widgets, focus=None, handlers=(), width=560, icon=""):
         """handlers: (widget, handler id) pairs, disconnected when the popup goes: a list being
         destroyed emits row-selected for its rows, and a handler still connected then reached into the
         half-destroyed list (SIGSEGV in gtk_list_box_remove_all)."""
         self.drop_handlers()
         self.handlers = list(handlers)
         win_w = self.window.get_width() if self.host and self.window else 1180
-        self.card.set_size_request(min(width, max(win_w - 80, 360)), -1)   # never wider than the panel
-        self.content.add_css_class("blurred")
-        clear(self.card)
-        self.card.append(para(title, "dialog-title") if isinstance(title, str) else title)
-        for w in widgets:
-            self.card.append(w)
-        self.dim.set_visible(True)
-        GLib.idle_add(lambda: (focus or self.card).grab_focus() and False)
+        self.dialog.card.set_size_request(min(width, max(win_w - 80, 360)), -1)   # never wider than the panel
+        *said, buttons = widgets   # (dialog_buttons)
+        self.dialog.fill(title, said, buttons, icon)
+        self.dialog.open(self.host)
+        GLib.idle_add(lambda: (focus or self.dialog.card).grab_focus() and False)
 
     def close_dialog(self):
         self.drop_handlers()
-        self.dim.set_visible(False)
-        self.content.remove_css_class("blurred")
+        self.dialog.close()
         self.focus_list()
 
     def drop_handlers(self):
@@ -1778,10 +1757,7 @@ class Projects(View):
         self.handlers = []
 
     def dialog_buttons(self, *buttons):
-        row = box(False, 8, label(""), button("Cancel", self.close_dialog, "flat", tooltip="Esc"), *buttons)
-        row.get_first_child().set_hexpand(True)
-        row.set_margin_top(10)
-        return row
+        return button("Cancel", self.close_dialog, tooltip="Esc"), *buttons
 
     def run_job(self, start, work, after=None):
         """Close the popup, say(start), run work() -> (ok, message) in a thread, say how it went, then
@@ -1891,7 +1867,7 @@ class Projects(View):
 
     def move_head(self, p):
         """Modern's Move: whose it is, as on its page: the mark, the name, what comes along."""
-        words = para(f"Move {p.name}", "dialog-title")
+        words = para(f"Move {p.name}", "ask-question")
         words.set_tooltip_text("Its HDD backup copy moves with it (codesync), and the list records it")
         words.set_valign(Gtk.Align.CENTER)
         words.set_hexpand(True)
@@ -1941,7 +1917,7 @@ class Projects(View):
                                                           lambda ok: (self.reload(), ok and self.pages.set_visible_child_name("empty"))),
                     "danger-fill")
         go.set_sensitive(not busy)
-        self.open_dialog(f"Delete {p.name}?", *lines, self.dialog_buttons(go), focus=go)
+        self.open_dialog(f"Delete {p.name}?", *lines, self.dialog_buttons(go), focus=go, icon="\uf1f8")
 
     def ask_delete_github(self):
         p = self.current()
@@ -1968,7 +1944,7 @@ class Projects(View):
         self.open_dialog(f"Delete {repo} on GitHub?",
                          para("The repository goes with its issues, pull requests, releases and wiki. GitHub can "
                                "restore it for 90 days (Settings → Repositories → Deleted repositories).", "sub"),
-                         para(here, "dim"), confirm, self.dialog_buttons(go), focus=confirm, handlers=handlers)
+                         para(here, "dim"), confirm, self.dialog_buttons(go), focus=confirm, handlers=handlers, icon="\uf1f8")
 
     def delete_missing_on_github(self, repo):
         r = subprocess.run(["gh", "repo", "delete", repo, "--yes"], capture_output=True, text=True, timeout=60)
@@ -1988,7 +1964,7 @@ class Projects(View):
                                    "delete_repo scope; a browser page asks you), then delete again.", "sub"),
                              self.dialog_buttons(button("Grant permission", lambda: (
                                  self.terminal(["gh", "auth", "refresh", "-h", "github.com", "-s", "delete_repo"],
-                                               "gh auth refresh"), self.close_dialog()), "primary")))
+                                               "gh auth refresh"), self.close_dialog()), "primary")), icon="\uf023")
             return
         self.say(msg, "ok" if ok else "bad", seconds=10)
         if ok:
@@ -2009,7 +1985,7 @@ class Projects(View):
         self.open_dialog(f"Remove {p.name} from the list?",
                          para("It's dropped from the list. Nothing else changes: on GitHub, or on another PC.",
                                "sub"),
-                         self.dialog_buttons(button("Remove", lambda: self.run_job("removing it from the list…", work), "danger-fill")))
+                         self.dialog_buttons(button("Remove", lambda: self.run_job("removing it from the list…", work), "danger-fill")), icon="\uf1f8")
 
     def git_job(self, start, work):
         """say(start), run work(p) -> (ok, message) in a thread, report it and redraw the project."""
@@ -2617,7 +2593,7 @@ class Projects(View):
     def key(self, keyval, state):
         page = self.pages.get_visible_child_name()
         row = self.tree.get_selected_row()
-        if self.dim.get_visible():   # a popup is open: Esc closes it, everything else is its own
+        if self.dialog.up:   # a popup is open: Esc closes it, everything else is its own
             if keyval == Gdk.KEY_Escape:
                 self.close_dialog()
                 return True

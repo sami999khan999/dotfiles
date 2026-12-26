@@ -27,7 +27,7 @@ _loader.exec_module(notes)
 AGENTMUX = os.path.expanduser("~/.local/bin/agentmux")
 IMAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "imagegui.py")
 # a glyph per app (the rest get the bell)
-ICONS = {"agentmux": "\U000f06a9", "Spotify": "\U000f04c7", "codesync": "\U000f0167", "stacks": "\uf308", "Google Chrome": "\uf268"}
+ICONS = {"agentmux": "\U000f06a9", "Spotify": "\U000f04c7", "codesync": "\U000f0167", "stacks": "\uf308", "devservers": "\uf233", "Google Chrome": "\uf268"}
 KINDS = [("", "All"), ("agent", "Agents"), ("shot", "Screenshots")]
 # a day's screenshots, whole (never cropped): how many across, each one's place, how many at first and with each "more"
 SHOTS = {"": (3, (126, 78), 3), "shot": (2, (194, 116), 10)}

@@ -154,21 +154,22 @@ def readonly(text):
 
 
 class TextArea(Gtk.Overlay):
-    """Grows from `lines` to `most` lines with its text, then scrolls. Tab goes on to the next control."""
+    """Grows from `lines` to `most` lines with its text, then scrolls. Tab goes on to the next control. pad: px over and
+    under the text (more, for one with a button in it)."""
 
-    def __init__(self, text="", placeholder="", lines=3, most=8):
+    def __init__(self, text="", placeholder="", lines=3, most=8, pad=7):
         super().__init__(css_classes=["area"])
         self.view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False,
-                                 left_margin=11, right_margin=11, top_margin=7, bottom_margin=7)
+                                 left_margin=11, right_margin=11, top_margin=pad, bottom_margin=pad)
         self.buffer = self.view.get_buffer()
         line = self.view.create_pango_layout("Ag").get_pixel_size()[1]
         self.set_child(gliding(Gtk.ScrolledWindow(child=self.view, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
-                                                  min_content_height=line * lines + 14, max_content_height=line * most + 14)))
-        hint = label(placeholder, "area-hint")
+                                                  min_content_height=line * lines + 2 * pad, max_content_height=line * most + 2 * pad)))
+        hint = self.hint = label(placeholder, "area-hint", ellipsize=True)
         hint.set_can_target(False)
         hint.set_valign(Gtk.Align.START)
         hint.set_margin_start(11)
-        hint.set_margin_top(7)
+        hint.set_margin_top(pad)
         self.add_overlay(hint)
         self.buffer.connect("changed", lambda b: hint.set_visible(b.get_char_count() == 0))
         self.set_text(text)
@@ -180,8 +181,8 @@ class TextArea(Gtk.Overlay):
         self.buffer.set_text(text)
 
 
-def text_area(text="", placeholder="", lines=3, most=8):
-    return TextArea(text, placeholder, lines, most)
+def text_area(text="", placeholder="", lines=3, most=8, pad=7):
+    return TextArea(text, placeholder, lines, most, pad)
 
 
 def segments(options, current, on_change):

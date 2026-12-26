@@ -15,11 +15,12 @@
 import os, re, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import (Gdk, GLib, Gtk, Pango, View, backdrop_setting, box, button, clear, dropdown, label, recolor, run,
-                    scrolled, themelib, window_blur)
+from gtkkit import (Gdk, GLib, Gtk, Pango, View, box, button, dropdown, label, run,
+                    scrolled, themelib)
 import projectsgui as pg
 import diffview
 import fileicons
+import popups
 import uiframe
 from diffview import kind
 from uikit import empty_row
@@ -47,8 +48,6 @@ textview.commit-message { padding: 6px 8px; }
 button.small { padding: 2px 10px; min-height: 0; }
 dropdown.model > button { min-width: 0; padding: 3px 10px; }
 /* Discard's question: a card over the dimmed panel, as the Projects panel's popups */
-.dialog { background: #1a1b26; border: 1px solid alpha(#3b4261, .7); padding: 20px 22px; }
-.dialog-title { font-weight: 700; font-size: 12pt; }
 button.danger-fill { background: alpha(#f7768e, .16); color: #f7768e; }
 button.danger-fill:hover { background: alpha(#f7768e, .26); }
 """
@@ -203,26 +202,11 @@ class Commit(View):
         GLib.idle_add(lambda: self.message.grab_focus() and False)
 
         # Discard's question: a card over the dimmed, blurred page (a window of its own would be tiled)
-        self.card = box(True, 10, classes=("dialog",))
-        self.card.set_halign(Gtk.Align.CENTER)
-        self.card.set_valign(Gtk.Align.CENTER)
-        self.card.set_vexpand(True)
-        self.card.set_size_request(520, -1)
-        self.dim = box(True, 0, self.card, classes=("dialog-dim",))
-        self.dim.set_visible(False)
+        self.dialog = popups.Layer(520, lambda: self.close_dialog())
         esc = Gtk.EventControllerKey()   # Esc closes the question, not the panel
         esc.connect("key-pressed", lambda _c, k, _code, _st: k == Gdk.KEY_Escape and (self.close_dialog() or True))
-        self.dim.add_controller(esc)
-        self.page = page
-        overlay = Gtk.Overlay(child=page)
-        overlay.add_overlay(self.dim)
-        on, dark = backdrop_setting()
-        blur = window_blur()
-        css = Gtk.CssProvider()
-        css.load_from_string(recolor(f".blurred {{ filter: blur({max(blur // 2, 1) if on and blur else 0}px); }}\n"
-                                     f".dialog-dim {{ background: alpha(#16161e, {min(dark + 0.3, 0.9) if on else 0.72}); }}"))
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 2)
-        return overlay
+        self.dialog.add_controller(esc)
+        return page
 
     def paint_models(self, models):
         if self.model not in models:
@@ -339,14 +323,10 @@ class Commit(View):
         ticked = [r for r in self.rows if r.tick.get_active()]
         if not one and not ticked:
             return
-        clear(self.card)
-        self.card.append(label("Discard changes?", "dialog-title"))
-        self.card.append(pg.para("The file goes back to how the last commit has it (a new file is removed). "
-                              "Kept in a git stash: git stash pop in the project brings it back.", "dim"))
-        cancel = button("Cancel", self.close_dialog, "flat", tooltip="Esc")
-        acts = box(False, 8, label(""), cancel)
-        acts.get_first_child().set_hexpand(True)
-        acts.set_margin_top(10)
+        said = pg.para("The file goes back to how the last commit has it (a new file is removed). "
+                              "Kept in a git stash: git stash pop in the project brings it back.", "sub")
+        cancel = button("Cancel", self.close_dialog, tooltip="Esc")
+        acts = [cancel]
         if one:
             acts.append(button(f"Discard {os.path.basename(one.path)}", lambda: self.discard_rows([one]),
                                "danger-fill", tooltip=one.shown))
@@ -354,14 +334,12 @@ class Commit(View):
             n = len(ticked)
             acts.append(button(f"Discard {n} ticked file{'s' * (n != 1)}", lambda: self.discard_rows(ticked),
                                "danger-fill"))
-        self.card.append(acts)
-        self.page.add_css_class("blurred")
-        self.dim.set_visible(True)
+        self.dialog.fill("Discard changes?", [said], acts, "\uf0e2")
+        self.dialog.open(self.host)
         GLib.idle_add(lambda: cancel.grab_focus() and False)
 
     def close_dialog(self):
-        self.dim.set_visible(False)
-        self.page.remove_css_class("blurred")
+        self.dialog.close()
         self.files.grab_focus()
 
     def discard_rows(self, rows):

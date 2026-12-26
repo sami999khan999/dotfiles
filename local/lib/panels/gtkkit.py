@@ -14,6 +14,9 @@ import functools, gc, math, os, subprocess
 # dots over re-filled text (the shortcut search). The GL renderer draws it cleanly. Must be set
 # before GTK starts; an explicit GSK_RENDERER in the environment still wins.
 os.environ.setdefault("GSK_RENDERER", "gl")
+# and without Vulkan beside it, which the first picture GTK makes of a window would start (popups.soft): 1 s, 45 MB
+if os.environ["GSK_RENDERER"] != "vulkan" and "vulkan" not in os.environ.get("GDK_DISABLE", ""):
+    os.environ["GDK_DISABLE"] = ",".join(filter(None, [os.environ.get("GDK_DISABLE"), "vulkan"]))
 
 import gi
 gi.require_version("Gtk", "4.0")
@@ -483,6 +486,8 @@ def icon(glyph, *classes, size=16):
         if size > 16:
             attrs = Pango.AttrList()
             attrs.insert(Pango.attr_size_new_absolute(size * Pango.SCALE))
+            # the font where a glyph is as wide as it looks: in the text's own it takes one letter and hangs out to the right
+            attrs.insert(Pango.attr_family_new("JetBrainsMono Nerd Font Propo"))
             w.set_attributes(attrs)
         return w
     w = Gtk.Image(pixel_size=size, css_classes=["icon", *classes])
@@ -1032,6 +1037,8 @@ def stylesheet(extra="", panel=""):
     the style changes in that panel (panels/<panel>.css). One text, parsed once."""
     base = themelib.panel_css("gtk.css")
     extra = re.sub(r"(?<![-\w])color: #565f89", "color: #737aa2", extra)   # words: that grey is too dark to read in some themes
+    if themelib.style() == themelib.TERMINAL:   # the panel's own corners too
+        extra = re.sub(r"(border(?:-(?:top|bottom)-(?:left|right))?-radius): [^;]+;", r"\1: 0;", extra)
     return recolor(base + extra + (themelib.panel_css(f"panels/{panel}.css") if panel else ""))
 
 
@@ -1363,9 +1370,9 @@ class ViewHost:
 
     def dress(self):
         """What only Hyprland can give a window, once it has it: DevFlow's corners, larger than the other
-        windows', and solid (windowrules.lua makes every window a little see-through; text showed through text)."""
+        windows' (Terminal: square), and solid (windowrules.lua makes every window a little see-through; text showed through text)."""
         me = self.popup_client()
-        for prop, value in (("rounding", 16), ("opaque", 1)) if me else ():
+        for prop, value in (("rounding", 0 if themelib.style() == themelib.TERMINAL else 16), ("opaque", 1)) if me else ():
             hypr_socket(f'dispatch hl.dsp.window.set_prop({{ window = "address:{me["address"]}", prop = "{prop}", value = "{value}" }})')
         self.dress_tries = getattr(self, "dress_tries", 0) + 1
         return not me and self.dress_tries < 100
