@@ -1670,8 +1670,8 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   `Ctrl+Shift+T` in a VS Code kitty opens the new tab where the shown tab is (its shell's directory,
   not the folder kitty started in), as a thread of the same project (`kitty-pair --new-tab`). Each
   tab is titled after its thread: the agent's own title, or the shell's directory.
-- **`Super + N`** on its workspace (1) starts a new thread (`Ctrl+Alt+N`), opens agentmux if it
-  isn't open, or asks for a project first if none is open.
+- **`Super + N`** on its workspace (1) opens the agentmux app if it isn't open; else it starts a new thread in
+  the agentmux you used last: the app (its `Ctrl+N`), or this one (`Ctrl+Alt+N`; it asks for a project first if none is open).
 - **The home screen** (the middle pane with no thread shown) has a prompt box: `↵` starts a thread
   in the agent picked with `Tab`, your text as its first message. Above it are the project's threads,
   or with none yet, every agent (uninstalled ones greyed out): click one (or `↑↓` `↵`) to start it.
@@ -2060,7 +2060,7 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   as "paste an image", agy not at all), an image on the clipboard still goes to Codex as its image
   paste; and `Ctrl+Backspace` in agy (which ignores it) is sent as `Ctrl+W`, delete the word.
 
-#### The agentmux app (`Super + Alt + A`)
+#### The agentmux app (`Super + Alt + A`, or `Super + N` on workspace 1)
 
 The same threads in a window of our own (`Super + A` still opens the terminal agentmux: both stay, both can be
 open, and what you do in one shows in the other). Projects and threads at the left, the chosen thread's conversation, a box to write in. The agents run as

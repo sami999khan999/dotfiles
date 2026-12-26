@@ -278,9 +278,10 @@ def new_window():
     if not g:
         notify(f"Workspace {ws % 10} has no app yet (Super + Ctrl + G to add one)")
         return
-    if launch(ws):
-        return
     cmd = g.get("new") or (g["launch"][0] if g["launch"] else "")
+    # (agentmux's own command opens it too: the app, where the launch command is the tmux one)
+    if not cmd.endswith("/agentmux new") and launch(ws):
+        return
     if cmd in ("", "-"):
         notify(f"{g['name']} has no new-window command")
         return

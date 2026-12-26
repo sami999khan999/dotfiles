@@ -1025,11 +1025,15 @@ class Agents(View):
 
     def answer_calls(self):
         """The app's D-Bus action "thread": activated with a name it opens that thread (a click on a notification:
-        cli.bring_up), its state is the one shown (no notification about the thread you're looking at)."""
+        cli.bring_up), its state is the one shown (no notification about the thread you're looking at). "new": a new
+        thread's page (Super + N: cli.new_from_desktop)."""
         text = GLib.VariantType.new("s")
         self.call = Gio.SimpleAction.new_stateful("thread", text, GLib.Variant("s", ""))
         self.call.connect("activate", lambda _a, name: self.open_thread(name.get_string()) if self.find(name.get_string()) else None)
         self.host.app.add_action(self.call)
+        new = Gio.SimpleAction.new("new", None)
+        new.connect("activate", lambda *_: self.new_thread())
+        self.host.app.add_action(new)
 
     def restart(self):
         """This window again in the new look: Python and GTK read it once, at start. A question on screen is

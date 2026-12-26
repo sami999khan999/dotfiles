@@ -9,7 +9,7 @@
                                without it a picker asks; a: on that account, not the default), also
                                opened in the project's VS Code kitty; --worktree: in a git worktree of its own
                                on a new branch am/<repo>-<n> (not in the kitty)
-  agentmux new                 Super + N on its workspace: a new thread, or agentmux itself if it isn't open
+  agentmux new                 Super + N on its workspace: opens the agentmux app, or a new thread if it's open
   agentmux open                project picker (a folder browser; the first time it asks for the
                                projects folder, then opens there)
   agentmux term                new terminal (full height, listed at the right) in the terminals column (opens it)
@@ -507,12 +507,14 @@ def restore():
 
 
 def new_from_desktop():
-    """Super + N on the Agents workspace (workspaces.conf): a new thread when agentmux is on screen
-    (a client attached), else open agentmux (the same window Super + A opens)."""
-    if lib.app("list-clients", "-t", SESSION)[1].strip():
+    """Super + N on the Agents workspace (workspaces.conf): the agentmux app if it isn't open, else a new
+    thread in the agentmux used last, the app or the tmux one."""
+    open_ = [cls for cls, _ in windows()]
+    if "agentmux.app" not in open_:
+        os.execvp("uwsm", ["uwsm", "app", "--", os.path.expanduser("~/.local/lib/panels/agentsgui.py")])
+    if open_[0] == "agentmux":
         return new_thread()
-    os.execvp("uwsm", ["uwsm", "app", "--", "kitty", "--config", os.path.expanduser("~/.config/kitty/agentmux.conf"),
-                       "--class", "agentmux", "-e", SELF])
+    subprocess.run(["busctl", "--user", "call", *APP, "Activate", "sava{sv}", "new", "0", "0"], capture_output=True)
 
 
 def new_thread(harness=None, prompt_file=None, account=None, worktree=False, mode=""):
