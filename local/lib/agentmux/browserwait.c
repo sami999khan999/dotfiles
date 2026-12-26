@@ -2,8 +2,8 @@
  *
  *     browserwait <browsermcp.py> <server> [args…]      (compiled and started by local/bin/browser-mcp)
  *
- * It answers initialize, tools/list and ping from the answers browsermcp.py keeps in ~/.cache/browser-mcp, and
- * on anything else becomes browsermcp.py (exec: the same process, the same pipes), which runs the real server
+ * It answers initialize, tools/list and ping (and server/discover, with no) from the answers browsermcp.py keeps in
+ * ~/.cache/browser-mcp, and on anything else becomes browsermcp.py (exec: the same process, the same pipes), which runs the real server
  * and becomes this again once that has stopped. In C because Python alone is 5 MB, in every thread.
  *
  * What one hands the other is a memfd: the agent's initialize line, its "initialized" line (either may be
@@ -137,6 +137,13 @@ static void answer(Span id, int fd) {        /* fd: the result's JSON; -1 = {} *
     put(1, "}\n", 2);
 }
 
+static void unknown(Span id) {
+    static const char end[] = ",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}\n";
+    put(1, "{\"jsonrpc\":\"2.0\",\"id\":", 22);
+    put(1, id.p, id.n);
+    put(1, end, sizeof end - 1);
+}
+
 /* ---- becoming browsermcp.py ---- */
 static void hand_over(size_t from) {
     int fd = memfd_create("browser-mcp", 0), n = 0;
@@ -175,6 +182,7 @@ static int handle(char *line, size_t n) {
         return 1;                                   /* the others are for a running server */
     }
     if (is(method, "ping")) { answer(id, -1); return 1; }
+    if (is(method, "server/discover")) { unknown(id); return 1; }      /* newer agents ask it before initialize */
     if (is(method, "initialize")) {
         free(hello);
         hello = strndup(line, n);

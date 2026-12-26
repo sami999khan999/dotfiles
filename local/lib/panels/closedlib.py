@@ -11,11 +11,14 @@
 # from. Only Chrome is read afterwards: its session file says which tabs a closed window had.
 # The list is CLOSED, in the runtime directory: this login's, never on disk, never synced. Popups, panels and the
 # kitty beside a VS Code window aren't kept (sessionlib.SKIP), nor is anything of an incognito window.
+#
+# It also puts your Chrome before the hidden ones agents test with (setup/systemd/chrome-cpu.conf): a Chrome with
+# a window gets YOURS as its share of a busy CPU, as only what follows the windows can tell them apart.
 import fcntl, glob, json, os, re, subprocess, sys, threading, time, uuid
 from contextlib import contextmanager
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import sessionlib
+import sessionlib, usage
 from sessionlib import CHROME, CODE, RUNTIME
 from hyprsock import follow, query
 
@@ -23,6 +26,7 @@ CLOSED = os.path.join(RUNTIME, "closed.json")   # {session, windows: [{id, at, p
 KEEP = 20          # windows remembered
 TOGETHER = 2       # seconds between two closes that count as one (a mass close comes back in one go)
 SUFFIX = " - Google Chrome"
+YOURS = 400        # CPUWeight of a Chrome with a window (the others: 20)
 CHROME_WRITES = 3  # Chrome writes its session file up to 2.5 s late
 
 
@@ -74,6 +78,7 @@ class Watch:
     def __init__(self):
         self.open = {}      # address -> what's known of an open window
         self.taken = set()  # Chrome's closed windows already matched to one of ours (their closing times)
+        self.first = set()  # the scopes of Chromes put first
         self.lock = threading.RLock()   # Chrome's second look runs on a timer's thread
 
     def catch_up(self):
@@ -85,6 +90,8 @@ class Watch:
     def read_clients(self):
         for c in query("clients") or []:
             addr = c["address"]
+            if c.get("class") == CHROME:
+                self.put_first(c["pid"])
             if addr in self.open or not c.get("class") or c["class"].startswith(sessionlib.SKIP):
                 continue
             win = {"class": c["class"], "title": c["title"], "pid": c["pid"], "workspace": c["workspace"]["name"]}
@@ -94,6 +101,15 @@ class Watch:
                 win["name"] = sessionlib.name_of(c)
                 win["argv"], win["cwd"] = command(c)
             self.open[addr] = win
+
+    def put_first(self, pid):
+        """The Chrome of this window before the hidden ones, once per Chrome (until it quits)."""
+        scope = os.path.basename(usage.cgroup_of(pid) or "")
+        if scope in self.first or not re.fullmatch(r"app-com\.google\.Chrome-\d+\.scope", scope):
+            return
+        r = subprocess.run(["systemctl", "--user", "set-property", "--runtime", scope, f"CPUWeight={YOURS}"], capture_output=True)
+        if r.returncode == 0:
+            self.first.add(scope)
 
     def events(self, lines):
         with self.lock:

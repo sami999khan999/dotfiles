@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""devservers — dev servers an agent started and nobody uses: a notification offers to stop them.
+
+  devservers                 those running: project, what, port, what it holds, in use or idle for how long
+  devservers check           (devservers.timer, every 15 min) ask about each one idle for IDLE_MIN minutes
+  devservers enable|disable  the timer (setup/install.sh enables it)
+
+One is what listens on a port in an agentmux thread, in a session of its own (an agent starts its commands so; the
+agent, which listens too, and its MCP servers are left out), with all of that session: `pnpm dev` is up to 11
+processes. In use: it sent something to anyone but itself, it used real CPU, or its thread's agent is working. A tab
+that's only open doesn't count (it sends a sign of life every 45 s; the server sends nothing). What can't be read
+counts as in use. It never stops anything by itself, and asks once per idle stretch. Servers in your own terminals
+aren't looked at; Docker's are `stacks`'. What it saw: ~/.local/state/devservers.json.
+"""
+import json, os, re, signal, subprocess, sys, time
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+sys.path[:0] = [os.path.join(REPO, "local", "lib", d) for d in ("panels", "agentmux")]
+import lib, usage
+
+IDLE_MIN = float(os.environ.get("DEVSERVERS_IDLE_MIN", 60))
+STATE = os.environ.get("DEVSERVERS_STATE") or os.path.expanduser("~/.local/state/devservers.json")
+UNITS = os.path.expanduser("~/.config/systemd/user")
+TICKS = os.sysconf("SC_CLK_TCK")
+BUSY = .001   # of one core since the last look: an idle Vite takes a quarter of it, one page load more
+AGENTS = {"claude", "codex", "opencode", "agy", "agentmux", "tmux"}
+NOT_ONE = re.compile(r"(^|[-_/@.])mcp([-_/@.]|$)|chrom(e|ium)|remote-debugging", re.I)   # an MCP server, a test browser
+SERVICE = """[Unit]
+Description=devservers: offer to stop the dev servers nobody is using (see devservers)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/devservers check
+# the questions (devservers ask, one per idle server) wait for an answer after the check has ended
+KillMode=process
+"""
+TIMER = """[Unit]
+Description=devservers check every 15 minutes
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def processes():
+    """{pid: (session, start, CPU seconds)} of every process."""
+    out = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                s = f.read().rpartition(")")[2].split()
+            if s[0] != "Z":   # (ended, only not fetched yet)
+                out[int(pid)] = int(s[3]), int(s[19]), (int(s[11]) + int(s[12])) / TICKS
+        except (OSError, ValueError, IndexError):
+            pass
+    return out
+
+
+def ss(*args):
+    return subprocess.run(["ss", "-Htnp", *args], capture_output=True, text=True, timeout=10, check=True).stdout
+
+
+def servers():
+    """[{key, thread, project, what, port, ports, pids, starts}]"""
+    procs, found = processes(), {}
+    for line in ss("-l").splitlines():
+        port = int(line.split()[3].rpartition(":")[2])
+        for pid in map(int, re.findall(r"pid=(\d+)", line)):
+            if pid in procs:
+                found.setdefault(procs[pid][0], {}).setdefault(port, pid)
+    threads, out = {t["name"]: t for t in lib.threads()}, []
+    for session, ports in found.items():
+        port = min(ports)   # (the one you open: the others are its own, picked high)
+        group = usage.cgroup_of(ports[port]) or ""
+        t = threads.get(usage.pane_name(group)) if "/tmux-spawn-" in group else None
+        pids = [p for p, (s, _start, _cpu) in procs.items() if s == session and usage.cgroup_of(p) == group]
+        if not t or not pids or any(not_one(p) for p in pids) or session in panes():
+            continue
+        first = min(pids, key=lambda p: procs[p][1])
+        out.append({"key": f"{session}:{procs[first][1]}", "session": session, "group": group, "thread": t,
+                    "project": lib.project_name(t["project"]), "what": usage.label_of(ports[port]).partition(".")[0], "port": port,
+                    "ports": set(ports), "pids": {p: procs[p][1] for p in pids}, "cpu": sum(procs[p][2] for p in pids)})
+    return out
+
+
+def panes():
+    """The sessions the threads' own panes run in: the agent and all it keeps by it."""
+    out = subprocess.run([*lib.AGENTS, "list-panes", "-a", "-F", "#{pane_pid}"], capture_output=True, text=True, timeout=5, check=True).stdout
+    return {os.getsid(int(p)) for p in out.split()}
+
+
+def not_one(pid):
+    args = usage.read(f"/proc/{pid}/cmdline").split("\0")
+    return os.path.basename(args[0]) in AGENTS or usage.read(f"/proc/{pid}/comm").strip() in AGENTS or any(NOT_ONE.search(a) for a in args[:4])
+
+
+def talks(server):
+    """(seconds since it last sent anything to anyone but itself, or None; is a browser's tab on it)"""
+    lines = ss("-i", "-O", "state", "established").splitlines()
+    ends = {}   # local address -> the pids there
+    for line in lines:
+        w = line.split()
+        ends[w[2]] = set(map(int, re.findall(r"pid=(\d+)", line)))
+    last, tab = None, False
+    for line in lines:
+        _r, _s, here, there = line.split()[:4]
+        if int(here.rpartition(":")[2]) not in server["ports"] or not ends[here] & set(server["pids"]):
+            continue
+        peer = ends.get(there, set())
+        if peer & set(server["pids"]):
+            continue
+        ago = int(re.search(r"lastsnd:(\d+)", line)[1]) / 1000 if "lastsnd:" in line else 0
+        last = ago if last is None else min(last, ago)
+        tab = tab or any("chrom" in usage.read(f"/proc/{p}/comm") or "firefox" in usage.read(f"/proc/{p}/comm") for p in peer)
+    return last, tab
+
+
+def held(pids):
+    """Bytes in memory and swapped out."""
+    out = 0
+    for p in pids:
+        said = usage.read(f"/proc/{p}/smaps_rollup")
+        out += sum(int(n) for n in re.findall(r"^(?:Pss|SwapPss):\s+(\d+)", said, re.M)) << 10
+    return out
+
+
+def load():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save(state):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    tmp = f"{STATE}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f, indent=1)
+    os.replace(tmp, STATE)
+
+
+def look():
+    """Update when each was last in use; the servers with idle (minutes), why (in use by what) and tab added."""
+    was, state, now, out = load(), {}, time.time(), servers()
+    for s in out:
+        seen = was.get(s["key"])
+        t, s["why"], s["tab"] = s["thread"], "", False
+        try:
+            ago, s["tab"] = talks(s)
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError):
+            ago = 0
+        if not seen:
+            seen = {"used": now, "asked": 0}
+            s["why"] = "just seen"
+        else:
+            used = s["cpu"] - seen["cpu"]
+            if lib.state_of(t) == "working" and not (t.get("reported") == "background" and str(t.get("busy")) != "1"):
+                s["why"] = "its agent is working"   # (one that only waits for this very command isn't)
+            elif used < 0 or used > max(.3, BUSY * (now - seen["at"])):
+                s["why"] = "busy"
+            sent = now if s["why"] else now - ago if ago is not None else 0
+            if sent > seen["used"] + 1:
+                s["why"] = s["why"] or "used"
+                seen.update(used=sent, asked=0)   # a new idle stretch starts after this
+        state[s["key"]] = {**seen, "cpu": s["cpu"], "at": now}
+        s["idle"] = (now - seen["used"]) / 60
+    save(state)   # (one that ended is forgotten)
+    return out
+
+
+def size(n):
+    return f"{n / 2 ** 30:.1f} GB" if n >= 2 ** 30 else f"{n >> 20} MB"
+
+
+def span(minutes):
+    return f"{int(minutes) // 60} h" if minutes >= 60 else f"{max(1, int(minutes))} min"
+
+
+def check():
+    for s in look():
+        state = load()
+        if s["idle"] >= IDLE_MIN and s["key"] in state and not state[s["key"]].get("asked"):
+            state[s["key"]]["asked"] = time.time()
+            save(state)
+            words = f"{s['what']} on port {s['port']}, holding {size(held(s['pids']))}." + (" A tab is still open." if s["tab"] else "")
+            subprocess.Popen([sys.argv[0], "ask", s["key"], f"{s['project']}: dev server unused for {span(s['idle'])}", words],
+                             start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def stop(key):
+    """End that server, all of its session: asked to, and made to after 5 s. False when it isn't there any more. Each
+    process by its start time too: the question may have waited for hours, and a number is used again."""
+    s = next((s for s in servers() if s["key"] == key), None)
+    if not s:
+        return False
+    def left():
+        now = processes()
+        return [p for p, (session, start, _cpu) in now.items()
+                if s["pids"].get(p) == start or session == s["session"] and usage.cgroup_of(p) == s["group"]]
+    for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 1)):
+        for pid in left():
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+        till = time.time() + wait
+        while time.time() < till and left():
+            time.sleep(.2)
+    return True
+
+
+def ask(key, title, words):
+    """The notification; Stop stops it. Closing it (or letting it time out) keeps it running."""
+    r = subprocess.run(["notify-send", "-a", "devservers", "-i", "network-server", "--action=stop=Stop", "--wait", title, words],
+                       capture_output=True, text=True)
+    if r.stdout.strip() == "stop":
+        name = title.split(":")[0]
+        subprocess.run(["notify-send", "-a", "devservers", "-t", "4000", name, "Dev server stopped" if stop(key) else "That dev server had ended already"])
+
+
+def show():
+    found = look()
+    if not found:
+        print("no dev servers running in the threads")
+    for s in sorted(found, key=lambda s: -s["idle"]):
+        state = f"in use ({s['why']})" if s["why"] and s["why"] != "just seen" else f"idle {s['idle']:.0f} min"
+        print(f"{s['project']:20} {s['what']:12} :{s['port']:<6} {size(held(s['pids'])):>7} {len(s['pids']):3} processes   {state}{', a tab open' if s['tab'] else ''}")
+
+
+def enable():
+    os.makedirs(UNITS, exist_ok=True)
+    changed = False   # install.sh runs this on every dotsync: systemd is reloaded only for new units
+    for unit, text in (("devservers.service", SERVICE), ("devservers.timer", TIMER)):
+        path = os.path.join(UNITS, unit)
+        if usage.read(path) != text:
+            with open(path, "w") as f:
+                f.write(text)
+            changed = True
+    if changed:
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+    if changed or subprocess.run(["systemctl", "--user", "is-enabled", "-q", "devservers.timer"]).returncode:
+        subprocess.run(["systemctl", "--user", "enable", "--now", "devservers.timer"], check=True)
+    print(f"devservers: agents' dev servers are checked every 15 min (asks after {IDLE_MIN:.0f} min unused)")
+
+
+def disable():
+    subprocess.run(["systemctl", "--user", "disable", "--now", "devservers.timer"])
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "show"
+    if cmd == "ask" and len(sys.argv) == 5:
+        return ask(*sys.argv[2:])
+    actions = {"show": show, "check": check, "enable": enable, "disable": disable}
+    if cmd not in actions:
+        sys.exit(__doc__)
+    actions[cmd]()
+
+
+if __name__ == "__main__":
+    main()

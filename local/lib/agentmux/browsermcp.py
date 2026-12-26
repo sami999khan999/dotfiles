@@ -209,6 +209,10 @@ class Proxy:
                 self.write(line)
         elif method == "ping":
             self.reply(i, {})
+        elif method == "server/discover" or not self.hello:
+            # newer agents ask this before initialize, to see if a server speaks the next protocol. As the server says it;
+            # and nothing starts one before initialize: never greeted, it kept every browser call waiting for good
+            self.reply(i, error={"code": -32601, "message": "Method not found"})
         else:
             known = None
             if method == "tools/list" and not (m.get("params") or {}).get("cursor"):

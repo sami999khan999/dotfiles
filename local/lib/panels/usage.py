@@ -96,7 +96,7 @@ def plain_name(pid, name, cmd):
 
 # ---- names -----------------------------------------------------------------------------------------
 _docker = {"at": 0, "names": {}}
-_panes = {"at": 0, "names": {}}
+_panes = {"at": 0, "names": {}, "since": {}}   # since: path -> when one tmux doesn't know was first seen
 
 
 def docker_name(cid):
@@ -113,7 +113,8 @@ def docker_name(cid):
 
 def pane_name(path):
     """A tmux pane's scope: the agentmux thread (or sidebar) it runs, from the panes' pids."""
-    if path not in _panes["names"] and time.time() - _panes["at"] > 10:
+    # (asked for 30 s: a pane's scope can be there before tmux lists it, one of another tmux never is)
+    if path not in _panes["names"] and time.time() - _panes["since"].setdefault(path, time.time()) < 30 and time.time() - _panes["at"] > 10:
         _panes["at"] = time.time()
         names = {}
         for server, what in (("agents", "#{session_name}"), ("agentmux", "agentmux #{pane_current_command}")):

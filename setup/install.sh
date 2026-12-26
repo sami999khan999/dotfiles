@@ -101,8 +101,9 @@ link "$REPO/setup/systemd/polkit-agent.service" "$HOME/.config/systemd/user/polk
 head_ "recently closed windows, for Super + Z (a user service)"
 link "$REPO/setup/systemd/closed-windows.service" "$HOME/.config/systemd/user/closed-windows.service"
 
-head_ "tmux panes (dev servers, agents) swapped out last (systemd drop-ins)"
+head_ "tmux panes (dev servers, agents) swapped out last, your windows first on a busy CPU (systemd drop-ins)"
 link "$REPO/setup/systemd/tmux-pane-memory.conf" "$HOME/.config/systemd/user/tmux-spawn-.scope.d/memory.conf"
+link "$REPO/setup/systemd/chrome-cpu.conf" "$HOME/.config/systemd/user/app-com.google.Chrome-.scope.d/10-cpu.conf"   # (10-: read before the 50-CPUWeight.conf closedlib.py has systemd write, which must win)
 for slice in app app-graphical; do
   link "$REPO/setup/systemd/app-memory.conf" "$HOME/.config/systemd/user/$slice.slice.d/memory.conf"
 done
@@ -144,14 +145,16 @@ else
 fi
 
 # user timers, written by the tools themselves (idempotent, no questions): dotperf once a day, agentmux's
-# usage at midnight (the daily budget), stacks (idle Docker stacks) every 15 min where Docker is installed;
+# usage at midnight (the daily budget), stacks (idle Docker stacks) every 15 min where Docker is installed,
+# devservers (agents' dev servers nobody uses) every 15 min;
 # lsend, the LocalSend service (receives from the phone); downloads, the download manager (and its Chrome extension)
 head_ "background checks (systemd user timers)"
 if (( DRY )); then
-  say "would enable dotperf.timer, agentmux-usage.timer$(command -v docker >/dev/null && echo ', stacks.timer'), lsend.service, downloads.service"
+  say "would enable dotperf.timer, agentmux-usage.timer, devservers.timer$(command -v docker >/dev/null && echo ', stacks.timer'), lsend.service, downloads.service"
 else
   "$REPO/local/bin/dotperf" enable >/dev/null
   "$REPO/local/bin/agentmux" usage enable >/dev/null
+  "$REPO/local/bin/devservers" enable >/dev/null
   "$REPO/local/bin/lsend" enable >/dev/null
   "$REPO/local/bin/downloads" enable >/dev/null
   if command -v docker >/dev/null; then "$REPO/local/bin/stacks" enable >/dev/null; fi
