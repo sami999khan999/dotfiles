@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 32 GB of swap on the SSD (two 16 GB files), after zram, for THIS PC. Idempotent: run again, it adds what is missing.
+# A 16 GB swapfile on the SSD, after zram, for THIS PC. Idempotent: run again, it adds what is missing.
 # Why: zram is the only swap and it lives in RAM, so RAM + swap both pass 90 % quickly and
 # systemd-oomd kills the biggest app (VS Code). The swapfile only takes what overflows zram
 # (priority 10 vs zram's 100); oomd stays on as the last resort.
@@ -13,7 +13,7 @@ set -euo pipefail
 UUID=$(findmnt -no UUID /)
 [ "$(findmnt -no FSTYPE /)" = btrfs ] || { echo "/ isn't btrfs, stopping"; exit 1; }
 SIZE=16g                     # of each file
-FILES=(swapfile swapfile2)   # another one makes it bigger with none switched off (its pages would have to fit in RAM)
+FILES=(swapfile)             # need more? add swapfile2 and run again: bigger, with none switched off
 PRIO=10  # below zram (100): zram fills first
 MOUNT_LINE="UUID=$UUID  /swap  btrfs  subvol=/@swap,defaults,noatime  0 0"
 
@@ -49,7 +49,7 @@ else
 fi
 mountpoint -q /swap || mount /swap
 
-echo "== 4. The swapfiles, $SIZE each"
+echo "== 4. The swapfile, $SIZE"
 for name in "${FILES[@]}"; do
   file=/swap/$name
   if [ -e "$file" ]; then

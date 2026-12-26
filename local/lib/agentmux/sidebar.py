@@ -35,10 +35,10 @@ except ImportError:   # not linked yet (setup/install.sh): no count
     tokenlib = None
 
 AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
-FS, RS = "\x1f", "\x1e"   # field / record separators inside the subscription value
-SUB = ("#{S:" + FS.join(["#{session_name}", "#{@project}", "#{@harness}", "#{@kind}", "#{pane_title}",
-                         "#{session_attached}", "#{pane_current_command}", "#{session_created}",
-                         "0", lib.BUSY, lib.ASKS, "#{@agent_state}", "#{@subagents}", "#{@account}", "#{pane_pid}"]) + RS + "}")
+ASKED = ["#{session_name}", "#{@project}", "#{@harness}", "#{@kind}", "#{pane_title}",
+         "#{session_attached}", "#{pane_current_command}", "#{session_created}",
+         "0", lib.BUSY, lib.ASKS, "#{@agent_state}", "#{@subagents}", "#{@account}", "#{pane_pid}"]
+SUB = lib.each_session(ASKED)
 # "0": lib.FIELDS' activity, not shown here; #{session_activity} changed on every redraw of an agent's
 # screen (an idle one's too), and each change rebuilt the sidebars. #{pane_pid} never changes (no
 # extra updates): its cgroup is where the thread's CPU is read
@@ -215,14 +215,14 @@ class Sidebar(App):
                 value = line.split(" : ", 1)[1]
                 if value != self.sub_value:
                     self.sub_value = value
-                    self.parse_threads(value.replace("\\037", FS).replace("\\036", RS))
+                    self.parse_threads(lib.whole_list(value, ASKED))
                     changed = True
         return changed
 
-    def parse_threads(self, value):
+    def parse_threads(self, recs):
         rows = []
-        for rec in value.split(RS):
-            parts = rec.split(FS)
+        for rec in recs:
+            parts = rec.split(lib.FS)
             if len(parts) != 15 or parts[0].startswith("_"):
                 continue
             t = dict(zip(lib.FIELDS[:-1], parts[:14]))

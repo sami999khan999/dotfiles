@@ -1,0 +1,13 @@
+#!/bin/sh
+# dockerlock — Docker asks for your password (system/docker/docker-access): using it is as good as being root.
+#   dockerlock           locked or not
+#   dockerlock unlock    open it for an hour (your password; Docker is started if it's off)
+#   dockerlock lock      close it now (containers keep running)
+# In a terminal, `docker …` unlocks by itself (config/fish/config.fish); so do the Docker panel and Projects' Start.
+SOCK=/run/docker.sock
+case "${1:-status}" in
+  status) if [ -w $SOCK ]; then echo unlocked; else echo locked; exit 1; fi ;;
+  unlock) [ "$(systemctl is-active docker.service)" = active ] && [ -w $SOCK ] || exec pkexec /usr/local/lib/dotfiles/docker-access unlock ;;
+  lock)   exec pkexec /usr/local/lib/dotfiles/docker-access lock ;;
+  *) sed -n '2,6s/^# *//p' "$0"; exit 2 ;;
+esac

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- docker-access: unlocking asks for the password every time, locking never does -->
+<policyconfig>
+  <action id="org.dotfiles.docker-access.unlock">
+    <description>Unlock Docker</description>
+    <message>Unlock Docker for an hour? Any program of yours can use it meanwhile, and so control this PC</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/dotfiles/docker-access</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">unlock</annotate>
+  </action>
+  <action id="org.dotfiles.docker-access.lock">
+    <description>Lock Docker</description>
+    <message>Lock Docker</message>
+    <defaults><allow_any>yes</allow_any><allow_inactive>yes</allow_inactive><allow_active>yes</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/dotfiles/docker-access</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">lock</annotate>
+  </action>
+</policyconfig>

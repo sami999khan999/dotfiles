@@ -234,7 +234,6 @@ usb_modeswitch
 usbutils
 uv
 vim
-spice-gtk
 libvirt-python
 vlc-plugins-all
 vte4

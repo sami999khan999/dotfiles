@@ -11,6 +11,13 @@ fi
 case "${1:-open}" in
   open)   # one window: its screen shows in one place at a time
     here=$(dirname "$(readlink -f "$0")")
+    docked=$(hyprctl clients -j | jq -r 'first(.[] | select(.class == "isolated-vm" and .workspace.name == "special:panels") | .address) // empty')
+    if [ -n "$docked" ]; then   # minimized: back onto the workspace in view
+      now=$(hyprctl activeworkspace -j | jq -r 'if .id > 0 then .id else "name:" + .name end')
+      hyprctl dispatch "hl.dsp.window.move({ workspace = \"$now\", follow = false, window = \"address:$docked\" })" >/dev/null
+      hyprctl dispatch "hl.dsp.focus({ window = \"address:$docked\" })" >/dev/null
+      exit
+    fi
     exec "$here/../../config/hypr/scripts/focus-or-launch.sh" isolated-vm "$here/../lib/panels/vmwindow.py" ;;
   kill)
     said=$(pkexec "$RESET" 2>&1); code=$?

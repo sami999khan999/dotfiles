@@ -7,7 +7,7 @@
 # window leaves those containers out.
 #
 #   tabs   Containers · Images · Volumes · Networks (1-4)
-#   header Docker itself on / off (systemctl, allowed without a password by system/root-setup.sh)
+#   header Docker itself on / off, or unlocked when it's locked (dockerlock: your password, for an hour)
 #   left   a search box and a filter (all / running / stopped, in use / unused), then the tab's list:
 #          containers grouped by compose project, each project a row of its own (its − / + button,
 #          Enter or double-click collapses it), like Docker Desktop; a dot per row says its state
@@ -390,10 +390,12 @@ class Docker(View):
             self.boot = ("starts at boot" if service == "enabled" else
                          "starts with the first docker command (its socket)" if sock == "enabled" else
                          "off: starts only from here")
-        return ("Docker is off", "Its containers, images and volumes show once it's on",
+        what, verb = self.model.off_words()
+        return (what, "Your password opens it for an hour. Its containers keep running" if self.model.locked else
+                "Its containers, images and volumes show once it's on: your password, for an hour",
                 [("Service", "docker.service"), ("Data", "/var/lib/docker"), ("At boot", self.boot),
                  ("Dokploy", "stays off: start it from its window")],
-                self.powering or "Start Docker", bool(self.powering))
+                self.powering or verb, bool(self.powering))
 
     def paint_off(self):
         card = self.card()
@@ -481,7 +483,7 @@ class Docker(View):
         """The header's line: what's running, and what the images and volumes take on disk."""
         m = self.model
         if m.error:
-            self.set_subtitle("Docker is off" if m.docker_off else "docker isn't answering")
+            self.set_subtitle(m.off_words()[0] if m.docker_off else "docker isn't answering")
             return
         shown = m.entries("containers")
         up = sum(c["State"] == "running" for c in shown)
@@ -511,18 +513,19 @@ class Docker(View):
         """The header's Docker switch: Turn off (twice: every container stops) or Start Docker."""
         m = self.model
         sure = self.armed and self.armed[0] == "power" and time.time() - self.armed[1] < 3
-        text = self.powering or ("Start Docker" if m.docker_off else
+        text = self.powering or (m.off_words()[1] if m.docker_off else
                                  "Click again: stop Docker" if sure else "Turn off Docker")
         self.power_btn.set_label(text)
         self.power_btn.set_sensitive(not self.powering)
-        self.power_btn.set_tooltip_text("Start Docker (and the containers set to restart)" if m.docker_off else
+        self.power_btn.set_tooltip_text("Your password, for an hour" if m.locked else
+                                        "Start Docker (and the containers set to restart): your password, for an hour" if m.docker_off else
                                         "Stop Docker and every container, twice to confirm; Dokploy goes off too")
         for cls, on in (("danger", sure), ("primary", m.docker_off)):
             (self.power_btn.add_css_class if on else self.power_btn.remove_css_class)(cls)
 
     def power(self):
-        """Docker on or off: systemctl on docker.service and its socket (else a docker command would
-        start it again). Stopping runs `dokployctl down` first (docker.service's ExecStop)."""
+        """Docker unlocked and on (dockerlock), or off: systemctl on docker.service and its socket (else a docker
+        command would start it again). Stopping runs `dokployctl down` first (docker.service's ExecStop)."""
         m = self.model
         on = m.docker_off
         if self.powering:
@@ -530,23 +533,23 @@ class Docker(View):
         if not on and not (self.armed and self.armed[0] == "power" and time.time() - self.armed[1] < 3):
             return self.arm("power", "press again to stop Docker and every container")
         self.armed = None
-        self.powering = "Starting…" if on else "Stopping…"
+        self.powering = ("Unlocking…" if m.locked else "Starting…") if on else "Stopping…"
         # one unit per call: polkit's rule sees which unit only then (systemd refuses a call with two). The
         # socket goes first when stopping, or a docker command meanwhile starts the service right back
         units = ["docker.socket", "docker.service"]
 
         def work():
-            for unit in units:
-                r = subprocess.run(["systemctl", "start" if on else "stop", unit], capture_output=True, text=True)
+            for command in [["dockerlock", "unlock"]] if on else [["systemctl", "stop", unit] for unit in units]:
+                r = subprocess.run(command, capture_output=True, text=True)
                 if r.returncode:
                     break
 
             def done():
                 self.powering = ""
                 if r.returncode:
-                    self.say((r.stderr.strip().splitlines() or ["systemctl failed"])[-1], "bad")
+                    self.say((r.stderr.strip().splitlines() or ["it didn't work"])[-1], "bad")
                 else:
-                    self.say("Docker started" if on else "Docker stopped")
+                    self.say("Docker is open for an hour" if on else "Docker stopped")
                 m.changed = True
                 m.refresh.set()
                 self.refresh()
@@ -649,7 +652,7 @@ class Docker(View):
         if not rows:
             clear(self.list)
             self.shown_rows = None
-            text = "Docker is off" if m.docker_off else m.error or (
+            text = m.off_words()[0] if m.docker_off else m.error or (
                 f"nothing matches “{self.query}”" if self.query else
                 "Reading…" if m.tab not in dp.CONTAINER_TABS and not m.read else
                 "nothing here" if self.only[m.tab] == "all" else "none like that")
@@ -848,12 +851,12 @@ class Docker(View):
             (b.add_css_class if k == self.pane else b.remove_css_class)("on")
         if not e:
             self.kv_rows([])
-            self.heading.set_text("Docker is off" if m.docker_off else
+            self.heading.set_text(m.off_words()[0] if m.docker_off else
                                   "Docker isn't answering" if m.error else "Nothing selected")
-            self.state.set_text("Start it to see its containers, images and volumes" if m.docker_off else m.error)
+            self.state.set_text("Your password shows its containers, images and volumes" if m.docker_off else m.error)
             self.set_state_class("dim")
-            self.set_actions(("none", m.docker_off, self.powering), lambda: [
-                self.act_button(self.powering or "Start Docker", self.power, "primary", busy=bool(self.powering))]
+            self.set_actions(("none", m.docker_off, m.locked, self.powering), lambda: [
+                self.act_button(self.powering or m.off_words()[1], self.power, "primary", busy=bool(self.powering))]
                 if m.docker_off else [])
             self.lower_title.set_text("")
             self.set_text([])
@@ -1772,9 +1775,10 @@ class Dokploy(Docker):
         on, _ready, busy = self.dokploy_state()
         boot = ("At boot", "off: starts only from here (or dokployctl up)")
         if m.docker_off:
-            return ("Docker is off", "Dokploy runs in Docker: start Docker, then Dokploy",
+            what, verb = m.off_words()
+            return (what, "Dokploy runs in Docker: " + ("unlock" if m.locked else "start") + " Docker, then Dokploy",
                     [("Dashboard", dp.dokployctl.URL), ("Data", dp.dokployctl.DATA), boot],
-                    self.powering or "Start Docker", bool(self.powering))
+                    self.powering or verb, bool(self.powering))
         if not any(s["name"] == "dokploy" for s in m.dokploy) or on or busy == "stopping…":
             return None
         apps = sorted({c["project"] or c["swarm"] for c in self.apps()})

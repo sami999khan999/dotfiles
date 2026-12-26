@@ -150,6 +150,8 @@ def main():
     write(".config/systemd/user/waybar.service.d/screens.conf",
           open(os.path.join(REPO, "config/waybar/waybar.service.conf")).read())
     write(".config/uwsm/env", "export PATH=\"$HOME/.local/bin:$PATH\"\nexport BROWSER=chromium\n"
+          # nothing is drawn at another size, so no smoothing between pixels: a third less work for each frame
+          "export LP_PERF=no_linear\n"
           "export HYPRCURSOR_THEME=Bibata-Modern-Ice HYPRCURSOR_SIZE=16 XCURSOR_THEME=Bibata-Modern-Ice XCURSOR_SIZE=16\n")
     for app in ("uuctl", "xgps", "xgpsspeed"):   # come with the system: the launcher lists the browser and the terminal
         write(f".local/share/applications/{app}.desktop", "[Desktop Entry]\nType=Application\nName=-\nExec=true\nNoDisplay=true\n")

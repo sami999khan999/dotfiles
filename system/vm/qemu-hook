@@ -1,0 +1,42 @@
+#!/usr/bin/bash
+# qemu-hook — libvirt runs it (/etc/libvirt/hooks/qemu, as root) before the isolated VM starts and after it has gone,
+# however it went: closed, switched off inside, crashed, killed. It must not call libvirt.
+#   before: the wall is put up again (something may have flushed the firewall), and the VM gets a new disk: a layer over
+#           the clean system, encrypted with a random key nobody ever sees, which only the kernel's memory holds
+#   after:  the key is dropped and the disk deleted. What an SSD keeps of deleted files stays unreadable
+# If anything here fails, the VM doesn't start.
+[ "$1" = isolated ] || exit 0
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C
+DIR=/var/lib/libvirt/isolated
+FILE=$DIR/scratch
+NAME=isolated-vm   # /dev/mapper/isolated-vm, in domain.xml
+
+wipe() {
+  local n loop
+  for n in 1 2 3 4 5 6 7 8 9 10; do
+    [ -e /dev/mapper/$NAME ] || break
+    cryptsetup close $NAME 2>/dev/null || sleep .5
+  done
+  for loop in $(losetup -n -O NAME -j "$FILE"); do losetup -d "$loop"; done
+  rm -f "$FILE" "$DIR/isolated.qcow2"
+  rm -f /var/log/libvirt/qemu/isolated.log*
+  rm -rf /var/lib/libvirt/qemu/save/isolated.save /var/lib/libvirt/qemu/snapshot/isolated /var/lib/libvirt/qemu/dump/*-isolated-*
+  [ ! -e /dev/mapper/$NAME ] || { echo "isolated VM: its disk is still in use, not wiped" >&2; return 1; }
+}
+
+case "$2/$3" in
+  prepare/begin)
+    nft -f /etc/libvirt/isolated-vm.nft
+    # Docker locked again: whoever can use it can become root and look into the VM
+    [ ! -x /usr/local/lib/dotfiles/docker-access ] || /usr/local/lib/dotfiles/docker-access lock
+    wipe
+    trap 'wipe || true' ERR
+    (umask 077; truncate -s 34G "$FILE")
+    loop=$(losetup --find --show --direct-io=on "$FILE")
+    cryptsetup open --type plain --cipher aes-xts-plain64 --key-size 512 --key-file /dev/urandom --allow-discards "$loop" $NAME
+    udevadm settle -t 5 || true
+    qemu-img create -q -f qcow2 -F qcow2 -b "$DIR/base.qcow2" /dev/mapper/$NAME
+    ;;
+  release/end) wipe ;;
+esac

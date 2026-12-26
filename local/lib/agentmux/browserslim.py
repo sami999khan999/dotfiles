@@ -3,14 +3,17 @@
 - tools(): the tool list agents load. The everyday tools, in fewer words; the rest (EXTRA) stay usable through
   `batch`, and `tool_help` shows how. A direct call of one still works.
 - `batch`: several calls in one, in order, stopping at the first that fails: one round trip instead of five.
-- shorten(): the answers, with what an agent doesn't need left out. A snapshot has its plain text joined, this
-  site's address off the links, and is cut at LIMIT characters (a long article was 570,000; `find` and `from`
+- shorten(): the answers, with what an agent doesn't need left out. A snapshot has its plain text joined, its
+  nameless boxes and the links' addresses left out (`links` shows those), and is cut at LIMIT characters (a long article was 570,000; `find` and `from`
   reach the rest). After an action only what changed on the page since the last snapshot is sent. The network
   list leaves out the scripts, styles and images that loaded fine; the console's shows repeats once.
+- LOOKS wait for what an action asked the network for (browsermcp.py settles that): the server itself only waits
+  until the page is still for a moment, and an app is still while its data is on the way.
 - `pageId` can be left out: the page used last.
 
 What it remembers (the page, its last snapshot) lives as long as the server: reset() as one starts.
 """
+import itertools
 import json
 import re
 from collections import Counter
@@ -67,10 +70,15 @@ TOOLS = {
     "wait_for": ("Wait until one of these texts is on the page; says what changed", {
         "text": None, "visible": None, "timeout": "ms"}),
 }
+# what can change a page, and what shows it: the first of these after one of those waits for the page's requests
+ACTS = {"click", "drag", "evaluate_script", "fill", "fill_form", "handle_dialog", "hover", "navigate_page", "new_page",
+        "press_key", "type_text", "upload_file"}
+LOOKS = {"take_snapshot", "take_screenshot"}
 CONSOLE = ["error", "warn", "log", "info", "debug", "issue"]
 SNAPSHOT = {
     "find": {"type": "string", "description": "Only the lines with this text (any case), with their parents"},
     "from": {"type": "integer", "description": "Go on from this line of a snapshot that was cut"},
+    "links": {"type": "boolean", "description": "With the links' addresses"},
 }
 
 
@@ -163,7 +171,7 @@ def help(everything, given):
 
 # ---- batch ------------------------------------------------------------------------------------------
 def batch_calls(given):
-    """[(tool, args)], or what is wrong with them."""
+    """[(tool, args, label)], or what is wrong with them. No label: a call of ours, after the one it belongs to."""
     calls = given.get("calls")
     if not isinstance(calls, list) or not calls:
         return "calls must be a list of {tool, args}"
@@ -173,7 +181,9 @@ def batch_calls(given):
             return "each call must be {tool, args}"
         if c["tool"] in ("batch", "tool_help"):
             return f"{c['tool']} can't run in a batch"
-        out.append((c["tool"], c.get("args") or {}))
+        name, given = c["tool"], c.get("args") or {}
+        (name, given, _), *more = both(name, given) or [(name, given, None)]
+        out += [(name, given, f"{len([1 for o in out if o[2]]) + 1} {name}"), *more]
     return out
 
 
@@ -182,22 +192,25 @@ def batch_add(batch, message):
     result = message.get("result")
     if result is None:
         result = text(str((message.get("error") or {}).get("message", "failed")), error=True)
-    name = batch["calls"][batch["done"]][0]
+    label = batch["calls"][batch["done"]][2]
     batch["done"] += 1
-    if not batch.get("one"):      # navigate_page with its snapshot is one call to the agent
-        batch["content"].append({"type": "text", "text": f"[{batch['done']} {name}]"})
+    if label:
+        batch["content"].append({"type": "text", "text": f"[{label}]"})
     batch["content"] += result.get("content") or []
     batch["failed"] = bool(result.get("isError"))
+    # a dialog opened: nothing can be read until it's answered, and the action's own answer says so
+    if not batch["failed"] and any("# Open dialog\n" in str(p.get("text")) for p in result.get("content") or []):
+        while batch["done"] < len(batch["calls"]) and not batch["calls"][batch["done"]][2]:
+            batch["done"] += 1
     return not batch["failed"] and batch["done"] < len(batch["calls"])
 
 
 def batch_result(batch):
-    left = [name for name, _ in batch["calls"][batch["done"]:]]
+    left = [name for name, _, label in batch["calls"][batch["done"]:] if label]
     if left:
-        if not batch.get("one"):
-            batch["content"].append({"type": "text", "text": "Stopped there. Not run: " + ", ".join(left)})
+        batch["content"].append({"type": "text", "text": "Stopped there. Not run: " + ", ".join(left)})
     out = []
-    if batch.get("one") and not batch["failed"] and re.fullmatch(r"\d+: .*\[selected\]\s*", str(batch["content"][0].get("text"))):
+    if not batch["calls"][0][2] and not batch["failed"] and re.fullmatch(r"\d+: .*\[selected\]\s*", str(batch["content"][0].get("text"))):
         del batch["content"][0]      # the snapshot's first line says it
     for part in batch["content"]:      # one text instead of many small ones
         if out and part["type"] == out[-1]["type"] == "text":
@@ -212,23 +225,39 @@ def batch_result(batch):
 class Page:
     used = 1           # the page of the last call
     seen = {}          # page -> the lines of the last whole snapshot sent
+    acted = set()      # pages something was done to since they were last looked at
+    hung = set()       # (page, request) that didn't end while it was waited for: not waited for again
 
 
 def reset():
-    Page.used, Page.seen = 1, {}
+    Page.used, Page.seen, Page.acted, Page.hung = 1, {}, set(), set()
+
+
+PENDING = re.compile(r"^reqid=(\d+) .*\[pending\]", re.M)
+
+
+def pending(result, page):
+    """The requests of a page still on their way, from list_network_requests' answer; None = it can't say."""
+    if result is None or result.get("isError"):
+        return None
+    words = "\n".join(str(p.get("text")) for p in result.get("content") or [])
+    return None if "# Open dialog\n" in words else {(page, i) for i in PENDING.findall(words)} - Page.hung
 
 
 def both(name, given):
-    """navigate_page / new_page with includeSnapshot (ours, not the server's): the calls it stands for."""
-    if name in ("navigate_page", "new_page") and given.get("includeSnapshot"):
-        return [(name, {k: v for k, v in given.items() if k != "includeSnapshot"}), ("take_snapshot", {})]
+    """An action with includeSnapshot (ours for navigate_page and new_page): the calls it stands for, so that the
+    snapshot is taken once the page has what the action asked for."""
+    if name in ACTS and given.get("includeSnapshot"):
+        return [(name, {k: v for k, v in given.items() if k != "includeSnapshot"}, None),
+                ("take_snapshot", {"changes": name not in ("navigate_page", "new_page"),
+                                   **({"pageId": given["pageId"]} if "pageId" in given else {})}, None)]
     return None
 
 
 def own_options(name, given):
     """The arguments for the server (with the page, if it was left out), and what shorten() needs to know."""
     given = dict(given)
-    own = {k: given.pop(k) for k in SNAPSHOT if k in given} if name == "take_snapshot" else {}
+    own = {k: given.pop(k) for k in (*SNAPSHOT, "changes") if k in given} if name == "take_snapshot" else {}
     if name in ("navigate_page", "new_page"):
         given.pop("includeSnapshot", None)
     if name == "navigate_page" and given.get("url") and "type" not in given:
@@ -260,7 +289,7 @@ def _elements(block):
     return out
 
 
-def _compact(block):
+def _compact(block, links=False):
     lines = _elements(block)
     page = LINK.search(lines[0])
     page = page[1] if page else ""
@@ -305,11 +334,31 @@ def _compact(block):
         if rest.startswith("LineBreak"):
             continue
         if n:      # the first line keeps the page's whole address
-            rest = NOISE.sub("", LINK.sub("" if rest.startswith("image") else link, rest))
+            rest = NOISE.sub("", LINK.sub(link if links and not rest.startswith("image") else "", rest))
+            if rest.startswith("heading "):
+                rest = re.sub(r' level="(\d)"', r" h\1", rest)
         out.append(pad + uid + (" " + rest if rest else ""))
     # a box with no name and nothing in it
-    return [w for k, w in enumerate(out) if not re.fullmatch(r" *\S+ (generic|status|image)", w)
-            or (k + 1 < len(out) and _depth(out[k + 1]) > _depth(w))]
+    out = [w for k, w in enumerate(out) if not re.fullmatch(r" *\S+ (generic|status|image)", w)
+           or (k + 1 < len(out) and _depth(out[k + 1]) > _depth(w))]
+    return _unboxed(out)
+
+
+def _unboxed(lines):
+    """Without the nameless boxes that only hold other elements. One with nothing but text stays: its uid is the only
+    way to click that."""
+    out, boxes = [], []      # boxes: the depths of those left out that this line is in
+    for n, line in enumerate(lines):
+        depth = _depth(line)
+        while boxes and boxes[-1] >= depth:
+            boxes.pop()
+        if n and re.fullmatch(r" *\S+ generic", line):
+            inside = itertools.takewhile(lambda w: _depth(w) > depth, itertools.islice(lines, n + 1, None))
+            if any(not w.lstrip().startswith('"') for w in inside):
+                boxes.append(depth)
+                continue
+        out.append(line[len(boxes):])
+    return out
 
 
 def _depth(line):
@@ -341,7 +390,8 @@ def _find(lines, words):
 
 
 def _changes(old, new):
-    """What an action did to the page, or None when it's another page (or nearly): then the whole of it."""
+    """What an action did to the page, or None when it's another page, or saying it is hardly shorter than the page:
+    then the whole of it."""
     if not old or old[0].split()[0] != new[0].split()[0]:
         return None
     bare = [w.strip().replace(" focused", "") for w in new]      # the focus moves with every action
@@ -352,10 +402,17 @@ def _changes(old, new):
             before[line] -= 1
         else:
             added.add(n)
-    if len(added) > len(new) // 2:
-        return None
     now = {w.split()[0] for w in new if not w.lstrip().startswith('"')}
-    gone = [w for w in before.elements() if w.startswith('"') or w.split()[0] not in now]
+    gone, inside = [], None      # inside: the depth of what went, which says that all in it did
+    for line in old:
+        w = line.strip().replace(" focused", "")
+        if inside is not None and _depth(line) <= inside:
+            inside = None
+        if before[w] > 0:
+            before[w] -= 1
+            if inside is None and (w.startswith('"') or w.split()[0] not in now):
+                gone.append(w)
+                inside = None if w.startswith('"') else _depth(line)
     if not added and not gone:
         focus = next((w.strip() for w in new if w.endswith(" focused")), "")
         return "Nothing changed on the page." + (f" Focus: {focus[:80]}" if focus else "")
@@ -365,7 +422,7 @@ def _changes(old, new):
         text_ += "\n… cut: take_snapshot shows the rest"
     if gone:
         text_ += "\nGone: " + "; ".join(w[:60] for w in gone[:8]) + (f" and {len(gone) - 8} more" if len(gone) > 8 else "")
-    return text_
+    return text_ if len(text_) < 0.8 * len("\n".join(_cut(new)[0])) else None
 
 
 def _cut(lines, start=0):
@@ -377,7 +434,8 @@ def _cut(lines, start=0):
 
 
 def _snapshot(block, tool, own):
-    lines = _compact(block)
+    plain = _compact(block)
+    lines = _compact(block, links=True) if own.get("links") else plain
     page = own.get("page")
     words = str(own.get("find") or "")
     if words:
@@ -389,8 +447,8 @@ def _snapshot(block, tool, own):
         more = f"\n… cut: {len(found) - end} more lines. Use a longer find." if end < len(found) else ""
         return (f'{len(hits)} of {len(lines)} lines have "{words}"; from:{min(hits)} reads on from the first\n'
                 + "\n".join(shown) + more)
-    old, Page.seen[page] = Page.seen.get(page), lines
-    if tool != "take_snapshot":
+    old, Page.seen[page] = Page.seen.get(page), plain
+    if tool != "take_snapshot" or own.get("changes"):
         changes = _changes(old, lines)
         if changes:
             return changes

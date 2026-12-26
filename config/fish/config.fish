@@ -26,6 +26,17 @@ if status is-interactive; and type -q mise
 else if test -d ~/.local/share/mise/shims
     fish_add_path -g ~/.local/share/mise/shims
 end
+# Docker is locked (system/docker/docker-access): typed here, it asks for the password first, then opens for an hour
+if status is-interactive; and type -q docker
+    function docker --wraps docker
+        test -w /run/docker.sock; or dockerlock unlock; or return
+        command docker $argv
+    end
+    function lazydocker --wraps lazydocker
+        test -w /run/docker.sock; or dockerlock unlock; or return
+        command lazydocker $argv
+    end
+end
 if status is-interactive; and type -q zoxide
     zoxide init fish | source
 end

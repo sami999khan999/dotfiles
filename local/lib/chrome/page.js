@@ -8,8 +8,14 @@
   if (globalThis.__mc) return;
   const refs = new Map();           // number -> WeakRef(element)
   const ids = new WeakMap();        // element -> number
-  let prefix = "", next = 1, changed = performance.now();
-  new MutationObserver(() => { changed = performance.now(); })
+  // when anything changed, and when something came or went: a class or a focus ring alone may only be the press itself
+  let prefix = "", next = 1, changed = performance.now(), grown = changed;
+  const ours = (r) => [...r.addedNodes, ...r.removedNodes].every((n) => n === cursor?.host);      // the agent's own cursor
+  new MutationObserver((all) => {
+    const content = all.filter((r) => r.type !== "attributes" && !(r.type === "childList" && ours(r)));
+    if (content.length) grown = performance.now();
+    if (content.length || all.some((r) => r.type === "attributes")) changed = performance.now();
+  })
     .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 
   const TAGS = { BUTTON: "button", SUMMARY: "button", TEXTAREA: "textbox", NAV: "navigation", MAIN: "main", ASIDE: "aside",
@@ -370,7 +376,8 @@
     sameAt: (x, y, approved) => { const el = hitAt(x, y); return !!el && same(about(el), approved); },
     sameFocus: (approved) => { const el = deep(); return approved ? !!el && same(about(el), approved) : true; },
     place,
-    idle: () => performance.now() - changed,
+    idle: () => [performance.now() - changed, performance.now() - grown],
+    ready: () => document.readyState !== "loading" && lines().length > 0,
     where: (token) => new Promise((ok) => { waiting.set(token, ok); setTimeout(() => ok(null), 1500); }),
     hello(token) { parent.postMessage(token, "*"); },
     // focus a field and select what's in it, so what's typed replaces it

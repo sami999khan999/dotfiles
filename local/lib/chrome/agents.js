@@ -291,32 +291,37 @@ async function press(tab, combo) {
   if (!t.dialog) await cdp(tab, "Input.dispatchKeyEvent", { type: "keyUp", ...base }, 3000).catch(() => {});
 }
 
-// until what a step did is on the page: at least a fifth of a second, then once the page has been quiet for a moment and
-// what it asked the network for since the step has come (or it's been long enough: some requests never end)
-async function settle(tab, most = 1000) {
+// until what a step did is on the page. acted() is called right before the step itself, so that what's counted is the
+// step's: once the page has got something new since then, has been quiet for a moment and has what it asked the network
+// for, it's done; with nothing new yet it gets a fifth of a second to begin. Or it's been long enough: some requests
+// never end. `fresh`, another page: not before there's something on it to read, since an app often comes as an empty
+// page that is complete to Chrome and fetches the rest
+const acted = (tab) => { own(tab).acted = performance.now(); };
+async function settle(tab, most = 1000, fresh = false) {
   const began = own(tab).acted || performance.now();
   const end = performance.now() + most;
+  let blank = performance.now() + 5000;      // how long an empty page is waited for
   await sleep(40);
-  for (let loads = false; performance.now() < end || loads;) {
+  for (;;) {
     if (own(tab).dialog) return;
     const { status } = await chrome.tabs.get(tab);
-    if (status === "loading" && performance.now() < end + 14000) {
-      loads = true;
+    const now = performance.now();
+    const [idle, grown] = await run(tab, 0, "idle").catch(() => null) || [0, 0];
+    const waits = own(tab).going >= began || [...own(tab).loading.values()].some((at) => at >= began);
+    if (status === "loading" && now < end + 14000) {
       // most of a page is there long before its last picture: quiet for half a second is enough
-      const idle = await run(tab, 0, "idle").catch(() => 0);
-      if (!own(tab).going && idle > 500 && (await ready(tab))) return;
+      if (!own(tab).going && idle > 500 && (!waits || now >= end) && (await ready(tab))) return;
+      blank = now + 5000;
       await sleep(80);
       continue;
     }
-    loads = false;
-    const idle = await run(tab, 0, "idle").catch(() => 0);
-    const waits = own(tab).going >= began || [...own(tab).loading.values()].some((at) => at >= began);
-    if (idle >= 100 && !waits && performance.now() - began >= 200) return;
-    await sleep(waits ? 30 : Math.max(20, 105 - idle));
+    const done = now >= end || (idle >= 100 && !waits && (grown < now - began || now - began >= 200));
+    // empty, and nothing on its way: a page that's only a picture
+    if (done && (!fresh || now >= blank || (idle >= 1000 && !waits) || (await ready(tab)))) return;
+    await sleep(waits || done ? 30 : Math.max(20, 105 - idle));
   }
 }
-const ready = async (tab) => (await chrome.scripting.executeScript({ target: { tabId: tab },
-  func: () => document.readyState !== "loading" && !!document.body?.innerText.trim() }).catch(() => [{}]))[0]?.result;
+const ready = (tab) => run(tab, 0, "ready").catch(() => false);
 
 async function windowFor() {
   const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
@@ -339,6 +344,7 @@ const OPS = {
   async go({ tab, url, how }) {
     await attach(tab);
     own(tab).frames = {};
+    acted(tab);
     if (url) {
       if (!/^https?:\/\//i.test(url)) throw new Error("only http and https addresses");
       const r = await cdp(tab, "Page.navigate", { url }, 30000);
@@ -346,7 +352,7 @@ const OPS = {
     } else if (how === "reload") await chrome.tabs.reload(tab);
     else if (how === "back") await chrome.tabs.goBack(tab);
     else await chrome.tabs.goForward(tab);
-    await settle(tab, 1500);
+    await settle(tab, 1500, true);
     return OPS.info({ tab });
   },
   async info({ tab }) {
@@ -363,7 +369,6 @@ const OPS = {
   async click(m) {
     await attach(m.tab);
     await onSite(m.tab, m.site);
-    own(m.tab).acted = performance.now();
     let x = m.x, y = m.y;
     if (m.ref) {
       await show(m.tab, ...(await point(m)).slice(0, 2));
@@ -372,6 +377,7 @@ const OPS = {
       await show(m.tab, x, y);
       if (!(await run(m.tab, 0, "sameAt", x, y, m.approved))) throw new Error("something else is there now: look again");
     }
+    acted(m.tab);
     // not waited for: a tab that isn't in front draws twice a second, and a move is only done when drawn. What
     // follows still comes after it
     mouse(m.tab, "mouseMoved", x, y).catch(() => {});
@@ -388,6 +394,7 @@ const OPS = {
     await show(m.tab, ...(await point(m)).slice(0, 2));
     const [x, y] = await point(m);
     const [tx, ty] = await point({ tab: m.tab, ref: m.to });
+    acted(m.tab);
     await mouse(m.tab, "mouseMoved", x, y);
     await mouse(m.tab, "mousePressed", x, y, { button: "left", clickCount: 1 });
     for (let i = 1; i <= 8; i++) { await mouse(m.tab, "mouseMoved", x + (tx - x) * i / 8, y + (ty - y) * i / 8, { button: "left", buttons: 1 }); await sleep(15); }
@@ -399,11 +406,13 @@ const OPS = {
     if (ref) {
       const at = await point({ tab, ref }).catch(() => null);      // for the cursor: a field can be typed in without being seen
       if (at) await show(tab, at[0], at[1]);
+      acted(tab);
       const no = await run(tab, frameOf(tab, ref), "focus", ref, !add);
       if (no) throw new Error(no.startsWith("secret:") ? `${ref} is a ${no.slice(7)} field: only the user fills it` : `${ref}: ${no}`);
     } else {
       const at = await run(tab, 0, "aboutFocus");
       if (at?.secret) throw new Error(`the focus is in a ${at.secret} field: only the user fills it`);
+      acted(tab);
     }
     if (text === "" && !add) await press(tab, "Delete");
     else await cdp(tab, "Input.insertText", { text });
@@ -414,16 +423,18 @@ const OPS = {
     const at = await run(tab, 0, "aboutFocus");
     if (at?.secret && !/^(tab|escape|esc)$/i.test(key)) throw new Error(`the focus is in a ${at.secret} field: only the user fills it`);
     if (approved && !(await run(tab, 0, "sameFocus", approved))) throw new Error("the focus moved: read the page again");
-    own(tab).acted = performance.now();
+    acted(tab);
     await press(tab, key);
   },
   async select({ tab, site, ref, value }) {
     await onSite(tab, site);
+    acted(tab);
     const no = await run(tab, frameOf(tab, ref), "select", ref, value);
     if (no) throw new Error(`${ref}: ${no}`);
   },
   async scroll({ tab, site, ref, by }) {
     await onSite(tab, site);
+    acted(tab);
     const no = await run(tab, ref ? frameOf(tab, ref) : 0, "scroll", ref || "", by || 0);
     if (no) throw new Error(`${ref}: ${no}`);
   },
@@ -444,11 +455,13 @@ const OPS = {
       const { root } = await cdp(tab, "DOM.getDocument", { depth: 0 });
       const { nodeId } = await cdp(tab, "DOM.querySelector", { nodeId: root.nodeId, selector: `[data-my-chrome="${mark}"]` });
       if (!nodeId) throw new Error("can't reach that file field");
+      acted(tab);
       await cdp(tab, "DOM.setFileInputFiles", { files, nodeId });
     } finally { await run(tab, 0, "mark", ref, ""); }
   },
   async dialog({ tab, accept, text }) {
     if (!own(tab).dialog) throw new Error("no dialog is open");
+    acted(tab);
     await cdp(tab, "Page.handleJavaScriptDialog", { accept: !!accept, ...(text ? { promptText: text } : {}) });
     own(tab).dialog = null;
   },

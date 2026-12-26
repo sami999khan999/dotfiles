@@ -1257,6 +1257,12 @@ def running_all():
     return out
 
 
+def docker_open():
+    """Docker unlocked (dockerlock: asks for the password), for what you start or stop yourself; "" or what went wrong."""
+    r = subprocess.run([os.path.expanduser("~/.local/bin/dockerlock"), "unlock"], capture_output=True, text=True)
+    return "" if r.returncode == 0 else f"Docker stays locked: {last_line(r.stderr, 'no password given')}"
+
+
 def up(rel, report=print):
     """Start the project: compose up -d, its commands in agentmux terminals, VS Code. (ok, message)."""
     rel = rel.strip("/")
@@ -1268,6 +1274,8 @@ def up(rel, report=print):
         return False, f"{rel}: nothing to start (no compose file, no dev script: Run setup in the Projects panel)"
     done = []
     if setup["compose"]:
+        if (locked := docker_open()):
+            return False, locked
         report("docker compose up…")
         r = subprocess.run(compose_cmd(rel, setup, "up", "-d"), capture_output=True, text=True)
         if r.returncode:
@@ -1295,6 +1303,8 @@ def down(rel, report=print):
                        capture_output=True, timeout=30)
     subprocess.run([AGENTMUX, "stop-run", path], capture_output=True, timeout=30)
     if setup["compose"]:
+        if (locked := docker_open()):
+            return False, locked
         report("docker compose stop…")
         r = subprocess.run(compose_cmd(rel, setup, "stop"), capture_output=True, text=True)
         if r.returncode:

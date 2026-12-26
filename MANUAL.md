@@ -54,7 +54,7 @@ packages out on a PC without an NVIDIA card. The XDG Projects folder (file manag
 | `icons/` | `~/.icons/` | legacy cursor stub (`default/index.theme`) |
 | `system/` | *manual, needs root* | `/etc` files — Chrome policies (Memory Saver at Maximum: idle tabs discarded, no memory or CPU, reload when you go back; localhost kept; nothing left running after the last window closes; its flags are `config/chrome-flags.conf`: one process per site), this PC's data-drive fstab line |
 | `system/greeter/` | *manual, needs root* | login screen: our greeter, the lock screen's look (its animation, the card, the password field; see *Lock screen*), with noctalia-greeter as its fallback; the active colour theme, the desktop's wallpaper, your picture on the card (`~/.face`, else your initial); run it again after changing the theme, the wallpaper, the lock screen's animation, the clock format or `~/.face`; unlocks the keyring at login (its password must be the login password) — `pkexec ~/dotfiles/system/greeter/install.sh` |
-| `system/swap-setup.sh` | *manual, needs root* | 32 GB of swap on the SSD (two 16 GB files, subvolume `@swap` at `/swap`, priority 10, after zram) so systemd-oomd doesn't kill VS Code when RAM fills — `pkexec ~/dotfiles/system/swap-setup.sh` |
+| `system/swap-setup.sh` | *manual, needs root* | a 16 GB swapfile on the SSD (subvolume `@swap` at `/swap`, priority 10, after zram) so systemd-oomd doesn't kill VS Code when RAM fills — `pkexec ~/dotfiles/system/swap-setup.sh` |
 | `system/boot-splash.sh` | *manual, needs root* | boot and shutdown show the loading screen (Plymouth) instead of text: adds `quiet …` to GRUB's kernel command line — `pkexec ~/dotfiles/system/boot-splash.sh` |
 | `setup/` | — | `install.sh`, `setup-dev.sh`, package lists (`packages.txt`, `packages-aur.txt`), `vscode-extensions.txt` |
 | `docs/screenshots/` | — | the screenshots in the README: `tokyo-night/` and `crimson/`, private text blurred |
@@ -1942,8 +1942,9 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   a new, empty browser (`BROWSER_MCP_IDLE_MIN` in the agent's environment changes the minutes, `0` = never).
   It's also made to cost few tokens (`browserslim.py`): a tool list a quarter as long (the rare tools, like
   Lighthouse, traces and dark mode, are asked for with `tool_help`), `batch` to run several steps in one call,
-  page snapshots cut at 20,000 characters, with `find` for one part of a long page, only what changed on the page
-  after a click, and lists without what loaded fine.
+  page snapshots cut at 20,000 characters, with `find` for one part of a long page and link addresses only when asked
+  for (`links`), only what changed on the page after a click, and lists without what loaded fine. A page is read once
+  what the last step asked the network for has come (2.5 seconds at most), so an app isn't read while it's still empty.
 - **Your own Chrome, with your permission** (`my-chrome`): for work that needs your logins, any agent (Claude Code,
   Codex, opencode, agy) can use the Chrome you have open: ask it to "use my Chrome to …". It works in its own tabs, in a
   purple tab group with its name, without taking the tab in front from you, and never sees your other tabs. To hand it
@@ -1959,6 +1960,8 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
     managers, payment sites and banks (a starting list, it can't know them all: `my-chrome block <site>` adds one).
   - **Stop**: Desktop Companion's button in Chrome, `Alt+Shift+Q` (while Chrome has the keyboard), *Cancel* on Chrome's "started debugging" bar, or `my-chrome stop`. It
     lets go of every tab at once, and an agent has to ask you before it goes on.
+  - **Said no and changed your mind?** An agent can't ask about the same thing again for 10 minutes; `my-chrome ask-again`
+    lets it, and the popup opens again on its next try.
   - **Off** altogether: `my-chrome off`, until `my-chrome on`; downloads and the rest of the extension go on.
   - `my-chrome status` says what's connected and which sites are always allowed; `my-chrome forget <site>` asks about one
     again. Those are per PC (`~/.config/my-chrome/sites.json`). What was done is logged for 30 days in
@@ -2065,12 +2068,16 @@ what you send. Codex threads started here run on Codex's own app-server.
 | `Ctrl+B` | the card at the right: shown or minimized |
 | `Esc` | stop the agent (in the box, while it works; or the red **Stop**, in Send's place until you write) |
 
+- **Text can be selected** with the mouse and copied (`Ctrl+C`): messages, steps, questions and their choices, plans, titles. In the chat
+  a drag goes on across paragraphs, lists, tables and messages, and scrolls at the edges. On what a click
+  opens or chooses, a drag or a double click selects and a click still does its job. A thread's name in the list: *Copy its name* in its ⋯.
 - **Questions as cards.** Claude Code's permission prompts and questions come to the window while it's open
   (`agentmux ask`, a hook `agentmux hooks` installs: run that once on each PC); the small terminal icon hands one back to its own screen.
   A permission says what it is for in plain words, then all it was given (a command, a file's change, the other settings by name); several wait their turn.
   With no window open the agent shows its own dialog, as before. Nothing is ever answered for you.
-  A question is T3 Code's: over the box, one at a time (*2/3*, *Back*); a click on a choice, or `Alt+1` … `Alt+9`, goes on to the next, and
-  after the last one the answers go (several choices: tick them, then *Send*). Or write your own answer in the box and press `Enter`. What
+  A question is T3 Code's: over the box, one at a time (*2/3*, *Back*); a click on a choice, or `Alt+1` … `Alt+9`, goes on to the next (several choices: tick them, then *Next*).
+  After the last one comes a review of every answer: click one (or its `Alt+number`) to change it, and nothing goes before *Send answers* (`Alt+Y`, or `Enter`).
+  A single question waits for *Send answer* too. Or write your own answer in the box and press `Enter`. What
   you were already writing when it came stays a message. Its header folds it away.
 - **Files with a message**: drop them anywhere in the box, or the paperclip, or `Ctrl+V` for a copied image. A picture
   shows as itself, another file or folder as a small card (`×` takes it out); the agent gets their paths. A limit that's
@@ -2078,7 +2085,7 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **`/` and `@`**: `/` at the start lists the agent's commands, then yours (skills and commands, with what each is for);
   `@` the project's files. `↑↓` or the pointer choose, `↵`, `Tab` or a click puts it in the box, `Esc` closes the list.
 - **The box** is T3 Code's: what you write, then the agent (a thread: its model) and Send. Under it, a new thread's
-  project, *New worktree* and account; a thread's account (a click: every account's limits and today's part of the week, and moving this thread to another, once it isn't working; its branch too while the card isn't shown), then a small meter each for its 5-hour limit, its week and its context (amber from 75%,
+  project, *New worktree* and account; a thread's account (a click: every account's limits and today's part of the week, and moving this thread to another, once it isn't working; its branch too while the card isn't shown), then a small ring each for its 5-hour limit, its week and its context (amber from 75%,
   red from 90%; point at them for when they reset, click the account or the limits for the list; *Manage accounts…* is the Accounts page). There, a card has one line on who it is and a
   meter per limit and one for the daily budget; *Use for this thread* and *Make default* show on the card you point at, the rest is in its ⋯. An image (pasted, dropped, picked, or its path typed) shows as
   a picture in the box, with a × to take it out, and in the message once it's sent; a click opens it.
@@ -2110,9 +2117,11 @@ what you send. Codex threads started here run on Codex's own app-server.
   heading to another place, its threads with it (Esc puts it back). While you search or filter, all are
   open at first. Opening a thread by a key or the search opens its project. Pinned threads stay over the projects; snoozed and shelved
   ones wait behind a line at the end. Any *Order* but *Your order* (*Filter and sort*) mixes the projects, each card then naming its own.
+  *Running* (*Filter and sort*) lists only the threads in the middle of a turn (working, waiting for your answer, or with an
+  agent of theirs at work), always under their projects, whatever the order.
 - **A new thread's page** lists the project's recently closed threads under the box: a click on one reopens it, *Show all* lists the rest.
   The account under the box opens the list of them, a bar per limit; one that's signed out, and *Manage accounts…*, open Accounts.
-  The card (branch, commit, changes) is in its corner where there's room; else the header's button opens it.
+  The card (branch, commit, changes) floats in its corner, over the chat, which never moves for it; the header's button (`Ctrl+B`) hides it.
 - **A thread** is a line under its project: its agent's mark, its title, what it's up to (a ring while it works, a tick when done, words when it needs you or failed) or its age; a second line only for a branch of its
   own, what's queued or your note. The agents it started are a number beside its title: a click shows them under it, or folds them. A pinned one, or any in another order, is a card with its project and account.
   Until the agent has named a thread, its title is what you first asked there (*New thread* before that). The agents it started
@@ -2123,7 +2132,8 @@ what you send. Codex threads started here run on Codex's own app-server.
   and how it was answered, click it to go there; the arrows over and under them go to the message before and the next one.
 - **Its steps** between two answers are one line in words (*Ran 2 commands, read 1 file*, then the newest one as the agent
   describes it, and a failure); a click opens them, and a step opens to its command and what came back.
-- **Queued messages** (sent while it works) wait at the end of the chat in dashed bubbles; the × under one takes it back.
+- **Queued messages** (sent while it works) wait at the end of the chat in dashed bubbles; the × under one takes it back. One the agent
+  itself holds says *Sent, read at its next step*, and becomes an ordinary message there.
 - **Your messages** show Copy and Edit under them while you point at them. Edit makes the message a box to write in (`Enter` sends,
   `Shift+Enter` a new line, `Esc` leaves it as it was); sent, Claude Code goes back to before it with its own `/rewind` and
   gets the new words. Its pictures are in the box too, each with a × to take it out. What came after leaves the conversation; the files stay as they are (the Changes window puts those
@@ -2144,7 +2154,7 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **Pictures:** each agent has its logo, each project the favicon or logo its repo ships (else its letters); another one:
   *Choose its picture…* in the project's ⋯.
 - **In the list**, the search finds threads and projects. A mark for what's going on (working, needs you, failed, done; none while idle), names in bold for what's
-  new, the agent named only when it isn't your usual one. Filter and order are behind the funnel. What you write and
+  new, the agent named only when it isn't your usual one. Filter and order are behind the funnel: each filter says how many threads it has, *Order* and the projects open a page of their own. What you write and
   don't send stays with its thread.
 - **Screen** is the agent's own terminal; **Terminals** the project's shells, a column on the right like the list on the left (drag the line between, which lights up under the pointer, to make it wider or narrower: it stays so; double-click it for the usual width). Their tabs
   scroll (the wheel) when there are many; the × on the one you point at closes it, asking first if something runs in it.
@@ -2262,9 +2272,14 @@ The header sums it up: how many run and are stopped, what the images and volumes
 - **Docker on / off:** the header's **Turn off Docker** (twice) stops `docker.service` and its socket, so no
   `docker` command starts it again; every container stops, Dokploy goes off first. While it's off the window is
   only a card in the middle ("Docker is off", its service, data folder, whether it starts at boot) and
-  **Start Docker** (`Enter`) brings it back (with the containers set to restart). No password:
-  `system/root-setup.sh` lets the `docker` group start / stop those two units
-  (`system/docker/50-docker-switch.rules`).
+  **Start Docker** (`Enter`, your password) brings it back (with the containers set to restart). Turning it off asks
+  for none (`system/docker/50-docker-switch.rules`).
+- **Locked:** whoever can use Docker can become root, so your account isn't in the `docker` group and Docker asks for your
+  password. That opens it for an hour, to all your programs; then it locks again, as it does when Docker restarts or the
+  isolated VM starts. Containers keep running while it's locked. **Unlock Docker** in this panel, `docker …` typed in
+  a terminal and Start / Stop of a project ask by themselves; `dockerlock unlock` and `dockerlock lock` do it by hand. While
+  it's locked, the other panels (Ports, Storage, Databases, System) and the idle stacks reminder don't see containers.
+  `system/docker/docker-access`, installed by `system/root-setup.sh`; restart the PC after the first time.
 - **Closed to the network:** Docker opens published ports to everyone, ahead of ufw. `root-setup.sh`
   installs `system/docker/docker-firewall.sh`, which docker.service runs as it starts: new connections from
   the network into a container are dropped (`DOCKER-USER`). This PC still reaches every port on
@@ -2329,20 +2344,31 @@ It can reach the internet and nothing of this PC or the home network; nothing ca
 - **Open it:** Super + Space → *Isolated VM*, or `isolated-vm`; it asks for your password and starts it. Its window
   (`panels/vmwindow.py`) has a bar with *Shut down* (*Force off* if it doesn't answer in 20 s), *Kill and wipe* and
   *Full screen*, where the bar comes back with the pointer at the top edge. Floating (Super + T), the
-  bar moves it. Closing the window leaves it running. It takes up to 3 GB of memory while on.
-- **Kill and wipe:** the window's button (twice), Super + Space → *Kill and wipe*, or `isolated-vm kill`. It asks for your password, switches the VM
-  off at once and deletes everything it ever stored: files, browser, cache, snapshots, log, its network address. The
-  next start is a fresh system. There's no undo.
-- **How that works:** the built system (`/var/lib/libvirt/isolated/base.qcow2`) is never written to; the VM writes to a
-  layer over it, which the wipe deletes (`system/vm/reset.sh`). The space is handed back to the SSD to erase; it isn't
-  overwritten, and memory the PC swapped out while the VM ran isn't scrubbed either.
-- **The wall** (`system/vm/firewall.nft`): its own nftables rules, ahead of ufw's and Docker's, loaded before its
-  network starts; if they can't load, the network doesn't start. No shared folders, clipboard, file dragging, USB,
-  microphone, graphics card or network screen (`domain.xml`). It shares this PC's public IP address. Your account isn't
-  in the `libvirt` group, so your own programs can't drive it without the password; root always can.
+  bar moves it. `Ctrl + Alt + M`, also from inside the VM, or the − in the bar minimizes it into the dock at the bottom of
+  the screen, still running; a click there or opening it again brings it back. It takes up to 3 GB of memory while on.
+- **Off means wiped.** Closing the window, *Shut down*, *Kill and wipe* (each asks once more, in the button), shutting
+  down inside it, a crash of the VM or of its window, logging out: each switches it off, and everything it stored is
+  deleted. The next start is a fresh system. There's no undo, so what you want to keep has to be uploaded from in there.
+  Restarting inside it keeps its files. `isolated-vm kill` (your password) does the same without the window, and also
+  gives it a new network address.
+- **How that works:** the built system (`/var/lib/libvirt/isolated/base.qcow2`) is locked and never written to. For each
+  start `system/vm/qemu-hook` makes a disk over it, encrypted with a random key that is only in the kernel's memory, and
+  drops both when the VM stops. After a power cut the encrypted file is left, unreadable, until the next start deletes it.
+  Its memory is never swapped out to the SSD, and it's in no crash dump, snapshot or backup.
+- **The VM can't reach this PC** (`system/vm/firewall.nft`, `domain.xml`, `isolated-qemu`): its own nftables rules, ahead
+  of ufw's and Docker's, put up again at each start (without them it doesn't start), let it reach the internet and nothing
+  else. No shared folders, clipboard, file dragging, USB, microphone, graphics card or network screen. A VM that broke out
+  of QEMU would be a user without rights, network or view of your files (Landlock). It shares this PC's public IP address.
+- **This PC can't look into the VM:** its files belong to root, libvirt asks for your password each time, the window's
+  memory is closed to your other programs, and it's black in screenshots, screen sharing and Mirror (yours too).
+  What stays possible: **root sees everything**. That takes your password, also through Docker, which is locked again as the
+  VM starts ("Docker panel"): unlock it meanwhile and your programs could look in. A program running as you could also change these files, type into the window or record the sound. A computer
+  that must be hidden from this one has to be another computer.
+- **What leaves this PC:** only what you send from its browser. Its files are in no backup (codesync copies `~/code`), and
+  git has only the code that builds it.
 - **Its look** is copied when it's built (`stage.py`), never shared: no accounts, projects, agents or user name. Two
   workspaces, the browser and the terminal, and nothing else. There's no graphics card, the CPU draws it all, so windows
-  are solid and square, without blur, shadows or animations: 45 to 57 fps on a page scrolling non-stop, about 36 with the full look. Super + Ctrl + U in it updates it until the next wipe; for good,
+  are solid and square, without blur, shadows or animations: 50 to 57 pictures a second on a page that changes non-stop. Super + Ctrl + U in it updates it until the next wipe; for good,
   run `build.sh` again, then `sudo system/vm/install.sh --replace`.
 - **Remove it:** `sudo system/vm/install.sh --remove`.
 

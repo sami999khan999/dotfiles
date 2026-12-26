@@ -1,33 +1,39 @@
 #!/usr/bin/env python3
 # vmwindow.py — the isolated VM's window (`isolated-vm`; system/vm, MANUAL.md "Isolated VM"): a slim bar in this
-# desktop's look over the VM's screen. Opening it starts the VM; closing it leaves the VM running.
+# desktop's look over the VM's screen. Opening it starts the VM. Closing it, or anything else that ends it (a crash, logging out),
+# switches the VM off, and whenever the VM goes off everything in it is deleted (system/vm/qemu-hook).
 #
 #   The bar       drag it to move the window when it floats (Super + T); a double click is full screen
 #   Full screen   the bar goes; the pointer at the top edge brings it back
+#   Minimize      Ctrl+Alt+M, also from inside the VM: into the panels' dock (windock.py); not Ctrl+M, Enter in a terminal
 #   Shut down     asks the VM to switch off; if it hasn't after 20 s the button becomes Force off
-#   Kill and wipe two presses, then the password: everything in the VM deleted (isolated-vm kill)
+#   Kill and wipe off at once; the window stays, to start a fresh one
+#   Those two and closing take two presses: what was in the VM can't be brought back.
 #
-# GTK 3, unlike the panels: the screen is a SPICE widget and that has no GTK 4 version. libvirt asks for the password
+# GTK 3, unlike the panels: it began around SPICE's widget. The screen is vmscreen.py. libvirt asks for the password
 # (polkit) once per window. What virt-manager's window offers and this one must not: the clipboard, dropping files on
-# the screen, USB, smart cards, a microphone. domain.xml refuses them too; here they're never asked for.
-import os, subprocess, sys, threading
+# the screen, USB, smart cards, a microphone. domain.xml has none of them; here they're never asked for.
+import ctypes, os, socket, subprocess, sys, threading
 import gi
 
 gi.require_version("Gdk", "3.0")   # or the newest is taken
 gi.require_version("Gtk", "3.0")
-gi.require_version("SpiceClientGLib", "2.0")
-gi.require_version("SpiceClientGtk", "3.0")
-from gi.repository import Gdk, Gio, GLib, GObject, Gtk, SpiceClientGLib as Spice, SpiceClientGtk as SpiceGtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "theme"))
+sys.path[:0] = [os.path.join(HERE, "..", "theme"), os.path.join(HERE, "..", "hypr")]
+import hyprsock
 import themelib
+from vmscreen import Screen
 
 NAME, URI = "isolated", "qemu:///system"
 MODERN = themelib.style() != themelib.TERMINAL
 ICONS = os.path.join(themelib.STYLES, themelib.style(), "icons")
 GLYPHS = {"shield": "\U000f0498", "play": "\uf04b", "power": "\uf011", "trash-bin-trash": "\uf1f8",
-          "full-screen": "\uf065", "quit-full-screen": "\uf066", "close": "\uf00d", "danger-triangle": "\uf071"}
+          "full-screen": "\uf065", "quit-full-screen": "\uf066", "close": "\uf00d", "danger-triangle": "\uf071",
+          "minus": "\uf068"}
+DOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "panels-dock")   # as in gtkkit.py, which is GTK 4
+DISK = "/dev/mapper/isolated-vm"   # there while the VM has one: qemu-hook
 FORCE_AFTER = 20   # s without an answer to Shut down
 
 CSS = """
@@ -79,12 +85,11 @@ def classed(w, *classes):
 
 def button(text, glyph, act, *classes, tip=None):
     b = classed(Gtk.Button(relief=Gtk.ReliefStyle.NONE, valign=Gtk.Align.CENTER, tooltip_text=tip), *classes, *(() if text else ("square",)))
-    b.words = Gtk.Label(label=text)
+    b.words = Gtk.Label(label=text, no_show_all=True, visible=bool(text))
     line = Gtk.Box(spacing=7, halign=Gtk.Align.CENTER)
     if glyph:
         line.add(picture(glyph, 15))
-    if text:
-        line.add(b.words)
+    line.add(b.words)
     b.add(line)
     b.set_can_focus("primary" in classes)   # keys belong to the VM, not to the bar
     b.connect("clicked", lambda _b: act())
@@ -99,13 +104,15 @@ class Machine:
         self.changed, self.conn = changed, None
 
     def connect(self):
+        import libvirt
+        if not self.conn:   # its events come through GTK's own loop: a loop of libvirt's would run GTK's in a second thread
+            libvirt.virEventRegisterDefaultImpl()
         threading.Thread(target=self.listen, daemon=True).start()
 
     def listen(self):
         import libvirt
         self.lib = libvirt
         libvirt.registerErrorHandler(lambda *_: None, None)   # or it prints each one itself
-        libvirt.virEventRegisterDefaultImpl()
         try:
             self.conn = libvirt.open(URI)
         except libvirt.libvirtError as e:
@@ -113,8 +120,6 @@ class Machine:
             return
         self.conn.domainEventRegisterAny(None, libvirt.VIR_DOMAIN_EVENT_ID_LIFECYCLE, lambda _c, dom, *_: dom.name() == NAME and self.tell(self.state()), None)
         self.tell(self.state())
-        while libvirt.virEventRunDefaultImpl() >= 0:
-            pass
 
     def tell(self, state, problem=""):
         GLib.idle_add(lambda: self.changed(state, problem) and False)
@@ -130,14 +135,43 @@ class Machine:
         """create, shutdown or destroy."""
         def work():
             try:
-                getattr(self.conn.lookupByName(NAME), what)()
-            except self.lib.libvirtError as e:
+                dom = self.conn.lookupByName(NAME)
+                if what == "create":   # libvirt switches it off when this window's connection ends, however that happens
+                    self.current(dom)
+                    dom.createWithFlags(self.lib.VIR_DOMAIN_START_AUTODESTROY)
+                else:
+                    getattr(dom, what)()
+            except (self.lib.libvirtError, RuntimeError) as e:
                 self.tell(self.state(), str(e))
+        threading.Thread(target=work, daemon=True).start()
+
+    def current(self, dom):
+        if DISK not in dom.XMLDesc():
+            raise RuntimeError("Its setup is an older one that keeps what's in it. Shut it down, then run: sudo ~/dotfiles/system/vm/install.sh")
+
+    def end(self, then):
+        """Off, for closing the window. then() in GTK's thread once it's off, and so wiped."""
+        def work():
+            for again in (False, True):   # a second time on a new connection, if the first was lost (libvirt restarted)
+                try:
+                    conn = self.lib.open(URI) if again else self.conn
+                    dom = conn.lookupByName(NAME)
+                    if dom.isActive():
+                        dom.destroy()
+                    break
+                except Exception:
+                    pass
+            GLib.idle_add(then)
         threading.Thread(target=work, daemon=True).start()
 
     def screen(self):
         """A connection to its screen: a file descriptor, never a network port."""
-        return self.conn.lookupByName(NAME).openGraphicsFD(0, 0)
+        dom = self.conn.lookupByName(NAME)
+        self.current(dom)
+        ours, theirs = socket.socketpair()   # made here, not by openGraphicsFD: QEMU lets in who made it, and that is root there
+        with theirs:
+            dom.openGraphics(0, theirs.fileno(), 0)
+        return ours.detach()
 
 
 class Window(Gtk.Window):
@@ -145,14 +179,15 @@ class Window(Gtk.Window):
         super().__init__(title="Isolated VM", decorated=False)
         self.set_default_size(1200, 740)
         self.vm = machine(self.changed)
-        self.state, self.session, self.display = "wait", None, None
-        self.begun = self.full = self.armed = False
-        self.force = self.disarm = 0
+        self.state, self.display = "wait", None
+        self.begun = self.full = False
+        self.force, self.asked = 0, None
 
         self.dot = classed(Gtk.Label(label="\u25cf"), "dot")
         self.says = classed(Gtk.Label(), "state")
-        self.wipe = button("Kill and wipe", "trash-bin-trash", self.kill, "danger", tip="Delete everything in it")
-        self.off = button("Shut down", "power", self.shut_down)
+        self.wipe = button("Kill and wipe", "trash-bin-trash", self.kill, "danger", tip="Off at once; everything in it is deleted")
+        self.shut = button("", "close", self.close, tip="Close: the VM goes off and everything in it is deleted")
+        self.off = button("Shut down", "power", self.shut_down, tip="Switch it off; everything in it is deleted")
         self.wide = button("", "full-screen", self.toggle_full, tip="Full screen")
         line = classed(Gtk.Box(spacing=6), "bar")
         self.bar = Gtk.EventBox()   # what the pointer drags the window by
@@ -164,7 +199,7 @@ class Window(Gtk.Window):
         for w in (picture("shield", 16, "lead"), classed(Gtk.Label(label="Isolated VM", margin_start=4), "title"), self.dot, self.says):
             line.pack_start(w, False, False, 0)
         self.dot.set_margin_start(8)
-        for w in (button("", "close", self.close, tip="Close (the VM keeps running)"), self.wide, self.off, self.wipe):
+        for w in (self.shut, self.wide, button("", "minus", self.minimize, tip="Minimize (Ctrl+Alt+M)"), self.off, self.wipe):
             line.pack_end(w, False, False, 0)
 
         self.holder = Gtk.Box()
@@ -184,6 +219,8 @@ class Window(Gtk.Window):
         self.root.pack_start(over, True, True, 0)
         self.add(self.root)
         self.connect("window-state-event", self.state_event)
+        self.connect("key-press-event", self.shortcut)   # before the VM's screen gets the key
+        self.connect("delete-event", self.closing)   # its button, Super + W
         self.connect("destroy", lambda *_: Gtk.main_quit())
         self.page("shield", "Opening the VM", "It may ask for your password.")
         self.paint()
@@ -212,25 +249,24 @@ class Window(Gtk.Window):
 
     def paint(self):
         words, kind = {"on": ("Running", "on"), "off": ("Off", ""), "gone": ("Not available", ""), "wait": ("Starting", "wait"),
-                       "stopping": ("Shutting down", "wait"), "wiping": ("Wiping", "wait")}[self.state]
+                       "stopping": ("Shutting down", "wait")}[self.state]
         self.says.set_text(words)
         for c in ("on", "wait"):
             (self.dot.get_style_context().add_class if c == kind else self.dot.get_style_context().remove_class)(c)
         self.off.set_visible(self.state in ("on", "stopping"))
         self.off.set_sensitive(self.state == "on" or bool(self.force == -1))
-        self.off.words.set_text("Force off" if self.force == -1 else "Shut down")
-        self.wipe.set_sensitive(self.state in ("on", "off", "stopping"))
+        if self.asked != self.off:
+            self.off.words.set_text("Force off" if self.force == -1 else "Shut down")
+        self.wipe.set_sensitive(self.state in ("on", "stopping"))
 
     def changed(self, state, problem=""):
         """What libvirt says, now or after something happened."""
         first, self.begun = not self.begun, True
-        if self.state == "wiping" and not problem:   # it goes and comes back meanwhile: kill() says when it's over
-            return
         if state == "on":
             if self.state != "stopping" or problem:
                 self.state = "on"
                 self.calm()
-            if not self.session:
+            if not self.display:
                 self.open_screen()
         else:
             self.calm()
@@ -242,8 +278,10 @@ class Window(Gtk.Window):
                 self.page("danger-triangle", "The VM didn't start", problem, ("Try again", "play", self.start), True)
             elif first:   # opening the window is asking for the VM
                 self.start()
+            elif os.path.lexists(DISK):
+                self.page("danger-triangle", "The VM is off, but not wiped", "Its disk is still in use. Starting it again wipes it first.", ("Start", "play", self.start), True)
             else:
-                self.page("shield", "The VM is off", "What you did in it is kept until you wipe it.", ("Start", "play", self.start))
+                self.page("shield", "The VM is off", "Everything in it is deleted. The next start is a fresh one.", ("Start", "play", self.start))
         self.paint()
 
     def calm(self):
@@ -254,31 +292,13 @@ class Window(Gtk.Window):
 
     # ---- its screen --------------------------------------------------------------------------------
     def open_screen(self):
-        s = self.session = Spice.Session()
-        for prop in ("enable-usbredir", "enable-smartcard"):
-            s.set_property(prop, False)
-        shared = SpiceGtk.GtkSession.get(s)
-        shared.set_property("auto-clipboard", False)
-        shared.set_property("auto-usbredir", False)
-        GObject.GObject.connect(s, "channel-new", self.channel)   # its own connect() is SPICE's
         try:
-            s.open_fd(self.vm.screen())
+            self.display = Screen(self.vm.screen(), self.lost)
         except Exception as e:   # libvirtError, or a screen that went as it was asked for
             self.lost(str(e))
-
-    def channel(self, session, ch):
-        GObject.GObject.connect(ch, "open-fd", lambda c, _tls: c.open_fd(self.vm.screen()))
-        if isinstance(ch, Spice.MainChannel):
-            ch.connect_after("channel-event", lambda _c, event: event != Spice.ChannelEvent.OPENED and session is self.session and self.lost())
-        elif isinstance(ch, Spice.DisplayChannel) and not self.display and ch.get_property("channel-id") == 0:
-            d = self.display = SpiceGtk.Display.new(session, 0)
-            d.set_property("scaling", True)
-            d.set_property("only-downscale", True)
-            d.drag_dest_unset()   # a file dropped on it stays here
-            self.fill(classed(d, "screen"))
-            d.grab_focus()
-        elif isinstance(ch, Spice.PlaybackChannel):
-            self.sound = Spice.Audio.get(session, None)   # held, or there's no sound
+            return
+        self.fill(classed(self.display, "screen"))
+        self.display.grab_focus()
 
     def lost(self, why=""):
         """The screen's connection ended: the VM is going off (libvirt says so in a moment), or another window took it."""
@@ -288,9 +308,9 @@ class Window(Gtk.Window):
                       ("Show it here", None, lambda: self.changed("on")))
 
     def close_screen(self):
-        old, self.session, self.display, self.sound = self.session, None, None, None
+        old, self.display = self.display, None
         if old:
-            old.disconnect()
+            old.close()
 
     # ---- the buttons -------------------------------------------------------------------------------
     def start(self):
@@ -309,6 +329,8 @@ class Window(Gtk.Window):
         if self.force == -1:
             self.vm.ask("destroy")
             return
+        if not self.sure(self.off, "Delete everything?"):
+            return
         self.state = "stopping"
         self.force = GLib.timeout_add_seconds(FORCE_AFTER, self.no_answer)
         self.vm.ask("shutdown")
@@ -320,40 +342,43 @@ class Window(Gtk.Window):
         return False
 
     def kill(self):
-        ctx = self.wipe.get_style_context()
+        if self.sure(self.wipe, "Delete everything?"):
+            self.vm.ask("destroy")
 
-        def rest():
-            self.armed, self.disarm = False, 0
-            ctx.remove_class("armed")
-            self.wipe.words.set_text("Kill and wipe")
-            return False
-        if not self.armed:
-            self.armed = True
-            ctx.add_class("armed")
-            self.wipe.words.set_text("Delete everything?")
-            self.disarm = GLib.timeout_add(3000, rest)
-            return
-        GLib.source_remove(self.disarm)
-        rest()
-        before, self.state = self.state, "wiping"
-        self.paint()
+    def closing(self, *_):
+        """True keeps the window: it asks first while the VM has something to lose, and goes when the VM is off."""
+        if self.state in ("on", "stopping"):
+            if self.full:
+                self.slide.set_reveal_child(True)
+            if not self.sure(self.shut, "Close and delete everything?"):
+                return True
+        self.hide()
+        self.close_screen()
+        self.vm.end(self.destroy)
+        return True
 
-        def work():
-            r = subprocess.run([os.path.join(HERE, "..", "..", "bin", "isolated-vm"), "kill"], capture_output=True, text=True)
-            GLib.idle_add(lambda: done(r.returncode, (r.stdout + r.stderr).strip().split("\n")[-1]) and False)
+    def sure(self, b, question):
+        """The first press asks, in the button; the same again within 3 s means yes."""
+        if self.asked == b:
+            GLib.source_remove(self.disarm)
+            self.calm_down()
+            return True
+        if self.asked:
+            GLib.source_remove(self.disarm)
+            self.calm_down()
+        self.asked, self.was = b, b.words.get_text()
+        b.words.set_text(question)
+        b.words.show()
+        classed(b, "armed")
+        self.disarm = GLib.timeout_add(3000, self.calm_down)
+        return False
 
-        def done(code, said):
-            self.state = before
-            now = self.vm.state()
-            if code == 0:
-                self.calm()
-                self.close_screen()
-                self.state = now
-                self.page("shield", "Wiped", "Everything in it is gone. The next start is a fresh one.", ("Start", "play", self.start))
-                self.paint()
-            else:   # the password prompt was closed (126), or it says what's wrong
-                self.changed(now, "" if code == 126 or now == "on" else said)
-        threading.Thread(target=work, daemon=True).start()
+    def calm_down(self):
+        b, self.asked = self.asked, None
+        b.get_style_context().remove_class("armed")
+        b.words.set_text(self.was)
+        b.words.set_visible(bool(self.was))
+        return False
 
     # ---- moving it, full screen --------------------------------------------------------------------
     def grab(self, _w, event):
@@ -372,6 +397,27 @@ class Window(Gtk.Window):
             self.held = None
             self.begin_move_drag(1, int(event.x_root), int(event.y_root), event.time)
         return False
+
+    def shortcut(self, _w, e):
+        both = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK
+        if e.hardware_keycode == 58 and e.state & both == both:   # the M key, whatever the layout
+            self.minimize()
+            return True
+        return False
+
+    def minimize(self):
+        """Into the dock like the panels (gtkkit's ViewHost.minimize): a click there, or opening the VM again, brings it back."""
+        me = next((c["address"] for c in hyprsock.query("clients") or [] if c["pid"] == os.getpid()), None)
+        if not me:
+            return
+        if self.display:
+            self.display.unfocused(None, None)   # Ctrl and Alt are still down in the VM
+        os.makedirs(DOCK, exist_ok=True)
+        with open(os.path.join(DOCK, me), "w") as f:
+            f.write(GLYPHS["shield"])
+        hyprsock.request(f'dispatch hl.dsp.window.move({{ workspace = "special:panels", follow = false, window = "address:{me}" }})')
+        subprocess.Popen([sys.executable, os.path.join(HERE, "windock.py")], start_new_session=True,   # ends at once if it's up
+                         env={**os.environ, "LD_PRELOAD": "/usr/lib/libgtk4-layer-shell.so", "GSK_RENDERER": "cairo", "GDK_DISABLE": "vulkan,gl"})
 
     def toggle_full(self):
         self.unfullscreen() if self.full else self.fullscreen()
@@ -398,6 +444,20 @@ class Window(Gtk.Window):
         line.show_all()
 
 
+def private():
+    """The VM's picture passes through this program: not in a crash dump, not readable by the user's other programs, not
+    swapped out to the SSD."""
+    ctypes.CDLL(None).prctl(4, 0)   # PR_SET_DUMPABLE: also no debugger, no /proc/<pid>/mem
+    try:
+        with open("/proc/self/cgroup") as f:
+            own = f.read().strip().split("::")[-1]
+        if own.endswith(".scope") and "vmwindow" in own:   # a scope of its own (uwsm), not a terminal's
+            with open(f"/sys/fs/cgroup{own}/memory.swap.max", "w") as f:
+                f.write("0")
+    except OSError:
+        pass
+
+
 def main(machine=Machine):
     GLib.set_prgname("isolated-vm")   # its class, for Hyprland
     css = Gtk.CssProvider()
@@ -410,5 +470,6 @@ def main(machine=Machine):
 
 
 if __name__ == "__main__":
+    private()
     main()
     Gtk.main()

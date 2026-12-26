@@ -27,7 +27,7 @@ class PlanCard(Gtk.Box):
         self.since = GLib.get_monotonic_time()   # nothing for its first half second, as any question's card
         self.set_can_target(False)
         GLib.timeout_add(agentchat.READ_MS, lambda: self.set_can_target(True) or False)
-        name = label(plans.title(plan["text"]), "ask-title", ellipsize=True)
+        name = agentchat.readable(label(plans.title(plan["text"]), "ask-title", ellipsize=True))
         name.set_hexpand(True)
         self.count = label("", "ask-count")
         self.version = version
@@ -94,7 +94,7 @@ class Part(Gtk.Box):
             self.add_button.set_visible(not words)
         if not words:
             return
-        text = label(words, "plan-comment-text", wrap=True)
+        text = agentchat.readable(label(words, "plan-comment-text", wrap=True))
         text.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         text.set_hexpand(True)
         row = box(False, 4, text, classes=("plan-comment",))
@@ -156,7 +156,7 @@ class PlanPane(Gtk.Box):
         self.changes, self.asking, self.away = False, False, False   # away: your comments went, no new version yet
         self.filled = False
         self.menu = None   # the window's small menu (anchor, items)
-        self.name = label("", "am-title", ellipsize=True)
+        self.name = agentchat.readable(label("", "am-title", ellipsize=True))
         self.name.set_hexpand(True)
         self.state = label("", "plan-state")
         self.fill_btn = button("", self.fill, "flat", "am-tool", tooltip="Fill the window", icon="\uf2d0")
@@ -261,7 +261,7 @@ class PlanPane(Gtk.Box):
 
     @staticmethod
     def asked(part, words):
-        said = label(words, "plan-asked-text", wrap=True)
+        said = agentchat.readable(label(words, "plan-asked-text", wrap=True))
         said.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         return box(True, 0, *([label(part, "plan-asked-part", ellipsize=True)] if part else []), said)
 

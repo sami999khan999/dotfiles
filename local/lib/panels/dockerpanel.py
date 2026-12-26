@@ -127,7 +127,8 @@ class DockerPanel(Panel):
         self.sel = {t: None for t in ALL_TABS}          # selected ID per tab (survives refreshes)
         self.scroll = {t: 0 for t in ALL_TABS}
         self.was_up = set()                             # compose projects seen running
-        self.docker_off = False                         # the daemon is stopped (not just failing)
+        self.docker_off = False                         # nothing to show: the daemon is stopped, or locked
+        self.locked = False                             # it runs, but asks for the password (dockerlock)
         self.dokploy = []                               # Dokploy's Swarm services (dokployctl.services)
         self.stats = {}
         self.logs, self.logs_for = [], None           # dockerlogs.Record list of the selected container
@@ -154,6 +155,10 @@ class DockerPanel(Panel):
         """docker ps again: something changed (docker events), or 10 s passed (the "Up 3 minutes")."""
         return self.changed or time.time() - self.ticked > 10
 
+    def off_words(self):
+        """(what it is, the button that ends it) while docker_off."""
+        return ("Docker is locked", "Unlock Docker") if self.locked else ("Docker is off", "Start Docker")
+
     def tick(self):
         self.changed, self.ticked = False, time.time()
         try:
@@ -164,10 +169,12 @@ class DockerPanel(Panel):
         if r.returncode:
             self.items, self.error = [], r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "docker failed"
             # switched off (the panel's switch, or never started) rather than broken
-            self.docker_off = subprocess.run(["systemctl", "is-active", "-q", "docker.service"]).returncode != 0
+            stopped = subprocess.run(["systemctl", "is-active", "-q", "docker.service"]).returncode != 0
+            self.locked = not stopped and not os.access("/run/docker.sock", os.W_OK)
+            self.docker_off = stopped or self.locked
             self.dokploy = []
             return
-        self.docker_off = False
+        self.docker_off = self.locked = False
         items, tasks = [], {}
         for line in r.stdout.splitlines():
             raw, project, service, workdir, configs, swarm = (line.split("\t") + [""] * 5)[:6]

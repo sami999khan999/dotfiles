@@ -26,7 +26,8 @@ Protocol: one JSON object per line, both ways.
   daemon -> {"ev": "threads", "threads": [{name, project, harness, kind, title, state, account, created, group
              (0 pinned, 1, 2 settled, 3 snoozed, 4 shelved), note, parent, worktree}],
              "projects": [paths]}   on hello and whenever a thread opens, closes, changes state or name
-            {"ev": "reset", "thread", "items" (the newest SHOWN), "first" (the first one's id), "context", "model"}
+            {"ev": "reset", "thread", "items" (the newest SHOWN), "first" (the first one's id), "context", "model",
+             "waits" (what you sent that Claude Code hasn't read yet; also in "items")}
             {"ev": "earlier", "thread", "items", "first"}   {"ev": "items", "thread", "ops"}
             {"ev": "ask", "id", "thread", "kind", "tool", "input"}   {"ev": "asked", "id"} (answered or gone)
             {"ev": "plans", "thread", "plans": [{"id", "text", "state": "waiting" | "approved" | "changes"}]}
@@ -45,10 +46,10 @@ import lib
 import plans
 
 SOCK = f"{lib.RUN}/app.sock"
-FS, RS = "\x1f", "\x1e"
 # every thread, one subscription: tmux re-checks it once a second and says so only when it changed (as the
 # sidebars do; nothing polls). The fields are lib.FIELDS'.
-SUB = "#{S:" + FS.join(lib.FORMAT.split("\t")) + RS + "}"
+ASKED = lib.FORMAT.split("\t")
+SUB = lib.each_session(ASKED)
 SENDS = f"{lib.CACHE}/sends.log"   # every message sent: when, to which thread, how long (never its text)
 SHOWN = 100   # items a window gets on opening a thread (a long thread has thousands); more on "earlier"
 BEHIND = 64 << 20   # bytes waiting for a window that doesn't read
@@ -194,14 +195,18 @@ class Follow:
                 if not self.due:
                     self.due = GLib.timeout_add(200, self.settled)
                 return
+            waited = list(self.waits())
             ops = self.read()
             self.tell_side(ops)
             if getattr(self.reader, "branched", False):   # gone back to an earlier message: the chat anew
                 self.reader.branched = False
                 self.d.tell(self.watchers, self.snapshot())
-            elif ops:
-                self.d.tell(self.watchers, {"ev": "items", "thread": self.thread, "ops": ops,
+            elif ops or self.waits() != waited:
+                self.d.tell(self.watchers, {"ev": "items", "thread": self.thread, "ops": ops, "waits": self.waits(),
                                             "context": self.reader.context, "model": self.reader.model, "effort": self.reader.effort})
+
+    def waits(self):
+        return getattr(self.reader, "waits", [])
 
     def settled(self):
         self.due = 0
@@ -236,7 +241,7 @@ class Follow:
     def snapshot(self):
         items = self.reader.items if self.reader else []
         first = max(0, len(items) - SHOWN)
-        return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first,
+        return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first, "waits": self.waits(),
                 "context": self.reader.context if self.reader else 0, "model": self.reader.model if self.reader else "",
                 "effort": self.reader.effort if self.reader else ""}
 
@@ -301,13 +306,13 @@ class Threads:
                 value = line.split(" : ", 1)[1]
                 if value != self.value:
                     self.value = value
-                    self.parse(value.replace("\\037", FS).replace("\\036", RS))
+                    self.parse(lib.whole_list(value, ASKED))
         return True
 
-    def parse(self, value):
+    def parse(self, recs):
         rows = []
-        for rec in value.split(RS):
-            parts = rec.split(FS)
+        for rec in recs:
+            parts = rec.split(lib.FS)
             if len(parts) != len(lib.FIELDS) or parts[0].startswith("_"):
                 continue
             t = dict(zip(lib.FIELDS, parts))

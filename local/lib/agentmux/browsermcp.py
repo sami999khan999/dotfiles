@@ -18,6 +18,9 @@ It also saves the agent tokens (browserslim.py, loaded with the first server): a
 rarely used tools behind `tool_help` + `batch` (several calls in one), and page snapshots without the padding,
 cut at a length, with `find` and `from` to get at the rest.
 
+And it waits where the server doesn't: the first look at a page after an action comes once what the action asked the
+network for is there (look()), with the server's own list of requests.
+
 Only the few modules needed: each one is memory per thread.
 """
 import binascii
@@ -30,6 +33,7 @@ import time
 
 IDLE_MIN = 30
 UNUSED_S = 10      # a server started only to record its answers goes after this
+SETTLE_S = 2.5     # the longest a snapshot waits for the page's requests (some never end)
 STOP_S = 8         # what it gets to close Chrome and delete the profile, before SIGTERM and then SIGKILL
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "browser-mcp")
@@ -81,6 +85,8 @@ class Proxy:
         self.queue = []                        # (id, line) waiting for that
         self.pending = {}                      # request id -> (method, tool, its own options), not answered yet
         self.batches = {}                      # id of the call that is running -> its batch
+        self.waits = {}                        # id of a question of ours -> the look that waits for its answer
+        self.later = []                        # (when, look): to ask again then
         self.count = 0
         self.used = False                      # a browser call was made (not just a recording)
         self.last = 0.0
@@ -157,7 +163,7 @@ class Proxy:
         """It ended by itself: say so to whoever waits, and let the next call start a new one."""
         self.stop()
         waiting = [self.batches[i]["id"] if i in self.batches else i for i in self.pending]
-        self.pending, self.batches, self.queue = {}, {}, []
+        self.pending, self.batches, self.queue, self.waits, self.later = {}, {}, [], {}, []
         if self.hello_id is not None and not self.hello_answered:
             waiting.append(self.hello_id)
         for i in waiting:
@@ -225,14 +231,46 @@ class Proxy:
                     return self.step({"id": i, "calls": calls, "done": 0, "content": []})
                 both = slim().both(name, given)
                 if both:
-                    return self.step({"id": i, "calls": both, "done": 0, "content": [], "one": True})
+                    return self.step({"id": i, "calls": both, "done": 0, "content": []})
                 return self.call(i, name, given, m)
             self.ask(i, line, (method, None, None))
 
     def call(self, i, name, given, m):
         given, own = slim().own_options(name, given)
         m["params"] = {**m["params"], "arguments": given}
+        if name in slim().LOOKS and own["page"] in slim().Page.acted and self.ready:
+            self.pending[i] = ("tools/call", name, own)
+            slim().Page.acted.discard(own["page"])
+            return self.look({"id": i, "line": pack(m), "page": own["page"], "end": time.monotonic() + SETTLE_S})
         self.ask(i, pack(m), ("tools/call", name, own))
+
+    # a look at the page: its requests are asked for until none is left, then the page gets a moment to show them
+    # (the server's own wait, after a script that does nothing), then once more, as an answer may ask for more
+    def look(self, look, tool="list_network_requests", **given):
+        given = given or {"resourceTypes": ["fetch", "xhr", "script"]}
+        self.count += 1
+        i = f"browsermcp-look-{self.count}"
+        self.waits[i] = look
+        self.last = time.monotonic()
+        self.write(pack({"jsonrpc": "2.0", "id": i, "method": "tools/call",
+                         "params": {"name": tool, "arguments": {**given, "pageId": look["page"]}}}))
+
+    def looked(self, look, m):
+        if look["id"] not in self.pending:      # cancelled
+            return
+        if look.pop("shown", False):
+            look["came"] = False
+            return self.look(look)
+        left = slim().pending(m.get("result"), look["page"])
+        if left and time.monotonic() < look["end"]:
+            look["came"] = True
+            self.later.append((time.monotonic() + 0.05, look))
+        elif left == set() and look.get("came"):
+            look["shown"] = True
+            self.look(look, "evaluate_script", function="() => 0")
+        else:
+            slim().Page.hung |= left or set()
+            self.write(look["line"])
 
     def ask(self, i, line, what):
         if self.pid is None:
@@ -249,7 +287,7 @@ class Proxy:
         """The batch's next call, under an id of ours."""
         self.count += 1
         i = f"browsermcp-{self.count}"
-        name, given = batch["calls"][batch["done"]]
+        name, given, _ = batch["calls"][batch["done"]]
         self.batches[i] = batch
         if self.pid is None:      # before the options: a new server starts with no page remembered
             self.start()
@@ -280,6 +318,9 @@ class Proxy:
             for _, waiting in queue:
                 self.write(waiting)
             return
+        if "method" not in m and str(m.get("id")).startswith("browsermcp-look-"):
+            look = self.waits.pop(m["id"], None)
+            return self.looked(look, m) if look else None
         if "method" not in m:
             method, tool, own = self.pending.pop(m.get("id"), (None, None, None))
             if method == "tools/list" and "result" in m and not m["result"].get("nextCursor"):
@@ -287,8 +328,11 @@ class Proxy:
                 m["result"]["tools"] = slim().tools(m["result"]["tools"])
                 self.record(method, m["result"])
                 line = pack(m)
-            elif method == "tools/call" and "result" in m and slim().shorten(m["result"], tool, own or {}):
-                line = pack(m)
+            elif method == "tools/call" and "result" in m:
+                if slim().shorten(m["result"], tool, own or {}):
+                    line = pack(m)
+                if tool in slim().ACTS:
+                    slim().Page.acted.add(slim().Page.used if tool == "new_page" else own["page"])
             batch = self.batches.pop(m.get("id"), None)
             if batch:
                 return self.stepped(batch, m)
@@ -297,6 +341,8 @@ class Proxy:
     # ---- the loop ------------------------------------------------------------------------------
     def wait_ms(self):
         """How long to sleep: until the server's time is up, or for ever with none running."""
+        if self.later:
+            return max(0, int((min(when for when, _ in self.later) - time.monotonic()) * 1000) + 1)
         if self.pid is None or self.pending or not self.ready:
             return None
         limit = self.idle if self.used else UNUSED_S
@@ -332,7 +378,15 @@ class Proxy:
                 poll.register(self.out, select.POLLIN)
             ms = self.wait_ms()
             events = poll.poll(ms)
-            if not events:
+            now = time.monotonic()
+            due = [look for when, look in self.later if when <= now]
+            if due:
+                self.later = [(when, look) for when, look in self.later if when > now]
+                for look in due:
+                    self.look(look)
+            elif not events and self.later:
+                continue
+            elif not events:
                 self.stop()
                 continue
             for fd, _ in events:

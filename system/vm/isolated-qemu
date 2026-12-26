@@ -1,0 +1,9 @@
+#!/usr/bin/bash
+# isolated-qemu — the isolated VM's QEMU behind the kernel's Landlock (domain.xml's <emulator>; install.sh puts it in
+# /usr/local/lib/dotfiles/). QEMU already runs as a user of its own without rights; with this, a VM that broke into it
+# also couldn't read this PC's files or write to a drive any user may write to (/mnt/data). It can't be lifted again.
+own=(--landlock-rule path-beneath:read-file,read-dir,execute:/usr --landlock-rule path-beneath:read-file,read-dir:/proc
+     --landlock-rule path-beneath:read-file,read-dir:/sys/devices/system --landlock-rule path-beneath:read-file:/var/lib/libvirt/isolated)
+for f in /etc/ld.so.cache /etc/passwd /etc/nsswitch.conf; do own+=(--landlock-rule "path-beneath:read-file:$f"); done
+for d in /dev /var/lib/libvirt/qemu /run/libvirt/qemu; do own+=(--landlock-rule "path-beneath::$d"); done
+exec /usr/bin/setpriv --no-new-privs --landlock-access fs "${own[@]}" -- /usr/bin/qemu-system-x86_64 "$@"

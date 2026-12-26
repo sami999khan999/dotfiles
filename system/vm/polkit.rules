@@ -1,0 +1,6 @@
+// The isolated VM (system/vm/install.sh puts it in /etc/polkit-1/rules.d/49-isolated-vm.rules): libvirt asks for the
+// password for every connection. Its default remembers it for some minutes, for every program of the session.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.libvirt.unix.manage" || action.id == "org.libvirt.unix.monitor")
+        return polkit.Result.AUTH_ADMIN;
+});

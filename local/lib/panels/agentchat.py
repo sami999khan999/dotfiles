@@ -242,6 +242,60 @@ def md_label(text, *classes, xalign=0.0):
     return w
 
 
+def readable(w, click=None):
+    """A label whose text can be selected with the mouse and copied (Ctrl+C). click: what a click on it does, for one that
+    lies on something to click: the label keeps the press for itself, so what's under it never hears of it. A drag or a
+    double click selects and does nothing else, and a click that only takes a selection away isn't one either. (GTK selects
+    nothing in a label that ellipsizes by itself: label(ellipsize=True) is a CutLabel, which can.)"""
+    words = getattr(w, "text", w)   # (a CutLabel's own label)
+    words.set_selectable(True)
+    words.set_focusable(False)   # Tab goes past it; it takes the keyboard (for Ctrl+C) from the pointer only
+    over = Gtk.EventControllerMotion()
+    over.connect("enter", lambda *_: words.set_focusable(True))
+    over.connect("leave", lambda *_: words.has_focus() or words.set_focusable(False))
+    words.add_controller(over)
+    held = Gtk.EventControllerFocus()
+    held.connect("leave", lambda *_: words.set_focusable(False))
+    words.add_controller(held)
+    if click:
+        raw, at = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE), [None, 0]   # (a gesture would be denied)
+        def event(c, _e):
+            e = c.get_current_event()   # (PyGObject hands the signal's own over as None)
+            if e is None:
+                return False
+            kind = e.get_event_type()
+            if kind not in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.BUTTON_RELEASE) or e.get_button() != 1:
+                return False
+            _ok, x, y = e.get_position()
+            if kind == Gdk.EventType.BUTTON_PRESS:
+                at[0] = None if words.get_selection_bounds()[0] else (x, y)
+                if at[1]:   # the second of a double click: it selects the word
+                    GLib.source_remove(at[1])
+                    at[0], at[1] = None, 0
+            elif at[0] and abs(x - at[0][0]) + abs(y - at[0][1]) < 6:
+                def go():
+                    at[1] = 0
+                    if not words.get_selection_bounds()[0]:
+                        click()
+                    return False
+                at[1] = GLib.timeout_add(Gtk.Settings.get_default().props.gtk_double_click_time // 2, go)
+            return False
+        raw.connect("event", event)
+        words.add_controller(raw)
+        words.connect("unrealize", lambda *_: at[1] and (GLib.source_remove(at[1]), at.__setitem__(1, 0)))
+    return w
+
+
+def readable_all(w, click=None):
+    """Every text in w, but its icons and what's on a button."""
+    if isinstance(w, Gtk.Label) or hasattr(w, "text") and isinstance(w.text, Gtk.Label):
+        return w if w.has_css_class("icon") else readable(w, click)
+    if not isinstance(w, Gtk.Button):
+        for c in children_of(w):
+            readable_all(c, click)
+    return w
+
+
 def code_block(text, cls="md-code", whole=None):
     w = label(text, "mono", wrap=True)
     w.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
@@ -497,7 +551,7 @@ def item_widget(item):
         b.set_hexpand(True)
         a.set_valign(Gtk.Align.CENTER)
         b.set_valign(Gtk.Align.CENTER)
-        words = label(item["text"], "chat-divider", *(("chat-divider-error",) if item.get("error") else ()), wrap=True)
+        words = readable(label(item["text"], "chat-divider", *(("chat-divider-error",) if item.get("error") else ()), wrap=True))
         return box(False, 10, a, words, b, classes=("chat-row", "chat-row-divider"))
     if kind == "tool":
         return tool_widget(item)
@@ -693,6 +747,8 @@ class PlanRow(Gtk.Box):
                        tooltip_text="Open the plan")
         b.set_sensitive(bool(text.strip()))
         b.connect("clicked", lambda *_: self.open_plan(text))
+        if text.strip():
+            readable(name, lambda: b.emit("clicked"))
         self.append(b)
 
 
@@ -747,8 +803,10 @@ def fold(head, children, cls, opened=False):
         turn(caret, on)
     outer.open, outer.head = open_, row
     click = Gtk.GestureClick()
-    click.connect("released", lambda *_: open_(not body.get_reveal_child()))
+    toggle = lambda *_: open_(not body.get_reveal_child())
+    click.connect("released", toggle)
     row.add_controller(click)
+    readable_all(head, toggle)
     row.set_cursor_from_name("pointer")
     open_(opened)
     return outer
@@ -758,10 +816,9 @@ class Clamp(Gtk.Widget):
     """Its child at most `most` px wide, centred in whatever room it has (T3 Code's reading column): long
     lines stay readable on a wide screen. One child; Adwaita's AdwClamp without loading Adwaita."""
 
-    def __init__(self, child, most, aside=None):
+    def __init__(self, child, most):
         super().__init__(hexpand=True, vexpand=child.get_vexpand())
         self.child, self.most = child, most
-        self.aside = aside or (lambda _width: 0)   # px at the right it leaves to something else, of a width
         child.set_parent(self)
         self.set_visible(child.get_visible())   # hidden with its child (the composer on the real screen)
         child.connect("notify::visible", lambda c, _p: self.set_visible(c.get_visible()))
@@ -772,15 +829,14 @@ class Clamp(Gtk.Widget):
             return low, max(low, min(nat, self.most)), -1, -1
         # asked without a width, the column's own: a wrapped text on its own answers for its narrowest, a letter a line, and
         # a permission's long command made the window 8000 px tall (the box to write in far under the screen's edge)
-        width = max(min(for_size - self.aside(for_size), self.most) if for_size >= 0 else self.most, self.child.measure(Gtk.Orientation.HORIZONTAL, -1)[0])
+        width = max(min(for_size, self.most) if for_size >= 0 else self.most, self.child.measure(Gtk.Orientation.HORIZONTAL, -1)[0])
         low, nat, _, _ = self.child.measure(orientation, width)
         return low, nat, -1, -1
 
     def do_size_allocate(self, width, height, baseline):
-        width -= self.aside(width)
         w = max(min(width, self.most), self.child.measure(Gtk.Orientation.HORIZONTAL, -1)[0])
         at = Graphene.Point()
-        at.x, at.y = (width - w) // 2, 0
+        at.x, at.y = max(0, (width - w) // 2), 0   # (one that can't get as narrow is cut at its end, not its start)
         self.child.allocate(w, height, baseline, Gsk.Transform.new().translate(at))
 
     def do_get_request_mode(self):
@@ -790,6 +846,218 @@ class Clamp(Gtk.Widget):
         if self.child:
             self.child.unparent()
             self.child = None
+
+
+class Sweep:
+    """A selection across the chat's texts. Each paragraph, list item and table cell is a label, and GTK selects in one at a
+    time: a drag that stays in one is left to it; as soon as it reaches another, this takes over: it says what's selected
+    (drawn by Column), scrolls at the view's edges, and hands it out to Ctrl+C and the middle click."""
+    EDGE = 28   # px from the view's top and bottom where a drag scrolls
+
+    def __init__(self, chat):
+        self.chat, self.parts = chat, []   # parts: [(label, from, to)], in bytes of its text
+        self.start = self.on = self.at = None   # the press: (label, byte, x, y, on a text); sweeping; the pointer, in the window
+        self.tick, self.mine = 0, None   # mine: what the middle click was given
+        raw = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        raw.connect("event", self.event)
+        chat.add_controller(raw)
+        self.primary = Gdk.Display.get_default().get_primary_clipboard()
+        self.primary.connect("changed", self.claimed)
+
+    def claimed(self, clip):
+        """Something else was selected, here or in another window: this isn't the selection any more (as GTK's texts do)."""
+        if self.parts and not self.start and clip.get_content() is not self.mine:
+            self.clear()
+
+    def clear(self):
+        self.start = self.on = None
+        if self.tick:
+            GLib.source_remove(self.tick)
+            self.tick = 0
+        if self.parts:
+            self.parts = []
+            self.chat.queue_draw()
+
+    def event(self, c, _e):
+        e = c.get_current_event()   # (PyGObject hands the signal's own over as None)
+        kind = e.get_event_type() if e else None
+        if kind == Gdk.EventType.BUTTON_PRESS and e.get_button() == 1:
+            self.clear()
+            self.at = e.get_position()[1:]
+            x, y = self.here()
+            w, on = self.chat.pick(x, y, Gtk.PickFlags.DEFAULT), False
+            while w and w is not self.chat:
+                if isinstance(w, (Gtk.Button, Gtk.TextView, Gtk.Scrollbar)):   # its own press
+                    return False
+                on = on or isinstance(w, Gtk.Label) and w.get_selectable()
+                w = w.get_parent()
+            spot = self.spot(x, y)
+            self.start = spot and (*spot, x, y, on)
+        elif kind == Gdk.EventType.MOTION_NOTIFY and self.start:
+            if not e.get_modifier_state() & Gdk.ModifierType.BUTTON1_MASK:   # (let go where this didn't hear of it)
+                self.start = None
+                return False
+            self.at = e.get_position()[1:]
+            return self.moved()
+        elif kind == Gdk.EventType.BUTTON_RELEASE and e.get_button() == 1 and self.start:
+            swept, self.start, self.on = self.on, None, None
+            if self.tick:
+                GLib.source_remove(self.tick)
+                self.tick = 0
+            if swept and self.parts:
+                self.mine = Gdk.ContentProvider.new_for_value(self.text())
+                self.primary.set_content(self.mine)
+        return False
+
+    def here(self):
+        """The pointer on the chat: worked out anew, as the chat scrolls under it."""
+        root = self.chat.get_root()
+        dx, dy = root.get_surface_transform()
+        p = Graphene.Point()
+        p.x, p.y = self.at[0] - dx, self.at[1] - dy
+        ok, at = root.compute_point(self.chat, p)
+        return (at.x, at.y) if ok else (0, 0)
+
+    def moved(self):
+        x, y = self.here()
+        spot = self.spot(x, y)
+        if not spot:
+            return False
+        first, byte, x0, y0, on = self.start
+        if not self.on:
+            if spot[0] is first and on or abs(x - x0) + abs(y - y0) < 6:
+                return False   # in one text: its own
+            self.on = True
+            for ctl in list(first.observe_controllers()):   # it lets go of the drag
+                if isinstance(ctl, Gtk.Gesture):
+                    ctl.reset()
+            first.select_region(0, 0)
+        if not first.is_ancestor(self.chat):   # its message was drawn anew meanwhile
+            self.clear()
+            return False
+        self.parts = self.between((first, byte), spot)
+        self.chat.queue_draw()
+        if not self.tick and self.edge():
+            self.tick = GLib.timeout_add(16, self.roll)
+        return True
+
+    def edge(self):
+        """How far past the view's edge (or near it) the pointer is: px to scroll by."""
+        adj, y = self.chat.adj, self.here()[1]
+        top = adj.get_value()
+        over = min(0, y - top - self.EDGE) or max(0, y - top - adj.get_page_size() + self.EDGE)
+        return max(-30, min(30, over / 3))
+
+    def roll(self):
+        by, adj = self.edge() if self.on else 0, self.chat.adj
+        was = adj.get_value()
+        if by:
+            adj.set_value(was + by)
+        if not by or adj.get_value() == was:
+            self.tick = 0
+            return False
+        self.moved()
+        return True
+
+    # ---- which texts, and where in them ----
+    @classmethod
+    def texts(cls, w):
+        """The texts in w that can be selected and are seen, in reading order."""
+        if isinstance(w, Gtk.Label):
+            return [w] if w.get_selectable() and w.get_mapped() and w.get_text() else []
+        if not w.get_mapped() or isinstance(w, (Gtk.Button, Gtk.TextView)):
+            return []
+        return [t for c in children_of(w) for t in cls.texts(c)]
+
+    def bounds(self, w):
+        ok, b = w.compute_bounds(self.chat)
+        return (b.get_x(), b.get_y(), b.get_x() + b.get_width(), b.get_y() + b.get_height()) if ok else (0, 0, 0, 0)
+
+    def spot(self, x, y):
+        """(the text nearest to that point, the byte there)"""
+        rows, best = self.chat.rows, None
+        n = bisect.bisect_left(rows, y, key=lambda r: self.bounds(r)[3])
+        for near in (rows[n:n + 1], rows[max(0, n - 3):n + 4]):   # (that row, or one with no words: those around it)
+            for w in (t for r in near for t in self.texts(r)):
+                a, b, c, d = self.bounds(w)
+                far = max(b - y, 0, y - d), max(a - x, 0, x - c)
+                if best is None or far < best[0]:
+                    best = far, w, a, b, d
+            if best:
+                break
+        if not best:
+            return None
+        _far, w, a, b, d = best
+        layout = w.get_layout()
+        left, top = w.get_layout_offsets()
+        said = layout.get_text().encode()
+        if y < b or y > d:
+            return w, 0 if y < b else len(said)
+        ok, at = w.compute_point(self.chat, Graphene.Point())   # (its own corner: the bounds have its margins' round)
+        px, py = (x - at.x, y - at.y) if ok else (x - a, y - b)
+        _in, i, after = layout.xy_to_index(int((px - left) * Pango.SCALE), int((py - top) * Pango.SCALE))
+        return w, i + len(said[i:].decode()[:after].encode())
+
+    def between(self, one, two):
+        rows = self.chat.rows
+        row = lambda w: next((n for n, r in enumerate(rows) if w is r or w.is_ancestor(r)), 0)
+        a, b = sorted((row(one[0]), row(two[0])))
+        them = [t for r in rows[a:b + 1] for t in self.texts(r)]
+        if one[0] not in them or two[0] not in them:
+            return []
+        (i, x), (j, y) = sorted(((them.index(w), at) for w, at in (one, two)))
+        return [(w, x if n == i else 0, y if n == j else len(w.get_layout().get_text().encode()))
+                for n, w in enumerate(them[i:j + 1], i)]
+
+    def text(self):
+        """What's selected, as you'd write it: list marks, a table's cells with tabs, an empty line between paragraphs."""
+        def inside(w, cls):
+            while w and w is not self.chat and not w.has_css_class(cls):
+                w = w.get_parent()
+            return w if w is not self.chat else None
+        out, last = "", None
+        for w, a, b in self.parts:
+            if not w.is_ancestor(self.chat):
+                continue
+            said, item = w.get_layout().get_text().encode()[a:b].decode(errors="ignore"), inside(w, "md-item")
+            if not said:
+                continue
+            if last:
+                was, now = self.bounds(last), self.bounds(w)
+                level = min(was[3], now[3]) - max(was[1], now[1]) > min(was[3] - was[1], now[3] - now[1]) / 2
+                grid, rows = inside(w, "md-table"), inside(w, "md-list")
+                if grid and grid is inside(last, "md-table"):
+                    out += "\t" if grid.query_child(w)[1] == grid.query_child(last)[1] else "\n"
+                else:
+                    out += " " if level else "\n" if rows and rows is inside(last, "md-list") else "\n\n"
+            if item and not a:
+                out += "  " * round(item.get_margin_start() / 18) + item.get_first_child().get_text() + " "
+            out, last = out + said, w
+        return out
+
+    def draw(self, snap, top, foot):
+        """Over the texts, those between top and foot."""
+        tint = Gdk.RGBA()
+        tint.parse(recolor("#6b8fe0"))
+        tint.alpha = .35
+        for w, a, b in self.parts:
+            if a == b or not w.is_ancestor(self.chat) or not w.get_mapped():
+                continue
+            _x, y0, _x1, y1 = self.bounds(w)
+            ok, at = w.compute_point(self.chat, Graphene.Point())
+            if not ok or y1 < top or y0 > foot:
+                continue
+            left, over = w.get_layout_offsets()
+            it = w.get_layout().get_iter()
+            while True:
+                line, (_ink, log) = it.get_line_readonly(), it.get_line_extents()
+                i, j = max(a, line.start_index), min(b, line.start_index + line.length)
+                if i < j:
+                    x0, x1 = sorted(line.index_to_x(n, False) / Pango.SCALE for n in (i, j))
+                    snap.append_color(tint, Graphene.Rect().init(
+                        at.x + left + log.x / Pango.SCALE + x0, at.y + over + log.y / Pango.SCALE, x1 - x0, log.height / Pango.SCALE))
+                if not it.next_line():
+                    break
 
 
 class Column(Gtk.Grid):
@@ -804,6 +1072,7 @@ class Column(Gtk.Grid):
         super().__init__(css_classes=["chat"])
         self.adj, self.drawn = None, (0, 0)
         self.rows, self.low, self.head = [], 0, None   # as shown; the first one's number in the grid; what's over them all
+        self.sweep = Sweep(self)
 
     def put(self, w, n):
         w.set_hexpand(True)
@@ -845,6 +1114,7 @@ class Column(Gtk.Grid):
             self.put(w, self.low - 1)
 
     def clear(self):
+        self.sweep.clear()
         self.set_head(None)
         self.drop(len(self.rows))
         self.low = 0
@@ -875,6 +1145,7 @@ class Column(Gtk.Grid):
             if ok and at.get_y() > self.drawn[1]:
                 break
             self.snapshot_child(w, snap)
+        self.sweep.draw(snap, *self.drawn)
 
 
 class Rail(Gtk.Box):
@@ -933,7 +1204,6 @@ class Rail(Gtk.Box):
         if w not in (self, self.card):
             return False
         wide, high = over.get_width(), over.get_height()
-        wide -= self.view.aside(wide)
         left = min(32, max(0, wide - self.column) // 2 + self.margin - self.LONG - 3)
         if w is self:
             at.x, at.width = left - self.OUT, self.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
@@ -1105,8 +1375,8 @@ class Steps(Gtk.Box):
         self.all, self.items, self.rows = [], [], None   # its steps; the tool calls of them; their widgets, once opened
         self.mark = box(False, 0, classes=("chat-tool-icon",))
         self.caret = icon("\uf054", "chat-caret", size=11)
-        self.what = label("", "chat-steps-what")
-        self.what.set_ellipsize(Pango.EllipsizeMode.END)   # (a long one kept the chat from getting narrower)
+        self.what = label("", "chat-steps-what", ellipsize=True)   # (a long one kept the chat from getting narrower)
+        self.what.set_hexpand(False)
         self.latest = label("", "chat-tool-what", ellipsize=True)
         self.latest.set_hexpand(False)
         self.state = label("", "chat-steps-state")   # closed, it still says a step runs or failed
@@ -1116,8 +1386,11 @@ class Steps(Gtk.Box):
         self.slide = Slide(self.body)
         self.append(self.slide)
         click = Gtk.GestureClick()
-        click.connect("released", lambda *_: self.open(not self.slide.get_reveal_child()))
+        toggle = lambda *_: self.open(not self.slide.get_reveal_child())
+        click.connect("released", toggle)
         self.head.add_controller(click)
+        for w in (self.what, self.latest, self.state):
+            readable(w, toggle)
         self.head.set_cursor_from_name("pointer")
 
     def open(self, on):
@@ -1269,7 +1542,7 @@ class AskCard(Gtk.Box):
         item = {"name": self.ask.get("tool", ""), "input": self.ask.get("input") or {}}
         given, name = item["input"], item["name"]
         edit = name in ("Edit", "MultiEdit", "Write", "Patch")
-        top = label(wants(name), "ask-title", wrap=True)
+        top = readable(label(wants(name), "ask-title", wrap=True))
         top.set_hexpand(True)
         top.set_tooltip_text(reveal(name))
         shield = icon("\U000f0582" if themelib.style() != themelib.TERMINAL else "\uf132", "ask-icon", size=16)
@@ -1279,7 +1552,7 @@ class AskCard(Gtk.Box):
         why = given.get("description")
         why = why.strip() if isinstance(why, str) and name == "Bash" else ""   # (another tool's is one of the things it was given)
         if why:
-            self.inner.append(label(reveal(why), "ask-why", wrap=True))
+            self.inner.append(readable(label(reveal(why), "ask-why", wrap=True)))
         # all of what it may do, never a part: the file or command, then every other thing it was given
         main = "file_path" if edit else next((k for k in ("command", "url", "file_path", "path") if isinstance(given.get(k), str)), None)
         said = {main, *(("description",) if why else ()), *(("old_string", "new_string", "content", "edits", "changes") if edit else ())}
@@ -1294,6 +1567,7 @@ class AskCard(Gtk.Box):
             if first:
                 home = GLib.get_home_dir() + "/"
                 path = label("~/" + first[len(home):] if first.startswith(home) else first, "ask-file", "mono", wrap=True)
+                readable(path)
                 path.set_wrap_mode(Pango.WrapMode.CHAR)
                 path.set_hexpand(True)
                 head = box(False, 8, path, *(label(f"{c}{n}", f"am-{k}") for c, k, n in
@@ -1312,7 +1586,7 @@ class AskCard(Gtk.Box):
         if rest:   # beside their names, apart from the command: they aren't part of it
             grid = Gtk.Grid(column_spacing=14, row_spacing=4, css_classes=["ask-fields"])
             for y, (k, v) in enumerate(rest):
-                key, words = label(reveal(k).replace("_", " "), "ask-field"), label(reveal(v), "ask-value", wrap=True)
+                key, words = readable(label(reveal(k).replace("_", " "), "ask-field")), label(reveal(v), "ask-value", wrap=True)
                 key.set_valign(Gtk.Align.START)
                 words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
                 words.set_hexpand(True)
@@ -1354,17 +1628,21 @@ class AskCard(Gtk.Box):
         self.qs = (self.ask.get("input") or {}).get("questions") or []
         self.behind = 0
         self.at, self.given, self.own = 0, [[] for _ in self.qs], ["" for _ in self.qs]
+        self.reviewed = False   # all answered once: a changed answer goes back to the review, not on through the rest
         self.top_said, self.top_more = label("", "ask-head", ellipsize=True), label("", "ask-head-more", ellipsize=True)
         self.top_said.set_hexpand(False)
         self.count = label("", "ask-count")
         head = Gtk.Button(child=box(False, 8, self.top_said, self.top_more, self.count, icon("\uf078", "ask-caret", size=12)),
                           css_classes=["flat", "ask-top"], hexpand=True, tooltip_text="Show or hide the question")
         head.connect("clicked", lambda *_: self.fold(self.body.get_visible()))
+        for w in (self.top_said, self.top_more):
+            readable(w, lambda: head.emit("clicked"))
         self.append(box(False, 2, head, *self.screen_button(), classes=("ask-bar",)))
         self.inner = box(True, 0, classes=("ask-body",))
         self.scroll = Gtk.ScrolledWindow(child=self.inner, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=340)
         self.back = button("Back", lambda: self.show_question(self.at - 1), "flat")
-        self.send = button("", self.forward, "primary")
+        self.send = keyed("", "Alt+Y", self.forward, "primary")   # (the key only where it sends)
+        self.send_said, self.send_key = children_of(self.send.get_child())
         self.foot = box(False, 8, self.back, self.send, classes=("ask-foot",))
         self.foot.set_halign(Gtk.Align.END)
         self.body = box(True, 0, self.scroll, self.foot)
@@ -1374,7 +1652,53 @@ class AskCard(Gtk.Box):
     def fold(self, shut):
         self.body.set_visible(not shut)
         (self.add_css_class if shut else self.remove_css_class)("folded")
-        self.top_more.set_text(self.qs[self.at].get("question", "") if shut and self.qs else "")
+        self.top_more.set_text(self.qs[self.at].get("question", "") if shut and self.at < len(self.qs) else "")
+
+    def reviewing(self):
+        """The last step: every answer, before they're sent."""
+        return len(self.qs) > 1 and self.at == len(self.qs)
+
+    def show_review(self):
+        """Each question with your answer; a click (or its Alt+number) goes back to it. Nothing is sent before Send answers."""
+        self.stop_going()
+        self.at, self.reviewed = len(self.qs), True
+        while self.inner.get_first_child():
+            self.inner.remove(self.inner.get_first_child())
+        self.keys, self.choices = {}, []
+        self.top_said.set_text("Review your answers")
+        self.of = ""
+        self.more(self.behind)
+        rows = box(True, 0, classes=("ask-options", "ask-review"))
+        for n, q in enumerate(self.qs):
+            back = lambda n=n: self.show_question(n)
+            asked = label(inline(q.get("question", "")), "ask-option-sub", wrap=True, markup=True)
+            said = label(self.answer_of(n), "ask-option-label", wrap=True)
+            says = box(True, 2, asked, said)
+            for w in (asked, said):
+                w.set_hexpand(True)
+                w.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                readable(w, back)
+            key = label(f"Alt+{n + 1}", "ask-key") if n < 9 else None
+            if key:
+                key.set_valign(Gtk.Align.START)
+                self.keys[str(n + 1)] = back
+            pen = icon("\uf044", "ask-change", size=13)
+            pen.set_valign(Gtk.Align.START)
+            b = Gtk.Button(child=box(False, 10, says, pen, *([key] if key else [])), css_classes=["flat", "ask-option", "on"], tooltip_text="Change this answer")
+            b.connect("clicked", lambda _b, back=back: back())
+            rows.append(b)
+        self.inner.append(rows)
+        self.scroll.get_vadjustment().set_value(0)
+        self.paint_choice()
+        self.fold(False)
+        self.stepped()
+
+    def answer_of(self, n):
+        """What question n is answered with: your own words, else what's chosen, in the order it's listed."""
+        order = [o.get("label", "") for o in self.qs[n].get("options") or []]
+        return self.own[n] or ", ".join(sorted(self.given[n], key=order.index))
+
+    stepped = lambda self: None   # the window's: another step is shown (its box says what can be written)
 
     def show_question(self, at):
         self.stop_going()
@@ -1386,7 +1710,7 @@ class AskCard(Gtk.Box):
         self.top_said.set_text(q.get("header") or "Question")
         self.of = f"{at + 1}/{len(self.qs)}" if len(self.qs) > 1 else ""
         self.more(self.behind)
-        asked = label(inline(q.get("question", "")), "ask-asked", wrap=True, markup=True)
+        asked = readable(label(inline(q.get("question", "")), "ask-asked", wrap=True, markup=True))
         opts = box(True, 0, classes=("ask-options",))
         self.inner.append(asked)
         self.inner.append(opts)
@@ -1400,6 +1724,8 @@ class AskCard(Gtk.Box):
             for w in (asked, *children_of(says)):   # (a wrapped label asks for a part of the width only)
                 w.set_hexpand(True)
                 w.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            for w in children_of(says):
+                readable(w, lambda b=b: b.emit("clicked"))
             key = label(f"Alt+{n}", "ask-key") if n < 10 else None
             if key:
                 key.set_valign(Gtk.Align.START)
@@ -1413,34 +1739,46 @@ class AskCard(Gtk.Box):
                 pre = whole(code_block(shown), shown.count("\n") + 1, len(shown))
                 pre.add_css_class("ask-preview")
                 opts.append(pre)
+        self.own_said = readable(label("", "ask-own", wrap=True))   # back at a question you answered in your own words
+        self.own_said.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.inner.append(self.own_said)
         self.scroll.get_vadjustment().set_value(0)
         self.paint_choice()
         self.fold(False)
+        self.stepped()
 
     def paint_choice(self):
         """Which are chosen (none while you write your own), and what can be pressed."""
-        many, last = len(self.qs) > 1, self.at == len(self.qs) - 1
+        many, sends = len(self.qs) > 1, self.at >= len(self.qs) - (len(self.qs) == 1)
+        self.back.set_visible(self.at > 0)
+        self.send_said.set_text(("Send answers" if many else "Send answer") if sends else "Review" if self.reviewed or self.at == len(self.qs) - 1 else "Next")
+        self.send_key.set_visible(sends)
+        if sends:
+            self.keys["y"] = self.forward
+        if self.reviewing():
+            return self.send.set_sensitive(True)
         for c, b in self.choices:
             on = c in self.given[self.at] and not self.own[self.at]
             (b.add_css_class if on else b.remove_css_class)("on")
-        multi = bool(self.qs) and bool(self.qs[self.at].get("multiSelect"))
-        self.back.set_visible(self.at > 0)
-        self.send.set_label(("Send answers" if many else "Send answer") if last else "Next")
+        self.own_said.set_text(f"Your answer: {self.own[self.at]}" if self.qs and self.own[self.at] else "")
+        self.own_said.set_visible(bool(self.own_said.get_text()))
         self.send.set_sensitive(bool(self.qs) and bool(self.given[self.at] or self.own[self.at]))
-        self.send.set_visible(many or multi)   # one question, one choice: a click on it is the answer
-        self.foot.set_visible(many or multi)
 
     def choose(self, choice):
-        """A click or its key. One choice: it lights up a moment, then goes on (another one meanwhile takes its place)."""
+        """A click or its key. One choice: it lights up a moment, then the next question or the review comes (another one
+        meanwhile takes its place). It never sends: a single question waits for Send answer."""
         q, had = self.qs[self.at], self.given[self.at]
         self.own[self.at] = ""
         if q.get("multiSelect"):
             had.remove(choice) if choice in had else had.append(choice)
-            return self.paint_choice()
+            self.paint_choice()
+            return self.stepped()
         self.given[self.at] = [choice]
         self.paint_choice()
+        self.stepped()
         self.stop_going()
-        self.going = GLib.timeout_add(GO_ON_MS, self.gone_on)
+        if len(self.qs) > 1:
+            self.going = GLib.timeout_add(GO_ON_MS, self.gone_on)
 
     def gone_on(self):
         self.going = 0
@@ -1460,12 +1798,11 @@ class AskCard(Gtk.Box):
 
     def forward(self):
         self.stop_going()
-        if not self.qs or not (self.given[self.at] or self.own[self.at]):
-            return
-        if self.at < len(self.qs) - 1:
-            return self.show_question(self.at + 1)
-        said = {}
-        for q, given, own in zip(self.qs, self.given, self.own):   # several: in the order they're listed
-            order = [o.get("label", "") for o in q.get("options") or []]
-            said[q.get("question", "")] = own or ", ".join(sorted(given, key=order.index))
-        self.on_answer({"answers": said})
+        if not self.reviewing():
+            if not self.qs or not (self.given[self.at] or self.own[self.at]):
+                return
+            if self.at < len(self.qs) - 1 and not self.reviewed:
+                return self.show_question(self.at + 1)
+            if len(self.qs) > 1:
+                return self.show_review()
+        self.on_answer({"answers": {q.get("question", ""): self.answer_of(n) for n, q in enumerate(self.qs)}})

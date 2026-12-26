@@ -1,0 +1,21 @@
+#!/usr/bin/bash
+# docker-access — who may use Docker. Whoever can talk to it can become root (a container with / mounted), so your
+# account isn't in the docker group: `dockerlock` runs this through pkexec (org.dotfiles.docker-access.policy).
+#   unlock   your password: Docker on, its socket open to your account for an hour
+#   lock     no password: closed again. Also run by that hour's timer and as the isolated VM starts (system/vm/qemu-hook)
+# Containers keep running while it's locked. root-setup.sh installs it root-owned in /usr/local/lib/dotfiles/.
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C
+SOCK=/run/docker.sock
+case "${1:-}" in
+  unlock)
+    [[ "${PKEXEC_UID:-}" =~ ^[0-9]+$ ]] || { echo "run it as: dockerlock unlock" >&2; exit 1; }
+    systemctl start docker.socket docker.service
+    systemctl stop docker-relock.timer 2>/dev/null || true
+    systemd-run -q --collect --unit=docker-relock --on-active=1h /usr/local/lib/dotfiles/docker-access lock   # first: never open without its end
+    setfacl -m "u:$PKEXEC_UID:rw" "$SOCK" ;;
+  lock)
+    [ ! -S "$SOCK" ] || setfacl -b "$SOCK"
+    systemctl stop docker-relock.timer 2>/dev/null || true ;;
+  *) echo "usage: docker-access unlock | lock" >&2; exit 2 ;;
+esac

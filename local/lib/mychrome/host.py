@@ -169,7 +169,8 @@ class Session:
     # ---- permission
     def ask(self, kind, key, **question):
         if self.no.get(key, 0) > time.monotonic():
-            raise Refused("The user said no to this a moment ago. Don't try again; ask them in your reply.")
+            raise Refused("The user said no to this a moment ago. Don't try again; ask them in your reply. "
+                          "If they change their mind, `my-chrome ask-again` is theirs to run.")
         a = self.host.asker.ask(self, {"kind": kind, "agent": self.agent, "project": self.project, "why": self.why, **question})
         log(self, asked=kind, about=question.get("site") or key, step=question.get("step"), answer=a)
         if self.gone.is_set():
@@ -573,9 +574,12 @@ class Host:
             with c.makefile("rb") as f:
                 for line in f:
                     m = json.loads(line)
-                    if session is None and m.get("op"):      # my-chrome status / stop, not an agent
+                    if session is None and m.get("op"):      # my-chrome status / stop / ask-again, not an agent
                         if m["op"] == "stop":
                             self.ext("halt")
+                        elif m["op"] == "ask-again":      # allows nothing: the next try asks
+                            for s in list(self.sessions.values()):
+                                s.no.clear()
                         c.sendall(json.dumps({"version": self.ext("version"), "shortcut": self.ext("shortcut"), "sessions": [
                             {"agent": s.agent, "project": s.project, "tabs": len(s.tabs), "stopped": s.stopped}
                             for s in list(self.sessions.values())]}).encode() + b"\n")

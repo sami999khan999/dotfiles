@@ -24,7 +24,12 @@ table inet isolated_vm {
     chain through {
         type filter hook forward priority -10; policy accept;
         iifname "virbr-vm" meta nfproto != ipv4 drop
+        iifname "virbr-vm" ip saddr != 10.77.77.0/24 drop   # no made-up senders
         iifname "virbr-vm" ip daddr @private drop
         oifname "virbr-vm" ct state != { established, related } drop
+    }
+    chain from_qemu {   # the VM's own program needs no network (its card is handed to it): broken out of, it gets none
+        type filter hook output priority -10; policy accept;
+        meta skuid "libvirt-qemu" drop
     }
 }

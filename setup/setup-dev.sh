@@ -58,12 +58,7 @@ fi
 head_ "docker"
 if command -v docker >/dev/null; then
   systemctl is-enabled --quiet docker.socket || sudo systemctl enable --now docker.socket
-  if id -nG "$USER" | grep -qw docker; then
-    say "ok       $USER is in the docker group"
-  else
-    sudo usermod -aG docker "$USER"
-    say "added $USER to the docker group - log out and back in once to use docker without sudo"
-  fi
+  say "ok       locked: dockerlock unlock opens it for an hour (your account stays out of the docker group: that is root)"
 else
   say "docker missing - install packages first"
 fi

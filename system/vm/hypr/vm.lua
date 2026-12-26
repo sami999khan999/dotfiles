@@ -1,5 +1,5 @@
--- The VM has no graphics card (it is not given the PC one, for isolation): the CPU draws everything. Measured on a
--- scrolling page: 36 fps with see-through windows (each frame mixed with the wallpaper), 59 with solid ones. So no
+-- The VM has no graphics card (it is not given the PC one, for isolation): the CPU draws everything. On a scrolling
+-- page the browser drew 36 frames a second with see-through windows (each mixed with the wallpaper), 59 with solid ones. So no
 -- opacity, round corners, blur, shadows, animations or colour management. The rest of the look stays
 hl.config({
     animations = { enabled = false },

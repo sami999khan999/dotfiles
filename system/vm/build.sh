@@ -9,6 +9,7 @@ CTX="$OUT/context"
 [ "$(id -u)" != 0 ] || { echo "run this as yourself, not root"; exit 1; }
 grep -qw avx2 /proc/cpuinfo || { echo "this CPU lacks AVX2, which this CachyOS build (x86-64-v3) needs"; exit 1; }
 mkdir -p "$OUT"
+"$HERE/../../local/bin/dockerlock" unlock
 
 echo "== 1. The look, without anything personal"
 python3 "$HERE/stage.py" "$CTX"

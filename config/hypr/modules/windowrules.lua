@@ -25,6 +25,9 @@ hl.window_rule({
     pin               = true,
 })
 
+-- The isolated VM: black in screenshots, screen sharing and Mirror, so no program of this PC can take its picture
+hl.window_rule({ match = { class = "^(isolated-vm)$" }, no_screen_share = true })
+
 -- Gaming
 local gamingApps = "^(steam_app.*|gamescope)$"
 local gamingWorkspace = "name:gaming"

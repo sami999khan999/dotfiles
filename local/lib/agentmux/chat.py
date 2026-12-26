@@ -68,6 +68,8 @@ class Reader:
         self.items, self.tools = [], {}   # every item; tool_use id -> its item
         self.behind = {}                  # the id of an agent or command left running -> the item that started it
         self.context, self.model, self.effort = 0, "", ""   # effort: the level it last thought at, or was set to
+        self.waits = []   # your messages it hasn't read yet: sent while it worked, they're in its own queue
+        self.queue = []   # that queue, with its own notes in it too
         self.plan_file = ""   # what the file of its plan holds: some versions hand the plan in without its text
         self.plan_olds = set()   # what it held before
         # a message edited and sent again (/rewind) hangs on an older line than the newest: what followed that one
@@ -191,6 +193,21 @@ class Reader:
             item["files"] = list(a["inlinedImagePaths"])
         return self.add(item)
 
+    def queueing(self, d):
+        """Claude Code's queue, as it notes it: what comes in, what the agent has been given (by name in the middle of a
+        turn, the next one when a turn begins), or all of it taken back into its box."""
+        op, text = d.get("operation"), d.get("content")
+        if op == "enqueue" and isinstance(text, str):
+            self.queue.append(text)
+        elif op == "remove" and text in self.queue:
+            self.queue.remove(text)
+        elif op == "dequeue" and self.queue:   # (yours go before its own notes)
+            self.queue.remove(next((q for q in self.queue if lib._prompt(q)), self.queue[0]))
+        elif op not in ("enqueue", "remove", "dequeue"):
+            self.queue = []
+        self.waits = [q for q in map(lib._prompt, self.queue) if q]
+        return []
+
     def feed(self, raw):
         try:
             d = json.loads(raw)
@@ -214,6 +231,8 @@ class Reader:
         if d.get("isSidechain") and (not self.side or d.get("isMeta")):   # subagents' own, Claude Code's notes
             return []
         kind, msg = d.get("type"), d.get("message") or {}
+        if kind == "queue-operation":
+            return [] if self.side else self.queueing(d)
         if kind == "attachment":
             a = d.get("attachment") or {}
             return self.queued(a, _ts(d)) if a.get("type") == "queued_command" else []

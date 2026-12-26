@@ -1,1 +1,15 @@
-{ "BackgroundModeEnabled": false, "MetricsReportingEnabled": false, "HighEfficiencyModeEnabled": true }
+{
+  "BackgroundModeEnabled": false,
+  "HighEfficiencyModeEnabled": true,
+  "MetricsReportingEnabled": false,
+  "UrlKeyedAnonymizedDataCollectionEnabled": false,
+  "SafeBrowsingExtendedReportingEnabled": false,
+  "DomainReliabilityAllowed": false,
+  "FeedbackSurveysEnabled": false,
+  "PasswordLeakDetectionEnabled": false,
+  "SearchSuggestEnabled": false,
+  "SpellCheckServiceEnabled": false,
+  "SyncDisabled": true,
+  "BrowserSignin": 0,
+  "WebRtcIPHandling": "default_public_interface_only"
+}

@@ -64,13 +64,22 @@ if command -v docker >/dev/null; then
   install -Dm755 "$REPO/system/docker/docker-firewall.sh" /usr/local/lib/dotfiles/docker-firewall
   install -Dm644 "$REPO/system/docker/50-docker-switch.rules" /etc/polkit-1/rules.d/50-docker-switch.rules
   mkdir -p /etc/systemd/system/docker.service.d
-  sed -e "s|@USER@|$owner|g" -e "s|@HOME@|$(getent passwd "$owner" | cut -d: -f6)|g" \
+  install -Dm644 "$REPO/local/lib/dokploy/dokployctl.py" /usr/local/lib/dotfiles/dokployctl.py
+  install -Dm755 "$REPO/system/docker/docker-access" /usr/local/lib/dotfiles/docker-access
+  install -Dm644 "$REPO/system/docker/org.dotfiles.docker-access.policy" /usr/share/polkit-1/actions/org.dotfiles.docker-access.policy
+  dokploy="/usr/bin/setpriv --reuid $owner --regid $(id -gn "$owner") --groups docker --inh-caps=-all --no-new-privs /usr/bin/env -i PATH=/usr/bin HOME=/var/empty DOCKER_CONFIG=/var/empty XDG_STATE_HOME=$(getent passwd "$owner" | cut -d: -f6)/.local/state /usr/bin/python3 -I /usr/local/lib/dotfiles/dokployctl.py"
+  sed -e "s|@DOKPLOY@|$dokploy|g" \
     "$REPO/system/docker/docker.service.conf" > /etc/systemd/system/docker.service.d/dotfiles.conf
   systemctl daemon-reload
   # now too, not only from Docker's next start
   if systemctl -q is-active docker.service; then /usr/local/lib/dotfiles/docker-firewall; fi
   echo "   new connections from the network into containers dropped (DOCKER-USER)"
-  echo "   $owner (group docker) may start / stop Docker without a password: the Docker panel's switch"
+  if id -nG "$owner" | grep -qw docker; then
+    gpasswd -d "$owner" docker >/dev/null
+    echo "   $owner is out of the docker group (it is as good as root): RESTART THE PC, what's open now still has it"
+  fi
+  /usr/local/lib/dotfiles/docker-access lock
+  echo "   Docker asks for your password, for an hour at a time: dockerlock, or the Docker panel"
   echo "   docker.service runs 'dokployctl down' as it starts and stops"
 else
   echo "   no docker: skipped"

@@ -1,4 +1,4 @@
-"""command.py — `my-chrome status | stop | off | on | forget | block` (local/bin/my-chrome says what they do)."""
+"""command.py — `my-chrome status | stop | ask-again | off | on | forget | block` (local/bin/my-chrome says what they do)."""
 import json
 import os
 import socket
@@ -67,6 +67,8 @@ def main(argv):
         show(tell("status"))
     elif cmd == "stop":
         print("stopped" if tell("stop") else "nothing to stop: not connected")
+    elif cmd == "ask-again":
+        print("agents can ask again about what you said no to" if tell("ask-again") else "nothing to do: not connected")
     elif cmd in ("forget", "block") and len(argv) == 3:
         return change(argv[2], cmd == "forget")
     elif cmd == "off":
@@ -79,7 +81,7 @@ def main(argv):
             os.remove(host.OFF)
         print("on: agents can ask again")
     else:
-        return "usage: my-chrome [status | stop | off | on | forget <site> | block <site>]"
+        return "usage: my-chrome [status | stop | ask-again | off | on | forget <site> | block <site>]"
 
 
 if __name__ == "__main__":

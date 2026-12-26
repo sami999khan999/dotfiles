@@ -86,6 +86,26 @@ def agents(*args):
     return run(AGENTS + list(args))
 
 
+FS, RS = "\x1f", "\x1e"   # field / record separators in what a subscription tells
+
+
+def each_session(fields):
+    """A subscription's format: a record of fields for each session, and before them how many there are (whole_list)."""
+    return "#{server_sessions}" + RS + "#{S:" + FS.join(fields) + RS + "}"
+
+
+def whole_list(value, fields):
+    """The records of an each_session value. tmux gives a format 100 ms and drops what's left of it, saying nothing: with
+    many threads on a busy PC the last ones were missing, as if they had been closed. Then they're asked for one by one."""
+    plain = lambda s: s.replace("\\037", FS).replace("\\036", RS)
+    count, _, recs = plain(value).partition(RS)
+    if not count.isdigit() or recs.count(RS) < int(count):
+        rc, out = agents("list-sessions", "-F", FS.join(fields) + RS)
+        if rc == 0:
+            recs = plain(out).replace("\n", "")
+    return [r for r in recs.split(RS) if r]
+
+
 def app(*args):
     return run(APP + list(args))
 
