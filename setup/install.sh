@@ -101,12 +101,17 @@ link "$REPO/setup/systemd/polkit-agent.service" "$HOME/.config/systemd/user/polk
 head_ "recently closed windows, for Super + Z (a user service)"
 link "$REPO/setup/systemd/closed-windows.service" "$HOME/.config/systemd/user/closed-windows.service"
 
+head_ "the agents' MCP servers (a user socket: the service starts when one is used)"
+link "$REPO/setup/systemd/mcphub.socket" "$HOME/.config/systemd/user/mcphub.socket"
+link "$REPO/setup/systemd/mcphub.service" "$HOME/.config/systemd/user/mcphub.service"
+
 head_ "tmux panes (dev servers, agents) swapped out last, your windows first on a busy CPU (systemd drop-ins)"
 link "$REPO/setup/systemd/tmux-pane-memory.conf" "$HOME/.config/systemd/user/tmux-spawn-.scope.d/memory.conf"
 link "$REPO/setup/systemd/chrome-cpu.conf" "$HOME/.config/systemd/user/app-com.google.Chrome-.scope.d/10-cpu.conf"   # (10-: read before the 50-CPUWeight.conf closedlib.py has systemd write, which must win)
 for slice in app app-graphical; do
   link "$REPO/setup/systemd/app-memory.conf" "$HOME/.config/systemd/user/$slice.slice.d/memory.conf"
 done
+link "$REPO/setup/systemd/session-memory.conf" "$HOME/.config/systemd/user/session.slice.d/memory.conf"
 head_ "1.1.1.1 (Cloudflare WARP): its own tray app off, the Network panel switches it"
 link /dev/null "$HOME/.config/systemd/user/warp-taskbar.service"
 (( DRY )) || systemctl --user daemon-reload
@@ -150,13 +155,14 @@ fi
 # lsend, the LocalSend service (receives from the phone); downloads, the download manager (and its Chrome extension)
 head_ "background checks (systemd user timers)"
 if (( DRY )); then
-  say "would enable dotperf.timer, agentmux-usage.timer, devservers.timer$(command -v docker >/dev/null && echo ', stacks.timer'), lsend.service, downloads.service"
+  say "would enable dotperf.timer, agentmux-usage.timer, devservers.timer$(command -v docker >/dev/null && echo ', stacks.timer'), lsend.service, downloads.service, mcphub.socket"
 else
   "$REPO/local/bin/dotperf" enable >/dev/null
   "$REPO/local/bin/agentmux" usage enable >/dev/null
   "$REPO/local/bin/devservers" enable >/dev/null
   "$REPO/local/bin/lsend" enable >/dev/null
   "$REPO/local/bin/downloads" enable >/dev/null
+  systemctl --user enable --now mcphub.socket 2>/dev/null
   if command -v docker >/dev/null; then "$REPO/local/bin/stacks" enable >/dev/null; fi
   say "ok"
 fi

@@ -1,0 +1,10 @@
+# mcphub.socket — the agents' MCP hub (local/lib/mcphub): starts mcphub.service at a tool's first call
+[Unit]
+Description=MCP servers for every coding agent (waiting)
+
+[Socket]
+ListenStream=%t/mcphub.sock
+SocketMode=0600
+
+[Install]
+WantedBy=sockets.target

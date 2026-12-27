@@ -1,0 +1,7 @@
+# mcphub.service — runs while a server the agents use does, then ends by itself (local/lib/mcphub/hub.py)
+[Unit]
+Description=MCP servers for every coding agent
+Requires=mcphub.socket
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/lib/mcphub/hub.py

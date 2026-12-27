@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# mcp-hub — the one MCP server every coding agent has ("hub", registered by `agentmux hooks`): what it offers is what the
+# MCP panel (Super + Ctrl + X) has, also in threads that are already open. local/lib/mcphub/hublib.py says how.
+#
+# Each thread holds only a tiny waiter (hubwait.c, compiled here the first time and after a change); the servers
+# themselves start at their first call, through mcphub.socket.
+set -euo pipefail
+lib="$(dirname "$(readlink -f "$0")")/../lib/mcphub"
+root="${MCPHUB_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mcphub}"
+waiter="${XDG_CACHE_HOME:-$HOME/.cache}/mcphub/hubwait"
+if [[ ! -x "$waiter" || "$lib/hubwait.c" -nt "$waiter" ]]; then
+  mkdir -p "${waiter%/*}"
+  # static: no libc pages of its own to relocate. Renamed into place: other threads may be starting too
+  cc -Os -s -static -o "$waiter.$$" "$lib/hubwait.c" 2>/dev/null || { echo "mcp-hub: needs a C compiler (cc)" >&2; exit 1; }
+  mv -f "$waiter.$$" "$waiter"
+fi
+[[ -d "$root/offer" ]] || mkdir -p -m 700 "$root" "$root/offer"
+exec "$waiter" "${MCPHUB_SOCK:-${XDG_RUNTIME_DIR:-/tmp}/mcphub.sock}" "$root/offer"
