@@ -26,7 +26,11 @@ separator.branch-rule { background: var(--hairline); margin: 5px 0; }
 .folders > row:selected { background: var(--selected); }
 .changes > row { padding: 4px 8px; }
 .changes > row.activatable:hover { background: var(--hover); }   /* (not what says there are none) */
-.pj-facts, .pj-facts .dim, .pj-facts .sub { font-size: 13px; color: var(--quiet); }
+.pj-facts label { font-size: 13px; }
+.pj-facts .dim { color: var(--quiet); }
+.pj-facts .bold { font-weight: 500; }
+/* its status, as quiet as the icons beside it: a field's frame only when pointed at */
+dropdown.pj-mark-pick > button:not(:hover):not(:checked) { background: none; border-color: transparent; box-shadow: none; }
 .manage .icon { color: var(--muted); }
 button.pinned .icon { color: var(--accent-text); }
 .tree > row { padding: 6px 10px; }

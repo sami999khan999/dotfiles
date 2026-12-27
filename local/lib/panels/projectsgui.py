@@ -575,23 +575,20 @@ class Projects(View):
         self.live = None   # the shown project's (status, HEAD, refs) at the last look: refresh() redraws on a change
         self.live_busy = False
         self.switch_tab("changes")
-        if MODERN:   # no cards: the state is beside the name, the branches have their tab, the page is the tab's
+        if MODERN:   # no cards: the state is under the name, the branches have their tab, the page is the tab's
             for w in (self.heading, self.where, self.fetched_lbl, self.urls, self.chips, self.note):
                 w.get_parent().remove(w)
             self.heading.add_css_class("display")
-            self.heading.set_hexpand(False)
-            self.chips.set_valign(Gtk.Align.CENTER)
-            self.chips.set_hexpand(True)
-            self.fetched_lbl.set_xalign(0)
-            self.where.set_hexpand(False)
-            self.urls.set_orientation(Gtk.Orientation.HORIZONTAL)
-            self.urls.set_spacing(12)
+            self.heading.set_hexpand(True)
+            self.chips = wrap_box(8, 2)   # (one line of words, no chips: say_state)
+            self.chips.add_css_class("pj-facts")
+            self.chips.set_size_request(-1, 20)   # there before git has answered: nothing below it jumps
             self.manage.set_valign(Gtk.Align.CENTER)
-            facts = box(False, 12, self.where, self.urls, self.fetched_lbl, classes=("pj-facts",))
-            # after Overview: the project's mark by its name, its state beside it, the tabs on a card with the rest of the height
+            # after Overview: the project's mark, its name over its state in one line of words, its controls at the end;
+            # the tabs on a card with the rest of the height. Where it is only repeats the name: in its tooltip
             self.mark_slot = box(False, 0)
             self.mark_slot.set_valign(Gtk.Align.CENTER)
-            names = box(True, 2, box(False, 12, self.heading, self.chips), facts)
+            names = box(True, 2, self.heading, self.chips)
             names.set_hexpand(True)
             self.note.set_margin_top(12)
             self.away.set_margin_top(16)
@@ -1171,6 +1168,7 @@ class Projects(View):
             clear(self.conflict_list)
         clear(self.urls)
         e = p.entry
+        has_git = p.kind == "repo" or (p.kind == "local" and e.get("git"))
         if p.kind != "local":
             def bare(url):   # the card is half the page: no scheme or .git (the tooltip has it all)
                 return url.removeprefix("https://").removeprefix("http://").removesuffix(".git")
@@ -1178,10 +1176,14 @@ class Projects(View):
             for name, url in e.get("remotes", {}).items():
                 self.urls.append(label(f"{name}  {bare(url)}", "dim", ellipsize=True))
             for w in children(self.urls):
-                w.set_hexpand(not MODERN)
+                w.set_hexpand(True)
                 w.set_tooltip_text(e["url"] if w is self.urls.get_first_child() else None)
+        if MODERN:
+            remotes = {"origin": e["url"], **e.get("remotes", {})} if p.kind != "local" else {}
+            self.heading.set_tooltip_text("\n".join([tilde(p.path), *(f"{name}: {url}" for name, url in remotes.items())]))
+            if not has_git:   # (git's state comes with paint_git)
+                self.say_state(("Not cloned", "dim") if p.kind == "missing" else (tilde(p.path), "dim"))
         self.paint_actions(p)
-        has_git = p.kind == "repo" or (p.kind == "local" and e.get("git"))
         self.note.set_text("No git remote: only this SSD and the HDD backup have it. Add a remote and push it to keep it safe.")
         self.note.set_visible(p.kind == "local" and has_git)
         self.cards.set_visible(has_git)
@@ -1217,8 +1219,9 @@ class Projects(View):
             says = empty(G_LOCAL, "Not in git yet", Stays("Only this SSD and the HDD backup have it") if MODERN else
                          "Only this SSD and the HDD backup have it. Put it in git and push it to keep it safe.")
         else:
-            clear(self.chips)
-            self.chips.append(label("Not cloned", "state", "dim"))
+            if not MODERN:
+                clear(self.chips)
+                self.chips.append(label("Not cloned", "state", "dim"))
             clone = button("Clone", self.clone, "primary", tooltip="Every branch, into its folder")
             web = [button("Open on GitHub", self.open_web, tooltip="g", icon=styled("\uf08e"))] if web_url(p.entry["url"]) else []
             went = self.clones.get(p.rel)   # None: not started, "": under way, else what went wrong
@@ -1296,6 +1299,7 @@ class Projects(View):
             mark = dropdown([("", "No status")] + [(k, name) for k, (name, _c) in STATUS.items()],
                             self.marks.get(p.rel, ""), lambda key, rel=p.rel: self.set_mark(rel, key))
             mark.set_tooltip_text("its status: the list shows it, Sort: by status groups by it (on every PC)")
+            mark.add_css_class("pj-mark-pick")
             self.manage.append(mark)
             pinned = p.rel in self.pinned
             self.manage.append(button("" if MODERN else "Unpin" if pinned else "Pin", self.toggle_pin, "flat", "pj-tool", *(["pinned"] if pinned else []),
@@ -1303,21 +1307,52 @@ class Projects(View):
                                       tooltip=("Unpin (p)" if pinned else "Pin: first in the list, on every PC (p)") if MODERN else
                                       "p: " + ("off the Pinned section" if pinned else "first in the list, on every PC")))
             self.manage.append(button("" if MODERN else "Move…", self.ask_move, "flat", "pj-tool", tooltip="Move to another folder in ~/code (m)" if MODERN else "m: to another folder in ~/code", icon=styled("\uf07c")))
-            self.manage.append(button("" if MODERN else "Delete", self.ask_delete, "flat", "danger", "pj-tool", tooltip="Delete the folder (Delete)" if MODERN else "Delete: the folder", icon=styled("\uf1f8")))
-        # Delete on GitHub: only once GitHub says this account may (admin on the repo); asked in a thread
+            self.delete_btn = button("" if MODERN else "Delete", self.delete_menu if MODERN else self.ask_delete, "flat", "danger", "pj-tool",
+                                     tooltip="Delete the folder (Delete)" if MODERN else "Delete: the folder", icon=styled("\uf1f8"))
+            self.manage.append(self.delete_btn)
+        # Delete on GitHub: only once GitHub says this account may (admin on the repo); asked in a thread.
+        # In Modern a cloned project has it in the trash button's menu (delete_menu), not as a button of its own
         self.gh_btn = button("Delete on GitHub", self.ask_delete_github, "flat", "danger", "pj-tool", icon=styled("\uf1f8") if p.kind == "missing" else None)
         self.gh_btn.set_visible(False)
         self.manage.append(self.gh_btn)
         repo = pj.github_repo(p.entry.get("url", "")) if p.kind != "local" else None
+        in_menu = MODERN and p.kind != "missing"
+
+        def allowed():
+            self.gh_btn.set_visible(self.gh_admin[repo] and not in_menu)
+            if in_menu and self.gh_admin[repo]:
+                self.delete_btn.set_tooltip_text("Delete the folder, or the repo on GitHub")
         if repo:
             if repo in self.gh_admin:
-                self.gh_btn.set_visible(self.gh_admin[repo])
+                allowed()
             else:
                 def ask(rel=p.rel):
                     self.gh_admin[repo] = pj.can_delete_on_github(p.entry["url"])
-                    GLib.idle_add(lambda: (self.selected == rel and self.gh_btn.set_visible(self.gh_admin[repo]))
-                                  and False)
+                    GLib.idle_add(lambda: (self.selected == rel and allowed()) and False)
                 threading.Thread(target=ask, daemon=True).start()
+
+    def delete_menu(self):
+        """The trash button: which of the two goes, the folder here or the repo on GitHub (only the folder: no menu)."""
+        p = self.current()
+        repo = pj.github_repo(p.entry.get("url", "")) if p and p.kind == "repo" else None
+        if not self.gh_admin.get(repo):
+            self.ask_delete()
+            return
+        pop = Gtk.Popover(has_arrow=False)
+        pop.set_parent(self.delete_btn)
+        col = box(True, 0)
+        for text, fn, key in (("Delete the folder\u2026", self.ask_delete, "Delete"),
+                              ("Delete on GitHub\u2026", self.ask_delete_github, "")):
+            row = box(False, 24, label(text, "red"), label(key, "dim"))
+            row.get_first_child().set_hexpand(True)
+            b = Gtk.Button(child=row)
+            b.add_css_class("flat")
+            b.add_css_class("menu-btn")
+            b.connect("clicked", lambda _b, fn=fn: (pop.popdown(), fn()))
+            col.append(b)
+        pop.set_child(col)
+        pop.connect("closed", lambda w: GLib.idle_add(lambda: w.unparent() and False))
+        pop.popup()
 
     def load_git(self, p, gen):
         """What the detail page shows from git (in this thread), then the graph."""
@@ -1559,11 +1594,11 @@ class Projects(View):
         if gen != self.gen:
             return False
         self.paint_others(branches)
-        clear(self.chips)
         cur = next((b for b in branches if b["head"]), None)
+        said = []
 
         def chip(text, cls):
-            self.chips.append(label(text, "state", cls))
+            said.append((text, cls))
         chip(cur["name"] if cur else "detached", "bold")
         if cur and cur["gone"]:
             chip("remote deleted", "red")
@@ -1577,10 +1612,18 @@ class Projects(View):
             chip(f"↓{behind} to pull", "cyan")
         else:
             chip("up to date", "green")
-        chip(f"{dirty} file{'s' * (dirty != 1)} changed" if dirty else "no changes", "amber" if dirty else "dim")
+        if dirty or not MODERN:   # (none: the Changes tab says so)
+            chip(f"{dirty} file{'s' * (dirty != 1)} changed" if dirty else "no changes", "amber" if dirty else "dim")
         if p.behind and (not cur or cur["name"] != p.main or not behind):   # main behind, the branch shown or not
             chip(f"{p.main} ↓{p.behind} behind GitHub", "cyan")
-        self.fetched_lbl.set_text("fetching…" if p.rel in self.fetching else ago(pj.fetched_ago(p.path)))
+        fetched = "fetching…" if p.rel in self.fetching else ago(pj.fetched_ago(p.path))
+        if MODERN:
+            self.say_state(*said, *([(fetched, "dim")] if p.kind == "repo" else []))
+        else:
+            clear(self.chips)
+            for text, cls in said:
+                self.chips.append(label(text, "state", cls))
+            self.fetched_lbl.set_text(fetched)
         if self.push_btn:
             self.push_btn.set_visible(bool(ahead) or (ahead is None and has_origin))
         self.paint_branches(branches)
@@ -1590,6 +1633,15 @@ class Projects(View):
         self.branch_names = [b["name"] for b in branches]
         self.paint_filter()
         return False
+
+    def say_state(self, *said):
+        """The line under the name: (words, colour class) each, a dot between two; a project in a folder of its own kind
+        (todo-app/server) begins with that folder, which the name doesn't say."""
+        p = self.current()
+        said = ([(os.path.dirname(p.rel), "dim")] if p and os.path.dirname(p.rel) and p.kind != "local" else []) + list(said)
+        clear(self.chips)
+        for i, (text, cls) in enumerate(said):   # (the dot goes with the words before it when the line wraps)
+            self.chips.append(box(False, 8, label(text, cls), *([label("\u00b7", "dim")] if i + 1 < len(said) else [])))
 
     def paint_branches(self, branches):
         clear(self.branch_list)
