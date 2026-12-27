@@ -2124,8 +2124,8 @@ what you send. Codex threads started here run on Codex's own app-server.
   under what you had asked for. *Start working* lets it begin; the arrow beside it says how Claude Code goes on (*Continue in auto mode*, *Edit files
   without asking* or *Ask before each edit*, remembered); the card has the same arrow. Comments you haven't sent are kept, also when the window closes (30 days), and it asks before
   starting without them. `Esc` closes it; a plan's row in the chat opens it again.
-  **Click anywhere in the plan and write**: it's one text, with the caret where you clicked. It looks as when you read it (a table shows as its `| … |` lines), a drag still
-  selects and links open. `Ctrl+Z` undoes, `Esc` or a click beside the panel goes back to reading; what you wrote is kept, also with the window closed. Your changes are marked,
+  **Click anywhere in the plan and write**: it's one text, with the caret where you clicked. It looks as when you read it, tables too: a table stays a table and you write in its cells
+  (`Tab` / `Shift+Tab` the next / last cell, `Enter` the one under it, out past its edges); a drag still selects and links open. `Ctrl+Z` undoes, `Esc` or a click beside the panel goes back to reading; what you wrote is kept, also with the window closed. Your changes are marked,
   *Undo my changes* takes them all back. A new version opens whole, a green line beside what's new; the versions are a list at the top. Claude Code starts
   with the plan as you left it, with no turn in between; Codex can't be handed one, so *Send* sends it your changes.
   All the thread's plans are in the card at the top right: *3 plans* opens the list in place (kept open or shut), the newest first, the one you're reading marked; the number on

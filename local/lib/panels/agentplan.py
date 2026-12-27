@@ -5,7 +5,8 @@
 # the window (agentsgui.py) knows which plan waits and sends the answer. The panel's keys:
 #   Enter  sends, in the box of a plan that waits for no answer (Shift+Enter: a new line)
 #   Ctrl+Enter  done with a comment     Esc  closes a comment, then the panel (what you wrote is kept)
-# The plan is written in as one text: a click puts the caret there (Writing, the chat's own box, Esc goes back to reading).
+# The plan is written in as one text: a click puts the caret there (Writing, the chat's own box, Esc goes back to reading);
+# its tables stay tables there, their cells written in where they are (agenttable.py).
 # Claude Code starts with the plan as you left it; Codex gets what changed, with your comments. A plan that waits for no
 # answer (approved, say) takes both too: they go as an ordinary message, and your changes stay in it (plans.told).
 import os, sys
@@ -13,6 +14,7 @@ import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
 from gtkkit import Gdk, GLib, Gtk, Pango, box, button, clear, dropdown, icon, label, scrolled
 import agentchat
+import agenttable
 import plans
 import uikit
 
@@ -216,7 +218,8 @@ class PlanPane(Gtk.Box):
         press = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE)   # (a gesture would be denied by the texts)
         press.connect("event", self.press)
         self.page.add_controller(press)
-        self.text = agentchat.Writing(wrap_mode=Gtk.WrapMode.WORD_CHAR, css_classes=["plan-write"], bottom_margin=40)
+        self.text = agenttable.TableWriting(wrap_mode=Gtk.WrapMode.WORD_CHAR, css_classes=["plan-write"], bottom_margin=40)
+        self.text.edited = self.wrote   # (a cell of a table: the buffer's own "changed" is the rest)
         self.text.set_pixels_inside_wrap(6)
         self.text.get_buffer().connect("changed", lambda *_: self.wrote())
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
@@ -414,17 +417,15 @@ class PlanPane(Gtk.Box):
         if every:
             a, b = every[place if place < len(every) else -1]
             at = a + plans.reach(self.shown[a:b], letters, after)
-        buf = self.text.get_buffer()
-        buf.begin_irreversible_action()   # (Ctrl+Z goes back to here, not to an empty page)
-        buf.set_text(self.shown)
-        buf.end_irreversible_action()
-        buf.place_cursor(buf.get_iter_at_offset(at))
+        in_text = self.text.load(self.shown, at)
         self.writing, self.dirty = True, False
         self.scroll.set_visible(False)
         self.writer.set_visible(True)
         self.paint_bar()
         self.paint_buttons()
-        self.text.grab_focus()
+        if in_text:   # (else a table's cell has the keys)
+            self.text.grab_focus()
+        buf = self.text.get_buffer()
         self.text.scroll_to_mark(buf.get_insert(), 0, True, 0, min(.9, max(.05, high)))
 
     def wrote(self):
@@ -436,7 +437,7 @@ class PlanPane(Gtk.Box):
         """What's in the text becomes your version of the plan (None: as it was)."""
         if self.writing and self.dirty:
             self.dirty = False
-            new = plans.gather(self.was, self.shown, self.text.get_buffer().props.text)
+            new = plans.gather(self.was, self.shown, self.text.source())
             self.mine = None if new == (self.told or self.plan()) else new
             self.counted()
             self.paint_buttons()
@@ -448,9 +449,9 @@ class PlanPane(Gtk.Box):
         self.take()
         buf = self.text.get_buffer()
         it = buf.get_iter_at_mark(buf.get_insert())
-        at, box_ = it.get_offset(), self.text.get_iter_location(it)
+        at, box_ = self.text.caret_source(), self.text.get_iter_location(it)
         high = self.text.buffer_to_window_coords(Gtk.TextWindowType.WIDGET, 0, box_.y)[1]
-        now = plans.places(buf.props.text)
+        now = plans.places(self.text.source())
         self.writing = False
         self.writer.set_visible(False)
         self.scroll.set_visible(True)
@@ -461,7 +462,7 @@ class PlanPane(Gtk.Box):
         panel's own buttons and box, change nothing."""
         root = self.get_root()
         now = root.get_focus() if root and root.is_active() else None
-        if self.writing and now and now is not self.text and not now.is_ancestor(self):
+        if self.writing and now and now is not self.text and not now.is_ancestor(self):   # (a table's cell is inside it)
             self.done(False)
         return False
 
@@ -486,6 +487,10 @@ class PlanPane(Gtk.Box):
         enter, held = keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter), state & Gdk.ModifierType.CONTROL_MASK
         if keyval == Gdk.KEY_Escape or enter and held:
             self.done()
+            return True
+        if self.text.in_cell():   # (the cell's own keys: agenttable)
+            return False
+        if keyval in (Gdk.KEY_BackSpace, Gdk.KEY_Delete) and self.text.into(keyval == Gdk.KEY_Delete):
             return True
         if held and keyval in (Gdk.KEY_b, Gdk.KEY_i):
             self.text.style("**" if keyval == Gdk.KEY_b else "*")

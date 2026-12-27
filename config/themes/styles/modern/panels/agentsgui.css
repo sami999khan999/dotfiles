@@ -396,6 +396,10 @@ button.am-info-row.am-info-plan.on { background: var(--selected); color: var(--t
 button.am-info-versions { min-width: 26px; min-height: 26px; padding: 0; border-radius: 8px; color: var(--text-2); font-size: 12px; font-weight: 500; } button.am-info-versions.on { background: var(--selected); color: var(--text); }
 .plan-marks { padding: 4px 12px 4px 18px; border-bottom: 1px solid var(--hairline); } .plan-write-page { margin: 10px 14px 0 22px; }
 textview.plan-write, textview.plan-write text { background: none; color: var(--text); font-size: 14px; }
+/* a table in the plan as you write in it (agenttable.py): as it reads, its cells text boxes */
+.plan-table { margin: 0; }
+textview.plan-write textview.plan-cell, textview.plan-write textview.plan-cell text { background: none; color: alpha(var(--text), .92); }
+textview.plan-write textview.plan-cell.md-th text { color: var(--text); font-weight: 600; }
 .plan-part.commented, .plan-part.plan-edited { margin: 2px 0; } .plan-mine { margin: 4px 0 0 4px; }
 .plan-part:hover { background: alpha(var(--text), .03); }
 .plan-part.commented { background: alpha(var(--accent), .08); } .plan-part.plan-edited { background: alpha(var(--warning), .07); }
