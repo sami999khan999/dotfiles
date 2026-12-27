@@ -93,7 +93,7 @@ FS, RS = "\x1f", "\x1e"   # field / record separators in what a subscription tel
 
 def each_session(fields):
     """A subscription's format: a record of fields for each session, and before them how many there are (whole_list)."""
-    return "#{server_sessions}" + RS + "#{S:" + FS.join(fields) + RS + "}"
+    return "#{server_sessions}" + RS + "#{S:" + FS.join(fields).replace("\t", FS) + RS + "}"
 
 
 def whole_list(value, fields):
@@ -102,7 +102,7 @@ def whole_list(value, fields):
     plain = lambda s: s.replace("\\037", FS).replace("\\036", RS)
     count, _, recs = plain(value).partition(RS)
     if not count.isdigit() or recs.count(RS) < int(count):
-        rc, out = agents("list-sessions", "-F", FS.join(fields) + RS)
+        rc, out = agents("list-sessions", "-F", FS.join(fields).replace("\t", FS) + RS)
         if rc == 0:
             recs = plain(out).replace("\n", "")
     return [r for r in recs.split(RS) if r]
@@ -236,6 +236,32 @@ def tidy():
                 os.unlink(path)
 
 
+# ---- its share of the CPU ------------------------------------------------------------------------
+# What agents run has a small one (setup/systemd/tmux-pane-memory.conf: 30, a window 100), and what is started from a tmux
+# pane is counted as that: an app or a tmux server an agent (re)started had no more than each of its builds, and every key
+# waited behind them. So each moves itself to a scope of its own, however it was started.
+def own_share(name, weight, pid=0):
+    """This process (or pid), alone: what it started before stays where it is. Only counts while every core is busy."""
+    pid = pid or os.getpid()
+    try:
+        with open(f"/proc/{pid}/cgroup") as f:
+            if f"/app-agentmux.{name}-" in f.read():
+                return
+    except OSError:
+        return
+    run(["busctl", "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+         "StartTransientUnit", "ssa(sv)a(sa(sv))", f"app-agentmux.{name}{_NS}-{pid}.scope", "fail", "5",
+         "Description", "s", f"agentmux: {name}", "PIDs", "au", "1", str(pid), "Slice", "s", "app-graphical.slice",
+         "CPUWeight", "t", str(weight), "MemoryLow", "t", str(1 << 30), "0"], timeout=3)
+
+
+def share_server():
+    """The agents' tmux server: every key and every line of every thread goes through it."""
+    rc, pid = agents("display-message", "-p", "#{pid}")
+    if rc == 0 and pid.strip().isdigit():
+        own_share("threads", 400, int(pid))
+
+
 # ---- threads -----------------------------------------------------------------------------------
 # What the agent's screen says, read by tmux itself (no process, no polling of ours), as a fallback
 # and for what an agent's hooks don't report. near(): the pattern within the pane's last lines, so
@@ -289,13 +315,23 @@ ASKS = per_harness([("codex", "#{||:#{||:#{||:" + near("esc to cancel", 4) + ","
                      + "#{||:#{||:" + near("esc to cancel", 6) + "," + near("esc to exit", 6) + "}," + "#{&&:" + anywhere("yes, i trust this") + ","
                      + anywhere("enter to confirm") + "}}}}")],
                    near("esc to cancel", 6))
+# Both of them in one, a tab between. Every thread is asked once a second, by each sidebar and agentmuxd, and tmux does nothing
+# else meanwhile (keys and screens wait): each word BUSY and ASKS look for is a search of the whole screen, up to ten of them,
+# 30 ms for 37 threads. So first one search for any of their words, and theirs only where it finds some (5 ms). A word new in
+# them needs its part here too: a regex, minding the case (without, it takes twice as long), of the letters that don't vary.
+MARKS = per_harness([("claude", "errupt|◯ |sc to |xit [Cc]laude|o back|imit resets|nter to confirm"),
+                     ("codex", "errupt|sc to cancel|number to choose|mplement this|need review|nter continue"),
+                     ("opencode", "errupt|sc dismiss|lways allow|sc close"),
+                     ("agy", "sc to cancel|avigate|for shortcuts")],
+                    "errupt|sc to cancel")
+SCREEN = "#{?#{C/r:" + MARKS + "}," + BUSY + "\t" + ASKS + ",0\t0}"
 # reported: the state the agent's hooks last reported (agentmux notify sets @agent_state); subs: how
 # many of its subagents run (@subagents)
 FIELDS = ["name", "project", "harness", "kind", "title", "attached", "command", "created", "activity", "busy",
           "asks", "reported", "subs", "account", "pane"]
 FORMAT = "\t".join(["#{session_name}", "#{@project}", "#{@harness}", "#{@kind}", "#{pane_title}",
                     "#{session_attached}", "#{pane_current_command}", "#{session_created}",
-                    "#{session_activity}", BUSY, ASKS, "#{@agent_state}", "#{@subagents}", "#{@account}", "#{pane_id}"])
+                    "#{session_activity}", SCREEN, "#{@agent_state}", "#{@subagents}", "#{@account}", "#{pane_id}"])
 
 
 def threads():
@@ -579,16 +615,25 @@ OPTIONS = [
     ("notify-error", "Notifications", "When an agent stops on an error", True),
     ("notify-exited", "Notifications", "When an agent quits", True),
     ("notify-done-quick", "Notifications", "Also when a turn took under a minute (off: only longer ones)", True),
+    ("voice", "Voice", "Say it out loud too (voice.py)", True),
+    ("voice-reply", "Voice", "And read the first sentence of the answer when an agent finishes", False),
     ("resume-on-open", "Projects", "Opening a project resumes its agents' last sessions", True),
     ("start-all", "Threads", "Start every thread's agent after a restart (off: each when you open or message it)", False),
     ("subthread-hint", "Threads", "Tell an agent how to hand a task to another (one line, only on messages naming one)", True),
     ("auto-shelve", "Threads", f"Archive threads left waiting {SHELVE_DAYS} days (folded at the bottom of Threads)", True),
     ("thread-numbers", "Threads", "Ctrl+1 … Ctrl+9 show the project's 1st … 9th thread (Projects focused: project)", True),
 ]
+VOICE = {   # the Voice panel (voice.py)
+    "name": "en-US-JennyNeural", "volume": 80, "speed": 1.1,
+    "kinds": ["needs", "done", "error", "exited"],   # what it speaks about
+    "parts": ["agent", "number"],   # what it says beside the project: the agent and its account, the thread's number, its title
+    "muted": [], "says": {},   # the projects it says nothing about, and how to say a project's name
+    "dnd": True, "mic": True, "hours": False, "from": 22, "to": 8,   # quiet: do not disturb, the microphone in use, these hours
+}
 
 
 def load_settings():
-    """{"keys": {id: key}, "options": {id: bool}}, defaults filled in for whatever the file leaves out."""
+    """{"keys": {id: key}, "options": {id: bool}, "voice": {…}}, defaults filled in for whatever the file leaves out."""
     try:
         s = json.load(open(SETTINGS))
     except (OSError, ValueError):
@@ -597,11 +642,17 @@ def load_settings():
     keys.update({a: k for a, k in s.get("keys", {}).items() if a in keys})
     opts = {o: d for o, _, _, d in OPTIONS}
     opts.update({o: bool(v) for o, v in s.get("options", {}).items() if o in opts})
-    return {"keys": keys, "options": opts}
+    voice = {**VOICE, **s.get("voice", {})}
+    voice["muted"] = [os.path.expanduser(p) for p in voice["muted"]]
+    voice["says"] = {os.path.expanduser(p): said for p, said in voice["says"].items()}
+    return {"keys": keys, "options": opts, "voice": voice}
 
 
 def save_settings(settings):
     os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    voice = settings["voice"]
+    short = lambda p: p.replace(HOME + "/", "~/", 1)   # (the same projects on every PC)
+    settings = {**settings, "voice": {**voice, "muted": [short(p) for p in voice["muted"]], "says": {short(p): t for p, t in voice["says"].items()}}}
     with open(SETTINGS, "w") as f:   # in place: config/agentmux is a dotfiles symlink
         json.dump(settings, f, indent=2)
         f.write("\n")
@@ -1792,8 +1843,19 @@ def _thread_tokens(sid):
 
 def _thread_git(folder, since):
     """What happened in the thread's folder since it started: its commits (newest first), the files they
-    touched, and what's changed and not committed yet. Git asked here, in the details' own process."""
+    touched, and what's changed and not committed yet; of several repos in it, all together, each commit with
+    its repo's name. Git asked here, in the details' own process."""
     out = {"repo": False, "commits": [], "files": 0, "added": 0, "removed": 0, "uncommitted": 0}
+    repos = nested_repos(folder) if folder else []
+    if repos:
+        for repo in repos:
+            one = _thread_git(repo, since)
+            out["repo"] = out["repo"] or one["repo"]
+            out["commits"] += [(sha, f"{os.path.basename(repo)}: {subject}", at) for sha, subject, at in one["commits"]]
+            for k in ("files", "added", "removed", "uncommitted"):
+                out[k] += one[k]
+        out["commits"].sort(key=lambda c: -c[2])
+        return out
     if not folder or not os.path.isdir(folder):
         return out
     def git(*args):
@@ -2407,8 +2469,9 @@ def set_checkpoints(path, on):
     save_state(s)
 
 
-def snapshot(path):
-    """A commit of path's working tree as it is now (parent: HEAD), its id; "" if not a repo or it failed."""
+def snapshot(path, new=True):
+    """A commit of path's working tree as it is now (parent: HEAD), its id; "" if not a repo or it failed.
+    new=False: without the files git doesn't know yet (to look at, never to rewind to)."""
     rc, index = git(path, "rev-parse", "--path-format=absolute", "--git-path", "index")
     if rc != 0:
         return ""
@@ -2418,7 +2481,7 @@ def snapshot(path):
         if os.path.exists(index):   # its stat data: only changed files are read again
             shutil.copyfile(index, tmp)
         env = {**CKPT_ENV, "GIT_INDEX_FILE": tmp}
-        if git(path, "add", "-A", "--", ".", env=env, timeout=120)[0] != 0:
+        if git(path, "add", "-A" if new else "-u", "--", ".", env=env, timeout=120)[0] != 0:
             return ""
         rc, tree = git(path, "write-tree", env=env)
         if rc != 0:
@@ -2453,6 +2516,12 @@ def checkpoint(name, path):
     for old_n, _, _ in have[:max(0, len(have) + 1 - CKPT_KEEP)]:
         git(path, "update-ref", "-d", f"{ckpt_base(name)}{old_n:05d}")
     return n
+
+
+def checkpoint_folder(name, folder):
+    """A turn starts: a checkpoint of the thread's folder, in each of its repos when it holds several."""
+    for repo in git_dirs(folder) if folder else []:
+        checkpoint(name, repo)
 
 
 # ---- the archive: closed threads whose conversation can be reopened (state "archived", newest first) ----
@@ -2519,7 +2588,10 @@ def rewind_refusal(name, path):
     if me and state_of(me) == "working":
         return "it's working: wait for its turn to end"
     for t in ts:
-        if t["name"] != name and runs_agent(t) and thread_dir(t["name"]) == path:
+        if t["name"] == name or not runs_agent(t):
+            continue
+        folder = thread_dir(t["name"])
+        if folder == path or path in nested_repos(folder):   # (there, or in the project around it)
             return f"thread #{t['name'].rsplit(SEP, 1)[-1]} works in the same folder"
     return ""
 
@@ -2554,6 +2626,12 @@ def rewind(name, path, commit):
 WORKTREES = f"{os.environ.get('XDG_DATA_HOME', HOME + '/.local/share')}/agentmux{_NS}/worktrees"
 
 
+def no_worktree(project):
+    """Why a project that is in no repo can't have a worktree thread, when it holds repos ("" else)."""
+    names = [os.path.basename(r) for r in nested_repos(project)]
+    return f"a worktree is of one repo, and this folder holds several ({', '.join(names)}): open one of them as a project" if names else ""
+
+
 def new_worktree(project):
     """(folder to run in, branch, error): a new worktree of the project's repo on a new branch am/<repo>-<n>
     from its HEAD (named by number: no model names it). The folder is the project's place in it (the project
@@ -2561,7 +2639,7 @@ def new_worktree(project):
     import hashlib
     rc, root = git(project, "rev-parse", "--show-toplevel")
     if rc != 0:
-        return "", "", "not a git repository"
+        return "", "", no_worktree(project) or "not a git repository"
     repo = re.sub(r"[^A-Za-z0-9._-]", "-", os.path.basename(root))
     home = f"{WORKTREES}/{repo}-{hashlib.sha1(root.encode()).hexdigest()[:6]}"
     n = 1
@@ -3187,8 +3265,45 @@ def drop_subthread(name):
 
 def drop_checkpoints(name, path):
     """Forget a thread's checkpoints (it's closed, or its name is used again)."""
-    for n, _, _ in checkpoints(name, path):
-        git(path, "update-ref", "-d", f"{ckpt_base(name)}{n:05d}")
+    for repo in git_dirs(path):
+        for n, _, _ in checkpoints(name, repo):
+            git(repo, "update-ref", "-d", f"{ckpt_base(name)}{n:05d}")
+
+
+REPOS_MAX = 8   # more than this side by side is a folder of projects (~/code), not one project
+_nested = {}    # path -> (looked at, its repos)
+
+
+def nested_repos(path, max_age=15):
+    """The repos directly inside a project folder that isn't in one itself (backend and frontend side by side),
+    by name; [] for a folder in a repo, one with none, and one with more than REPOS_MAX."""
+    now, hit = time.time(), _nested.get(path)
+    if hit and now - hit[0] < max_age:
+        return list(hit[1])
+    top = at = os.path.realpath(path or "/")
+    while at != "/" and not os.path.exists(os.path.join(at, ".git")):
+        at = os.path.dirname(at)
+    found = []
+    if at == "/" and top != "/":
+        with contextlib.suppress(OSError), os.scandir(top) as it:
+            found = sorted((e.path for e in it if not e.name.startswith(".") and e.name != "node_modules"
+                            and e.is_dir(follow_symlinks=False) and os.path.exists(os.path.join(e.path, ".git"))), key=str.lower)
+    found = found if len(found) <= REPOS_MAX else []
+    _nested[path] = (now, found)
+    return list(found)
+
+
+def git_dirs(path):
+    """Where git is asked about a folder: the folder itself, or each repo inside it (nested_repos)."""
+    return nested_repos(path) or [path]
+
+
+def repos_text(repos, whole=False):
+    """The branches of a project's repos in a few words: "dev \u00b7 2 repos" when all are on one, else each with its own."""
+    on = [(os.path.basename(r), git_branch(r, whole) or "no branch") for r in repos]
+    if len(on) > 1 and len({b for _, b in on}) == 1:
+        return f"{on[0][1]} \u00b7 {len(on)} repos"
+    return " \u00b7 ".join(f"{n} {b}" for n, b in on)
 
 
 def git_branch(path, whole=False):

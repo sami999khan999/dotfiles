@@ -52,6 +52,9 @@
   agentmux attention [--raise]  the next thread that needs you, failed or finished, in any project (Ctrl+Alt+U)
   agentmux restart [thread]    an agent that quit, again on its last conversation
   agentmux copy-reply [thread] its agent's last answer to the clipboard
+  agentmux voice [on|off|test|stop|panel]
+                               say out loud what happened to a thread (none: whether it does); test: hear it now;
+                               stop: what it says now; panel: the Voice panel (Super + Alt + V), with all its settings
   agentmux close-done          close the project's settled and finished threads (asks first)
   agentmux rename [thread] [name]
                                the thread's own name (none: the naming popup; empty: the agent's title again)
@@ -1323,6 +1326,10 @@ def send_notification(name, kind, project, harness, title="", note="", said=None
     nid = p.stdout.readline().strip()
     if urgent and nid.isdigit():
         _notice_ids(name, add=nid)
+    try:
+        __import__("voice").add(name, kind, project, harness, title)
+    except Exception:   # (the notification is there to read)
+        pass
     out = p.stdout.read()
     p.wait()
     if urgent and nid.isdigit():
@@ -1332,6 +1339,27 @@ def send_notification(name, kind, project, harness, title="", note="", said=None
     if out.strip() in ("default", "open", "restart"):
         bring_up(name)
     os._exit(0)
+
+
+def voice_cmd(args):
+    """agentmux voice [on|off|test|stop|panel]"""
+    import voice
+    if args[:1] == ["panel"]:
+        return subprocess.Popen([os.path.join(PANELS, "voicegui.py")], start_new_session=True, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) and None
+    if args[:1] == ["stop"]:
+        return voice.hush()
+    if not voice.installed():
+        sys.exit("The voice isn't installed on this PC: run ~/dotfiles/setup/setup-dev.sh")
+    if args[:1] == ["test"]:
+        return voice.add("", "test")
+    if args and args[0] not in ("on", "off"):
+        sys.exit("agentmux voice [on|off|test|stop|panel]")
+    settings = lib.load_settings()
+    if args:
+        settings["options"]["voice"] = args[0] == "on"
+        lib.save_settings(settings)
+    print("on" if settings["options"]["voice"] else "off")
 
 
 APP = ("agentmux.app", "/agentmux/app", "org.gtk.Actions")   # the agentmux app's own actions (agentsgui.py)
@@ -1396,6 +1424,7 @@ def clear_notices(name):
     """Thread name no longer needs you (you opened it, answered, or it ended): its "needs your input"
     / error notifications go away instead of waiting on screen."""
     __import__("notices").asking(name, None, None)
+    __import__("voice").forget(name)
     for nid in _notice_ids(name):
         subprocess.run(["busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                         "org.freedesktop.Notifications", "CloseNotification", "u", nid], capture_output=True)
@@ -1957,7 +1986,7 @@ def diff_panel(args):
     name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
     if not name:
         return msg("No thread shown: open one first")
-    subprocess.Popen([os.path.join(PANELS, "agentdiffgui.py"), name, *args[1:2]], start_new_session=True,
+    subprocess.Popen([os.path.join(PANELS, "agentdiffgui.py"), name, *args[1:3]], start_new_session=True,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -1971,8 +2000,10 @@ def checkpoints_cmd(args):
         return
     name = args[0] if args else lib.load_state().get("threads", {}).get(lib.load_state().get("project", ""), "")
     folder = lib.thread_dir(name)
-    for n, sha, t in lib.checkpoints(name, folder) if folder else []:
-        print(n, sha[:10], time.strftime("%a %H:%M:%S", time.localtime(t)))
+    repos = lib.git_dirs(folder) if folder else []
+    for repo in repos:
+        for n, sha, t in lib.checkpoints(name, repo):
+            print(n, sha[:10], time.strftime("%a %H:%M:%S", time.localtime(t)), *([os.path.basename(repo)] if len(repos) > 1 else []))
 
 
 def count_tokens():
@@ -2565,7 +2596,7 @@ def main(argv):
         "usage": lambda: usage(args),
         "run": lambda: run_command(args[0], args[1], " ".join(args[2:])),
         "stop-run": lambda: stop_command(args[0], args[1] if len(args) > 1 else None),
-        "checkpoint": lambda: lib.checkpoint(args[0], lib.wants_checkpoints(args[0])) if lib.wants_checkpoints(args[0]) else None,
+        "checkpoint": lambda: lib.checkpoint_folder(args[0], lib.wants_checkpoints(args[0])),
         "checkpoints": lambda: checkpoints_cmd(args),
         "diff": lambda: diff_panel(args),
         "queue": lambda: queue_cmd(args),
@@ -2574,6 +2605,7 @@ def main(argv):
         "attention": lambda: attention(args), "bring-up": lambda: bring_up(args[0]),
         "redraw": poke,
         "copy-reply": lambda: copy_reply(args),
+        "voice": lambda: voice_cmd(args),
         "switch": lambda: popup("switch"),
         "close-done": lambda: close_done(args),   # a popup changed what the views show (a thread's name)
         "restart": lambda: restart(args),

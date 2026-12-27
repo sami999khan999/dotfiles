@@ -1,4 +1,5 @@
 enkia.tokyo-night
+iagobruno.onix-theme
 rust-lang.rust-analyzer
 ms-python.python
 charliermarsh.ruff

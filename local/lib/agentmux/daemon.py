@@ -54,8 +54,8 @@ import plans
 
 SOCK = f"{lib.RUN}/app.sock"
 # every thread, one subscription: tmux re-checks it once a second and says so only when it changed (as the
-# sidebars do; nothing polls). The fields are lib.FIELDS'.
-ASKED = lib.FORMAT.split("\t")
+# sidebars do; nothing polls). The fields are lib.FIELDS', but for the activity ("0"): it changed every second an agent wrote.
+ASKED = [lib.FORMAT.replace("#{session_activity}", "0")]
 SUB = lib.each_session(ASKED)
 SENDS = f"{lib.CACHE}/sends.log"   # every message sent: when, to which thread, how long (never its text)
 SHOWN = 100   # items a window gets on opening a thread (a long thread has thousands); more on "earlier"
@@ -72,7 +72,7 @@ class Conn:
         self.out = conn.get_output_stream()
         self.inp = Gio.DataInputStream.new(conn.get_input_stream())
         self.watched, self.closed = set(), False
-        self.waiting, self.writing = [], False
+        self.waiting, self.writing, self.sending = [], False, None
         self.next_line()
 
     def next_line(self):
@@ -106,16 +106,18 @@ class Conn:
         """What waits for it, a piece at a time as it reads: a window that's busy or stuck never holds up the others."""
         if self.writing or self.closed or not self.waiting:
             return
-        self.writing, data = True, b"".join(self.waiting)
+        # kept until it's all written: GLib sends from this very memory, and Python would give it to something else meanwhile
+        # (a busy window got pieces of other things, and stopped listening at the first it couldn't take)
+        self.writing, self.sending = True, b"".join(self.waiting)
         self.waiting = []
         def wrote(out, res):
-            self.writing = False
+            self.writing, self.sending = False, None
             try:
                 out.write_all_finish(res)
             except GLib.Error:
                 return self.close()
             self.write()
-        self.out.write_all_async(data, GLib.PRIORITY_DEFAULT, None, wrote)
+        self.out.write_all_async(self.sending, GLib.PRIORITY_DEFAULT, None, wrote)
 
     def close(self):
         if self.closed:
@@ -184,6 +186,8 @@ class Follow:
         if reader is not self.reader or not self.loading:   # another file since, or nobody watches any more
             return False
         self.pos, self.loading = pos, False
+        if not self.watchers:   # (left meanwhile, or read ahead: Daemon.kept)
+            return False
         self.follow(self.path)
         self.read()   # what was written meanwhile
         reader.branched = False
@@ -258,11 +262,32 @@ class Follow:
 
     def stop(self):
         self.loading = False
+        self.rest()
+
+    def rest(self):
+        """Nobody watches: what was read is kept (Daemon.kept), and nothing is read till someone does."""
         if self.mon:
             self.mon.cancel()
+            self.mon = None
         if self.due:
             GLib.source_remove(self.due)
             self.due = 0
+
+    def resume(self):
+        """Watched again: only what was written meanwhile is read."""
+        if self.loading or self.open() or not self.path:   # (open: its session is another one since)
+            return
+        try:
+            more = os.path.getsize(self.path) - self.pos
+        except OSError:
+            more = 0
+        if not 0 <= more <= LONG and not isinstance(self.reader, chat.OpencodeReader):   # (written anew, or a lot)
+            self.path = None
+            self.open()
+            return
+        self.follow(self.path)
+        self.read()
+        self.reader.branched = False
 
 
 class SideFollow(Follow):
@@ -294,6 +319,7 @@ class Threads:
 
     def connect(self):
         lib.agents("new-session", "-d", "-s", lib.WATCH)   # an invisible session to sit on
+        lib.share_server()
         self.ctl = subprocess.Popen(lib.AGENTS + ["-C", "attach", "-t", f"={lib.WATCH}"], stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, env=lib.no_tmux_env())
         self.ctl.stdin.write(f"refresh-client -B 'threads::{SUB}'\n".encode())
@@ -411,6 +437,8 @@ class CodexFollow(AppFollow):
 class Daemon:
     def __init__(self):
         self.conns, self.follows, self.asks, self.next_id = set(), {}, {}, 1
+        # threads no window shows, as far as they were read (0.5 MB each): opened again, a long one took 0.3 to 0.6 s to read
+        self.kept, self.ahead = {}, 0
         self.codex = {}   # account -> codexapp.Server, started when a thread needs it
         self.asides = {}   # thread -> its side questions: {"list": [...], "side": Codex's fork, "run": opencode's process}
         self.menus = {}   # (agy or opencode, account) -> its models, once known
@@ -762,6 +790,9 @@ class Daemon:
         listed = {"ev": "threads", "holds": True, "threads": out, "projects": projects, "marks": st.get("project_marks") or {}}
         if listed != self.listed:
             self.listed = listed
+            for name in self.kept.keys() - {t["name"] for t in out}:
+                self.kept.pop(name).stop()
+            self.start_ahead()
             self.tell(self.apps(), listed)
 
     def apps(self):
@@ -795,6 +826,7 @@ class Daemon:
             if c.role == "app":   # the threads, and questions already waiting
                 if self.listed:
                     c.send(self.listed)
+                self.start_ahead()
                 for a in self.asks.values():
                     c.send(a["ev"])
         elif op == "watch" and m.get("thread"):
@@ -809,6 +841,9 @@ class Daemon:
                 elif ses.get("harness") == "codex" and ses.get("id"):
                     self.follows[t] = CodexFollow(self, t, {"sid": ses["id"], "account": ses.get("account") or "main",
                                                             "project": ses.get("project", "")})
+                elif t in self.kept:
+                    fl = self.follows[t] = self.kept.pop(t)
+                    fl.resume()
                 else:
                     self.follows[t] = Follow(self, t)
             fl = self.follows[t]
@@ -1229,8 +1264,34 @@ class Daemon:
         if fl:
             fl.watchers.discard(c)
             if not fl.watchers:
-                fl.stop()
                 del self.follows[thread]
+                if type(fl) is Follow and fl.reader:
+                    fl.rest()
+                    self.kept[thread] = fl
+                else:
+                    fl.stop()
+
+    def start_ahead(self):
+        """As a window comes, and with each new list: the first one may come after the window."""
+        if not self.ahead and self.listed and self.apps():
+            self.ahead = GLib.timeout_add(400, self.read_ahead, priority=GLib.PRIORITY_LOW)
+
+    def read_ahead(self):
+        """The threads listed that were never opened, one after the other: the first time you open one it's there too."""
+        t = next((t["name"] for t in (self.listed or {}).get("threads", ()) if t["harness"] == "claude" and t["sid"]
+                  and t["name"] not in self.follows and t["name"] not in self.kept), None)
+        if not t or not self.apps():
+            self.ahead = 0
+            try:   # (reading hundreds of MB left 20 to 100 MB behind that nothing uses)
+                import ctypes
+                ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except (OSError, AttributeError):
+                pass
+            return False
+        if not any(fl.loading for fl in self.kept.values()):
+            self.kept[t] = Follow(self, t)
+            self.kept[t].rest()
+        return True
 
     def gone(self, c):
         self.conns.discard(c)
@@ -1253,6 +1314,7 @@ class Daemon:
 
 
 def main():
+    lib.own_share("service", 100)   # (Codex's servers are its children: no more than a window's)
     d, loop = Daemon(), GLib.MainLoop()
     def end():   # stopped (systemd, Ctrl+C): Codex's servers go with it, mid-turn work is in their own files
         for server in d.codex.values():

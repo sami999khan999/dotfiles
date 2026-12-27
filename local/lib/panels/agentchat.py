@@ -7,7 +7,7 @@
 #   AskCard(ask, on_answer)   an agent's question: a permission (Allow / Deny / In the terminal) or its own
 #                       multiple-choice question (a button per option)
 #   markdown(text)      Markdown as widgets: paragraphs, headings, lists, tables, quotes, code
-import bisect, difflib, json, math, os, re, textwrap, unicodedata
+import bisect, collections, difflib, json, math, os, queue, re, struct, textwrap, threading, unicodedata
 from urllib.parse import unquote
 
 import gi
@@ -843,23 +843,78 @@ def split_files(text):
     return paths, text
 
 
+def picture_size(path):
+    """(width, height) of an image file. A PNG's from its first bytes: GdkPixbuf starts a sandboxed helper for each file it's
+    asked about (0.1 s and more, on the main loop: a thread with screenshots in it opened slowly)."""
+    with open(path, "rb") as f:
+        head = f.read(24)
+    if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
+        return struct.unpack(">II", head[16:24])
+    return GdkPixbuf.Pixbuf.get_file_info(path)[1:]
+
+
+class Loader:
+    """Pictures read and made small off the main loop, one after the other; the last ones are kept."""
+    KEPT = 80   # (small ones: 0.2 MB each at most)
+
+    def __init__(self):
+        self.jobs, self.kept, self.thread = queue.SimpleQueue(), collections.OrderedDict(), None
+
+    def get(self, key, done):
+        """done(texture), now if it's there; not at all if the file can't be read. key: (path, its time, size, the part)."""
+        if key in self.kept:
+            self.kept.move_to_end(key)
+            return done(self.kept[key])
+        self.jobs.put((key, done))
+        if not self.thread:
+            self.thread = threading.Thread(target=self.work, daemon=True)
+            self.thread.start()
+
+    def work(self):
+        while True:
+            key, done = self.jobs.get()
+            made = self.kept.get(key) or self.make(*key)
+            if made:
+                GLib.idle_add(self.ready, key, made, done)
+
+    def ready(self, key, made, done):
+        self.kept[key] = made
+        while len(self.kept) > self.KEPT:
+            self.kept.popitem(last=False)
+        done(made)
+        return False
+
+    @staticmethod
+    def make(path, _changed, size, part):
+        try:
+            try:   # GTK's own reader (PNG, JPEG), in this process
+                pix = Gdk.pixbuf_get_from_texture(Gdk.Texture.new_from_filename(path)).scale_simple(*size, GdkPixbuf.InterpType.BILINEAR)
+            except (GLib.Error, AttributeError):
+                pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, *size, False)
+            return Gdk.Texture.new_for_pixbuf(pix.new_subpixbuf(*part).copy() if part[2:] != size else pix)
+        except (GLib.Error, TypeError, AttributeError):
+            return None
+
+
+loader = Loader()
+
+
 def picture(path, width, height, least=48, top=False):
     """The image at most width x height (a long thin one: its middle, or top, `least` across); a click opens it. None if
-    it can't be read."""
+    it can't be read. It has its size at once, and shows a moment later."""
     try:
-        _fmt, w, h = GdkPixbuf.Pixbuf.get_file_info(path)
+        w, h = picture_size(path)
         k = min(1, width / w, height / h)
         k = max(k, min(1, least / w), min(1, least / h))
-        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, max(1, round(w * k)), max(1, round(h * k)), False)
-        w, h = pix.get_width(), pix.get_height()
-        if w > width or h > height:
-            cw, ch = min(w, width), min(h, height)
-            pix = pix.new_subpixbuf((w - cw) // 2, 0 if top else (h - ch) // 2, cw, ch).copy()
-    except (GLib.Error, TypeError, ZeroDivisionError):
+        w, h = max(1, round(w * k)), max(1, round(h * k))
+        cw, ch = min(w, width), min(h, height)
+        key = path, os.stat(path).st_mtime_ns, (w, h), ((w - cw) // 2, 0 if top else (h - ch) // 2, cw, ch)
+    except (OSError, GLib.Error, TypeError, ZeroDivisionError):
         return None
-    shot = Gtk.Picture.new_for_paintable(Gdk.Texture.new_for_pixbuf(pix))
+    shot = Gtk.Picture()
+    loader.get(key, shot.set_paintable)
     room = Gtk.Box()   # (a picture beside a taller one asks for the width it'd have at that height)
-    room.set_size_request(pix.get_width(), pix.get_height())
+    room.set_size_request(cw, ch)
     held = Gtk.Overlay(child=room)
     held.add_overlay(shot)
     b = Gtk.Button(child=held, css_classes=["flat", "am-shot"], tooltip_text=os.path.basename(path), halign=Gtk.Align.START,
@@ -873,14 +928,42 @@ def picture(path, width, height, least=48, top=False):
     return b
 
 
+LIMIT = re.compile(r"You.ve hit your ([^\u00b7]+?) limit\b|Usage limit (?:reached|reset)|Automatic continue cancelled")
+
+
+def limit_words(said):
+    """What Claude Code says of a usage limit, in lines of its own as things go on (reached and when it resets, that it's
+    set to continue, that it does), as one: (the words, whether it waits for you)."""
+    first = next((m[1] for m in map(LIMIT.match, said) if m and m[1]), "")
+    # out of the plan's usage and of the org's paid extra: "your org's monthly spend limit · run /usage-credits … · your 5-hour limit resets …"
+    plan = next((m[1] for m in (re.search(r"\u00b7 your ([^\u00b7]+?) limit resets ", t) for t in said) if m), "")
+    first = f"{plan} limit and {first}" if plan and first else first
+    name = f"{first[:1].upper()}{first[1:]} limit" if first else "Usage limit"
+    resets = next((m[1] for m in (re.search(r"resets (.+?)(?: \([\w/+-]+\))?$", t) for t in said) if m), "")
+    now = next(t for t in reversed(said) if LIMIT.match(t))
+    others = [t for t in said if not LIMIT.match(t)]   # (the turn's length)
+    goes_on = re.search(r"continue automatically at (.+)$", now)
+    if now.startswith("Usage limit reset"):
+        what, waits = [f"{plan[:1].upper()}{plan[1:]} limit has reset" if plan else f"{name} has reset", "continuing"], False   # (the org's hasn't)
+    elif goes_on:
+        what, waits = [f"{name} reached", f"continues by itself at {goes_on[1]}"], False
+    else:
+        what, waits = [f"{name} reached", *([f"resets {resets}"] if resets else []),
+                       *(["won't continue by itself"] if now.startswith("Automatic") else []),
+                       *(["/usage-credits asks your admin for more"] if any("/usage-credits" in t for t in said) else [])], True
+    return " \u00b7 ".join(what + others), waits
+
+
 class Divider(Gtk.Box):
     """A line across the chat with words in it: a turn's length, a compaction, a command that ended. What comes right after
-    one goes into the same line (a line each, under one another, looked like a table); an error keeps its own."""
+    one goes into the same line (a line each, under one another, looked like a table); an error keeps its own, but for a
+    usage limit: all that's said of it is one line, red only while it waits for you."""
 
     def __init__(self, item):
         super().__init__(spacing=10, css_classes=["chat-row", "chat-row-divider"])
         self.said, self.error = [item["text"]], bool(item.get("error"))
-        self.words = readable(label(item["text"], "chat-divider", *(("chat-divider-error",) if self.error else ()), wrap=True))
+        self.limit = bool(LIMIT.match(item["text"]))
+        self.words = readable(label("", "chat-divider", wrap=True))
         self.words.set_justify(Gtk.Justification.CENTER)
         for w in (box(False, 0, classes=("chat-rule",)), self.words, box(False, 0, classes=("chat-rule",))):
             if w is not self.words:
@@ -888,13 +971,20 @@ class Divider(Gtk.Box):
                 w.set_valign(Gtk.Align.CENTER)
                 w.set_size_request(24, -1)
             self.append(w)
+        self.say()
+
+    def say(self):
+        words, wrong = limit_words(self.said) if self.limit else (" \u00b7 ".join(self.said), self.error)
+        self.words.set_text(words)
+        (self.words.add_css_class if wrong else self.words.remove_css_class)("chat-divider-error")
 
     def takes(self, item):
-        return item["kind"] == "divider" and not self.error and not item.get("error")
+        return item["kind"] == "divider" and (self.limit or not self.error) and (not item.get("error") or bool(LIMIT.match(item["text"])))
 
     def add(self, item, first=False):
         self.said.insert(0 if first else len(self.said), item["text"])
-        self.words.set_text(" \u00b7 ".join(self.said))
+        self.limit = self.limit or bool(LIMIT.match(item["text"]))
+        self.say()
 
 
 class Note(Gtk.Box):
@@ -1736,10 +1826,13 @@ class Sweep:
 
     def draw(self, snap, top, foot):
         """Over the texts, those between top and foot."""
+        self.tinted(snap, self.parts, "#6b8fe0", .35, top, foot)
+
+    def tinted(self, snap, parts, colour, alpha, top, foot):
         tint = Gdk.RGBA()
-        tint.parse(recolor("#6b8fe0"))
-        tint.alpha = .35
-        for w, a, b in self.parts:
+        tint.parse(recolor(colour))
+        tint.alpha = alpha
+        for w, a, b in parts:
             if a == b or not w.is_ancestor(self.chat) or not w.get_mapped():
                 continue
             _x, y0, _x1, y1 = self.bounds(w)
@@ -1774,6 +1867,7 @@ class Texts(Gtk.Box):
     def __init__(self, spacing=0, classes=()):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=spacing, css_classes=list(classes))
         self.adj = None   # what it scrolls in, if it does
+        self.over = None   # over(snapshot): what else is drawn on them (a caret: agentpen.py)
         self.sweep = Sweep(self)
 
     rows = property(lambda self: [w for w in children_of(self) if w.get_visible()])
@@ -1785,6 +1879,31 @@ class Texts(Gtk.Box):
     def do_snapshot(self, snap):
         Gtk.Box.do_snapshot(self, snap)
         self.sweep.draw(snap, 0, self.get_height())
+        if self.over:
+            self.over(snap)
+
+
+_going = []   # rows that left a chat for good, waiting to be freed
+
+
+def free(w):
+    """A row that won't be shown again, its memory given back: its handlers hold it and it holds them, which Python can't see
+    through GTK, so every chat closed left 1 to 2 MB behind. A second later (what still moves in it is done), one between frames."""
+    def one():
+        w = _going.pop(0)
+        if not w.get_parent():
+            tree = [w]
+            for x in tree:   # (it grows as it's read)
+                tree += [c for c in children_of(x) if not isinstance(c, (Gtk.Range, Gtk.Scrollbar))]   # (GTK's own parts: its to free)
+            for x in tree:
+                for c in list(x.observe_controllers()):
+                    x.remove_controller(c)
+            for x in tree:
+                x.run_dispose()
+        return bool(_going)
+    _going.append(w)
+    if len(_going) == 1:
+        GLib.timeout_add(1000, lambda: GLib.idle_add(one, priority=GLib.PRIORITY_LOW) and False)
 
 
 class Column(Gtk.Grid):
@@ -1800,6 +1919,7 @@ class Column(Gtk.Grid):
         self.adj, self.drawn = None, (0, 0)
         self.rows, self.low, self.head = [], 0, None   # as shown; the first one's number in the grid; what's over them all
         self.sweep = Sweep(self)
+        self.finding, self.found, self.pointed = None, {}, (None, 0)   # Ctrl+F (agentfind.py): what's looked for; row -> its matches; the one gone to
 
     def put(self, w, n):
         w.set_hexpand(True)
@@ -1822,13 +1942,29 @@ class Column(Gtk.Grid):
         """w in the place of was."""
         n = self.rows.index(was)
         self.rows[n] = w
+        self.found.pop(was, None)
+        if self.pointed[0] is was:
+            self.pointed = w, self.pointed[1]
         self.remove(was)
+        free(was)
         self.put(w, self.low + n)
+
+    def pop(self, w):
+        """One of the last rows goes."""
+        n = self.rows.index(w)
+        for after in self.rows[n:]:
+            self.remove(after)
+        del self.rows[n]
+        for at in range(n, len(self.rows)):
+            self.put(self.rows[at], self.low + at)
+        self.found.pop(w, None)
 
     def drop(self, count):
         """The first `count` rows go."""
         for w in self.rows[:count]:
             self.remove(w)
+            free(w)
+            self.found.pop(w, None)
         del self.rows[:count]
         self.low += count
         self.set_head(self.head)
@@ -1846,10 +1982,45 @@ class Column(Gtk.Grid):
         self.drop(len(self.rows))
         self.low = 0
 
+    # ---- words found (agentfind.py) ----
+    def find(self, pattern):
+        self.finding, self.found, self.pointed = pattern, {}, (None, 0)
+        self.queue_draw()
+
+    def point(self, w, n):
+        self.pointed = w, n
+        self.queue_draw()
+
+    def matches(self, w):
+        """[(label, from, to)] in a message's row, in bytes; looked for once, when it's first drawn or gone to."""
+        if w not in self.found:
+            out = self.found[w] = []
+            if self.finding and (isinstance(w, Mine) or w.has_css_class("chat-answer")):
+                for t in Sweep.texts(w):
+                    text = t.get_layout().get_text()
+                    out += [(t, len(text[:m.start()].encode()), len(text[:m.end()].encode())) for m in self.finding.finditer(text)]
+        return self.found[w]
+
+    def place_of(self, w, n):
+        """(y, height) of its nth match; of the row's top without one (what matched isn't on show)."""
+        found = self.matches(w)
+        if not found:
+            return w.compute_bounds(self)[1].get_y(), 0
+        t, a, _b = found[n]
+        at = t.compute_point(self, Graphene.Point())[1]
+        spot = t.get_layout().index_to_pos(a)
+        return at.y + t.get_layout_offsets()[1] + spot.y / Pango.SCALE, spot.height / Pango.SCALE
+
     def follow(self, adj):
         self.adj = adj
-        for signal in ("value-changed", "changed"):
-            adj.connect(signal, self.moved)
+        self.hears = [adj.connect(signal, self.moved) for signal in ("value-changed", "changed")]
+
+    def end(self):
+        """It won't be shown again (it's out of the window): what it follows outlives it."""
+        for h in self.hears:
+            self.adj.disconnect(h)
+        self.clear()
+        free(self)
 
     def moved(self, adj):
         top, page = adj.get_value(), adj.get_page_size()
@@ -1872,6 +2043,11 @@ class Column(Gtk.Grid):
             if ok and at.get_y() > self.drawn[1]:
                 break
             self.snapshot_child(w, snap)
+            if self.finding and (found := self.matches(w)):
+                on = self.pointed[1] if w is self.pointed[0] else -1
+                self.sweep.tinted(snap, found[:max(0, on)] + found[on + 1:], "#e0af68", .3, *self.drawn)
+                if 0 <= on < len(found):
+                    self.sweep.tinted(snap, found[on:on + 1], "#e0af68", .65, *self.drawn)
         self.sweep.draw(snap, *self.drawn)
 
 

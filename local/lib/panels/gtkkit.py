@@ -344,8 +344,18 @@ class CutLabel(Gtk.Box):
     def tip_at(self, _x, _y):   # tips.py
         return self.get_tooltip_text() or (self.text.get_text() if self.cut else None)
 
+    widths = {}   # (font, dpi) -> a letter's usual width in it: Pango works it out anew each time it's asked (1 ms and more),
+    # and every one of these asks twice whenever the window is laid out
+
     def chars(self, n):
-        return int(n * self.text.get_pango_context().get_metrics(None, None).get_approximate_char_width() / Pango.SCALE) if n > 0 else 0
+        if n <= 0:
+            return 0
+        about = self.text.get_pango_context()
+        key = about.get_font_description().to_string(), self.text.get_settings().props.gtk_xft_dpi
+        wide = CutLabel.widths.get(key)
+        if wide is None:
+            wide = CutLabel.widths[key] = about.get_metrics(None, None).get_approximate_char_width()
+        return int(n * wide / Pango.SCALE)
 
     def set_ellipsize(self, mode):
         self.keep_end = mode in (Pango.EllipsizeMode.START, Pango.EllipsizeMode.MIDDLE)

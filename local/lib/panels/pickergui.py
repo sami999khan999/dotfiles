@@ -14,7 +14,7 @@ import fnmatch, gc, os, sys
 # settings meanwhile deadlocked both until systemd's timeout (waybar and every GTK app waited with them).
 os.environ["GDK_DEBUG"] = ",".join(filter(None, (os.environ.get("GDK_DEBUG"), "no-portals")))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Gdk, Gio, GLib, Gtk, ViewHost, box, button, collect, dropdown, install_css, label
+from gtkkit import Gdk, Gio, GLib, Gtk, ViewHost, box, button, collect, dropdown, install_css, label, themelib
 import filesgui as fg
 from openwithgui import CSS as OPENWITH_CSS, OpenWith
 
@@ -77,7 +77,9 @@ class Picker(fg.Files):
         super().__init__(start)
         self.title = title or ("Save" if mode != "open" else "Choose a folder" if self.directory else "Open")
         self.name = opts.get("current_name") or (os.path.basename(current_file) if current_file else "")
-        self.accept_label = opts.get("accept_label") or ("Save" if mode != "open" else "Select" if self.directory
+        # GTK marks the shortcut letter with "_" ("_Open"): the label without it ("__" is an underscore)
+        accept = (opts.get("accept_label") or "").replace("__", "\0").replace("_", "").replace("\0", "_")
+        self.accept_label = accept or ("Save" if mode != "open" else "Select" if self.directory
                                                          else "Open")
         self.hints = [("Enter", "open folder / choose"), ("Bksp", "back"), ("Ctrl+Shift+N", "new folder"),
                       ("Ctrl+H", "hidden"), ("/", "filter"),
@@ -301,6 +303,24 @@ class Service(Gtk.Application):
         self.choosers = {}   # an AppChooser request's handle → its OpenWith (UpdateChoices)
         Gio.bus_own_name(Gio.BusType.SESSION, BUS, Gio.BusNameOwnerFlags.REPLACE, self.on_bus, None,
                          lambda *_: self.quit())   # the name taken by another one: this one goes
+        # it lives from the first dialog to the logout and takes its look as it starts: another theme or style
+        # (`theme`, a sync) and it goes once no dialog is open; D-Bus starts it again, in the new look, for the next
+        self.stale = False
+        self.monitors = []
+        for path in (os.path.join(themelib.THEMES, "active"), os.path.join(themelib.STYLES, "active")):
+            m = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, None)
+            m.connect("changed", self.look_changed)
+            self.monitors.append(m)
+        self.connect("window-removed", lambda *_: self.leave_if_stale())
+
+    def look_changed(self, _m, _f, _o, event):
+        if event in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED):
+            self.stale = True
+            self.leave_if_stale()
+
+    def leave_if_stale(self):
+        if self.stale and not self.get_windows() and not self.choosers:
+            self.quit()
 
     def do_activate(self):
         pass

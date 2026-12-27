@@ -5,7 +5,7 @@
 # applied at once: `agentmux apply-keys` rebinds the keys, the status bar and the help line follow.
 #
 #   type  search     ↑↓  sections     Esc  cancel the key being recorded / clear / close
-import os, subprocess, sys
+import copy, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
@@ -15,6 +15,7 @@ import uiframe, uikit
 import keys
 import lib
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 MODERN = True   # one layout in every style
 AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 DEFAULT_KEYS = {a: k for a, _, _, k in lib.ACTIONS}
@@ -110,6 +111,7 @@ class AgentmuxSettings(View):
         super().__init__()
         self.app_keys = app_keys
         self.settings = lib.load_settings()
+        self.saved = copy.deepcopy(self.settings)
         self.pages, self.keycaps, self.defaults, self.changed = {}, {}, {}, {}
         self.recording = None
         self.sections = [
@@ -117,13 +119,15 @@ class AgentmuxSettings(View):
                     self.page_keys),
             Section("notify", "\uf0f3", "Notifications", "notify alert needs permission question finished done "
                     "error exited quit desktop", self.page_notify),
+            Section("voice", "\uf028", "Voice", "voice speak say aloud sound speech read answer volume mute projects", self.page_voice),
             Section("projects", "\uf07b", "Projects", "resume session agents open project threads ctrl numbers", self.page_projects),
         ]
         if app_keys:
             self.sections = self.sections[1:] + [Section("keys", "\uf11c", "Shortcuts", "keys keyboard", self.page_app_keys,
                                                         "Click a shortcut, then press the new keys. Esc cancels.")]
             self.sections[0].note = "Never for the thread you're looking at. Clicking one opens its thread."
-            self.sections[1].note = "What happens when a project opens, and how its threads behave."
+            self.sections[1].note = "Says what the notifications say."
+            self.sections[2].note = "What happens when a project opens, and how its threads behave."
 
     # ---- frame (as in System Settings) ---------------------------------------------------------
     def build(self):
@@ -209,8 +213,18 @@ class AgentmuxSettings(View):
         return False
 
     # ---- saving --------------------------------------------------------------------------------
+    def store(self):
+        """Only what changed here: another window (the Voice panel, the app's Settings) may have saved since."""
+        now = lib.load_settings()
+        for part, values in self.settings.items():
+            now[part].update({k: v for k, v in values.items() if v != self.saved[part].get(k)})
+        lib.save_settings(now)
+        for part, values in self.settings.items():
+            values.update(now[part])
+        self.saved = copy.deepcopy(now)
+
     def save(self, said):
-        lib.save_settings(self.settings)
+        self.store()
         subprocess.Popen([AGENTMUX, "apply-keys"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.say(f"{said} · saved to config/agentmux/settings.json")
 
@@ -332,6 +346,13 @@ class AgentmuxSettings(View):
         p.append(self.option_row("notify-exited", "Agent quit", "The agent closed and its thread is a shell again"))
         if not self.app_keys:
             note(p, "Never for the thread you're looking at. Clicking one opens its thread.")
+
+    def page_voice(self, p):
+        if not self.app_keys:
+            p.append(rule_heading("Out loud"))
+        p.append(self.option_row("voice", "Say what happened", "“Dotfiles, Claude 2, thread 3, finished.” For whatever notifies you"))
+        p.append(setting_row("Everything else about it", "Which voice, how loud and fast, what it says, when it's quiet, each project",
+                             button("Voice panel\u2026", lambda: subprocess.Popen([os.path.join(HERE, "voicegui.py")], start_new_session=True))))
 
     def page_projects(self, p):
         p.append(rule_heading("Opening a project"))

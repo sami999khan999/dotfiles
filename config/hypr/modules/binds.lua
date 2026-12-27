@@ -68,6 +68,7 @@ bind("SUPER + CTRL + K",             panels .. "envgui.py") -- .env files: every
 bind("SUPER + CTRL + E",             "walker -m symbols --nohints")
 bind("SUPER + V",                    panels .. "clipgui.py") -- Clipboard: history, pinned tab, search, preview; pin, delete, paste, edit, send to phone
 bind("SUPER + CTRL + V",             "walker -m clipboard") -- Clipboard history, quick list (Ctrl+P pins, Ctrl+D deletes)
+bind("SUPER + ALT + V",              panels .. "voicegui.py") -- Voice: what agentmux says out loud, in which voice, and when
 bind("SUPER + ESCAPE",               scripts .. "power-menu.sh")
 bind("SUPER + ALT + SPACE",          scripts .. "power-menu.sh")
 bind("XF86PowerOff",                 scripts .. "power-menu.sh", { locked = true })

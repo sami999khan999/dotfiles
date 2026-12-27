@@ -103,8 +103,14 @@ done
 systemctl daemon-reload
 echo "   MemoryLow=4G on user.slice, user-*.slice, user@*.service"
 
-echo "== 6. Two networks at once: each answers from its own address (the download manager uses both)"
+echo "== 6. Two networks at once: each answers from its own address, and everything is shared between them"
 if [ -d /etc/NetworkManager/dispatcher.d ]; then
+  install -Dm755 "$REPO/system/netsplit/netshare" /usr/local/lib/dotfiles/netshare
+  install -Dm644 "$REPO/system/netsplit/netshare.service" /etc/systemd/system/netshare.service
+  # where the Downloads panel's switches are said (names of networks to leave out, nothing that's run)
+  echo "d /run/netshare 0755 $(stat -c %U "$REPO") root -" > /etc/tmpfiles.d/netshare.conf
+  systemd-tmpfiles --create /etc/tmpfiles.d/netshare.conf
+  systemctl daemon-reload
   install -Dm755 "$REPO/system/netsplit/90-dotfiles-netsplit" /etc/NetworkManager/dispatcher.d/90-dotfiles-netsplit
   /etc/NetworkManager/dispatcher.d/90-dotfiles-netsplit   # now too, not only at the next network change
   echo "   wrote /etc/NetworkManager/dispatcher.d/90-dotfiles-netsplit"

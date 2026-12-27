@@ -5,7 +5,7 @@
 # the window (agentsgui.py) knows which plan waits and sends the answer. The panel's keys:
 #   Enter  sends, in the box of a plan that waits for no answer (Shift+Enter: a new line)
 #   Ctrl+Enter  done with a comment     Esc  closes a comment, then the panel (what you wrote is kept)
-# The plan is written in as one text: a click puts the caret there (Writing, the chat's own box, Esc goes back to reading).
+# The plan is written in as it's drawn: a click puts a caret there and changes nothing else (agentpen.py; Esc goes back to reading).
 # Claude Code starts with the plan as you left it; Codex gets what changed, with your comments. A plan that waits for no
 # answer (approved, say) takes both too: they go as an ordinary message, and your changes stay in it (plans.told).
 import os, sys
@@ -13,6 +13,7 @@ import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
 from gtkkit import Gdk, GLib, Gtk, Pango, box, button, clear, dropdown, icon, label, scrolled
 import agentchat
+import agentpen
 import plans
 import uikit
 
@@ -104,7 +105,8 @@ class Part(Gtk.Box):
         the text as you see it, where a click starts writing (None: it isn't in it). says: what became of it, under it."""
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["plan-part", {"+": "plan-new", "-": "plan-gone"}.get(sign, "plan-same"), *([look] if look else [])])
         self.pane, self.at, self.area, self.place, self.add_button = pane, at, None, place, None
-        self.drawn = box(True, 0, *agentchat.markdown(agentchat.reveal(plans.flow(text))), classes=("chat-answer", "plan-text"))
+        self.drawn = box(True, 0, classes=("chat-answer", "plan-text"))
+        self.draw(agentchat.reveal(plans.flow(text)))
         self.drawn.set_hexpand(True)
         row = box(False, 2, self.drawn)
         if sign != " ":
@@ -122,6 +124,14 @@ class Part(Gtk.Box):
         self.said = box(True, 0)
         self.append(self.said)
         self.paint()
+
+    def draw(self, words):
+        """Its Markdown as it reads."""
+        self.words = words
+        clear(self.drawn)
+        for w in agentchat.markdown(words):
+            self.drawn.append(w)
+        self.texts = agentpen.labels(self.drawn)
 
     def paint(self):
         """Its comment, as text (a click changes it) or not there."""
@@ -197,7 +207,7 @@ class PlanPane(Gtk.Box):
         self.row, self.at, self.via, self.whose = [], 0, None, None
         self.comments, self.words, self.saving = {}, "", 0
         self.mine, self.told, self.n = None, None, 0   # the plan as you changed it; with the changes the agent has; how many parts of yours
-        self.writing, self.dirty, self.was, self.shown = False, False, "", ""   # in the text; not taken over yet; it before you wrote, and as shown then
+        self.writing, self.dirty, self.was, self.shown = False, False, "", ""   # in the plan; not taken over yet; it before you wrote, and as shown then
         self.changes, self.asking = False, False
         self.filled = False
         self.menu = None   # the window's small menu (anchor, items)
@@ -212,23 +222,20 @@ class PlanPane(Gtk.Box):
         self.page = agentchat.Texts(0, ("plan-page",))
         self.scroll = scrolled(agentchat.Clamp(self.page, WIDE, LEAST))
         self.page.adj = self.scroll.get_vadjustment()
-        self.pressed, self.due = None, 0
+        self.pressed, self.last = None, 0   # where a click began; when the last one did
         press = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE)   # (a gesture would be denied by the texts)
         press.connect("event", self.press)
         self.page.add_controller(press)
-        self.text = agentchat.Writing(wrap_mode=Gtk.WrapMode.WORD_CHAR, css_classes=["plan-write"], bottom_margin=40)
-        self.text.set_pixels_inside_wrap(6)
-        self.text.get_buffer().connect("changed", lambda *_: self.wrote())
+        self.pen = agentpen.Pen(self)
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.text_key)
-        self.text.add_controller(keys)
+        keys.connect("key-released", lambda c, *_: self.pen.active() and self.pen.im.filter_keypress(c.get_current_event()))
+        self.add_controller(keys)
         focus = Gtk.EventControllerFocus()
-        focus.connect("leave", lambda *_: GLib.idle_add(self.left))
-        self.text.add_controller(focus)
-        self.write_scroll = scrolled(self.text)
-        self.write_scroll.add_css_class("plan-write-page")
-        self.writer = agentchat.Clamp(self.write_scroll, WIDE, LEAST)
-        self.writer.set_visible(False)
+        focus.connect("enter", lambda *_: self.pen.im.focus_in())
+        focus.connect("leave", lambda *_: (self.pen.im.focus_out(), GLib.idle_add(self.left)))
+        focus.connect("notify::is-focus", lambda *_: self.page.queue_draw())   # (the caret is there only while the keys are)
+        self.add_controller(focus)
         self.marks = box(False, 6, classes=("plan-marks",))
         self.note = uikit.text_area("", lines=1, most=6, pad=12)
         self.tell = button("", self.send_notes, "primary", "am-send", icon="\uf062")   # in the box, as the chat's own
@@ -244,7 +251,7 @@ class PlanPane(Gtk.Box):
         self.note.view.add_controller(keys)
         self.foot = box(True, 8, classes=("plan-foot",))
         self.append(box(False, 0, classes=("am-terms-line",)))
-        self.append(box(True, 0, self.strip, self.bar, self.marks, self.scroll, self.writer, agentchat.Clamp(self.foot, WIDE, LEAST)))
+        self.append(box(True, 0, self.strip, self.bar, self.scroll, self.marks, agentchat.Clamp(self.foot, WIDE, LEAST)))
         self.set_focusable(True)
 
     def note_key(self, _c, keyval, _code, state):
@@ -352,8 +359,8 @@ class PlanPane(Gtk.Box):
 
     # ---- writing in the plan ---------------------------------------------------------------------
     def press(self, c, _e):
-        """A click on the plan starts writing there. A drag, a double click, a click with Shift and a link do
-        what they always do; what was selected is let go of."""
+        """A click on the plan puts the caret there. A drag, a double click and a link do what they always do; with
+        Shift it selects from the caret."""
         e = c.get_current_event()   # (PyGObject hands the signal's own over as None)
         kind = e.get_event_type() if e else None
         if kind not in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.BUTTON_RELEASE) or e.get_button() != 1:
@@ -361,12 +368,11 @@ class PlanPane(Gtk.Box):
         at, sweep = e.get_position()[1:], self.page.sweep
         if kind == Gdk.EventType.BUTTON_PRESS:
             self.pressed = None
-            if self.due:   # the second of a double click
-                GLib.source_remove(self.due)
-                self.due = 0
-                return False
-            if not self.open_for_words() or e.get_modifier_state() & Gdk.ModifierType.SHIFT_MASK:
-                return False
+            now, was = GLib.get_monotonic_time() / 1000, self.last
+            self.last = now
+            if now - was < Gtk.Settings.get_default().props.gtk_double_click_time or not self.open_for_words():
+                self.pen.kept()
+                return False   # (the second of a double click selects the word)
             sweep.at = at
             w = self.page.pick(*sweep.here(), Gtk.PickFlags.DEFAULT)
             while w and w is not self.page:
@@ -374,58 +380,33 @@ class PlanPane(Gtk.Box):
                     return False
                 w = w.get_parent()
             self.pressed = at
+            self.pen.kept()
         elif self.pressed and abs(at[0] - self.pressed[0]) + abs(at[1] - self.pressed[1]) < 6:
-            def go():
-                self.due = 0
-                sweep.clear()
-                sweep.at = at
-                self.write_there(*sweep.here())
-                return False
-            self.due = GLib.timeout_add(Gtk.Settings.get_default().props.gtk_double_click_time // 2, go)
+            sweep.at = at
+            more = bool(e.get_modifier_state() & Gdk.ModifierType.SHIFT_MASK)
+            GLib.idle_add(lambda spot=sweep.here(): self.write_there(*spot, more) or False)   # (after the label's own)
+        elif self.writing and sweep.parts:   # (a drag across texts: the label it began in shows a caret of its own)
+            GLib.idle_add(lambda: self.grab_focus() and False)
         return False
 
-    def write_there(self, x, y):
-        """The caret where that point of the page is, which stays where it was on the screen."""
-        spot, sweep = self.page.sweep.spot(x, y), self.page.sweep
-        part = spot and spot[0].get_ancestor(Part)
-        if not part:
-            return self.write_at(0, 0, True, 0)
-        before = ""
-        for w in sweep.texts(part.drawn):
-            if w is spot[0]:
-                before += w.get_layout().get_text().encode()[:spot[1]].decode(errors="ignore")
-                break
-            before += w.get_layout().get_text() + "\n"
-        adj = self.scroll.get_vadjustment()
-        place = part.place
-        if place is None:   # (one that's gone: where it was)
-            after = part.get_next_sibling()
-            while after and getattr(after, "place", None) is None:
-                after = after.get_next_sibling()
-            place, before = after.place if after else -1, ""
-        self.write_at(place, sum(c.isalnum() for c in before), before[-1:].isalnum(), (y - adj.get_value()) / max(1, adj.get_page_size()))
+    def write_there(self, x, y, more=False):
+        """The caret at that point of the page, and nothing else: no line moves. more: select up to it."""
+        if not self.writing:
+            self.was = self.text_now()
+            self.shown = plans.flowed(self.was)
+            self.pen.start(self.shown)
+            self.writing, self.dirty = True, False
+        at = self.pen.hit(x, y)
+        if at is None:   # (nothing on it to write in)
+            self.pen.stop()
+            self.writing = False
+            return
+        self.grab_focus()
+        self.pen.go(at, more, still=True)
 
-    def write_at(self, place, letters, after, high):
-        """place: the part (-1: the last), letters: how many of its letters are before the caret; high: how far down the
-        view it's to be (0 the top, 1 the bottom)."""
-        self.was = self.text_now()
-        self.shown = plans.flowed(self.was)
-        at, every = 0, plans.places(self.shown)
-        if every:
-            a, b = every[place if place < len(every) else -1]
-            at = a + plans.reach(self.shown[a:b], letters, after)
-        buf = self.text.get_buffer()
-        buf.begin_irreversible_action()   # (Ctrl+Z goes back to here, not to an empty page)
-        buf.set_text(self.shown)
-        buf.end_irreversible_action()
-        buf.place_cursor(buf.get_iter_at_offset(at))
-        self.writing, self.dirty = True, False
-        self.scroll.set_visible(False)
-        self.writer.set_visible(True)
-        self.paint_bar()
-        self.paint_buttons()
-        self.text.grab_focus()
-        self.text.scroll_to_mark(buf.get_insert(), 0, True, 0, min(.9, max(.05, high)))
+    def new_part(self, words, place):
+        """A part you began: as it reads, with nothing to comment on yet."""
+        return Part(self, None, words, place=place)
 
     def wrote(self):
         if self.writing:
@@ -436,8 +417,8 @@ class PlanPane(Gtk.Box):
         """What's in the text becomes your version of the plan (None: as it was)."""
         if self.writing and self.dirty:
             self.dirty = False
-            new = plans.gather(self.was, self.shown, self.text.get_buffer().props.text)
-            self.mine = None if new == (self.told or self.plan()) else new
+            new = plans.gather(self.was, self.shown, self.pen.clean())
+            self.mine = None if plans.parts(new) == plans.parts(self.told or self.plan()) else new   # (an empty line more is no change)
             self.counted()
             self.paint_buttons()
 
@@ -445,57 +426,51 @@ class PlanPane(Gtk.Box):
         """Back to the page, which the caller paints. The place the caret was at, or None: (part, how far down the view)."""
         if not self.writing:
             return None
+        spot = self.pen.find(self.pen.at)
+        part = self.pen.parts.get(spot[0].part) if spot else None
+        ok, at = part.compute_bounds(self.scroll) if part else (False, None)
+        self.pen.stop()   # (first: an empty line goes)
         self.take()
-        buf = self.text.get_buffer()
-        it = buf.get_iter_at_mark(buf.get_insert())
-        at, box_ = it.get_offset(), self.text.get_iter_location(it)
-        high = self.text.buffer_to_window_coords(Gtk.TextWindowType.WIDGET, 0, box_.y)[1]
-        now = plans.places(buf.props.text)
         self.writing = False
-        self.writer.set_visible(False)
-        self.scroll.set_visible(True)
-        return max((i for i, (a, _b) in enumerate(now) if a <= at), default=0), high
+        return (part.place, at.get_y()) if ok else (0, 0)
 
     def left(self):
         """The keys went to something beside the panel (the chat's box, a thread): reading again. Another window, or the
         panel's own buttons and box, change nothing."""
         root = self.get_root()
         now = root.get_focus() if root and root.is_active() else None
-        if self.writing and now and now is not self.text and not now.is_ancestor(self):
+        if self.writing and now and now is not self and not now.is_ancestor(self):
             self.done(False)
         return False
 
     def done(self, keys=True):
-        """Reading again, at the same place."""
+        """Reading again, at the same place; the page is as it was if nothing was written."""
         spot = self.stop_writing()
         if not spot:
             return
         self.keep_now()
+        if keys:
+            self.take_keys()
+        if not self.pen.touched:
+            return self.paint_buttons()
         self.paint()
         def there():
             part = next((w for w in agentchat.children_of(self.page) if getattr(w, "place", None) == spot[0]), None)
             ok, b = part.compute_bounds(self.page) if part else (False, None)
             if ok:
-                self.scroll.get_vadjustment().set_value(b.get_y() - max(0, min(spot[1], self.scroll.get_height() - 60)))
+                self.scroll.get_vadjustment().set_value(b.get_y() - spot[1])
             return False
         GLib.timeout_add(40, there)   # (once it's laid out)
-        if keys:
-            self.take_keys()
 
-    def text_key(self, _c, keyval, _code, state):
-        enter, held = keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter), state & Gdk.ModifierType.CONTROL_MASK
-        if keyval == Gdk.KEY_Escape or enter and held:
+    def text_key(self, c, keyval, _code, state):
+        if not self.writing or not self.pen.active():
+            return False
+        if self.pen.im.filter_keypress(c.get_current_event()):   # (a letter)
+            return True
+        if keyval == Gdk.KEY_Escape or keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and state & Gdk.ModifierType.CONTROL_MASK:
             self.done()
             return True
-        if held and keyval in (Gdk.KEY_b, Gdk.KEY_i):
-            self.text.style("**" if keyval == Gdk.KEY_b else "*")
-            return True
-        if enter and not state & Gdk.ModifierType.SHIFT_MASK:
-            return self.text.new_line()
-        if keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab) and not held:
-            self.text.shift(keyval == Gdk.KEY_ISO_Left_Tab)
-            return True
-        return keyval == Gdk.KEY_BackSpace and self.text.back()
+        return self.pen.key(keyval, state)
 
     def undo_mine(self):
         """The plan as the agent has it; your comments stay."""
@@ -508,14 +483,14 @@ class PlanPane(Gtk.Box):
         self.take_keys()
 
     def paint_marks(self):
-        """That you're writing, or that the plan has changes of yours: with the way back."""
+        """Under the page: that the plan has changes of yours, with the way back. Not at a click: only once something changed."""
         some = self.n or self.dirty
         now = (self.writing, bool(some), self.n, self.open_for_words())
         if now == getattr(self, "marked", None):
             return
         self.marked = now
         clear(self.marks)
-        self.marks.set_visible(bool(self.writing or some))
+        self.marks.set_visible(bool(some))
         words = label(f"{self.n} change{'s' * (self.n != 1)} of yours" if self.n else "Writing in the plan", "plan-says", ellipsize=True)
         words.set_hexpand(True)
         self.marks.append(words)
@@ -548,7 +523,7 @@ class PlanPane(Gtk.Box):
                                      *(self.asked(part, words) for part, words in asked), classes=("plan-asked",)))
             self.differences(before)
         else:
-            old, new, know = plans.parts(self.plan()), plans.parts(self.text_now()), set()
+            old, new, know = plans.parts(self.plan()), plans.parts(plans.flowed(self.text_now())), set()
             if before:   # what this version brought
                 know = {j for what, _i, j in plans.changes(before, self.plan()) if what in ("changed", "added")}
             for what, at, place in plans.changes(self.plan(), self.text_now()):
@@ -584,8 +559,12 @@ class PlanPane(Gtk.Box):
             some, row = list(run), box(True, 0)
             def unfold():
                 clear(row)
+                moved = {i: j for _w, i, j in plans.changes(self.shown, self.pen.text)} if self.writing else None   # (what you wrote since)
                 for at, text in some:
-                    row.append(Part(self, at, text, place=spot.get(at)))
+                    place = spot.get(at)
+                    row.append(Part(self, at, text, place=place if moved is None else moved.get(place)))
+                    if moved is not None and row.get_last_child().place is not None:
+                        self.pen.add(row.get_last_child())
             row.append(button(f"{len(some)} part{'s' * (len(some) != 1)} as before", unfold, "flat", "plan-more", icon="\uf141"))
             row.get_first_child().set_halign(Gtk.Align.START)
             self.page.append(row)
@@ -601,8 +580,8 @@ class PlanPane(Gtk.Box):
     def paint_bar(self):
         """The versions, and the plan or its changes: only when there is more than one."""
         clear(self.bar)
-        self.bar.set_visible(len(self.row) > 1 and not self.writing)
-        if len(self.row) < 2 or self.writing:
+        self.bar.set_visible(len(self.row) > 1)
+        if len(self.row) < 2:
             return
         last = len(self.row) - 1   # (the newest first: it's the one you mostly want back)
         self.bar.append(dropdown([(i, f"Version {i + 1}" + ("\tLatest" if i == last else "")) for i in range(last, -1, -1)], self.at, self.pick))
@@ -615,6 +594,7 @@ class PlanPane(Gtk.Box):
     def pick(self, at):
         if at != self.at:
             self.keep_now()
+            self.stop_writing()
             self.at = at
             self.load()
             self.changes = self.changes and at > 0
@@ -623,6 +603,8 @@ class PlanPane(Gtk.Box):
 
     def pick_view(self, changes):
         if changes != self.changes:
+            self.keep_now()
+            self.stop_writing()
             self.changes = changes
             GLib.idle_add(lambda: self.paint(top=True) or False)
 
