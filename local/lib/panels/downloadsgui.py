@@ -6,7 +6,7 @@
 # connects to the service's socket and shows the state it sends (every second while something downloads,
 # nothing while idle). Opening it clears the bar's "finished" icon.
 # With two networks to the internet (the cable and a phone's hotspot), a Networks strip shows each one's share of
-# the speed and what an extra one has brought; a switch takes an extra one out (its mobile data).
+# the speed and what an extra one has brought; a switch takes an extra one out of everything (its mobile data).
 import gc, json, os, socket, subprocess, sys, threading, time, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -22,6 +22,7 @@ G_DONE, G_FAIL, G_RETRY, G_LINK = "\U000f05e0", "\U000f0028", "\U000f0450", "\U0
 NET_GLYPH = {"ethernet": "\U000f0200", "wifi": "\U000f05a9", "phone": "\U000f011c"}
 ROOT_STEP = "pkexec ~/dotfiles/system/root-setup.sh"
 MOVING = ("active", "waiting", "paused")
+NETSHARE = "/etc/systemd/system/netshare.service"   # shares everything between the networks (system/netsplit)
 STATE_TEXT = {"active": "downloading", "waiting": "queued", "paused": "paused", "complete": "done",
               "error": "failed", "removed": "cancelled"}
 STATE_CLASS = {"active": "accent", "waiting": "dim", "paused": "amber", "complete": "green", "error": "red",
@@ -339,7 +340,8 @@ class Downloads(View):
     def fill_nets(self, nets):
         """The Networks strip, only with two networks or more: a card each, the main one first."""
         self.nets.set_visible(len(nets) > 1)
-        shown = [(n["iface"], n["name"], n["kind"], n["main"], n["on"], n["routed"], n.get("tunnel")) for n in nets]
+        shown = [(n["iface"], n["name"], n["kind"], n["main"], n["on"], n["routed"], n.get("tunnel"),
+                  n.get("shared")) for n in nets]
         if shown != self.nets_shown:
             self.nets_shown = shown
             clear(self.nets_box)
@@ -358,16 +360,17 @@ class Downloads(View):
                     sw.set_focusable(False)
                     sw.set_sensitive(n["routed"] and not n.get("tunnel"))
                     sw.set_tooltip_text("Off while 1.1.1.1 (WARP) is on: everything goes through its tunnel"
-                                        if n.get("tunnel") else "Download over this network too" if n["routed"] else
+                                        if n.get("tunnel") else "Use this network too, for everything" if n["routed"] else
                                         "Needs the one-time root step below")
                     card.append(sw)
                 self.nets_box.append(card)
             on = [n for n in nets if n["on"]]
-            self.nets_note.set_text(f"downloads use {'both' if len(on) == 2 else f'all {len(on)}'}" if len(on) > 1
-                                    else f"downloads use only {nets[0]['name']}" if nets else "")
-            unrouted = any(not n["routed"] for n in nets[1:])
+            what = "everything uses" if nets and nets[0].get("shared") else "downloads use"
+            self.nets_note.set_text(f"{what} {'both' if len(on) == 2 else f'all {len(on)}'}" if len(on) > 1
+                                    else f"only {nets[0]['name']} is used" if nets else "")
+            unrouted = any(not n["routed"] for n in nets[1:]) or not os.path.exists(NETSHARE)
             self.nets_fix.set_markup(
-                f"To download over both, run once in a terminal: <tt>{GLib.markup_escape_text(ROOT_STEP)}</tt>"
+                f"To use both for everything, run once in a terminal: <tt>{GLib.markup_escape_text(ROOT_STEP)}</tt>"
                 if unrouted else "")
             self.nets_fix.set_visible(unrouted)
         for n in nets:   # the state, then the numbers (a card is half the width: the rest can be cut off)

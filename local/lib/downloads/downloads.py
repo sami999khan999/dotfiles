@@ -15,7 +15,8 @@
 # routing rule (system/netsplit, a root step), is given to aria2 (--multiple-interface: its connections are spread
 # over them, so their speeds add up). The networks are followed by netlink events; a change restarts aria2 (it
 # can't change its interfaces while running; the downloads go on from its session). Each extra network can be
-# switched off in the window (its data: networks.json).
+# switched off in the window (its data: networks.json), and is then left out of everything: the rest of the PC's
+# connections are shared between the networks by netshare (system/netsplit), which is told in /run/netshare/off.
 import hashlib, http.server, json, os, re, secrets, shutil, socket, socketserver, subprocess, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
@@ -397,16 +398,28 @@ class Service:
             with self.lock:
                 self.nets = nets
                 self.ips = ips
+            self.tell_netshare([n["iface"] for n in nets if not n["main"] and n["name"] in self.off])
             for gone in set(self.rx) - {n["iface"] for n in nets}:
                 del self.rx[gone]   # back later (a phone plugged in again): counted from then
         if changed or ips != self.bound:
             self.wake.set()
             self.emit(self.snapshot())
 
+    @staticmethod
+    def tell_netshare(off):
+        """The networks everything else is to leave alone too (nothing to tell before system/root-setup.sh)."""
+        path, text = "/run/netshare/off", "".join(f"{i}\n" for i in off)
+        try:
+            if not os.path.exists(path) or open(path).read() != text:
+                with open(path, "w") as f:
+                    f.write(text)
+        except OSError:
+            pass
+
     def read_networks(self, moving):
         """Each network's share of the download speed, and the data an extra one has brought (a phone's mobile
-        data). Only aria2 sends from an extra network's address; the main one carries everything else too, so its
-        share is what's left of aria2's speed."""
+        data). Everything else may use the extra ones too: at most aria2's speed is theirs, and the main one's
+        share is what's left of it."""
         with self.lock:
             nets = list(self.nets)
             total = sum(i["speed"] for i in self.items.values() if i["status"] == "active")
@@ -420,7 +433,7 @@ class Service:
             rx = rx_bytes(n["iface"])
             n["used"] = max(rx - first, 0)
             if not n["main"]:
-                n["speed"] = int(max(rx - last, 0) / max(now - then, 0.2)) if moving and n["on"] else 0
+                n["speed"] = min(total - extra, int(max(rx - last, 0) / max(now - then, 0.2))) if moving and n["on"] else 0
                 extra += n["speed"]
             self.rx[n["iface"]] = (first, rx, now)
         nets[0]["speed"] = max(total - extra, 0) if moving else 0
@@ -582,7 +595,8 @@ def ip_json(*args):
 
 def networks():
     """The networks with a way to the internet (a default route), the main one (lowest metric) first:
-    {iface, ip, name, kind (wifi / ethernet / phone), main, routed (its rule from system/netsplit is there)}."""
+    {iface, ip, name, kind (wifi / ethernet / phone), main, routed (its rule from system/netsplit is there),
+    shared (everything goes over all of them now: netshare)}."""
     routes = {}
     try:
         with open("/proc/net/route") as f:
@@ -594,7 +608,9 @@ def networks():
         return []
     addrs = {a["ifname"]: next((i["local"] for i in a.get("addr_info", []) if i.get("scope") == "global"), None)
              for a in ip_json("-4", "addr")}
-    ruled = {r.get("src") for r in ip_json("-4", "rule") if 31000 < r.get("priority", 0) < 31100}
+    rules = ip_json("-4", "rule")
+    ruled = {r.get("src") for r in rules if 31000 < r.get("priority", 0) < 31100}
+    shared = any(r.get("priority") == 31100 for r in rules)
     devs = {}
     try:   # NetworkManager's names ("Wired connection 2", the hotspot's) and kinds; ':' in a name comes as '\:'
         out = subprocess.run(["nmcli", "-t", "-f", "DEVICE,TYPE,CONNECTION", "dev"], capture_output=True,
@@ -616,7 +632,7 @@ def networks():
             metered = False
         nets.append({"iface": iface, "ip": addrs[iface], "name": name or iface,
                      "kind": "phone" if metered else "wifi" if kind == "wifi" else "ethernet",
-                     "main": not nets, "routed": addrs[iface] in ruled})
+                     "main": not nets, "routed": addrs[iface] in ruled, "shared": shared})
     return nets
 
 

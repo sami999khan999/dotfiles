@@ -3,7 +3,8 @@
 # /etc/NetworkManager/dispatcher.d/): each network with a gateway sends what comes from its own address through
 # its own gateway. Linux sends everything out the main default route, whatever address a program binds to, so
 # without this the download manager (local/lib/downloads) couldn't fetch over two networks at once — the cable
-# and a phone's hotspot. Everything that doesn't bind to an address still goes the main way.
+# and a phone's hotspot. What doesn't bind to an address goes the main way, or over all of them while netshare
+# (beside this file, started here) shares it out.
 # Rebuilt from main's default routes on every change, nothing remembered: rules 31000–31099 (just ahead of
 # main's 32766, after anything a VPN adds), each with a table of the same number.
 case "$2" in up|down|dhcp4-change|reapply|"") ;; *) exit 0 ;; esac
@@ -26,4 +27,5 @@ ip -4 route show default table main |
     ip -4 route replace default via "$gw" dev "$dev" onlink table "$n"
     ip -4 rule add priority "$n" from "$src" lookup "$n"
   done
+[ -d /run/systemd/system ] && [ -f /etc/systemd/system/netshare.service ] && systemctl --no-block restart netshare.service
 exit 0

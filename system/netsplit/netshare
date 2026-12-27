@@ -1,0 +1,78 @@
+#!/bin/sh
+# netshare — with two networks up, everything on this PC uses both: a new connection goes out one or the other by
+# the address it's for, so a site stays on one network (a login that saw the address change would end). Run as root by
+# netshare.service, which 90-dotfiles-netsplit starts again at every network change; with one network it ends at once.
+#
+# On top of that hook's rules (what comes from a network's own address leaves by it, so a connection stays where it
+# began): rule 31100, for what this PC itself sends and hasn't bound to an address, to a table whose default route has
+# every network that works. Containers and VMs (forwarded: not "iif lo") keep the main way; with a VPN up nothing is shared.
+# Every 10 s each network is asked for an answer from the internet: a phone without signal would swallow its half.
+#   netshare          share until stopped        netshare clear    take the rule away
+# /run/netshare/off: the devices switched off in the Downloads panel, one a line (written by the user's service, so it's
+# only ever compared with names).
+PRIO=31100 RUN=${NETSHARE_RUN:-/run/netshare} EVERY=${NETSHARE_EVERY:-10}
+PROBES=${NETSHARE_PROBES:-1.1.1.1 8.8.8.8}
+
+clear() {
+  while ip -4 rule del priority $PRIO 2>/dev/null; do :; done
+  ip -4 route flush table $PRIO 2>/dev/null
+  now=
+}
+
+nets() {   # "address gateway device" of each network, the main one first
+  ip -4 rule show | sed -n 's/^\(310[0-9][0-9]\):[[:space:]]*from \([0-9.]*\) lookup.*/\1 \2/p' | sort -n |
+    while read -r table src; do
+      ip -4 route show default table "$table" | awk -v s="$src" '{ for (i = 1; i < NF; i++) { if ($i == "via") g = $(i + 1); if ($i == "dev") d = $(i + 1) }
+        if (g != "" && d != "") print s, g, d; exit }'
+    done
+}
+
+vpn() {   # a tunnel with an address of its own (a VM's tap has none)
+  for kind in wireguard tun; do
+    for dev in $(ip -o link show type $kind up | awk -F': ' '{ sub(/@.*/, "", $2); print $2 }'); do
+      [ -n "$(ip -4 -o addr show dev "$dev")" ] && return 0
+    done
+  done
+  return 1
+}
+
+answers() {
+  for to in $PROBES; do ping -n -q -c1 -W2 -I "$1" "$to" >/dev/null 2>&1 && return 0; done
+  return 1
+}
+
+[ "$1" = clear ] && { clear; exit 0; }
+trap 'clear; exit 0' TERM INT
+clear
+missed=" "   # devices that didn't answer last time: one lost packet doesn't take a network out
+while :; do
+  all=$(nets)
+  [ "$(printf '%s\n' "$all" | grep -c .)" -ge 2 ] || { clear; exit 0; }
+  want= count=0 weight=2 late=" "   # the main network gets two sites in three: it's the faster one as a rule
+  while read -r src gw dev; do
+    if ! grep -qxF -- "$dev" "$RUN/off" 2>/dev/null; then
+      if answers "$src"; then ok=1
+      else
+        late="$late$dev "
+        case "$missed$now" in *" $dev "*) case "$missed" in *" $dev "*) ok= ;; *) ok=1 ;; esac ;; *) ok= ;; esac
+      fi
+      if [ "$ok" ]; then want="$want nexthop via $gw dev $dev weight $weight onlink" count=$((count + 1)); fi
+    fi
+    weight=1
+  done <<EOF
+$all
+EOF
+  missed=$late
+  if [ $count -lt 2 ] || vpn; then
+    # the main one gone dead, another works: that one alone. Else the main table, as without this
+    case "$count:$want" in 1:*"weight 1"*) vpn && want= ;; *) want= ;; esac
+  fi
+  if [ "$want" != "$now" ]; then
+    if [ "$want" ]; then
+      ip -4 route replace default table $PRIO $want && {
+        ip -4 rule show priority $PRIO | grep -q . || ip -4 rule add priority $PRIO iif lo lookup $PRIO; now=$want; }
+      echo "sharing:$want"
+    else clear; echo "the main network only"; fi
+  fi
+  sleep "$EVERY" & wait $!
+done
