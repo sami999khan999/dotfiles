@@ -5,6 +5,7 @@ message (a thread of the app's, codexapp.py), or its /model menu (one in a termi
 Every function here waits for a screen: agentmuxd runs them off its main loop."""
 import json, os, re, subprocess, time
 
+import client
 import lib
 
 ORDER = ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"]
@@ -28,6 +29,10 @@ class Screen:
 
     def press(self, *keys):
         lib.agents("send-keys", "-t", f"={self.name}:", *keys)
+
+    def type(self, text):
+        """Words, as they are (tmux would take a ; at their end for the end of its command, a - at their start for an option)."""
+        self.press("-l", "--", text[:-1] + "\\;" if text.endswith(";") else text)
 
     def until(self, test, seconds):
         end = time.time() + seconds
@@ -440,7 +445,191 @@ def asked(name):
     """What its screen asks: {"title", "why", "options"…}, or None. A permission ("shown": what it would do, as much as the
     screen has of it, "cut": there's more above); any other list to choose from (listed); its usage limit (limited)."""
     rows = [r.rstrip() for r in Screen(name).rows()]
-    return limited(rows) or permission(rows) or opencode_permission(rows) or opencode_question(name, rows) or (listed(rows) or (None,))[0]
+    return claude_question(name, rows) or limited(rows) or permission(rows) or opencode_permission(rows) or opencode_question(name, rows) or (listed(rows) or (None,))[0]
+
+
+def settled(name, shown=None):
+    """(what it asks, whether it asks anything), read until two readings agree: one can fall in the middle of a redraw. shown: what
+    was read before, enough by itself when it's still that."""
+    last = 0
+    for _ in range(6):
+        on = asked(name)
+        now = on, bool(on) or lib.shows_dialog(name)
+        if now == last and (on or not now[1]) or on and on == shown:
+            break
+        last = now
+        time.sleep(0.12)
+    return now
+
+
+# ---- Claude Code's own question on its screen: a tab per question, then a page to send them ------------
+ASK_HEAD = re.compile(r"\s*Ask(?: \u00b7 |\s{2,})(?=\S)")
+CHOICE = re.compile(r"\s*([\u276f\u203a>])?\s*(\d)\. (?:\[(.)\] ?)?(.*)$")
+bare = lambda x: re.sub(r"\s+", "", x)
+
+
+def as_question(qs, **more):
+    return {"title": qs[0].get("question", ""), "why": "", "shown": "", "options": [], "questions": qs, **more}
+
+
+def unbarred(rows):
+    """A dialog's rows without the empty ones, the bar beside a long question, and what plan mode has over it (the plan's file)."""
+    said = [r for r in (re.sub(r"^(\s*)\u2502 ?", r"\1", r) for r in rows) if r.strip()]
+    if said and said[0].strip().startswith("Planning:"):
+        said = said[next((i for i, r in enumerate(said[:4]) if ASK_HEAD.match(r)), 0):]
+    return said
+
+
+def claude_page(rows):
+    """The page shown: {"question", "options": [{"text", "about", "on"}], the last one your own words, "at": which the pointer is on
+    (-1: the button under them), "tabs", "many": to be ticked, "review": all answered}, or None."""
+    foot = max((i for i, r in enumerate(rows) if "to navigate" in r and "esc to cancel" in r), default=0)
+    edge = max((i for i, r in enumerate(rows[:foot]) if RULE.match(r)), default=None)
+    if edge is None or any(re.match(r"\s*[\u276f\u203a>]", r) for r in rows[foot + 1:]):   # (its box is back under it: only words in the chat)
+        return None
+    said = unbarred(rows[edge + 1:foot])
+    if not said or not ASK_HEAD.match(said[0]):
+        return None
+    page = {"question": "", "options": [], "at": None, "tabs": "\u00b7" not in said[0][:8], "many": False, "review": False}
+    for r in said[1:]:
+        m, opts = CHOICE.match(r), page["options"]
+        if m and int(m[2]) == len(opts) + 1:
+            if m[1]:
+                page["at"] = len(opts)
+            page["many"] = page["many"] or m[3] is not None
+            opts.append({"text": re.sub(r"\s+\u2714$", "", m[4].strip()), "about": "", "on": m[3] not in (None, " ") or m[4].rstrip().endswith("\u2714")})
+        elif not opts:
+            page["question"] = f"{page['question']} {r.strip()}".strip()
+        elif re.fullmatch(r"\s*[\u276f\u203a>]?\s*(Next|Submit)", r):
+            page["at"] = -1 if re.match(r"\s*[\u276f\u203a>]", r) else page["at"]
+        else:
+            opts[-1]["about"] = f"{opts[-1]['about']} {r.strip()}".strip()
+    page["review"] = bool(page["options"]) and page["options"][0]["text"] == "Submit answers"
+    return page if len(page["options"]) > 1 else None
+
+
+def is_page(page, q):
+    """That question is the one shown."""
+    return bool(page) and not page["review"] and len(page["options"]) == len(q.get("options") or []) + 1 and (
+        bare(page["question"]) == bare(q.get("question", "")) or
+        all(bare(o["text"]) == bare(l.get("label", "")) for o, l in zip(page["options"], q["options"])))
+
+
+def claude_question(name, rows):
+    """Claude Code's question as it was asked (its hook keeps it: client.keep_question), while it's on the screen. One nobody kept
+    is read from the screen, if it's the only one: of several only the tab shown is there."""
+    page = claude_page(rows)
+    if not page:
+        return None
+    qs = client.kept_question(name)
+    if qs and (len(qs) > 1) == page["tabs"] and (page["review"] or any(is_page(page, q) for q in qs)):
+        return as_question(qs, claude=True)
+    if page["tabs"]:
+        return None
+    return as_question([{"question": page["question"], "header": ASK_HEAD.sub("", next(r for r in reversed(rows) if ASK_HEAD.match(r))).strip(),
+                         "multiSelect": page["many"], "options": [{"label": o["text"], "description": o["about"]} for o in page["options"][:-1]]}], claude=True)
+
+
+def answer_claude(name, question, each):
+    """Your answers pressed into it, what it shows read after every key. None, or why not (nothing is sent then: it still asks)."""
+    qs, scr = question["questions"], Screen(name)
+    page = lambda: claude_page([r.rstrip() for r in scr.rows()])
+    failed = "It didn't take the answer: open its screen (Ctrl+T)"
+    if not scr.until(page, 4):
+        return "It isn't asking any more"
+    if asked(name) != question:
+        return "It asks something else now"
+
+    def move(key, there, most):
+        for _ in range(most):
+            now = page()
+            if not now or there(now):
+                return now
+            scr.press(key)
+            scr.until(lambda: page() != now, 0.6)
+        now = page()
+        return now if now and there(now) else None
+
+    def press(key, there):
+        """The key, again if nothing came of it: a page just drawn takes none for a moment."""
+        time.sleep(0.1)
+        shown = (page() or {}).get("question")
+        for _ in range(3):
+            if there():
+                return True
+            if (page() or {}).get("question") != shown:   # (never into another question)
+                return False
+            scr.press(key)
+            if scr.until(there, 1.5):
+                return True
+        return False
+
+    own = lambda p: p["options"][-1]
+    writing = lambda p: not p["review"] and p["at"] == len(p["options"]) - 1   # (numbers and arrows are written into it there)
+    leave = lambda: move("Up", lambda p: not writing(p), 40)
+
+    def write(words):
+        for _ in range(60):   # (Ctrl+U clears a row of it at a time)
+            now = page()
+            if not now or not writing(now):
+                return False
+            if own(now)["text"].startswith("Type something"):
+                break
+            scr.press("C-e", "C-u")
+            scr.until(lambda: page() != now, 0.4)
+        scr.type(words)
+        return scr.until(lambda: (p := page()) and bare(own(p)["text"] + own(p)["about"]) == bare(words), 4)
+
+    if len(qs) > 1:   # from its first one, wherever you left it
+        for _ in range(len(qs) + 1):
+            if is_page(leave(), qs[0]):
+                break
+            was = page()
+            press("Left", lambda: page() != was)
+        else:
+            return failed
+    for q, e in zip(qs, each):
+        if not scr.until(lambda: is_page(page(), q), 3) or not leave():
+            return failed
+        now, last = page(), len(q["options"])
+        words = " ".join(lib.plain(e.get("own") or "").split())
+        picked = [n for n, o in enumerate(q["options"]) if o.get("label") in e.get("picked", ())]
+        if not words and not picked and (len(qs) == 1 or any(o["on"] for o in now["options"])):   # (it can't be passed over then)
+            words = client.SKIPPED
+        gone = lambda: not is_page(page(), q)
+        if not words and not picked:
+            done = press("Right", gone)
+        elif now["many"]:
+            for n in range(last + 1):
+                want = n in picked or n == last and bool(words)
+                if not (n == last and want) and not press(str(n + 1), lambda: (p := page()) and p["options"][n]["on"] == want):
+                    return failed
+            if words:
+                if not move("Down", writing, last + 2) or not write(words):
+                    return failed
+                if not press("Enter", lambda: (p := page()) and own(p)["on"]):
+                    return failed
+            if not move("Down", lambda p: p["at"] == -1, last + 40):
+                return failed
+            done = press("Enter", gone)
+        elif words:
+            if not move("Down", writing, last + 2) or not write(words):   # (its number would send what's written there already)
+                return failed
+            done = press("Enter", gone)
+        else:
+            done = press(str(picked[0] + 1), gone)
+        if not done:
+            return failed
+    if len(qs) > 1:
+        if not scr.until(lambda: (p := page()) and p["review"], 3) or not move("Up", lambda p: p["at"] == 0, 3):
+            return "It didn't take all the answers: open its screen (Ctrl+T)"
+        press("Enter", lambda: not page())
+    return None if scr.until(lambda: not page(), 4) else failed
+
+
+def answer_question(name, question, given):
+    """given: {"answers": {question: words}, "each": [{"picked", "own"}]}, one for each question."""
+    return answer_claude(name, question, given["each"]) if question.get("claude") else answer_opencode(name, question, given)
 
 
 # ---- opencode's two dialogs, at the foot of its screen behind a ┃ ------------------------------------
@@ -527,22 +716,17 @@ def on_screen(rows, text):
     return bare(text) in bare("".join(rows))
 
 
-def answer_opencode(name, question, answers):
-    """Your answers pressed into it, each question looked at first. None, or why not. answers: {question: "a, b" or your own words}."""
+def answer_opencode(name, question, given):
+    """Your answers pressed into it, each question looked at first. None, or why not. given: answer_question's."""
     if asked(name) != question:
         return "It asks something else now"
     scr, qs = Screen(name), question["questions"]
-    for q in qs:
+    for q, e in zip(qs, given["each"]):
         if not scr.until(lambda: on_screen(scr.rows(), q["question"]) and any("esc dismiss" in r for r in scr.rows()), 3):
             return "Its question isn't on its screen: open it (Ctrl+T)"
-        labels, said = [o["label"] for o in q["options"]], str(answers.get(q["question"]) or "").strip()
-        if said in labels:
-            picked, own = [said], ""
-        elif q["multiSelect"]:
-            parts = [p for p in said.split(", ") if p]
-            picked, own = [p for p in parts if p in labels], ", ".join(p for p in parts if p not in labels)
-        else:
-            picked, own = [], said
+        labels, picked, own = [o["label"] for o in q["options"]], list(e["picked"]), e["own"].strip()
+        if not picked and not own and len(qs) == 1 and not q["multiSelect"]:   # skipped: it can pass over one of several, not the only one
+            own = client.SKIPPED
         for label in picked:
             scr.press("-l", str(labels.index(label) + 1))
             time.sleep(0.25)
@@ -550,11 +734,11 @@ def answer_opencode(name, question, answers):
             scr.press("-l", str(len(labels) + 1))
             if not scr.until(lambda: any("esc close" in r for r in scr.rows()), 2):
                 return "It didn't take your words: open its screen (Ctrl+T)"
-            scr.press("-l", " ".join(lib.plain(own).split()))
+            scr.type(" ".join(lib.plain(own).split()))
             time.sleep(0.3)
             scr.press("Enter")
             scr.until(lambda: not any("esc close" in r for r in scr.rows()), 2)
-        if q["multiSelect"] or not said:
+        if q["multiSelect"] or not (picked or own):
             scr.press("Tab")
             time.sleep(0.25)
     if len(qs) > 1 or qs[0]["multiSelect"]:   # its last page: what you said, and Enter
@@ -652,6 +836,9 @@ def listed(rows):
     if agy is not None and head[-1].endswith("?"):   # "Run this command?", what it is over it
         return {"title": head[-1], "why": "", "shown": "\n".join(h for h in head[agy + 1:-1] if h), "facts": {}, "options": options,
                 "about": about, "own": [False] * len(options)}, sum(i == at or mine(rows[i]) for i in range(first, at))
+    head = [h.strip() for h in unbarred(head)] if any(ASK_HEAD.match(h) for h in head) else head
+    if len(head) > 1 and ASK_HEAD.match(head[0]):   # (Claude Code's tabs, over its question)
+        head.pop(0)
     head[0] = re.sub(r"^Question 1/1: ", "", head[0])   # (agy's)
     facts = {m[1]: m[2] for h in head[1:] if (m := re.match(r"(\S(?:.{0,22}\S)?)\s{2,}(\S.*)$", h))}
     said = "\n".join("" if re.match(r"\S(?:.{0,22}\S)?\s{2,}\S", h) else h for h in head[1:])
@@ -695,6 +882,59 @@ def stop_waiting(name):
     return None if scr.until(lambda: not waits(), 2) else "It still goes on by itself: open its screen (Ctrl+T)"
 
 
+def plan_asked(name):
+    """Claude Code's plan waiting on its own screen: that list (listed), or None."""
+    on = asked(name)
+    return on if is_plan(on) else None
+
+
+def is_plan(on):
+    return bool(on) and on["title"] == "Would you like to proceed?" and any(o.startswith("Tell Claude") for o in on["options"])
+
+
+def start_plan(name, mode):
+    """Its plan approved there, going on in that mode (its hook's words for it: auto, acceptEdits, default). None, or why not."""
+    on, says = plan_asked(name), {"auto": r"auto mode", "acceptEdits": r"(auto-)?accept edits", "default": r"manually approve"}
+    if not on:
+        return "That plan isn't waiting any more"
+    find = lambda m: next((n for n, o in enumerate(on["options"], 1) if o.startswith("Yes") and re.search(says[m], o, re.I)), None)
+    n = find(mode)
+    if n or not find("default"):
+        return choose(name, on, n) if n else "It doesn't offer that: open its screen (Ctrl+T)"
+    why = choose(name, on, find("default"))   # (a mode it doesn't offer there: put in it once it has begun)
+    if why:
+        return why
+    Screen(name).until(lambda: mode_now(name, "claude") not in ("", "plan"), 3)
+    set_mode(name, mode)
+    return None
+
+
+def stop_plan(name):
+    """It stops there, still planning, and takes a message (what to change). None, or why not."""
+    scr = Screen(name)
+    if not plan_asked(name):
+        return "That plan isn't waiting any more"
+    scr.press("Escape")
+    return None if scr.until(lambda: not lib.shows_dialog(name) and scr.box_empty(), 8) else "Its own screen isn't ready for a message (Ctrl+T shows it)"
+
+
+def next_asked(name, was):
+    """What it asks right after was got its answer (going on on another account asks two things in a row), or None: its box is
+    back, or nothing came. A permission is mostly followed by work: hardly waited for."""
+    scr, end = Screen(name), time.time() + (1.2 if "about" in was else 0.3)
+    while time.time() < end:
+        now = asked(name)
+        if now and now != was:
+            time.sleep(0.05)
+            if asked(name) == now:   # (all of it drawn)
+                return now
+        elif not now and scr.box_empty():
+            return None
+        else:
+            time.sleep(0.05)
+    return None
+
+
 def choose(name, question, n):
     """Its nth option, if it still asks exactly that. None, or why not."""
     if question.get("beside"):
@@ -720,10 +960,14 @@ def choose(name, question, n):
             scr.press("Down" if on < n - 1 else "Up")
             scr.until(lambda: now()[1] != on, 0.6)
         return "It didn't take the answer: open its screen (Ctrl+T)"
-    for _ in range(4):   # (it takes no keys in its first moment)
-        if asked(name) != question:
-            return None
-        scr.press("-l", str(n))
-        if scr.until(lambda: asked(name) != question, 1.2):
-            return None
+    for again in range(4):   # (it takes no keys in its first moment)
+        if asked(name) == question:
+            scr.press("-l", str(n))
+            if not scr.until(lambda: asked(name) != question, 2.5):
+                continue
+        # one pressed again while it was only slow lands in its box, and it asks nothing more while something is written there
+        extra = again and scr.until(lambda: next((k for k in range(1, again + 1) if scr.box_is(str(n) * k)), 0), 1)
+        if extra:
+            scr.press("-N", str(extra), "BSpace")
+        return None
     return "It didn't take the answer: open its screen (Ctrl+T)"

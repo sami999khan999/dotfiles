@@ -194,7 +194,7 @@ class Row(Gtk.Box):
         if opens == "output":
             self.out = label("", "mono", "am-bg-out", wrap=True)
             self.out.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            self.out.set_selectable(True)
+            agentchat.selectable(self.out)
             self.out.set_valign(Gtk.Align.START)
             self.scroll = scrolled(self.out)
             self.scroll.set_size_request(-1, 180)
@@ -208,7 +208,7 @@ class Row(Gtk.Box):
                 said.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
                 said.set_lines(4)   # (of each line, a long one)
                 said.set_ellipsize(Pango.EllipsizeMode.END)
-                said.set_selectable(True)
+                agentchat.selectable(said)
                 said.set_tooltip_text(command.strip()[:1000])
                 inside.append(said)
             inside.append(self.scroll)

@@ -2626,31 +2626,58 @@ def rewind(name, path, commit):
 WORKTREES = f"{os.environ.get('XDG_DATA_HOME', HOME + '/.local/share')}/agentmux{_NS}/worktrees"
 
 
-def no_worktree(project):
-    """Why a project that is in no repo can't have a worktree thread, when it holds repos ("" else)."""
-    names = [os.path.basename(r) for r in nested_repos(project)]
-    return f"a worktree is of one repo, and this folder holds several ({', '.join(names)}): open one of them as a project" if names else ""
+def checkouts(project):
+    """[(repo, its branch)] a thread in the project's own folder works on: the repo it's in (it may be a subfolder of
+    it), or each one it holds (nested_repos); [] for a folder in no repo. Read from files, no process."""
+    repos = nested_repos(project)
+    if not repos:
+        at = os.path.realpath(project or "/")
+        while at != "/" and not os.path.exists(os.path.join(at, ".git")):
+            at = os.path.dirname(at)
+        repos = [at] if at != "/" else []
+    return [(r, git_branch(r, True) or "no branch") for r in repos]
 
 
 def new_worktree(project):
     """(folder to run in, branch, error): a new worktree of the project's repo on a new branch am/<repo>-<n>
     from its HEAD (named by number: no model names it). The folder is the project's place in it (the project
-    may be a subfolder of the repo)."""
+    may be a subfolder of the repo). A project of several repos gets a folder with a worktree of each, side by side as
+    there and on the same branch name, or none at all; what else lies in the project (its AGENTS.md, a compose file) is
+    linked beside them."""
     import hashlib
-    rc, root = git(project, "rev-parse", "--show-toplevel")
-    if rc != 0:
-        return "", "", no_worktree(project) or "not a git repository"
-    repo = re.sub(r"[^A-Za-z0-9._-]", "-", os.path.basename(root))
-    home = f"{WORKTREES}/{repo}-{hashlib.sha1(root.encode()).hexdigest()[:6]}"
+    repos = nested_repos(project)
+    if repos:
+        root = os.path.realpath(project)
+    else:
+        rc, root = git(project, "rev-parse", "--show-toplevel")
+        if rc != 0:
+            return "", "", "not a git repository"
+    name = re.sub(r"[^A-Za-z0-9._-]", "-", os.path.basename(root))
+    home = f"{WORKTREES}/{name}-{hashlib.sha1(root.encode()).hexdigest()[:6]}"
     n = 1
-    while os.path.exists(f"{home}/{n}") or git(root, "rev-parse", "-q", "--verify", f"refs/heads/am/{repo}-{n}")[0] == 0:
+    while os.path.exists(f"{home}/{n}") or any(git(r, "rev-parse", "-q", "--verify", f"refs/heads/am/{name}-{n}")[0] == 0
+                                               for r in repos or [root]):
         n += 1
-    folder, branch = f"{home}/{n}", f"am/{repo}-{n}"
-    os.makedirs(home, exist_ok=True)
-    rc, _ = git(root, "worktree", "add", "-q", "-b", branch, folder, "HEAD", timeout=300)
-    if rc != 0:
-        return "", "", "git worktree add failed"
-    return os.path.normpath(os.path.join(folder, os.path.relpath(project, root))), branch, ""
+    folder, branch = f"{home}/{n}", f"am/{name}-{n}"
+    os.makedirs(folder if repos else home, exist_ok=True)
+    made = []
+    for r in repos or [root]:
+        to = f"{folder}/{os.path.basename(r)}" if repos else folder
+        if git(r, "worktree", "add", "-q", "-b", branch, to, "HEAD", timeout=300)[0] != 0:
+            for repo, tree in made:   # (just made, nothing in them yet)
+                git(repo, "worktree", "remove", tree)
+                git(repo, "branch", "-D", branch)
+            if repos:
+                with contextlib.suppress(OSError):
+                    os.rmdir(folder)
+            return "", "", "git worktree add failed" + (f" in {os.path.basename(r)}" if repos else "")
+        made.append((r, to))
+    if not repos:
+        return os.path.normpath(os.path.join(folder, os.path.relpath(project, root))), branch, ""
+    for e in os.listdir(root):
+        if not os.path.lexists(f"{folder}/{e}"):
+            os.symlink(f"{root}/{e}", f"{folder}/{e}")
+    return folder, branch, ""
 
 
 def worktree_root(folder):
@@ -2660,46 +2687,86 @@ def worktree_root(folder):
     return top, os.path.dirname(common) if common else ""
 
 
+def worktrees_in(folder):
+    """[(worktree's top, main checkout's, branch)] of a worktree thread's folder: its one, or one per repo of the project."""
+    found = [(*worktree_root(d), git(d, "branch", "--show-current")[1]) for d in git_dirs(folder)]
+    return [t for t in found if t[0] and t[1] and t[0] != t[1]]
+
+
 def tidy_worktree(folder):
     """A worktree thread was closed: its worktree and branch go if nothing would be lost (no uncommitted
-    change, the branch merged into the main checkout's HEAD); else both stay. A message saying which."""
-    top, main = worktree_root(folder)
-    if not top or not main or top == main:
+    change, the branch merged into the main checkout's HEAD); else both stay. Of several repos, all go or
+    none does. A message saying which."""
+    several, trees = nested_repos(folder), worktrees_in(folder)
+    if not trees:
         return ""
-    branch = git(top, "branch", "--show-current")[1]
-    if git(top, "status", "--porcelain")[1]:
-        return f"worktree kept (uncommitted changes): {top}"
-    if branch and git(main, "merge-base", "--is-ancestor", branch, "HEAD")[0] != 0:
-        return f"worktree kept: {branch} isn't merged ({top})"
-    if git(main, "worktree", "remove", top)[0] != 0:
-        return f"worktree kept: git couldn't remove it ({top})"
-    if branch:
-        git(main, "branch", "-d", branch)
-    return f"worktree {branch or top} removed (merged)"
+    def called(top):
+        return f"{os.path.basename(top)}: " if several else ""
+    for top, main, branch in trees:
+        if git(top, "status", "--porcelain")[1]:
+            return f"worktree kept ({called(top)}uncommitted changes): {folder if several else top}"
+        if branch and git(main, "merge-base", "--is-ancestor", branch, "HEAD")[0] != 0:
+            return f"worktree kept: {called(top)}{branch} isn't merged ({folder if several else top})"
+    if several:   # what an agent wrote beside the repos is in no git
+        tops = {os.path.basename(top) for top, _, _ in trees}
+        own = [e.name for e in os.scandir(folder) if not e.is_symlink() and e.name not in tops]
+        if own:
+            return f"worktree kept: {own[0]} is in none of its repos ({folder})"
+    for top, main, branch in trees:
+        if git(main, "worktree", "remove", top)[0] != 0:
+            return f"worktree kept: git couldn't remove it ({top})"
+        if branch:
+            git(main, "branch", "-d", branch)
+    if several:   # only the links to the project's own files are left
+        for e in list(os.scandir(folder)):
+            if e.is_symlink():
+                os.unlink(e.path)
+        with contextlib.suppress(OSError):
+            os.rmdir(folder)
+    return f"worktree {trees[0][2] or folder} removed (merged)"
 
 
 def merge_worktree(folder):
     """The worktree's branch merged into the main checkout's current branch: (ok, message). Only committed
     work goes; refused while the main checkout has uncommitted changes or a thread works there (its files
-    would change under it); a conflict is undone (merge --abort)."""
-    top, main = worktree_root(folder)
-    if not top or not main or top == main:
+    would change under it); a conflict is undone (merge --abort). Of several repos, each one's into its own:
+    all are looked at first, so one that can't be merged leaves the others as they are too."""
+    several, trees = nested_repos(folder), worktrees_in(folder)
+    if not trees:
         return False, "not a worktree"
-    branch = git(top, "branch", "--show-current")[1]
-    if git(top, "status", "--porcelain")[1]:
-        return False, "commit the worktree's changes first (Commit…)"
-    if git(main, "status", "--porcelain", "--untracked-files=no")[1]:
-        return False, "the main checkout has uncommitted changes"
+    def called(main):
+        return f"{os.path.basename(main)}: " if several else ""
+    for top, main, _ in trees:
+        if git(top, "status", "--porcelain")[1]:
+            return False, f"{called(main)}commit the worktree's changes first (Commit…)"
+    if several:   # (those with nothing new have nothing to be refused for)
+        trees = [t for t in trees if git(t[1], "merge-base", "--is-ancestor", t[2], "HEAD")[0] != 0]
+        if not trees:
+            return True, "nothing new to merge"
+    mains = [main for _, main, _ in trees]
+    for main in mains:
+        if git(main, "status", "--porcelain", "--untracked-files=no")[1]:
+            return False, f"{called(main)}the main checkout has uncommitted changes"
     for t in threads():
-        if runs_agent(t) and state_of(t) == "working" and thread_dir(t["name"]).startswith(main) \
-                and not thread_dir(t["name"]).startswith(WORKTREES):
-            return False, f"thread #{t['name'].rsplit(SEP, 1)[-1]} is working in the main checkout"
-    into = git(main, "branch", "--show-current")[1] or "HEAD"
-    rc, out = git(main, "merge", "--no-edit", branch, env=CKPT_ENV if not git(main, "config", "user.email")[1] else None)
-    if rc != 0:
-        git(main, "merge", "--abort")
-        return False, f"{branch} doesn't merge cleanly into {into}: merge it by hand"
-    return True, f"{branch} merged into {into}"
+        if runs_agent(t) and state_of(t) == "working":
+            at = thread_dir(t["name"])
+            if not at.startswith(WORKTREES) and any(at.startswith(m) or several and at == os.path.dirname(m) for m in mains):
+                return False, f"thread #{t['name'].rsplit(SEP, 1)[-1]} is working in the main checkout"
+    def clash(main, branch):
+        return f"{called(main)}{branch} doesn't merge cleanly into {git(main, 'branch', '--show-current')[1] or 'HEAD'}: merge it by hand"
+    if several:
+        for _, main, branch in trees:   # tried without touching any file
+            if git(main, "merge-tree", "--write-tree", "HEAD", branch)[0] != 0:
+                return False, clash(main, branch)
+    done = []
+    for _, main, branch in trees:
+        rc, out = git(main, "merge", "--no-edit", branch, env=CKPT_ENV if not git(main, "config", "user.email")[1] else None)
+        if rc != 0:
+            git(main, "merge", "--abort")
+            return False, clash(main, branch) + (f" ({', '.join(done)} merged)" if done else "")
+        done.append(os.path.basename(main))
+    into = git(mains[0], "branch", "--show-current")[1] or "HEAD"
+    return True, f"{trees[0][2]} merged in {', '.join(done)}" if several else f"{trees[0][2]} merged into {into}"
 
 
 # ---- the message queue: what you wrote for a thread while it worked, typed in once it's idle ----------

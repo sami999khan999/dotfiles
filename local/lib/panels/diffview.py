@@ -8,6 +8,7 @@
 #   paint(view, diff, empty, path)        a git diff (made with ALL: what's unchanged folds, a click opens it)
 #   paint_file(view, text, path, marks)   a whole file; marks (changed_lines(diff -U0)): its changed lines, barred at the left
 #   hop(view, ±1)                         to the next / previous change
+#   colours(text, path)                   a text's syntax colours alone, for one drawn as a label (agentcode.py)
 #   kind(xy)                              the letter + colour class for a file's git status (porcelain XY)
 import difflib, os, re
 
@@ -89,6 +90,36 @@ def scheme():
         manager.append_search_path(folder)
         _scheme = manager.get_scheme(name)
     return _scheme
+
+
+_plain = {}   # buffers nobody sees, what reads a text's syntax: one per language (giving a buffer its language takes 18 ms)
+
+
+def colours(text, path):
+    """[(from, to, "#rrggbb")], in bytes, in the scheme's colours; [] for a file whose language isn't known."""
+    language = GtkSource.LanguageManager.get_default().guess_language(os.path.basename(path), None) if path else None
+    if not language or len(text) > 200_000:
+        return []
+    buf = _plain.get(language.get_id())
+    if buf is None:
+        buf = _plain[language.get_id()] = GtkSource.Buffer(language=language, highlight_matching_brackets=False, enable_undo=False)
+        buf.set_style_scheme(scheme())
+    buf.set_text(text)
+    buf.ensure_highlight(buf.get_start_iter(), buf.get_end_iter())
+    out, at, i, b = [], buf.get_start_iter(), 0, 0
+    while not at.is_end():
+        tags = [t for t in at.get_tags() if t.props.foreground_set]
+        end = at.copy()
+        if not end.forward_to_tag_toggle(None):
+            end = buf.get_end_iter()
+        j = end.get_offset()
+        till = b + len(text[i:j].encode())
+        if tags:   # (the last has the highest priority)
+            c = tags[-1].props.foreground_rgba
+            out.append((b, till, "#%02x%02x%02x" % tuple(round(x * 255) for x in (c.red, c.green, c.blue))))
+        at, i, b = end, j, till
+    buf.set_text("")
+    return out
 
 
 class Numbers(GtkSource.GutterRendererText):

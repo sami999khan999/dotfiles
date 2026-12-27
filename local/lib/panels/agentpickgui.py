@@ -296,15 +296,14 @@ class Harness(Picker):
         """In a git project: the switch for a worktree thread (its own folder and branch; Tab flips it)."""
         self.worktree = None
         project = lib.load_state().get("project")
-        if project and (why := lib.no_worktree(project)):   # several repos in it: said, not left out
-            return [uikit.off(setting_row("In a worktree", "its own folder and branch", switch(False, lambda _on: None)),
-                              why[0].upper() + why[1:])]
-        if not project or lib.git(project, "rev-parse", "--is-inside-work-tree")[0] != 0:
+        repos = lib.checkouts(project) if project else []
+        if not repos:
             return []
         self.worktree = switch(False, lambda _on: None)
         self.hints = [("Enter", "start"), ("↑↓", "move"), ("Tab", "worktree"), ("Esc", "cancel")]
-        row = setting_row("In a worktree", "its own folder and branch (am/…), beside the project's: merge it "
-                          "from Changes (Ctrl+Alt+G)", self.worktree)
+        row = setting_row("In a worktree", ("its own folder and branch (am/…)" if len(repos) == 1 else
+                                            f"its own folder, with a branch (am/…) of each of the {len(repos)} repos") +
+                          ", beside the project's: merge it from Changes (Ctrl+Alt+G)", self.worktree)
         row.set_margin_bottom(10)
         return [row]
 

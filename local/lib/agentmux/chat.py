@@ -10,7 +10,8 @@ An item is a dict with "id" and "kind":
   thinking  {"text"}                                     its reasoning ("" when the agent keeps it to itself)
   tool      {"name", "input", "result", "error", "ts"}   a tool call; "result" None until it has one; "background"
                                                          True while an agent or command it started runs on by itself
-                                                         "yours": a command of yours (! or /); "web": see browsing.py
+                                                         "yours": a command of yours (! or /); "web": see browsing.py;
+                                                         "edits": the files it changed (edits.py)
   divider   {"text", "error"}                            a compaction, a turn's length, that you stopped it, a limit
   note      {"what", "text", "from"?, "url"?}            "recap" (where things stand, after a while away), "peer" (another
                                                          session wrote to it), "pr" (its pull request)
@@ -19,7 +20,7 @@ Reader.context is the context's size after the newest answer (input + cache toke
 import glob, html, json, os, re, time
 from datetime import datetime
 
-import browsing, lib, plans
+import browsing, edits, lib, plans
 
 
 def _ts(d):
@@ -156,6 +157,8 @@ class Reader:
                 item["text"] = how["plan"]
             return [("update", item)]
         item["error"] = bool(b.get("is_error"))
+        if not item["error"] and (noted := edits.noted(edits.from_claude(item, how))):
+            item["edits"] = noted
         agent = item["name"] in ("Agent", "Task")
         moved = item["name"].startswith("mcp__") and MOVED.match(_result_text(b.get("content")))
         if not item["error"] and (how.get("status") == "async_launched" and how.get("agentId") or how.get("backgroundTaskId")):
@@ -488,6 +491,9 @@ _first = {}   # (harness, session) -> it: it never changes
 SENT_LINES, SENT_CHARS = 120, 12_000   # what a window gets of a long tool output or file (it shows 40 lines at most)
 
 
+TOLD = ("content", "old_string", "new_string", "edits", "changes", "patch", "new_source")   # what edits.py makes its rows of
+
+
 def _cut(v):
     if isinstance(v, str):
         if len(v) > SENT_CHARS or v.count("\n") > SENT_LINES:
@@ -502,8 +508,21 @@ def _cut(v):
 
 
 def slim(item):
-    """An item as sent to a window: long outputs and files cut (the transcript has them whole)."""
-    return _cut(item) if item.get("kind") == "tool" else item
+    """An item as sent to a window: long outputs and files cut (the transcript has them whole). What it changed in files
+    goes as its edits, which say how much was cut, not a second time as what it was given."""
+    if item.get("kind") != "tool":
+        return item
+    changed = edits.of(item)
+    if not changed:
+        return _cut(item)
+    if item.get("result") is not None:
+        item["edits"] = changed   # (worked out once: it's sent again with every window that opens the thread)
+    given = item.get("input") or {}
+    if item["name"] != "Bash":
+        given = {k: v for k, v in given.items() if k not in TOLD}
+        if item["name"] == "Patch":
+            given["changes"] = [{"path": f["path"]} for f in changed["files"]]
+    return {**_cut({k: v for k, v in item.items() if k not in ("edits", "input")}), "input": _cut(given), "edits": changed}
 
 
 def first_words(harness, project, sid):
@@ -558,6 +577,8 @@ OPENCODE_TOOLS = {   # opencode's tool -> the name and input keys the chat draws
     "write": ("Write", {"path": "file_path", "content": "content"}),
     "glob": ("Glob", {"pattern": "pattern", "path": "path"}),
     "grep": ("Grep", {"pattern": "pattern", "path": "path", "include": "glob"}),
+    "apply_patch": ("Patch", {"patchText": "patch"}),
+    "patch": ("Patch", {"patchText": "patch"}),
     "webfetch": ("WebFetch", {"url": "url"}),
     "todowrite": ("TodoWrite", {"todos": "todos"}),
     "question": ("AskUserQuestion", {"questions": "questions"}),
@@ -659,9 +680,14 @@ class OpencodeReader:
         status, wrong = st.get("status"), st.get("error")
         wrong = str(wrong.get("message") or wrong.get("type") or "Failed") if isinstance(wrong, dict) else wrong
         out = "\n".join(p.get("text", "") for p in st.get("content") or [] if isinstance(p, dict))
-        return {"kind": "tool", "name": name, "input": given,
+        item = {"kind": "tool", "name": name, "input": given,
                 "result": None if status in ("pending", "running", None) else out or wrong or "",
                 "error": status == "error"}
+        if status == "completed":
+            noted = edits.noted(edits.from_opencode((st.get("metadata") or {}).get("files"), self.folder))
+            if noted:
+                item["edits"] = noted
+        return item
 
 
 # ---- agy (Antigravity): its transcript.jsonl, one step a line --------------------------------------------
@@ -672,7 +698,9 @@ AGY_TOOLS = {   # agy's tool -> the name and input keys the chat draws (Claude C
     "write_file": ("Write", {"Path": "file_path", "Content": "content"}),
     "edit_file": ("Edit", {"Path": "file_path", "Target": "old_string", "Replacement": "new_string"}),
     "replace_file_content": ("Edit", {"TargetFile": "file_path", "TargetContent": "old_string",
-                                      "ReplacementContent": "new_string"}),
+                                      "ReplacementContent": "new_string", "StartLine": "start"}),
+    "write_to_file": ("Write", {"TargetFile": "file_path", "CodeContent": "content"}),
+    "multi_replace_file_content": ("MultiEdit", {"TargetFile": "file_path"}),
     "search_web": ("WebSearch", {"query": "query"}),
 }
 
@@ -765,14 +793,18 @@ class AgyReader:
         name, keys = AGY_TOOLS.get(call.get("name"), (call.get("name", "tool"), None))
         given = {keys[k]: v for k, v in args.items() if k in keys} if keys else \
             {k: v for k, v in args.items() if k not in ("toolAction", "toolSummary")}
-        edits = args.get("Edits")
-        if call.get("name") == "edit_file" and isinstance(edits, str):   # several edits at once (JSON again)
+        several = args.get("Edits")
+        if call.get("name") == "edit_file" and isinstance(several, str):   # several edits at once (JSON again)
             try:
-                edits = json.loads(edits, strict=False)
+                several = json.loads(several, strict=False)
             except ValueError:   # cut short in the transcript (its truncated_fields): shown as it is
-                edits = None
-        if call.get("name") == "edit_file" and isinstance(edits, list):
+                several = None
+        if call.get("name") == "edit_file" and isinstance(several, list):
             name, given = "MultiEdit", {"file_path": args.get("Path", ""),
                                         "edits": [{"old_string": e.get("Target", ""), "new_string": e.get("Replacement", "")}
-                                                  for e in edits]}
+                                                  for e in several if isinstance(e, dict)]}
+        chunks = args.get("ReplacementChunks")
+        if call.get("name") == "multi_replace_file_content":
+            given["edits"] = [{"old_string": c.get("TargetContent", ""), "new_string": c.get("ReplacementContent", ""), "start": c.get("StartLine")}
+                              for c in (chunks if isinstance(chunks, list) else []) if isinstance(c, dict)]
         return {"kind": "tool", "name": name, "input": given, "result": None, "error": False}

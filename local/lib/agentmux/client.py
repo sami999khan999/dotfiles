@@ -4,13 +4,14 @@ an agent's question (`agentmux ask`).
 The hook is Claude Code's own (PermissionRequest; PreToolUse for AskUserQuestion), so answering there is
 the way Claude Code offers. When nothing can answer (no agentmuxd, no window open, the window says "in the
 terminal") the hook prints nothing and the agent shows its own dialog, as it would without agentmux."""
-import json, os, socket, sys
+import json, os, socket, sys, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
 
 SOCK = f"{lib.RUN}/app.sock"
 ASK_WAIT = 580   # s; then the agent's own dialog comes, when nobody answers
+SKIPPED = "Skipped"   # a question you left unanswered: Claude Code has no empty answer
 PLAN_WAIT = 86400 - 60   # a plan takes longer to read (the hook itself: cli._ask_hooks)
 
 
@@ -39,6 +40,53 @@ def ask(payload, wait=ASK_WAIT):
         return None
 
 
+def question_file(thread):
+    return f"{lib.RUN}/questions/{urllib.parse.quote(thread, safe='')}.json"
+
+
+def keep_question(thread, qs):
+    """What Claude Code asks, in full (None: answered): its screen shows one tab of it, its own log has it only once it's answered."""
+    path = question_file(thread)
+    try:
+        if not qs:
+            return os.remove(path)
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(qs, f)
+    except OSError:
+        pass
+
+
+def kept_question(thread):
+    try:
+        with open(question_file(thread)) as f:
+            qs = json.load(f)
+        return qs if isinstance(qs, list) and qs and all(isinstance(q, dict) and isinstance(q.get("options"), list) for q in qs) else None
+    except (OSError, ValueError):
+        return None
+
+
+def keep_plan(thread, text):
+    """The same for a plan it hands in (None: answered): its own log may have it only once it's answered."""
+    path = question_file(thread).removesuffix(".json") + ".plan"
+    try:
+        if text is None:
+            return os.unlink(path)
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+    except OSError:
+        pass
+
+
+def kept_plan(thread):
+    try:
+        with open(question_file(thread).removesuffix(".json") + ".plan") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
 def hook_reply(event, thread):
     """What the hook prints for Claude Code's event (stdin's JSON), or "" to leave it to its own dialog."""
     name, tool = event.get("hook_event_name"), event.get("tool_name", "")
@@ -47,9 +95,11 @@ def hook_reply(event, thread):
         notices.asking(thread, tool, event.get("tool_input"))
     if name == "PermissionRequest" and tool == "ExitPlanMode":
         given = event.get("tool_input") or {}
+        keep_plan(thread, str(given.get("plan") or ""))
         answer = ask({"thread": thread, "kind": "plan", "tool": tool, "input": given}, PLAN_WAIT)
         if not isinstance(answer, dict):
-            return ""
+            return ""   # (asked on its screen now: effort.plan_asked)
+        keep_plan(thread, None)
         if answer.get("allow"):   # and how it goes on: in auto mode, editing by itself, or asking before each edit
             mode = answer.get("mode") if answer.get("mode") in ("auto", "acceptEdits", "default") else "default"
             if isinstance(answer.get("plan"), str) and answer["plan"].strip():   # with what you changed in it
@@ -69,11 +119,14 @@ def hook_reply(event, thread):
         return json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}})
     if name == "PreToolUse" and tool == "AskUserQuestion":
         given = event.get("tool_input") or {}
+        keep_question(thread, given.get("questions"))
         answer = ask({"thread": thread, "kind": "question", "tool": tool, "input": given})
         if not isinstance(answer, dict) or not answer.get("answers"):
-            return ""
+            return ""   # (asked on its screen now: effort.claude_question)
+        keep_question(thread, None)
         return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
-                                                  "updatedInput": {**given, "answers": answer["answers"]}}})
+                                                  "updatedInput": {**given, "answers": {
+                                                      q: a or SKIPPED for q, a in answer["answers"].items()}}}})
     return ""
 
 

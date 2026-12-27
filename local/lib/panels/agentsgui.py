@@ -230,9 +230,11 @@ textview.chat-edit, textview.chat-edit text { background: none; color: #c0caf5; 
 .chat-divider-error { color: #f7768e; }
 .ask-card { background: #1a1b26; border: 1px solid #3b4261; border-bottom: none; padding: 0 0 6px 0; margin: 0 24px; }
 .ask-icon { color: #e0af68; }
+.ask-card { transition: opacity 160ms ease-out; } .ask-card.ask-gone { opacity: 0; } .ask-options > .ask-option { transition: opacity 120ms ease-out; }
+.ask-options.ask-answering > .ask-option:not(.picked) { opacity: .4; } button.ask-option.picked, button.ask-option.picked:hover { background: #292e42; }
 .ask-title { font-size: 14px; font-weight: bold; color: #c0caf5; }
 .ask-bar.ask-wants { padding: 6px 6px 0 12px; min-height: 28px; } .ask-body.ask-given { padding: 4px 12px 4px 12px; } .ask-wants .ask-icon { margin-right: 4px; }
-.ask-frame { border: 1px solid alpha(#3b4261, .7); } .ask-code { padding: 8px 10px; } .ask-frame .chat-diff { border: none; padding: 8px 10px; background: none; }
+.ask-frame { border: 1px solid alpha(#3b4261, .7); } .ask-code { padding: 8px 10px; }
 .ask-frame .md-block { margin: 0; }
 .ask-frame-head { padding: 5px 10px; border-bottom: 1px solid alpha(#3b4261, .7); } .ask-file { color: #c0caf5; font-size: 12px; }
 .ask-field { color: alpha(#a9b1d6, .7); font-size: 12px; } .ask-value { color: #a9b1d6; font-size: 12px; } .ask-frame .ask-fields { padding: 8px 10px; }
@@ -249,7 +251,8 @@ button.ask-option:hover { background: #292e42; }
 .ask-radio, .ask-check { min-width: 12px; min-height: 12px; margin-top: 3px; border: 1px solid #737aa2; }
 .ask-option.on .ask-radio { background: #1a1b26; border: 4px solid #6b8fe0; min-width: 6px; min-height: 6px; } .ask-option.on .ask-check { background: #6b8fe0; border-color: #6b8fe0; }
 .ask-option-sub { color: alpha(#a9b1d6, .7); font-size: 12px; }
-.ask-own { color: #c0caf5; padding: 4px 6px 4px 6px; } .ask-change { color: alpha(#a9b1d6, .6); margin-top: 2px; }
+.ask-change { color: alpha(#a9b1d6, .6); margin-top: 2px; }
+button.ask-write .ask-option-label { color: alpha(#a9b1d6, .7); } button.ask-write.on .ask-option-label { color: #c0caf5; } button.ask-write.penning { background: #292e42; }
 .ask-option .ask-key { background: alpha(#3b4261, .6); padding: 1px 5px; font-size: 11px; }
 .ask-tick { color: #1a1b26; font-size: 9px; min-width: 12px; opacity: 0; } .ask-option.on .ask-tick { opacity: 1; }
 /* a plan's review: agentplan.py */
@@ -402,7 +405,7 @@ levelbar.am-ctx trough { min-height: 4px; padding: 0; border: none; }
 .am-complete-what { color: #a9b1d6; font-size: 12px; } .am-complete-whose { color: #565f89; font-size: 11px; margin-right: 10px; } .am-complete-icon { color: #565f89; }
 .am-complete-head { color: #565f89; font-size: 11px; padding: 8px 8px 3px 8px; }
 .am-complete-keys { color: #565f89; font-size: 11px; padding: 5px 8px 4px 8px; border-top: 1px solid alpha(#3b4261, .7); }
-button.am-tree:checked { background: none; color: #6b8fe0; } button.am-mode:disabled { opacity: .6; filter: none; }
+button.am-mode:disabled { opacity: .6; filter: none; }
 button.am-mode.plan, button.am-mode.plan > box .icon { color: #6b8fe0; } popover.am-modes > contents { min-width: 330px; } .am-modes .am-model .icon { color: #a9b1d6; }
 button.am-kids { color: #565f89; font-size: 12px; padding: 0 4px; min-height: 18px; min-width: 0; }
 button.am-kids:hover { color: #c0caf5; } button.am-kids.on { color: #6b8fe0; }
@@ -747,7 +750,7 @@ class Keys:
                ("card", "show or minimize the card", "<Control>b"),
                ("expand", "expand the box to write in, or make it small again", "<Control><Shift>e")]
     # the ones that stay: they're written on the cards, or everyone's
-    FIXED = [("Alt+Y  Alt+N", "allow / deny"), ("Alt+1 \u2026 9", "answer a question"), ("Esc", "stop the agent"), ("Shift+Tab", "plan mode on or off"),
+    FIXED = [("Alt+Y  Alt+N", "allow / deny"), ("Alt+1 \u2026 9", "answer a question"), ("Alt+S", "skip a question"), ("Esc", "stop the agent"), ("Shift+Tab", "plan mode on or off"),
              ("\u2191", "your last message again, in an empty box"), ("F1", "all the keys")]
     MODS = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SHIFT_MASK
 
@@ -782,8 +785,8 @@ class Keys:
         if not mods & ctrl_alt and not Gdk.KEY_F2 <= keyval <= Gdk.KEY_F12:
             return "Add Ctrl or Alt: a plain key is for writing"
         ch = chr(Gdk.keyval_to_unicode(keyval) or 0)
-        if mods == int(Gdk.ModifierType.ALT_MASK) and (ch in "yn" or ch in "123456789"):
-            return "Alt+Y, Alt+N and Alt+1 \u2026 9 answer an agent's questions"
+        if mods == int(Gdk.ModifierType.ALT_MASK) and (ch in "yns" or ch in "123456789"):
+            return "Alt+Y, Alt+N, Alt+S and Alt+1 \u2026 9 answer an agent's questions"
         if mods == int(Gdk.ModifierType.CONTROL_MASK) and ch in "acvxz":
             return "That's copy, paste, cut, undo or select all"
         other = self.table.get((keyval, mods))
@@ -936,6 +939,15 @@ class Turning(Gtk.DrawingArea):
             cr.fill()
 
 
+def ring():
+    w = Turning()
+    w.turn(True)
+    return w
+
+
+agentchat.AskCard.ring = staticmethod(ring)
+
+
 class Pick(Gtk.Button):
     """What's chosen and a caret, as wide as its words (a GtkDropDown is as wide as its longest choice); a click
     lists the choices in the window's own menu."""
@@ -982,7 +994,11 @@ class Agents(View):
     def __init__(self):
         super().__init__()
         self.conn, self.threads, self.projects, self.asks, self.ask_cards = None, [], [], {}, {}
-        self.on_screen, self.screen_key, self.sent_last, self.term_on = None, None, ("", ""), False   # what the thread's own screen asks (ask_screen); your last message
+        # a question's card that went unanswered (thread -> it: asked again, it has all you chose); the message that was in the box
+        # as you went to write an answer there; the box is being filled, not written in
+        self.there = None   # (thread, plan): one that waits on its own screen, which its log may not say (plan_waits)
+        self.left, self.message, self.filling = {}, None, False
+        self.on_screen, self.turning, self.screen_key, self.sent_last, self.term_on = None, None, None, ("", ""), False   # what the thread's own screen asks (ask_screen); your last message
         self.current, self.items, self.rows, self.query = None, {}, {}, ""
         self.all_items, self.first, self.context, self.model, self.ctx_window = [], 0, 0, "", 0   # the items had, from id first on
         self.project = lib.read_state().get("project") or ""
@@ -1056,7 +1072,7 @@ class Agents(View):
     def restart(self):
         """This window again in the new look: Python and GTK read it once, at start. A question on screen is
         waited for (closing would send it back to the agent's own dialog)."""
-        begun = any(any(getattr(c, "given", ())) or any(getattr(c, "own", ())) for c in self.ask_cards.values())
+        begun = any(any(getattr(c, "given", ())) or any(getattr(c, "own", ())) for c in (*self.ask_cards.values(), self.on_screen))
         if begun or not self.holds and any(a["kind"] != "plan" for a in self.asks.values()):   # (they wait on for the new one: daemon.HELD)
             return True
         self.send({"op": "back_soon"})
@@ -1077,6 +1093,11 @@ class Agents(View):
         for var in ("DOTFILES_THEME", "DOTFILES_STYLE"):
             os.environ.pop(var, None)
         os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
+
+    def reload(self):
+        """The button under the threads: this window started again, with the code and the look as they are now."""
+        if self.restart():
+            self.say("Answer the question on screen first, then reload", "bad", 5)
 
     def resume(self):
         """What the window before a restart showed."""
@@ -1261,8 +1282,14 @@ class Agents(View):
             self.paint_side()
             self.paint_head()
         elif ev == "asked":
-            self.asks.pop(m.get("id"), None)
-            self.paint_asks()
+            a, card = self.asks.pop(m.get("id"), None), self.ask_cards.get(m.get("id"))
+            if a and a["kind"] == "question" and a["thread"] == self.current and not (self.thread() or {}).get("app") and card and card.get_parent() and not card.sent:
+                self.ask_cards.pop(m["id"])   # its hook gave up, not you: it asks on its own screen now, the card stays (ask_screen looks)
+                self.to_screen(card, a)
+            if a and a["kind"] == "plan" and a["thread"] == self.current:   # (the same: its card stays, and answers there)
+                self.there = self.current, str((a.get("input") or {}).get("plan") or "")
+            if a:   # (else answered here: its card is sliding away)
+                self.paint_asks()
             GLib.timeout_add(1200, self.ask_screen)   # (nobody answered in time: its own screen asks now)
             self.paint_side()
             self.paint_head()
@@ -1370,7 +1397,8 @@ class Agents(View):
         self.keys_btn = button("", self.show_keys, "flat", "am-foot", tooltip="Keys (F1)", icon="\uf11c")
         foot = box(False, 4, button("", self.settings, "flat", "am-foot", tooltip="agentmux's settings", icon="\uf013"),
                    button("", self.accounts, "flat", "am-foot", tooltip="Accounts and their limits", icon="\uf2bd"),
-                   self.keys_btn, classes=("am-side-foot",))
+                   self.keys_btn, button("", self.reload, "flat", "am-foot", tooltip="Reload this window: your threads and what you're writing stay", icon="\uf021"),
+                   classes=("am-side-foot",))
         for b in (self.view_btn, opens, new, *agentchat.children_of(foot)):
             side_icon(b)
         side = box(True, 9, top, find, self.chip, scrolled(self.side_list), foot, classes=("am-side",))
@@ -1447,6 +1475,7 @@ class Agents(View):
         agentchat.Mine.resend = staticmethod(self.resend)
         agentchat.Mine.see = staticmethod(self.see)
         agentchat.PlanRow.open_plan = staticmethod(self.open_plan)
+        agentchat.open_file = self.open_file
         adj.connect("changed", self.grew)
         self.keep_from_end = None   # older messages put over what you read: the place to keep, as distance from the end
         self.open_step = None   # the id of a step whose run was open
@@ -1621,12 +1650,9 @@ class Agents(View):
         self.project_pick = Pick(self.menu, "The project", project_mark)
         self.account_pick = Pick(lambda pick, _items: self.account_menu(pick, self.home_agent, pick.value, pick.choose), "The account", lambda _a: gtkkit.icon("\uf2bd", size=14))
         self.home_account = self.account_chosen = None   # chosen: (agent, account) you picked; else the default
-        self.tree_on = gtkkit.icon("\uf00c", size=12)
-        self.tree_on.set_visible(False)
-        self.tree_pick = Gtk.ToggleButton(child=box(False, 6, gtkkit.icon("\ue725", size=14), label("New worktree"), self.tree_on),
-                                          css_classes=["flat", "am-pick", "am-tree"],
-                                          tooltip_text="Work in a git worktree of its own, on its own branch")
-        self.tree_pick.connect("toggled", self.tree_picked)
+        self.in_tree = False   # a new thread gets a worktree of its own, not the project's folder
+        self.tree_pick = Pick(lambda pick, _items: self.tree_menu(pick), "", lambda new: gtkkit.icon("\uf067" if new else "\ue725", size=14))
+        self.tree_pick.words.set_max_width_chars(34)   # (two repos, each with its branch)
         self.mode_pick = Pick(lambda pick, _items: self.mode_menu(pick), "", lambda m: gtkkit.icon(mode_words(self.mode_of(), m)[1], size=14))
         self.mode_pick.add_css_class("am-mode")
         self.mode_pick.set_focus_on_click(False)   # (you go on writing)
@@ -1989,11 +2015,19 @@ class Agents(View):
                                  or list(dict.fromkeys(n for _, _, n in marks)) != list(range(1, len(self.shots) + 1))):
             self.lifting = GLib.idle_add(self.lift_images)
         t = self.thread()
-        if empty and self.ask_box.get_first_child():
-            self.ask_box.get_first_child().waits = False
+        first, begun = self.ask_box.get_first_child(), False
+        if empty and first and first.waits:
+            first.waits = False
+            begun = bool(self.answering() and first.words())
+            if begun:   # (the message is gone: the answer you had begun, not nothing)
+                GLib.idle_add(lambda: self.answering() is first and self.load_words(first) and False)
         asked = self.answering()
+        if asked and not begun and not self.filling:
+            asked.wrote(self.in_box.strip())
+        if empty and not first and not self.turning and self.message and self.message[0] == self.current:
+            GLib.idle_add(self.message_back)   # (the question went, unanswered)
         self.placeholder.set_visible(not words)
-        self.placeholder.set_text("Drop to attach" if self.composer_box.has_css_class("dropping") else ("Check your answers above, then Enter sends them" if asked.todo() is None else "Enter goes to the question you haven't answered") if asked and asked.reviewing() else "Choose above, or write your own answer" if asked else "Answer its question above first" if self.screen_asks() else
+        self.placeholder.set_text("Drop to attach" if self.composer_box.has_css_class("dropping") else ("Check your answers above, then Enter sends them" if asked.todo() is None else "Enter goes to the question you haven't answered") if asked and asked.reviewing() else "Choose one above" if asked and asked.ask.get("must") else "Write your answer, then Enter" if asked and (asked.penning or len(asked.choices) < 2) else "Choose above, or write your own answer" if asked else "Answer its question above first" if self.screen_asks() else
                                   "Review the plan, or write what to change" if self.current and (self.plan_waits() or {}).get("via") in ("hook", "codex") else "" if not (t or self.project) else "Ask anything, @ files, / commands" if not t or self.blank.get_visible() and not t.get("side") else
                                   "Add to it while it works\u2026" if t["state"] == "working" else
                                   "Ask for a follow-up, @ files" if t.get("side") else "Ask for a follow-up, @ files, / commands")
@@ -2715,7 +2749,10 @@ class Agents(View):
 
     def own_branch(self, t):
         """The branch of a thread that has a worktree of its own ("" for one in the project's folder, whose branch says nothing of it)."""
-        return lib.git_branch(self.folder_of(t), whole=True) if t.get("worktree") else ""
+        if not t.get("worktree"):
+            return ""
+        folder = self.folder_of(t)
+        return lib.git_branch(folder, whole=True) or lib.repos_text(lib.nested_repos(folder), whole=True)   # (one of each repo)
 
     def kid(self, row):
         """A thread's row, its contents behind a curtain: folded, with its project or under the thread that started it, it slides away."""
@@ -3580,13 +3617,41 @@ class Agents(View):
                 t["queue"] = items
             self.paint_queue()
 
-    def tree_picked(self, b):
-        """New worktree, on or off; a folder of several repos can't have one, and says so."""
-        why = b.get_active() and lib.no_worktree(self.project or "")
-        if why:
-            b.set_active(False)
-            return self.say(f"No worktree: {why}", "bad", 8)
-        self.tree_on.set_visible(b.get_active())
+    def paint_tree(self):
+        """Where a new thread works: the project's folder, said by its branch (each repo's, of several), or a new
+        worktree. Not in git: nothing to choose."""
+        on = lib.checkouts(self.project) if self.project else []
+        self.in_tree = self.in_tree and bool(on)
+        self.tree_pick.set_visible(bool(on) and not self.thread())
+        if not on:
+            return
+        now = on[0][1] if len(on) == 1 else lib.repos_text([r for r, _ in on], whole=True)
+        said = "\n".join(f"{os.path.basename(r)}: {b}" for r, b in on) if len(on) > 1 else now
+        self.tree_pick.fill([(False, now), (True, f"New worktree \u00b7 {len(on)} repos" if len(on) > 1 else f"New worktree from {now}")],
+                            self.in_tree, self.tree_picked)
+        self.tree_pick.set_tooltip_text(f"A new branch and folder of its own, from\n{said}" if self.in_tree else
+                                        f"Works in the project's folder, on\n{said}" if len(on) > 1 else f"Works in the project's folder, on {said}")
+
+    def tree_picked(self, new):
+        self.in_tree = new
+        self.paint_tree()
+
+    def tree_menu(self, pick):
+        """The project's folder or a new worktree; under them each repo's branch, to switch it."""
+        on = lib.checkouts(self.project)
+        if not on:
+            return
+        many = len(on) > 1
+        items = [("\uf07b", ("Project folder", "Shared with the project's other threads", f"{len(on)} repos" if many else on[0][1]),
+                  lambda: self.tree_picked(False), not self.in_tree),
+                 ("\uf067", ("New worktree", (f"A folder of its own with all {len(on)} repos, each on a new branch" if many else
+                                              "A folder of its own, on a new branch") + ". What isn't committed stays behind", ""),
+                  lambda: self.tree_picked(True), self.in_tree), ("", None, None)]
+        def switch(root):
+            return lambda: agentcard.branch_menu(self, pick, root)
+        items += [("\ue725", (os.path.basename(r), f"Switch {os.path.basename(r)} to another branch", b), switch(r)) for r, b in on] if many else \
+            [("\ue725", "Switch branch\u2026", switch(on[0][0]))]
+        self.menu(pick, items)
 
     def paint_head(self):
         t = self.thread()
@@ -3596,10 +3661,9 @@ class Agents(View):
         self.head.set_visible(bool(t or self.project))
         for w in (self.head_slash, self.diff_btn, self.info_btn, self.term_btn, self.about, self.whose_btn, self.branch, self.ctx, self.usage_box, self.card_btn):
             w.set_visible(bool(t))
-        for w in (self.agent_pick, self.project_pick, self.tree_pick):
+        for w in (self.agent_pick, self.project_pick):
             w.set_visible(not t)
-        if self.tree_pick.get_active():   # (another project may have been picked since)
-            self.tree_picked(self.tree_pick)
+        self.paint_tree()
         self.account_pick.set_visible(not t and bool(self.account_pick.options))
         if self.project and self.project != getattr(self, "head_for", None):
             self.head_for = self.project
@@ -3611,9 +3675,8 @@ class Agents(View):
         self.paint_mode(t)
         if (t and (t["name"], t["state"])) != self.screen_key:
             self.screen_key = t and (t["name"], t["state"])
-            if self.on_screen:
-                self.on_screen = None
-                self.paint_asks()
+            if self.on_screen and self.on_screen.ask["thread"] != self.current:   # (its own: ask_screen looks whether it still asks)
+                self.drop_screen()
             GLib.timeout_add(300, self.ask_screen)
         waits = self.plan_waits()
         if (waits and (waits["text"], waits["via"])) != self.plan_seen:   # (Codex's: said by the thread's state)
@@ -4407,14 +4470,18 @@ class Agents(View):
         while self.ask_box.get_first_child():
             self.ask_box.remove(self.ask_box.get_first_child())
         for aid in [i for i, card in self.ask_cards.items() if card.ask != self.asks.get(i)]:   # (agentmuxd started again counts from 1 again)
-            self.ask_cards.pop(aid).stop_going()
+            card = self.ask_cards.pop(aid)
+            card.stop_going()
+            if card.ask["kind"] == "question" and not card.sent:
+                self.left[card.ask["thread"]] = card
         mine = sorted((i, a) for i, a in self.asks.items() if a["thread"] == self.current)
         for aid, a in mine[:1]:   # one at a time, the first that asked; it says how many wait
             if aid not in self.ask_cards:   # (kept: another question coming doesn't take back what's chosen in this one)
+                answer = lambda ans, aid=aid: self.answer(aid, ans)
                 card = self.ask_cards[aid] = self.plan_card(a) if a["kind"] == "plan" else \
-                    agentchat.AskCard(a, lambda ans, aid=aid: self.answer(aid, ans))
-                card.stepped = lambda: (self.typed(), self.text.grab_focus())   # (Enter goes on or sends, whatever was clicked)
-                card.waits = bool(self.written())   # what was being written is a message, not its answer
+                    self.question_card(a, answer) if a["kind"] == "question" else agentchat.AskCard(a, answer)
+                if a["kind"] != "question":
+                    card.waits = bool(self.written())   # what was being written is a message, not its answer
             self.ask_cards[aid].more(len(mine) - 1)
             self.ask_box.append(self.ask_cards[aid])
         if not mine and self.plan_waits():   # no hook waits for the answer, yet one is waited for
@@ -4423,8 +4490,72 @@ class Agents(View):
         elif not mine and self.on_screen and not self.term_on:
             self.ask_box.append(self.on_screen)
         self.fit_plan_card()
+        card = self.answering()
+        if card and card.words() and not self.written():   # (a card with your words from before)
+            self.load_words(card)
         self.typed()
         self.sync_plan()
+
+    # ---- a question's answer in your own words: the box to write in is where it's written, for the question shown ----
+    def question_card(self, ask, answer):
+        card = agentchat.AskCard(ask, answer)
+        old, text = self.left.get(ask["thread"]), self.written().strip()
+        same = old and old.qs == card.qs
+        if same:
+            card.take(self.left.pop(ask["thread"]))
+        card.waits = bool(text) and not (same and text == card.words())   # what was being written is a message, not its answer
+        card.stepped = lambda: self.stepped(card)
+        card.writes = lambda: self.write_answer(card)
+        return card
+
+    def to_screen(self, card, ask):
+        on = modes.as_question(card.qs, claude=True)
+        card.ask, card.since = {"kind": "question", "thread": ask["thread"], "tool": ask["tool"], "input": ask["input"], "on": on}, GLib.get_monotonic_time()
+        card.on_answer = lambda ans: self.answer_screen(ask["thread"], on, ans)
+        self.on_screen = card
+
+    def load_words(self, card):
+        if self.written().strip() != card.words():
+            self.filling = True
+            self.write(card.words())
+            self.filling = False
+        self.typed()
+        return True
+
+    def stepped(self, card):
+        """Another question shown: its own words in the box (Enter goes on or sends, whatever was clicked)."""
+        self.load_words(card) if self.answering() is card else self.typed()
+        self.text.grab_focus()
+
+    def write_answer(self, card):
+        if card.waits:   # the message you were writing makes way, and comes back once it's answered
+            self.message = self.current, self.written()
+            card.waits = False
+        self.load_words(card)
+        self.text.grab_focus()
+
+    def message_back(self):
+        if self.message and self.message[0] == self.current and not self.written() and not self.ask_box.get_first_child():
+            text, self.message = self.message[1], None
+            self.write(text)
+        return False
+
+    def answered(self, card, name):
+        """Its answer is sent: the box is a message's again."""
+        if name != self.current:
+            if self.message and self.message[0] == name:
+                self.drafts[name], self.message = self.message[1], None
+            elif card and not card.waits and self.drafts.get(name, "").strip() in (*card.own, ""):
+                self.drafts.pop(name, None)
+            return
+        back = self.message[1] if self.message and self.message[0] == name else ""
+        if back:
+            self.message = None
+        if card and not card.waits:
+            self.filling = True
+            self.write(back)
+            self.filling = False
+            self.typed()
 
     def screen_asks(self):
         """A question on its own screen comes before any message (its usage limit doesn't: it takes one)."""
@@ -4434,37 +4565,73 @@ class Agents(View):
         """What the thread shown asks on its own screen, when nothing else here asks it: a permission nobody answered in
         time goes there, and nothing you send gets in before it's answered."""
         t = self.thread() if self.current else None
+        if t and self.turning == t["name"]:   # an answer is on its way: what comes next is looked for there
+            return False
+        def asks():   # its state is a second old: between two questions it can say it asks nothing
+            return self.thread()["state"] in ("needs", "limit")
+        def just():
+            return self.on_screen and self.on_screen.ask["thread"] == t["name"] and GLib.get_monotonic_time() - self.on_screen.since < 4_000_000
         def wanted():
             now = self.thread() if self.current else None
-            return now and now["name"] == t["name"] and now["state"] in ("needs", "limit") and not any(a["thread"] == t["name"] for a in self.asks.values()) \
+            return now and now["name"] == t["name"] and (asks() or just()) and not any(a["thread"] == t["name"] for a in self.asks.values()) \
                 and not self.plan_waits()
         if not t or t.get("app") or t.get("side") or not wanted():
-            if self.on_screen:
-                self.on_screen = None
-                self.paint_asks()
-            return False
+            return self.screen_gone()
         def show(on, dialog):
-            if not wanted():
+            if self.turning == t["name"] or not wanted():
                 return False
+            if not asks():
+                if on:
+                    GLib.timeout_add(1000, self.ask_screen)
+                dialog = bool(on)
             if not dialog:   # answered meanwhile
-                self.on_screen = None
-            elif on and "questions" in on:   # opencode's: the same card as Claude Code's
-                if self.on_screen and self.on_screen.ask["on"] == on:
-                    return False
-                self.on_screen = agentchat.AskCard({"kind": "question", "thread": t["name"], "on": on, "tool": "AskUserQuestion",
-                                                    "input": {"questions": on["questions"]}}, lambda ans: self.answer_screen(t["name"], on, ans))
-                self.on_screen.stepped = lambda: (self.typed(), self.text.grab_focus())
-                self.on_screen.waits = bool(self.written())
-            elif not self.on_screen or self.on_screen.ask["on"] != on or not self.on_screen.keys:
-                self.on_screen = agentchat.AskCard(self.screen_question(on), lambda n: self.answer_screen(t["name"], on, n))
-            else:
+                return self.screen_gone()
+            if modes.is_plan(on) and (text := client.kept_plan(t["name"])).strip():   # (its log doesn't say it yet: plan_waits)
+                self.there, self.on_screen = (t["name"], text), None
+                self.paint_asks()
                 return False
+            if self.on_screen and self.on_screen.ask["on"] == on and (on and "questions" in on or self.on_screen.keys):
+                return False
+            return self.screen_turns(t["name"], on)
+        shown = self.on_screen.ask["on"] if self.on_screen else None
+        def run():
+            GLib.idle_add(show, *modes.settled(t["name"], shown))
+        threading.Thread(target=run, daemon=True).start()
+        return False
+
+    def screen_turns(self, name, on):
+        """What its screen asks now: in the card that's there, if one is."""
+        if self.on_screen and self.on_screen.ask["kind"] == "question" and not self.on_screen.sent:
+            self.left[self.on_screen.ask["thread"]] = self.on_screen
+        if on and "questions" in on:   # an agent's own question: the same card as from its hook
+            self.on_screen = self.question_card({"kind": "question", "thread": name, "on": on, "tool": "AskUserQuestion",
+                                                 "input": {"questions": on["questions"]}}, lambda ans: self.answer_screen(name, on, ans))
             self.paint_asks()
             return False
-        def run():
-            on = modes.asked(t["name"])
-            GLib.idle_add(show, on, bool(on) or lib.shows_dialog(t["name"]))
-        threading.Thread(target=run, daemon=True).start()
+        ask, answer = self.screen_question(on), lambda n: self.answer_screen(name, on, n)
+        card = self.on_screen
+        if card and card.turns and card.ask["thread"] == name and card.get_parent() and not card.has_css_class("ask-gone"):
+            card.become(ask, answer)
+            self.typed()
+        else:
+            self.on_screen = agentchat.AskCard(ask, answer)
+            self.paint_asks()
+        return False
+
+    def drop_screen(self):
+        card, self.on_screen = self.on_screen, None
+        if card.ask["kind"] == "question" and not card.sent:   # (what you chose waits, should it ask again)
+            card.stop_going()
+            self.left[card.ask["thread"]] = card
+        self.paint_asks()
+
+    def screen_gone(self):
+        card = self.on_screen
+        def gone():
+            if self.on_screen is card:
+                self.drop_screen()
+        if card and not card.has_css_class("ask-gone"):
+            card.leave(gone)
         return False
 
     def screen_question(self, on):
@@ -4484,16 +4651,37 @@ class Agents(View):
     def answer_screen(self, name, on, n):
         if n is None:
             return self.show_term()
+        self.turning, card = name, self.on_screen   # the card stays while it's answered, for what it may ask next
         def run():
-            with lib.typing(name):
-                why = modes.answer_opencode(name, on, n.get("answers") or {}) if isinstance(n, dict) else modes.choose(name, on, n) if n else modes.stop_waiting(name)
-            GLib.idle_add(done, why)
-        def done(why):
-            if why:
+            why, then = "It didn't take the answer: open its screen (Ctrl+T)", None
+            try:
+                with lib.typing(name):
+                    why = press()
+                then = None if why or not n else modes.next_asked(name, on)
+            finally:
+                GLib.idle_add(done, why, then)
+        def press():
+            return modes.answer_question(name, on, n) if isinstance(n, dict) else modes.choose(name, on, n) if n else modes.stop_waiting(name)
+        def done(why, then):
+            if self.turning == name:
+                self.turning = None
+            words = isinstance(n, int) and n and (on.get("own") or [False] * n)[n - 1]   # that choice wants words next
+            if why and words and name == self.current:   # (they're written into its own screen)
+                self.show_term()
+            elif why:
                 self.say(why, "bad", 6)
-            self.on_screen = None
+            elif isinstance(n, dict):
+                self.answered(card, name)
             if name == self.current:
-                self.paint_asks()
+                if then:
+                    self.screen_turns(name, then)
+                elif not why:
+                    self.screen_gone()
+                    if words:
+                        self.say("Write what it should do in the box", "ok", 5)
+                        self.text.grab_focus()
+                elif card and card.ask["kind"] == "question":
+                    card.again()
                 GLib.timeout_add(700, self.ask_screen)   # (its next one, or this one again)
                 self.look_mode(name)   # ("Yes, and switch to auto mode")
             return False
@@ -4502,12 +4690,18 @@ class Agents(View):
     def answering(self):
         """The question that what's written in the box answers (None: it's a message)."""
         card = self.ask_box.get_first_child()
-        return card if card and card.ask["kind"] == "question" and not card.waits else None
+        return card if card and card.ask["kind"] == "question" and card.ask["thread"] == self.current and not card.waits and not card.sent else None
 
     def answer(self, aid, ans):
+        card, was = self.ask_cards.get(aid), self.asks.get(aid) or {}
         self.send({"op": "answer", "id": aid, "answer": ans})
         self.asks.pop(aid, None)
-        self.paint_asks()
+        if card and card.ask["kind"] == "question" and ans is not None:
+            self.answered(card, was.get("thread"))
+        if ans is not None and card and card.get_parent() and hasattr(card, "leave") and not any(a["thread"] == self.current for a in self.asks.values()):
+            card.leave(self.paint_asks)   # (nothing else waits: it slides away)
+        else:
+            self.paint_asks()
         self.paint_side()
         if ans is None:   # answered in the terminal: its real screen
             self.show_term()
@@ -4524,6 +4718,10 @@ class Agents(View):
         if first:
             return {"text": str((first[1].get("input") or {}).get("plan") or ""), "via": "hook", "id": first[0]}
         t, last = self.thread() or {}, self.plans[-1] if self.plans else None
+        if self.there and (self.there[0] != self.current or t.get("state") != "needs"):
+            self.there = None
+        if self.there:
+            return {"text": self.there[1], "via": "screen", "id": None}
         if not last or last["state"] != "waiting" or any(a["thread"] == self.current for a in self.asks.values()):
             return None
         via = "codex" if t.get("app") and t.get("plan") else "screen" if not t.get("app") and t.get("state") == "needs" else None
@@ -4639,6 +4837,8 @@ class Agents(View):
             return self.open_plan()
         row = plans.versions(self.plans, shown)
         at = max(i for i, p in enumerate(row) if p["text"] == shown)
+        if self.plan.newest() and not self.plan.writing and row[-1]["state"] == "waiting":   # (its log can say it before its hook asks)
+            at = len(row) - 1
         self.plan.show(self.current, row, at, self.plan_via(row))
         self.plan.paint_buttons()   # (it may have started or ended its answer)
 
@@ -4673,7 +4873,7 @@ class Agents(View):
         if not waits:
             return
         comments, note = plans.draft(waits["text"])
-        if comments or note.strip() or waits["via"] == "codex" and plans.edited(waits["text"]) is not None or self.plan.get_visible() and self.plan.written():
+        if comments or note.strip() or waits["via"] != "hook" and plans.edited(waits["text"]) is not None or self.plan.get_visible() and self.plan.written():
             self.open_plan()
             return self.plan.go()
         self.answer_plan(True, "", self.plan.mode)
@@ -4681,24 +4881,68 @@ class Agents(View):
     def answer_plan(self, go, text, mode):
         """Go, or what to change: to the plan that waits, never to another one than the panel shows."""
         waits = self.plan_waits()
-        if not waits or waits["via"] == "screen" or self.plan.get_visible() and self.plan.plan() != waits["text"]:
+        if not waits or self.turning == self.current or self.plan.get_visible() and self.plan.plan() != waits["text"]:
             return self.say("That plan isn't waiting any more", "bad", 5)
+        if waits["via"] == "screen":
+            return self.answer_plan_there(waits["text"], go, text, mode)
         mine = plans.edited(waits["text"]) if go and waits["via"] == "hook" else None
         self.plan_said = (waits["text"], *(plans.draft(waits["text"])), mine)
         self.send({"op": "plan_answer", "thread": self.current, "id": waits["id"], "allow": go, "mode": mode, "text": text,
                    **({"plan": mine} if mine else {})})
         self.asks.pop(waits["id"], None)
+        for p in self.plans:   # (until it's written in the conversation)
+            if p["text"] == waits["text"]:
+                p["state"] = "approved" if go else "changes"
         if go:
             self.close_plan()
             self.say("It starts working", "ok", 4)
         else:
             self.say("Sending\u2026", "ok", 15)
             self.to_answer()
-            for p in self.plans:   # (until it's written in the conversation)
-                if p["text"] == waits["text"]:
-                    p["state"] = "changes"
         self.paint_asks()
         self.paint_side()
+
+    def answer_plan_there(self, plan, go, text, mode):
+        """The same on its own screen, where no hook waits (the window was closed as it came): pressed into it, what to change
+        typed as your message once it has stopped."""
+        name = self.turning = self.current
+        was, self.there = self.there, None
+        self.plan_said = (plan, *plans.draft(plan), None)
+        def put(state):   # (until it's written in the conversation)
+            for p in self.plans if name == self.current else ():
+                if p["text"] == plan:
+                    p["state"] = state
+            self.paint_asks()
+        def run():
+            why = "It didn't take the answer: open its screen (Ctrl+T)"
+            try:
+                with lib.typing(name):
+                    why = modes.start_plan(name, mode) if go else modes.stop_plan(name)
+            finally:
+                GLib.idle_add(done, why)
+        def done(why):
+            self.turning = None
+            if why:
+                self.there = was
+                put("waiting")
+            else:
+                client.keep_plan(name, None)
+            if not why and not go:
+                self.sent_last = (name, text)
+                self.send({"op": "send", "thread": name, "text": text})
+            if name == self.current:
+                self.plan_answered({"ok": not why, "why": why, "thread": name, "text": "" if why else text})   # (not sent: its comments are still there)
+                self.look_mode(name)
+            GLib.timeout_add(700, self.ask_screen)
+            return False
+        put("approved" if go else "changes")
+        if go:
+            self.close_plan()
+            self.say("It starts working", "ok", 4)
+        else:
+            self.say("Sending\u2026", "ok", 15)
+            self.to_answer()
+        threading.Thread(target=run, daemon=True).start()
 
     def plan_answered(self, m):
         """What became of the answer: comments that didn't get through are yours again."""
@@ -4980,10 +5224,11 @@ class Agents(View):
         if card and text and card.reviewing():   # the questions have their answers: it's a message
             card = None
         if card:   # your own answer, or (nothing written) what's chosen
-            if not text:
-                return card.forward()
-            self.write("")
-            return card.say_own(text)
+            if text and card.ask.get("must"):
+                return self.say("Choose one above first: what you wrote stays here", "bad", 5)
+            if not card.reviewing() and not text and not card.settled(card.at):
+                return self.say("Choose one above, or write your answer", "bad", 4)
+            return card.say_own(text) if text else card.forward()
         if not text:
             return
         waits = self.plan_waits() if self.current else None
@@ -5019,10 +5264,10 @@ class Agents(View):
         its app-server, the others as their own program in tmux)."""
         self.first_words = (self.project, self.home_agent, time.time(), text)
         self.send({"op": "new", "harness": self.home_agent, "project": self.project, "text": text,
-                   "account": self.home_account, "worktree": self.tree_pick.get_active(),
+                   "account": self.home_account, "worktree": self.in_tree,
                    "plan": self.mode_pick.get_visible() and self.mode == "plan",
                    "mode": self.mode if self.home_agent in modes.STARTS and self.mode != self.first_mode() else ""})
-        self.tree_pick.set_active(False)
+        self.tree_picked(False)
         self.show_mode(self.first_mode())
         self.account_chosen = None   # (for that thread)
         self.say(f"Starting {harness_name(self.home_agent)}…", "ok", 4)
@@ -5254,6 +5499,7 @@ class Agents(View):
         if self.small_card and self.small_card.get_mapped():
             self.small_card.paint(f)
         agentcard.counts(self.diff_nums, f)
+        self.paint_tree()   # (a branch switched, here or anywhere)
         self.on_branch.set_text(f.get("branch") or "")
         where = (f.get("root") or f["folder"]).replace(lib.HOME, "~", 1)
         self.branch.set_tooltip_text(f"The branches in {where}: {f['branch']}" if f.get("repos") else f"Its branch, in {where}: switch to another")
@@ -5298,6 +5544,15 @@ class Agents(View):
 
     def launch(self, *argv):   # (not "beside": self.beside is the box beside the chat, and hid it)
         subprocess.Popen(argv, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def open_file(self, path):
+        """A file the agent changed, in the Code window (codegui.py), beside the others of its folder."""
+        folder = self.folder_of(self.thread()) if self.thread() else ""
+        path = os.path.normpath(os.path.join(folder, os.path.expanduser(path)))
+        if not os.path.isfile(path):
+            return self.say("It isn't there any more", "bad", 5)
+        folder = folder if folder and path.startswith(folder.rstrip("/") + "/") else os.path.dirname(path)
+        self.launch(os.path.join(os.path.dirname(os.path.abspath(__file__)), "codegui.py"), folder, os.path.relpath(path, folder))
 
     def open_code(self):
         self.launch("uwsm", "app", "--", "code", self.facts.get("root") or self.facts["folder"])

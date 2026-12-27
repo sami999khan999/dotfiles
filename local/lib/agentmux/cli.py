@@ -2171,6 +2171,7 @@ def install_hooks():
 # Each through its own CLI where it has one (they write their configs themselves: ~/.claude.json is rewritten by
 # every running Claude Code), opencode in its JSON.
 BROWSER_CMD = os.path.expanduser("~/.local/bin/browser-mcp")
+HUB_CMD = os.path.expanduser("~/.local/bin/mcp-hub")   # every other MCP server, from the MCP panel (local/lib/mcphub)
 MY_CHROME_CMD = os.path.expanduser("~/.local/bin/my-chrome")
 
 
@@ -2189,6 +2190,16 @@ def install_browser():
     install_server("browser", BROWSER_CMD)
     if my_chrome_installed():
         install_server("my-chrome", MY_CHROME_CMD)
+    install_server("hub", HUB_CMD)
+    import shutil
+    if shutil.which("codex"):   # Codex only looks again at a server whose tools changed with this on
+        subprocess.run(["codex", "features", "enable", "mcp_tool_list_changed"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        conf = os.path.expanduser("~/.codex/config.toml")
+        with open(conf) as f:
+            text = f.read()
+        if "suppress_unstable_features_warning" not in text:   # (or each start says that it isn't finished)
+            with open(conf, "w") as f:
+                f.write("suppress_unstable_features_warning = true\n" + text)
 
 
 def install_server(name, command):

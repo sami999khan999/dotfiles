@@ -175,10 +175,11 @@ def convert(it):
     if t == "fileChange":
         done = it.get("status") not in ("inProgress", None)
         return {"kind": "tool", "name": "Patch", "input": {"changes": it.get("changes") or []},
-                "result": "" if done else None, "error": it.get("status") == "failed"}
+                "result": "" if done else None, "error": it.get("status") in ("failed", "declined")}   # (declined: by you)
     if t == "mcpToolCall":
         done = it.get("status") not in ("inProgress", None)
-        return {"kind": "tool", "name": f"{it.get('server', '')}.{it.get('tool', '')}", "input": it.get("arguments") or {},
+        return {"kind": "tool", "name": ".".join((it.get("tool") or "").partition("__")[::2]) if it.get("server") == "hub"   # (whose it is behind the hub)
+                else f"{it.get('server', '')}.{it.get('tool', '')}", "input": it.get("arguments") or {},
                 "result": mcp_said(it) if done else None,
                 "error": bool(it.get("error"))}
     if t == "webSearch":
@@ -544,11 +545,9 @@ class Server:
         if method == "item/tool/requestUserInput":
             picked = (answer or {}).get("answers") or {}
             out = {}
-            for q in ask["input"]["questions"]:
-                chosen = picked.get(q["question"], "")
-                parts, known = [c for c in chosen.split(", ") if c], {o["label"] for o in q["options"]}
-                # (your own words, or a choice with a comma in it, are one answer)
-                out[q["id"]] = {"answers": parts if len(parts) > 1 and set(parts) <= known else [chosen] if chosen else []}
+            each = (answer or {}).get("each") or [{"picked": [], "own": picked.get(q["question"], "")} for q in ask["input"]["questions"]]
+            for q, e in zip(ask["input"]["questions"], each):
+                out[q["id"]] = {"answers": [*e["picked"], *([e["own"]] if e["own"] else [])]}
             self.reply(rid, {"answers": out})
             return
         ok = isinstance(answer, dict) and answer.get("allow")

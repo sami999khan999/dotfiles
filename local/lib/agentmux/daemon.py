@@ -598,7 +598,7 @@ class Daemon:
         root = lib.run(["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"])
         root = os.path.dirname(root[1].strip()) if root[0] == 0 and root[1].strip().endswith("/.git") else cwd
         yes, q = "Trust it", "Trust this folder?"
-        ev = {"ev": "ask", "id": aid, "thread": name or "", "terminal": False, "kind": "question", "tool": "AskUserQuestion", "input": {"questions": [
+        ev = {"ev": "ask", "id": aid, "thread": name or "", "terminal": False, "must": True, "kind": "question", "tool": "AskUserQuestion", "input": {"questions": [
             {"question": q, "header": "Folder access", "options": [
                 {"label": yes, "description": f"Codex can edit files and run commands in {root.replace(lib.HOME, '~', 1)}. It remembers this"},
                 {"label": "Only read", "description": "Your message is sent, and it changes nothing"}]}]}}

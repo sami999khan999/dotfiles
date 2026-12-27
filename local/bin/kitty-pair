@@ -19,7 +19,9 @@ fresh thread only when the project has none.
 
 Follow: if the shell is idle at its prompt it cd's into the new project; if something is running
 there (a dev server, tests) that's left alone and a new kitty tab opens in the new project instead.
-Either way, the new project's agentmux threads the kitty doesn't show yet open as tabs too.
+Either way, the new project's agentmux threads the kitty doesn't show yet open as tabs too. An idle shell
+nobody typed in (what a new window's kitty starts with, before its title names the project) closes
+instead of joining a project that has threads already: it would only be an empty one more.
 New tab: kitty's own Ctrl+Shift+T opened in the folder kitty started in (~/code, the project root): it
 only sees tmux running in a tab, not the shell's cd. So the kitty maps it here (PAIR_MAPS): the tab
 opens in the directory the shown tab's thread is in, as a thread of the same project.
@@ -180,6 +182,17 @@ def open_project_threads(addr, lib, folder, tabs):
         kitty(addr, "launch", "--type=tab", "--tab-title", name, "--cwd", folder, *lib.AGENTS, "attach", "-t", f"={name}")
 
 
+def untouched(lib, thread):
+    """Nobody has used this thread's shell: no key reached it since it was made (tmux counts a mere focus
+    as one), or all it has ever shown is one empty prompt."""
+    _, times = lib.agents("display-message", "-p", "-t", f"={thread}:", "#{session_created} #{session_activity}")
+    made, _, last = times.strip().partition(" ")
+    if made and made == last:
+        return True
+    _, screen = lib.agents("capture-pane", "-p", "-S", "-", "-t", f"={thread}:")
+    return screen.count("❯") == 1 and screen.rstrip().endswith("❯")
+
+
 def agentmux():
     """agentmux's lib (local/lib/agentmux), or None without tmux: then the kitty runs a plain shell."""
     if not shutil.which("tmux"):
@@ -243,6 +256,14 @@ def follow(addr):
     if lib and thread:
         # an agentmux thread: its own shell decides; the thread moves to the new project with it
         _, cmd = lib.agents("display-message", "-p", "-t", f"={thread}:", "#{pane_current_command}")
+        spare = cmd in lib.SHELLS and thread not in project_threads(lib, folder) and untouched(lib, thread)
+        if spare and project_threads(lib, folder):   # the project's own threads take its place
+            open_project_threads(addr, lib, folder, tabs)
+            r = kitty(addr, "ls")
+            if r.returncode == 0 and len(json.loads(r.stdout)[0]["tabs"]) > 1:   # never the kitty's last tab
+                lib.agents("kill-session", "-t", f"={thread}")
+            remember(addr, folder)
+            return
         if cmd in lib.SHELLS:   # not "sh": an agent runs under that wrapper
             lib.agents("send-keys", "-t", f"={thread}:", "C-u", f"cd -- {shlex.quote(folder)}", "Enter")
             lib.agents("set-option", "-t", f"={thread}:", "@project", folder)

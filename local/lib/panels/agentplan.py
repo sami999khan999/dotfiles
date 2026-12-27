@@ -26,7 +26,7 @@ LEAST = 340   # px: what's in it may ask for this much and no more (a wide one m
 def start_row(start, via, on_mode):
     """Start working, and joined to it the arrow that says how it goes on. on_mode(the arrow)."""
     row = box(False, 0, start, classes=("plan-start-row",))
-    if via in ("hook", "again"):   # Codex asks by its own settings
+    if via in ("hook", "screen", "again"):   # Codex asks by its own settings
         how = button("", lambda: on_mode(how), "primary", "plan-how", tooltip="How it goes on", icon="\uf078")
         row.append(how)
     return row
@@ -34,7 +34,8 @@ def start_row(start, via, on_mode):
 
 class PlanCard(Gtk.Box):
     """Over the message box, as a question's card: a plan is ready. plan: {"text", "via"}; via "hook" (Claude Code waits for
-    the answer), "codex" (an app thread's: the answer is its next turn) or "screen" (its own dialog asks)."""
+    the answer), "codex" (an app thread's: the answer is its next turn) or "screen" (its own dialog asks: the answer
+    is pressed into it, but it can't be handed a changed plan)."""
 
     def __init__(self, ask, plan, version, on_review, on_start, on_screen, on_mode):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["ask-card", "ask-plan"])
@@ -59,20 +60,16 @@ class PlanCard(Gtk.Box):
         tile.get_first_child().set_hexpand(True)
         tile.set_hexpand(False)   # (its icon's wish ends here)
         top = box(False, 12, tile, self.inner, classes=("plan-top",))
-        if plan["via"] == "hook":   # (Codex's has no screen; one that asks on its screen has the button below)
+        if plan["via"] != "codex":   # (Codex's has no screen)
             top.append(button("", on_screen, "flat", "ask-screen", tooltip="Answer on its screen", icon="\uea85"))
         for w in (tile, top.get_last_child()):
             w.set_valign(Gtk.Align.START)
         self.append(top)
         self.note = label("", "plan-says", ellipsize=True)
         self.note.set_hexpand(True)
-        self.keys = {"1": on_review}
+        self.keys = {"1": on_review, "y": on_start}
         foot = box(False, 8, self.note, agentchat.keyed("Review", "Alt+1", on_review, "ask-deny"), classes=("ask-foot", "plan-card-foot"))
-        if plan["via"] == "screen":
-            foot.append(button("Open its screen", on_screen, "primary"))
-        else:
-            self.keys["y"] = on_start
-            foot.append(start_row(agentchat.keyed("Start working", "Alt+Y", on_start, "primary", "plan-start"), plan["via"], on_mode))
+        foot.append(start_row(agentchat.keyed("Start working", "Alt+Y", on_start, "primary", "plan-start"), plan["via"], on_mode))
         self.append(foot)
         self.more(0)
 
@@ -81,7 +78,7 @@ class PlanCard(Gtk.Box):
         comments, words = plans.draft(self.plan["text"])
         n, mine = len(comments) + bool(words.strip()), plans.count(self.plan["text"])
         self.note.set_text(" \u00b7 ".join(x for x in (
-            {"hook": dict(MODES)[mode], "screen": "It asks on its own screen"}.get(self.plan["via"], ""),
+            dict(MODES)[mode] if self.plan["via"] != "codex" else "",
             f"{n} comment{'s' * (n != 1)} not sent yet" if n else f"{mine} change{'s' * (mine != 1)} of yours in it" if mine else "") if x))
 
     def more(self, n):
@@ -311,7 +308,7 @@ class PlanPane(Gtk.Box):
 
     def open_for_words(self):
         """Comments can be written: this is the version it waits with, or one to say something about."""
-        return self.newest() and (self.via in ("hook", "codex") or self.notes_only())
+        return self.newest() and (self.via in ("hook", "screen", "codex") or self.notes_only())
 
     def text_now(self):
         """The plan as you see it: with your changes, else with those the agent has."""
@@ -624,9 +621,6 @@ class PlanPane(Gtk.Box):
                 self.foot.append(self.how)
                 self.put_note(True)
                 self.paint_buttons()
-        elif self.via == "screen":
-            says("It asks on its own screen now, so the answer has to be given there.")
-            ends(button("Open its screen", self.on_screen, "primary"))
         elif self.asking:
             send = self.send_notes if self.via in AGAIN else self.send_back
             n = self.written()
@@ -654,7 +648,7 @@ class PlanPane(Gtk.Box):
             ready = self.can_start()
             self.start.get_parent().set_sensitive(ready)
             self.start.set_tooltip_text("With the plan as you changed it" if mine and self.via in ("hook", *AGAIN) else None)
-            self.how.set_text("It's answering\u2026" if not ready else dict(MODES)[self.mode] if self.via in ("hook", "again") else "")
+            self.how.set_text("It's answering\u2026" if not ready else dict(MODES)[self.mode] if self.via in ("hook", "screen", "again") else "")
         elif self.notes_only():
             some = " and ".join(f"{n} {what}{'s' * (n != 1)}" for n, what in ((self.n, "change"), (len(self.comments), "comment")) if n)
             self.tell.set_sensitive(bool(self.written() or mine))

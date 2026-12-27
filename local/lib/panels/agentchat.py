@@ -2,12 +2,12 @@
 # drawn as GTK widgets, the same for every agent, in both styles (their looks are agentsgui's css: Terminal
 # in the view's css, Modern in styles/modern/panels/agentsgui.css).
 #
-#   item_widget(item)   your prompt, an answer (Markdown), a folded thought, a tool call (folded; an edit as a
-#                       diff), a divider. update_tool(widget, item) when a call gets its result.
+#   item_widget(item)   your prompt, an answer (Markdown), a folded thought, a tool call (folded), a divider.
+#                       What the agent's steps changed in files stands under them (Steps.changes: agentcode.py). update_tool(widget, item) when a call gets its result.
 #   AskCard(ask, on_answer)   an agent's question: a permission (Allow / Deny / In the terminal) or its own
 #                       multiple-choice question (a button per option)
 #   markdown(text)      Markdown as widgets: paragraphs, headings, lists, tables, quotes, code
-import bisect, collections, difflib, json, math, os, queue, re, struct, textwrap, threading, unicodedata
+import bisect, collections, json, math, os, queue, re, struct, textwrap, threading, unicodedata
 from urllib.parse import unquote
 
 import gi
@@ -15,16 +15,17 @@ gi.require_version("Graphene", "1.0")
 gi.require_version("Gsk", "4.0")
 from gi.repository import GdkPixbuf, Gio, Graphene, Gsk
 
-from gtkkit import CutLines, Gdk, GLib, Gtk, Pango, animations_on, box, button, gliding, icon, label, recolor, show_icon, themelib
+from gtkkit import CutLines, Gdk, GLib, Gtk, Pango, animations_on, box, button, clear, gliding, icon, label, recolor, show_icon, themelib
+import edits
 import plans
 import effort
 import uikit
 
 TOOL_LINES = 40     # a tool's input / result shown at most this many lines (the rest: "… n more lines")
-GLYPH = {"Patch": "\uf044", "Bash": "\uf120", "Read": "\uf15c", "Edit": "\uf044", "MultiEdit": "\uf044", "Write": "\uf044",
+GLYPH = {"Patch": "\uf044", "Bash": "\uf120", "Read": "\uf15c", "Edit": "\uf044", "MultiEdit": "\uf044", "Write": "\uf044", "NotebookEdit": "\uf044",
          "Grep": "\uf002", "Glob": "\uf07c", "WebFetch": "\U000f02af", "WebSearch": "\U000f02af", "Task": "\U000f06a9",
          "Agent": "\U000f06a9", "TodoWrite": "\uf03a", "AskUserQuestion": "\U000f0369"}
-EDITS = ("Edit", "MultiEdit", "Write", "Patch")
+EDITS = edits.TOOLS
 # a run of steps in words: tools -> what was done, how many of what (None: said without a number)
 DID = [(("Bash",), "ran", "command"), (EDITS, "edited", "file"), (("Read",), "read", "file"), (("Grep", "Glob"), "searched the files", None),
        (("WebSearch", "WebFetch"), "looked on the web", None), (("Task", "Agent"), "ran", "subagent"), (("Skill",), "used", "skill"),
@@ -373,7 +374,7 @@ def table(rows):
 def md_label(text, *classes, xalign=0.0):
     w = Words(xalign=xalign, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=["md", *classes])
     w.set_attributes(Pango.AttrList.from_string("0 -1 insert-hyphens false"))   # a broken path has none of its own
-    w.set_selectable(True)
+    selectable(w)
     try:
         marked = inline(text)
         # (set_markup only warns, and shows nothing: **a *b** c*. A link is the label's own tag, unknown to Pango)
@@ -384,13 +385,26 @@ def md_label(text, *classes, xalign=0.0):
     return w
 
 
+def plain_cursor(words, _p):
+    """Nothing you only read is a text field: without the I-beam GTK gives what can be selected (again at each change of its
+    state) it has the cursor of what it lies on, a hand where a click does something. A link's hand stays."""
+    if words.get_cursor() and words.get_cursor().get_name() == "text":
+        words.set_cursor(None)
+
+
+def selectable(words):
+    """A label whose text can be selected, under the usual arrow. (Every one in the app is made so: not set_selectable alone.)"""
+    words.connect("notify::cursor", plain_cursor)
+    words.set_selectable(True)
+
+
 def readable(w, click=None):
     """A label whose text can be selected with the mouse and copied (Ctrl+C). click: what a click on it does, for one that
     lies on something to click: the label keeps the press for itself, so what's under it never hears of it. A drag or a
     double click selects and does nothing else, and a click that only takes a selection away isn't one either. (GTK selects
     nothing in a label that ellipsizes by itself: label(ellipsize=True) is a CutLabel, which can.)"""
     words = getattr(w, "text", w)   # (a CutLabel's own label)
-    words.set_selectable(True)
+    selectable(words)
     words.set_focusable(False)   # Tab goes past it; it takes the keyboard (for Ctrl+C) from the pointer only
     over = Gtk.EventControllerMotion()
     over.connect("enter", lambda *_: words.set_focusable(True))
@@ -442,7 +456,7 @@ def code_block(text, cls="md-code", whole=None):
     w = label(text, "mono", wrap=True)
     w.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
     w.set_attributes(Pango.AttrList.from_string("0 -1 insert-hyphens false"))
-    w.set_selectable(True)
+    selectable(w)
     return copied(box(True, 0, w, classes=cls.split()), whole or text)
 
 
@@ -1291,6 +1305,11 @@ def told(item):
     path = i.get("file_path") or i.get("path")
     if name in ("Read", "Edit", "MultiEdit", "Write") and isinstance(path, str) and path:
         return f"{'Read' if name == 'Read' else 'Wrote' if name == 'Write' else 'Edited'} {os.path.basename(path)}", False
+    if name == "NotebookEdit" and isinstance(i.get("notebook_path"), str):
+        return f"Edited {os.path.basename(i['notebook_path'])}", False
+    if name == "Patch":
+        paths = [os.path.basename(c.get("path") or "") for c in i.get("changes") or []] or [os.path.basename(f["path"]) for f in (edits.of(item) or {}).get("files", ())]
+        return f"Edited {', '.join(paths[:3])}" + (f" and {len(paths) - 3} more" if len(paths) > 3 else "") if paths else "Edited files", False
     if name == "Skill" and i.get("skill"):
         return f"Skill: {i['skill']}", False
     if name == "AskUserQuestion":
@@ -1302,7 +1321,7 @@ def told(item):
     if isinstance(words, str) and words.strip():
         return words.strip().split("\n")[0], False
     if name.startswith("mcp__") and not summary(item):   # "mcp__browser__close_page"
-        whose, _, tool = name[5:].partition("__")
+        whose, _, tool = name[5:].removeprefix("hub__").partition("__")
         return f"{spoken(whose)}: {tool.replace('_', ' ').replace('-', ' ')}", False
     return (summary(item) or SAID.get(name) or plainly(name)), bool(summary(item)) and name in ("Bash", "Grep", "Glob")
 
@@ -1355,7 +1374,7 @@ def doing(items, agents=0):
         return f"{'Reading' if kind == 'Read' else 'Editing'} {os.path.basename(path)}", since
     if kind in DOING:
         return DOING[kind][len(on) > 1].format(len(on)), since
-    server = kind[5:].partition("__")[0] if kind.startswith("mcp__") else kind.partition(".")[0]   # (Codex: server.tool)
+    server = kind[5:].removeprefix("hub__").partition("__")[0] if kind.startswith("mcp__") else kind.partition(".")[0]   # (Codex: server.tool)
     return f"Using {spoken(server) if kind.startswith('mcp__') or '.' in kind else plainly(kind)}", since
 
 
@@ -1378,51 +1397,13 @@ def did(items):
     if not parts:   # only tools without words of their own
         if len(rest) == 1 and rest <= set(SAID):
             return SAID[rest.pop()]
-        used = sorted({spoken(n[5:].partition("__")[0]) if n.startswith("mcp__") else plainly(n) for n in rest - set(SAID) or rest})
+        used = sorted({spoken(n[5:].removeprefix("hub__").partition("__")[0]) if n.startswith("mcp__") else plainly(n) for n in rest - set(SAID) or rest})
         return f"Used {', '.join(used[:2])}" + (" …" if len(used) > 2 else "")
     words = [w for _, w in sorted(parts)]
     if items[0].get("yours"):
         return f"You {words[0]}"
     words = ", ".join(words[:3]) + (" …" if len(words) > 3 else "")
     return words[:1].upper() + words[1:]
-
-
-def edit_diff(item):
-    """An edit tool's change as diff lines [(sign, text)]: Edit / MultiEdit / Write."""
-    i, name = item.get("input") or {}, item.get("name")
-    if name == "Patch":   # Codex's: a unified diff per file
-        out = []
-        for c in i.get("changes") or []:
-            out.append(("@", c.get("path", "").replace(GLib.get_home_dir(), "~")))
-            head = True   # its --- / +++ lines, before the first change (after it, a removed "-- x" looks like one)
-            for line in (c.get("diff") or "").split("\n"):
-                head = head and not line.startswith("@@")
-                if head and line.startswith(("+++", "---")):
-                    continue
-                out.append(("@", "…") if line.startswith("@@") else (line[:1], line[1:]) if line[:1] in "+-" else (" ", line[1:]))
-        return out
-    pairs = [(e.get("old_string", ""), e.get("new_string", "")) for e in i.get("edits") or []] if name == "MultiEdit" \
-        else [("", i.get("content", ""))] if name == "Write" else [(i.get("old_string", ""), i.get("new_string", ""))]
-    out = []
-    for old, new in pairs:
-        for line in list(difflib.unified_diff(old.split("\n"), new.split("\n"), lineterm="", n=2))[2:]:
-            out.append((line[:1], line[1:]) if line[:1] in "+-" else ("@", "…") if line.startswith("@@") else (" ", line[1:]))
-    return out
-
-
-def diff_widget(lines, most=TOOL_LINES):
-    shown = lines[:most]
-    colour = {"+": "#9ece6a", "-": "#f7768e", "@": "#737aa2", " ": "#a9b1d6"}
-    markup = "\n".join(f'<span foreground="{recolor(colour[s])}">{GLib.markup_escape_text((s if s in "+-" else " ") + " " + t)}</span>'
-                       for s, t in shown)
-    if len(lines) > len(shown):
-        markup += f'\n<span foreground="{recolor("#737aa2")}">… {len(lines) - len(shown)} more lines</span>'
-    w = label("", "mono", markup=False)
-    w.set_markup(markup)
-    w.set_selectable(True)
-    w.set_wrap(True)
-    w.set_wrap_mode(Pango.WrapMode.CHAR)
-    return box(True, 0, w, classes=("md-code", "chat-diff"))
 
 
 def clip(text, n=TOOL_LINES):
@@ -1432,7 +1413,7 @@ def clip(text, n=TOOL_LINES):
 
 def tool_widget(item):
     """A tool call as one line (its icon, name, what it was given, how it went); a click opens what it was
-    given and what came back. An edit shows its diff open."""
+    given and what came back."""
     head = box(False, 10)
     head.append(icon(GLYPH.get(item["name"], "\uf013"), "chat-tool-icon", size=14))
     words, code = told(item)
@@ -1445,8 +1426,6 @@ def tool_widget(item):
     w = fold(head, lambda: (fill_tool(body, w.item), [body])[1], "chat-tool", opened=False)
     w.item_status, w.item_body = status, body
     update_tool(w, item)
-    if item["name"] in ("Edit", "MultiEdit", "Write", "Patch") and item.get("result") is not None and not item.get("error"):
-        w.open(True)
     return w
 
 
@@ -1479,9 +1458,10 @@ def fill_tool(body, item):
             if isinstance(text, str) and text.strip():
                 body.append(box(True, 4, label(name, "chat-said"), *markdown(text), classes=("chat-agent",)))
         return
-    edit = item["name"] in ("Edit", "MultiEdit", "Write", "Patch")
+    edit = item["name"] in EDITS and edits.of(item)
     if edit:
-        body.append(diff_widget(edit_diff(item), 16))
+        import agentcode   # (GtkSourceView: only once there's code to show)
+        body.append(agentcode.changes(edit))
     else:
         text = given_text(item, whole=not told(item)[1])
         if text:
@@ -1504,6 +1484,7 @@ def given_text(item, whole=False):
 
 FOLD_MS = 200
 folding = lambda on: None   # the window's: told as a fold starts to move (True) and when it's done (False)
+open_file = lambda path: None   # the window's: a file the agent changed, in the Code window
 
 
 class PlanRow(Gtk.Box):
@@ -2289,6 +2270,7 @@ class Steps(Gtk.Box):
         self.append(self.head)
         self.slide = Slide(self.body)
         self.append(self.slide)
+        self.changes = None   # the files they changed, with the code (agentcode.Changes), once there are any
         click = Gtk.GestureClick()
         toggle = lambda *_: self.open(not self.slide.get_reveal_child())
         click.connect("released", toggle)
@@ -2335,7 +2317,23 @@ class Steps(Gtk.Box):
                 self.items.append(item)
             if self.rows is not None:
                 self.row(item)
+        self.coded(items)
         self.paint()
+
+    @staticmethod
+    def wrote(item):
+        """What a step changed in files: one that's done, and went well. Yours aren't the agent's."""
+        done = item["kind"] == "tool" and item.get("result") is not None and not item.get("error") and not item.get("yours")
+        return edits.of(item) if done else None
+
+    def coded(self, items):
+        """The code those of its steps wrote, under the line."""
+        if any(self.wrote(i) for i in items):
+            if self.changes is None:
+                import agentcode
+                self.changes = agentcode.Changes()
+                self.append(self.changes)
+            self.changes.take([e for e in map(self.wrote, self.items) if e])
 
     def update(self, item):
         """One of them again, for its result."""
@@ -2345,6 +2343,7 @@ class Steps(Gtk.Box):
                 had[n] = item
         if self.rows and item["id"] in self.rows:
             update_tool(self.rows[item["id"]], item)
+        self.coded([item])
         self.paint()
 
     def paint(self):
@@ -2366,6 +2365,10 @@ class Steps(Gtk.Box):
         self.latest.set_text("" if one or words.lower() in self.what.get_text().lower() else words)
         self.latest.set_visible(bool(self.latest.get_text()))
         (self.latest.add_css_class if code else self.latest.remove_css_class)("code")
+        # only edits that went well: the files under it say all that the line would
+        told_ = self.changes and self.changes.get_visible() and len(self.items) == len(self.all) and all(
+            i["name"] in EDITS and self.wrote(i) for i in self.items)
+        self.head.set_visible(not told_ or self.opened())
         names = [i["name"] for i in self.items]
         show_icon(self.mark, GLYPH.get(max(names, key=names.count), "\uf013"), size=14)   # what it mostly did
 
@@ -2379,6 +2382,7 @@ def keyed(text, key, fn, *classes):
 
 # ---- an agent's question ----------------------------------------------------------------------------
 READ_MS = 500
+TURN_MS = 180   # one question turning into the next in its card, and the card going
 LONG_LINES, LONG_CHARS = 12, 900   # more than that of a command scrolls
 GO_ON_MS = 200   # a choice is seen lit before the next question comes
 
@@ -2416,7 +2420,7 @@ def wants(name):
              "Agent": "Start an agent?", "Task": "Start an agent?", "Skill": "Use this skill?"}
     if name in known:
         return known[name]
-    whose, _, tool = name[5:].partition("__") if name.startswith("mcp__") else ("", "", name)
+    whose, _, tool = name[5:].removeprefix("hub__").partition("__") if name.startswith("mcp__") else ("", "", name)
     ours = {"browser": "its background browser", "my-chrome": "your Chrome"}.get(whose)
     if ours and tool:
         return f"Use \u201c{reveal(tool).replace('_', ' ')}\u201d in {ours}?"
@@ -2430,25 +2434,90 @@ def children_of(w):
         c = c.get_next_sibling()
 
 
+OWN = object()   # among a question's choices: your own words
+
+
+def turning():
+    """One page after another in the same place: the new one fades in, the height goes along (turn_to)."""
+    st = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=TURN_MS if uikit.moves() else 0,
+                   vhomogeneous=False, interpolate_size=True)
+    st.connect("notify::transition-running", lambda *_: turned(st))
+    return st
+
+
+def turn_to(st, page):
+    st.add_child(page)
+    st.set_visible_child(page)
+    turned(st)
+
+
+def turned(st):
+    """The last page goes once it has faded."""
+    if not st.get_transition_running():
+        for w in list(children_of(st)):
+            if w is not st.get_visible_child():
+                st.remove(w)
+
+
 class AskCard(Gtk.Box):
     """A permission (Deny / Allow / on its screen) or the agent's own question.
     on_answer(answer) with the answer for the daemon: {"allow": bool} / {"answers": {question: label}} / None.
     kind "screen": one that's only on the agent's own screen now ("on": effort.asked's); on_answer(its option's number; 0:
     don't go on by itself after its usage limit)."""
 
+    ring = Gtk.Spinner   # what goes round while an answer is pressed in (agentsgui gives its own)
+
     def __init__(self, ask, on_answer):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10,
                          css_classes=["ask-card", "ask-question" if ask["kind"] == "question" else "ask-allow"])
         # nothing for its first half second: a key or click meant for what was there before never answers it
+        self.note = None
         self.going, self.waits = 0, False   # a choice about to go on; the box holds a message written before this came
-        self.ask, self.on_answer, self.since = ask, on_answer, GLib.get_monotonic_time()
+        self.sent, self.penning = False, False   # answered, on its way; you chose to write your own words
+        self.ask, self.on_answer = ask, on_answer
         self.qs, self.choices, self.cursor = [], [], None   # its questions; what the arrows go through ([(…, its button)]), and where they are
-        self.set_can_target(False)
-        GLib.timeout_add(READ_MS, lambda: self.set_can_target(True) or False)
+        self.page, self.turns, self.picked = box(True, 0), None, None   # what it asks goes in there; the option chosen, on its way
+        self.fresh()
+        if ask["kind"] == "screen":   # one answer can lead to another question: the card stays, what's in it turns (become)
+            self.turns = turning()
+            self.turns.add_child(self.page)
+        self.slides = Gtk.Revealer(child=self.turns or self.page, reveal_child=True, transition_duration=TURN_MS if uikit.moves() else 0,
+                                   transition_type=Gtk.RevealerTransitionType.SLIDE_UP)
+        self.append(self.slides)
         if ask["kind"] == "question":
             self.question()
         else:
             self.permission()
+
+    def fresh(self):
+        self.since = GLib.get_monotonic_time()
+        self.set_can_target(False)
+        GLib.timeout_add(READ_MS, lambda: self.unread() or self.set_can_target(True) or False)
+
+    def unread(self):
+        """In its first half second (counted again from each question)."""
+        return GLib.get_monotonic_time() - self.since < (READ_MS - 20) * 1000
+
+    def become(self, ask, on_answer):
+        """The next question on its screen, in the same card: it fades in where the last one was, the height goes along."""
+        self.ask, self.on_answer = ask, on_answer
+        self.choices, self.cursor, self.picked = [], None, None
+        self.remove_css_class("ask-limit")
+        self.page = box(True, 0)
+        self.permission()
+        self.more(getattr(self, "behind", 0))
+        self.fresh()
+        turn_to(self.turns, self.page)
+
+    def leave(self, done):
+        """Answered, nothing more asked: it slides away, then done()."""
+        self.keys, self.choices = {}, []
+        self.set_can_target(False)
+        if not self.get_mapped() or not uikit.moves():
+            return done()
+        self.add_css_class("ask-gone")
+        self.slides.set_reveal_child(False)
+        GLib.timeout_add(TURN_MS + 20, lambda: done() or False)
 
     def limit(self, on):
         """Its usage limit: nothing to answer, so one line, when it goes on and how long that is, and the way to stop it."""
@@ -2476,7 +2545,7 @@ class AskCard(Gtk.Box):
             row.append(w)
         for w in children_of(row):
             w.set_valign(Gtk.Align.CENTER)
-        self.append(row)
+        self.page.append(row)
         def tell():
             when, left = on["when"], effort.left_until(on["when"])
             said.set_text(" \u00b7 ".join(x for x in (
@@ -2499,13 +2568,13 @@ class AskCard(Gtk.Box):
             return self.limit(self.ask["on"])
         item = {"name": self.ask.get("tool", ""), "input": self.ask.get("input") or {}}
         given, name = item["input"], item["name"]
-        edit = name in ("Edit", "MultiEdit", "Write", "Patch")
+        edit = name in EDITS
         top = readable(label(wants(name) if name else (self.ask.get("on") or {}).get("title") or "It asks you something on its screen", "ask-title", wrap=True))
         top.set_hexpand(True)
         top.set_tooltip_text(reveal(name))
         shield = icon("\U000f0582" if themelib.style() != themelib.TERMINAL else "\uf132", "ask-icon", size=16)
         self.count = label("", "ask-count")
-        self.append(box(False, 8, shield, top, self.count, *self.screen_button(), classes=("ask-bar", "ask-wants")))
+        self.page.append(box(False, 8, shield, top, self.count, *self.screen_button(), classes=("ask-bar", "ask-wants")))
         self.inner = Texts(8, ("ask-body", "ask-given"))
         why = given.get("description")
         why = why.strip() if isinstance(why, str) and name == "Bash" else ""   # (another tool's is one of the things it was given)
@@ -2513,15 +2582,15 @@ class AskCard(Gtk.Box):
         if why:
             self.inner.append(readable(label(reveal(why), "ask-why", wrap=True)))
         # all of what it may do, never a part: the file or command, then every other thing it was given
-        main = "file_path" if edit else next((k for k in ("command", "url", "file_path", "path") if isinstance(given.get(k), str)), None)
-        said = {main, *(("description",) if why else ()), *(("old_string", "new_string", "content", "edits", "changes") if edit else ())}
+        main = "notebook_path" if name == "NotebookEdit" else "file_path" if edit else next((k for k in ("command", "url", "file_path", "path") if isinstance(given.get(k), str)), None)
+        said = {main, *(("description",) if why else ()), *(("old_string", "new_string", "content", "edits", "changes", "patch", "new_source") if edit else ())}
         rest = [(k, v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)) for k, v in given.items()
                 if k not in said and v is not None and v != "" and not (edit and k == "replace_all" and v is False)]
         first, long = reveal(str(given.get(main) or "")), ""
         if edit:
-            diff = [(sign, reveal(t)) for sign, t in edit_diff(item)]
-            if diff[:1] == [("@", "\u2026")]:
-                diff = diff[1:]
+            import agentcode
+            files = (edits.of(item, whole=True) or {}).get("files") or []
+            diff = [(sign, t) for f in files for _n, sign, t in f["rows"]]
             head = None
             if first:
                 home = GLib.get_home_dir() + "/"
@@ -2532,13 +2601,22 @@ class AskCard(Gtk.Box):
                 head = box(False, 8, path, *(label(f"{c}{n}", f"am-{k}") for c, k, n in
                            (("+", "adds", sum(sign == "+" for sign, _ in diff)), ("\u2212", "dels", sum(sign == "-" for sign, _ in diff))) if n),
                            classes=("ask-frame-head",))
-            frame, long = framed(diff_widget(diff, len(diff)) if diff else None, len(diff), sum(len(t) for _, t in diff), head)
+            code = []
+            for f in files:
+                if len(files) > 1 or f["path"] != str(given.get(main) or ""):   # (which one, where the line over them doesn't say it)
+                    said = {"new": "New: ", "gone": "Delete: ", "moved": "Move: "}.get(f["state"], "") + (f"{reveal(f['was'])} \u2192 " if f.get("was") else "")
+                    path = readable(label(said + reveal(f["path"]), "ask-file", "ask-file-in", "mono", wrap=True))
+                    path.set_wrap_mode(Pango.WrapMode.CHAR)
+                    code.append(path)
+                if f["rows"]:
+                    code.append(agentcode.Code(f["rows"], f["path"]))
+            frame, long = framed(box(True, 0, *code) if code else None, len(diff), sum(len(t) for _, t in diff), head)
             self.inner.append(frame)
         elif first:
             words = label(first, "mono", "ask-code", wrap=True)
             words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
             words.set_attributes(Pango.AttrList.from_string("0 -1 insert-hyphens false"))
-            words.set_selectable(True)
+            selectable(words)
             words.set_valign(Gtk.Align.CENTER)
             frame, long = framed(copied(words, str(given[main])), first.count("\n") + 1, len(first))
             self.inner.append(frame)
@@ -2549,7 +2627,7 @@ class AskCard(Gtk.Box):
                 key.set_valign(Gtk.Align.START)
                 words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
                 words.set_hexpand(True)
-                words.set_selectable(True)
+                selectable(words)
                 grid.attach(key, 0, y, 1, 1)
                 grid.attach(words, 1, y, 1, 1)
             lines, chars = sum(v.count("\n") + 1 for _, v in rest), sum(len(v) for _, v in rest)
@@ -2557,13 +2635,13 @@ class AskCard(Gtk.Box):
                 grid, more = framed(grid, lines, chars)
                 long = long or more
             self.inner.append(grid)
-        self.append(self.inner)
+        self.page.append(self.inner)
         if self.ask["kind"] == "screen":
-            return self.append(self.screen_options(long))
+            return self.page.append(self.screen_options(long))
         self.keys = {"y": lambda: self.on_answer({"allow": True}), "n": lambda: self.on_answer({"allow": False})}
         note = label(long, "ask-long")
         note.set_hexpand(True)
-        self.append(box(False, 8, note, keyed("Deny", "Alt+N", self.keys["n"], "ask-deny"), keyed("Allow", "Alt+Y", self.keys["y"], "primary"),
+        self.page.append(box(False, 8, note, keyed("Deny", "Alt+N", self.keys["n"], "ask-deny"), keyed("Allow", "Alt+Y", self.keys["y"], "primary"),
                         classes=("ask-foot",)))
 
     def screen_options(self, long):
@@ -2573,20 +2651,37 @@ class AskCard(Gtk.Box):
             return box(False, 8, keyed("Open its screen", "Ctrl+T", lambda: self.on_answer(None), "primary"), classes=("ask-foot",))
         on = self.ask["on"]
         def pick(n):   # (once: a second press would be the next question's)
+            if self.picked or self.unread():
+                return
             self.keys = {}
-            self.choices = []
-            self.opts.set_sensitive(False)
-            self.on_answer(None if n and on.get("own") and on["own"][n - 1] else n)   # (one that wants words next: on its screen)
+            b, self.choices = self.choices[n - 1][1], []
+            self.picked = b
+            opts.add_css_class("ask-answering")
+            b.add_css_class("picked")
+            def works():   # (most are taken at once: no spinner for those)
+                if self.picked is b:
+                    row = b.get_child()
+                    row.remove(row.get_last_child())
+                    row.append(self.ring())
+                return False
+            GLib.timeout_add(uikit.BUSY_AFTER, works)
+            self.on_answer(n)
         if self.ask["on"].get("cut") and not self.ask.get("tool"):
             long = "Only its end is here. Its screen has all of it (Ctrl+T)"
-        self.opts = opts = box(True, 0, *([label(long, "ask-long")] if long else []), classes=("ask-options", "ask-screen-options"))
+        self.opts = opts = Texts(0, ("ask-options", "ask-screen-options"))
+        if long:
+            opts.append(label(long, "ask-long"))
         for n, says in enumerate(self.ask["on"]["options"], 1):
             words, key = label(reveal(says), "ask-option-label", wrap=True), label(f"Alt+{n}", "ask-key")
             words.set_hexpand(True)
             words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
             key.set_valign(Gtk.Align.CENTER)
             about = (on.get("about") or [""] * n)[n - 1]
-            b = Gtk.Button(child=box(False, 10, box(True, 1, words, label(reveal(about), "ask-field", wrap=True)) if about else words, key), css_classes=["flat", "ask-option"])
+            says = box(True, 1, words, *([label(reveal(about), "ask-field", wrap=True)] if about else []))
+            says.set_valign(Gtk.Align.CENTER)
+            b = Gtk.Button(child=box(False, 10, says, key), css_classes=["flat", "ask-option"])
+            for w in children_of(says):   # (a drag selects its words, a click chooses it)
+                readable(w, lambda b=b: b.emit("clicked"))
             b.connect("clicked", lambda _b, n=n: pick(n))
             self.keys[str(n)] = lambda n=n: pick(n)
             self.choices.append((None, b))
@@ -2616,6 +2711,8 @@ class AskCard(Gtk.Box):
         self.qs = (self.ask.get("input") or {}).get("questions") or []
         self.behind = 0
         self.at, self.given, self.own = 0, [[] for _ in self.qs], ["" for _ in self.qs]
+        self.spare = {}   # your own words for a question you then chose something else for: one click brings them back
+        self.skipped = set()   # the questions you leave unanswered: sent as "" (each agent is told its own way)
         self.reviewed = False   # all answered once: a changed answer goes back to the review, not on through the rest
         self.top_said, self.top_more = label("", "ask-head", ellipsize=True), label("", "ask-head-more", ellipsize=True)
         self.top_said.set_hexpand(False)
@@ -2632,18 +2729,33 @@ class AskCard(Gtk.Box):
         self.after = button("", lambda: self.step(1), "flat", "ask-screen", "ask-step", tooltip="The next one (\u2192)", icon="\uf054")
         for w in (self.before, self.after):
             w.set_visible(len(self.qs) > 1)
-        self.append(box(False, 2, head, self.before, self.count, self.after, shut, *self.screen_button(), classes=("ask-bar",)))
-        self.inner = Texts(0, ("ask-body",))
-        self.scroll = gliding(Gtk.ScrolledWindow(child=self.inner, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=340))
-        self.inner.adj = self.scroll.get_vadjustment()
+        self.page.append(box(False, 2, head, self.before, self.count, self.after, shut, *self.screen_button(), classes=("ask-bar",)))
+        self.steps = turning()
         self.back = button("Back", lambda: self.show_question(self.at - 1), "flat")
         self.send = keyed("", "Alt+Y", self.forward, "primary")   # (the key only where it sends)
         self.send_said, self.send_key = children_of(self.send.get_child())
-        self.foot = box(False, 8, self.back, self.send, classes=("ask-foot",))
-        self.foot.set_halign(Gtk.Align.END)
-        self.body = box(True, 0, self.scroll, self.foot)
-        self.append(self.body)
+        self.skip_btn = keyed("Skip", "Alt+S", self.skip, "flat")
+        self.skip_btn.set_tooltip_text("Leave this question unanswered")
+        self.note = label("The box below holds a message, not this answer", "ask-count", xalign=0, ellipsize=True)
+        self.note.set_hexpand(True)
+        self.note.set_opacity(0)
+        self.foot = box(False, 8, self.note, self.back, self.skip_btn, self.send, classes=("ask-foot",))
+        self.body = box(True, 0, self.steps, self.foot)
+        self.page.append(self.body)
         self.show_question(0)
+
+    def new_page(self):
+        self.inner = Texts(0, ("ask-body",))
+        self.scroll = gliding(Gtk.ScrolledWindow(child=self.inner, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=340))
+        self.inner.adj = self.scroll.get_vadjustment()
+
+    waits = property(lambda self: self._waits)
+
+    @waits.setter
+    def waits(self, on):
+        self._waits = on
+        if self.note:
+            self.note.set_opacity(1 if on else 0)
 
     def fold(self, shut):
         self.body.set_visible(not shut)
@@ -2657,9 +2769,8 @@ class AskCard(Gtk.Box):
     def show_review(self):
         """Each question with your answer; a click (or its Alt+number) goes back to it. Nothing is sent before Send answers."""
         self.stop_going()
-        self.at, self.reviewed = len(self.qs), True
-        while self.inner.get_first_child():
-            self.inner.remove(self.inner.get_first_child())
+        self.at, self.reviewed, self.penning = len(self.qs), True, False
+        self.new_page()
         self.keys, self.choices, self.cursor = {}, [], None
         self.top_said.set_text("Review your answers")
         self.of = ""
@@ -2670,7 +2781,7 @@ class AskCard(Gtk.Box):
         for n, q in enumerate(self.qs):
             back = lambda n=n: self.show_question(n)
             asked = label(inline(q.get("question", "")), "ask-option-sub", wrap=True, markup=True)
-            said = label(self.answer_of(n) or "Not answered yet", "ask-option-label", wrap=True)
+            said = label(self.answer_of(n) or ("Skipped" if n in self.skipped else "Not answered yet"), "ask-option-label", wrap=True)
             says = box(True, 2, asked, said)
             for w in (asked, said):
                 w.set_hexpand(True)
@@ -2688,19 +2799,73 @@ class AskCard(Gtk.Box):
             self.choices.append((None, b))
             rows.append(b)
         self.inner.append(rows)
-        self.scroll.get_vadjustment().set_value(0)
+        turn_to(self.steps, self.scroll)
         self.paint_choice()
         self.fold(False)
         self.stepped()
 
-    def answer_of(self, n):
-        """What question n is answered with: your own words, else what's chosen, in the order it's listed."""
+    def parts(self, n):
+        """What's chosen for question n, in the order it's listed, and your own words: they take a single choice's place, and go
+        with the ticked ones."""
         order = [o.get("label", "") for o in self.qs[n].get("options") or []]
-        return self.own[n] or ", ".join(sorted(self.given[n], key=order.index))
+        return [] if self.own[n] and not self.qs[n].get("multiSelect") else sorted(self.given[n], key=order.index), self.own[n]
+
+    def answer_of(self, n):
+        picked, own = self.parts(n)
+        return ", ".join([*picked, *([own] if own else [])])
+
+    def sent_as(self, n):
+        """As Claude Code itself joins several: one with a comma in it stands in quotes."""
+        picked, own = self.parts(n)
+        every = [*picked, *([own] if own else [])]
+        return every[0] if len(every) == 1 else ", ".join(json.dumps(x, ensure_ascii=False) if "," in x else x for x in every)
+
+    def words(self):
+        """Your own words for the question shown: what the window's box holds meanwhile."""
+        return self.own[self.at] if self.at < len(self.qs) else ""
+
+    def wrote(self, text):
+        """The window's box, as you write in it: it's this question's answer (nothing in it: what was chosen before is again)."""
+        if self.sent or self.at >= len(self.qs) or self.ask.get("must") or text == self.own[self.at]:
+            return
+        self.stop_going()
+        self.own[self.at] = text
+        if text:
+            self.skipped.discard(self.at)
+            self.spare.pop(self.at, None)
+        self.paint_choice()
+
+    def write_own(self):
+        """Its row clicked: the box is where you write."""
+        if self.sent:
+            return
+        self.stop_going()
+        if not self.own[self.at] and self.spare.get(self.at):
+            self.own[self.at] = self.spare.pop(self.at)
+        self.penning = True
+        self.paint_choice()
+        self.writes()
+
+    writes = lambda self: None   # the window's: the caret in its box, with your words for this question
+
+    def take(self, old):
+        """The same questions asked again somewhere else (its hook gave up, agentmuxd started again): all you had chosen."""
+        self.given, self.own, self.skipped, self.spare, self.reviewed = old.given, old.own, old.skipped, old.spare, old.reviewed
+        self.show_review() if old.at >= len(self.qs) else self.show_question(old.at)
+
+    def again(self):
+        """It didn't take them: yours to send once more."""
+        self.sent = False
+        self.set_can_target(True)
+        self.show_review() if len(self.qs) > 1 else self.show_question(0)
+
+    def settled(self, n):
+        """Question n is answered, or skipped."""
+        return bool(self.answer_of(n)) or n in self.skipped
 
     def todo(self):
-        """The first question without an answer, None when all have one."""
-        return next((n for n in range(len(self.qs)) if not self.answer_of(n)), None)
+        """The first question neither answered nor skipped, None when there is none."""
+        return next((n for n in range(len(self.qs)) if not self.settled(n)), None)
 
     def step(self, by):
         """The question before or after, answered or not; after the last one, the review."""
@@ -2744,9 +2909,8 @@ class AskCard(Gtk.Box):
 
     def show_question(self, at):
         self.stop_going()
-        self.at = at
-        while self.inner.get_first_child():
-            self.inner.remove(self.inner.get_first_child())
+        self.at, self.penning = at, False
+        self.new_page()
         self.keys, self.choices, self.cursor = {}, [], None
         self.before.set_sensitive(at > 0)
         self.after.set_sensitive(True)
@@ -2783,13 +2947,30 @@ class AskCard(Gtk.Box):
                 pre = whole(code_block(shown), shown.count("\n") + 1, len(shown))
                 pre.add_css_class("ask-preview")
                 opts.append(pre)
-        self.own_said = readable(label("", "ask-own", wrap=True))   # back at a question you answered in your own words
-        self.own_said.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        self.inner.append(self.own_said)
-        self.scroll.get_vadjustment().set_value(0)
+        if self.qs and not self.ask.get("must"):
+            opts.append(self.own_row(q, len(self.choices) + 1))
+        turn_to(self.steps, self.scroll)
         self.paint_choice()
         self.fold(False)
         self.stepped()
+
+    def own_row(self, q, n):
+        """The last choice: your own words, as you write them in the window's box."""
+        dot = box(False, 0, *([icon("\uf00c", "ask-tick", size=11)] if q.get("multiSelect") else []), classes=("ask-check" if q.get("multiSelect") else "ask-radio",))
+        dot.set_valign(Gtk.Align.START)
+        b = Gtk.Button(css_classes=["flat", "ask-option", "ask-write"])
+        self.own_said = readable(label("", "ask-option-label", wrap=True), lambda: b.emit("clicked"))
+        self.own_said.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.own_said.set_hexpand(True)
+        self.own_said.set_valign(Gtk.Align.START)
+        key = label(f"Alt+{n}", "ask-key") if n < 10 else None
+        if key:
+            key.set_valign(Gtk.Align.START)
+            self.keys[str(n)] = self.write_own
+        b.set_child(box(False, 10, dot, self.own_said, *([key] if key else [])))
+        b.connect("clicked", lambda *_: self.write_own())
+        self.choices.append((OWN, b))
+        return b
 
     def paint_choice(self):
         """Which are chosen (none while you write your own), and what can be pressed."""
@@ -2799,24 +2980,35 @@ class AskCard(Gtk.Box):
         self.send_key.set_visible(sends)
         if sends:
             self.keys["y"] = self.forward
+        skips = bool(self.qs) and not self.reviewing() and not self.ask.get("must")   # (must: agentmux's own, which needs one)
+        self.skip_btn.set_visible(skips)
+        if skips:
+            self.keys["s"] = self.skip
         if self.reviewing():
             return self.send.set_sensitive(self.todo() is None)
         for c, b in self.choices:
-            on = c in self.given[self.at] and not self.own[self.at]
+            own = self.own[self.at]
+            on = bool(own) if c is OWN else c in self.parts(self.at)[0]
             (b.add_css_class if on else b.remove_css_class)("on")
-        self.own_said.set_text(f"Your answer: {self.own[self.at]}" if self.qs and self.own[self.at] else "")
-        self.own_said.set_visible(bool(self.own_said.get_text()))
-        self.send.set_sensitive(bool(self.qs) and bool(self.given[self.at] or self.own[self.at]))
+            if c is OWN:
+                self.own_said.set_text(reveal(own) or ("Write it in the box below\u2026" if self.penning else "Write your own answer"))
+                (b.add_css_class if self.penning else b.remove_css_class)("penning")
+        self.send.set_sensitive(bool(self.qs) and self.settled(self.at))
 
     def choose(self, choice):
         """A click or its key. One choice: it lights up a moment, then the next question or the review comes (another one
         meanwhile takes its place). It never sends: a single question waits for Send answer."""
+        if self.sent:
+            return
         q, had = self.qs[self.at], self.given[self.at]
-        self.own[self.at] = ""
+        self.skipped.discard(self.at)
+        self.penning = False
         if q.get("multiSelect"):
             had.remove(choice) if choice in had else had.append(choice)
             self.paint_choice()
             return self.stepped()
+        if self.own[self.at]:
+            self.spare[self.at], self.own[self.at] = self.own[self.at], ""
         self.given[self.at] = [choice]
         self.paint_choice()
         self.stepped()
@@ -2834,9 +3026,21 @@ class AskCard(Gtk.Box):
             GLib.source_remove(self.going)
             self.going = 0
 
+    def skip(self):
+        """No answer to the question shown, and on to the next; a single one goes back to the agent at once."""
+        self.stop_going()
+        if self.sent or self.reviewing():
+            return
+        if self.own[self.at]:
+            self.spare[self.at] = self.own[self.at]
+        self.given[self.at], self.own[self.at] = [], ""
+        self.skipped.add(self.at)
+        self.forward()
+
     def say_own(self, words):
         """Your own words for the question shown, written in the message box."""
         self.stop_going()
+        self.skipped.discard(self.at)
         self.own[self.at] = words
         self.forward()
 
@@ -2844,17 +3048,25 @@ class AskCard(Gtk.Box):
         """The question that comes after this one: the one below it, else one you passed over; None: the review."""
         if self.at < len(self.qs) - 1 and not self.reviewed:
             return self.at + 1
-        return next((n for n in range(len(self.qs)) if n != self.at and not self.answer_of(n)), None)
+        return next((n for n in range(len(self.qs)) if n != self.at and not self.settled(n)), None)
 
     def forward(self):
         self.stop_going()
+        if self.sent:
+            return
         if not self.reviewing():
-            if not self.qs or not (self.given[self.at] or self.own[self.at]):
+            if not self.qs or not self.settled(self.at):
                 return
             if self.next_one() is not None:
                 return self.show_question(self.next_one())
             if len(self.qs) > 1:
                 return self.show_review()
-        elif self.todo() is not None:   # nothing goes without all of them
+        elif self.todo() is not None:   # nothing goes with one neither answered nor skipped
             return self.show_question(self.todo())
-        self.on_answer({"answers": {q.get("question", ""): self.answer_of(n) for n, q in enumerate(self.qs)}})
+        self.sent, self.keys = True, {}
+        self.set_can_target(False)
+        self.send_said.set_text("Sending\u2026")
+        self.send_key.set_visible(False)
+        self.send.set_sensitive(False)
+        self.on_answer({"answers": {q.get("question", ""): self.sent_as(n) for n, q in enumerate(self.qs)},
+                        "each": [{"picked": p, "own": own} for p, own in map(self.parts, range(len(self.qs)))]})
