@@ -177,6 +177,7 @@ button.am-send spinner { color: var(--on-accent); }
 /* what an agent asks, T3 Code's: a drawer tucked behind the box, its header a quiet line */
 .ask-card { background: mix(var(--bg), var(--text), .045); border: 1px solid var(--hairline); border-radius: 16px 16px 0 0; margin: 0 70px -16px 70px; padding: 0 0 22px 0; }
 .ask-icon { color: var(--warning); }
+.ask-options.ask-answering > .ask-option:not(.picked) { opacity: .4; } button.ask-option.picked, button.ask-option.picked:hover { background: var(--selected); } .ask-option.picked .ask-option-label { color: var(--text); }
 .ask-title { font-size: 14px; font-weight: 500; } .ask-card button { font-size: 14px; }
 .ask-bar { padding: 6px 8px 0 8px; }
 button.ask-top { padding: 0 6px 0 8px; min-height: 28px; border-radius: 8px; background: none; }
@@ -190,7 +191,8 @@ button.ask-option { border: none; border-radius: 6px; padding: 6px 8px; backgrou
 button.ask-option:hover { background: var(--hover); }
 .ask-option-label { color: alpha(var(--text), .72); font-size: 14px; font-weight: 500; } button.ask-option:hover .ask-option-label { color: alpha(var(--text), .9); } button.ask-option.on .ask-option-label { color: var(--text); }
 .ask-option-sub { color: var(--quiet); font-size: 12px; font-weight: 400; }
-.ask-own { color: var(--text); font-size: 14px; padding: 4px 8px; } .ask-change { color: var(--quiet); margin-top: 2px; } button.ask-option:hover .ask-change { color: var(--text); }
+.ask-change { color: var(--quiet); margin-top: 2px; } button.ask-option:hover .ask-change { color: var(--text); }
+button.ask-write .ask-option-label { color: var(--quiet); } button.ask-write.on .ask-option-label { color: var(--text); } button.ask-write.penning { background: var(--selected); }
 .ask-radio, .ask-check { min-width: 14px; min-height: 14px; margin-top: 2px; border: 1px solid alpha(var(--text), .5); border-radius: 999px; }
 .ask-check { border-radius: 4px; }
 .ask-option.on .ask-radio { background: var(--on-accent); border: 5px solid var(--accent); min-width: 6px; min-height: 6px; }
@@ -201,7 +203,7 @@ button.ask-option .ask-check .icon.ask-tick { color: var(--on-accent); min-width
 .ask-bar.ask-wants { padding: 8px 8px 0 16px; } .ask-body.ask-given { padding: 4px 16px 4px 16px; } .ask-foot { padding: 6px 16px 6px 16px; } .ask-screen-options { padding: 2px 8px 8px 8px; } .ask-screen-options > .ask-long { padding: 0 8px 4px 8px; }
 .ask-frame .md-block { margin: 0; }
 .ask-frame { background: alpha(black, .22); border: 1px solid var(--hairline); border-radius: 10px; }
-.ask-code { padding: 9px 12px; font-size: 13px; } .ask-frame .chat-diff { background: none; border: none; box-shadow: none; padding: 8px 12px; margin: 0; }
+.ask-code { padding: 9px 12px; font-size: 13px; }
 .ask-frame-head { padding: 7px 12px; border-bottom: 1px solid var(--hairline); } .ask-file { color: var(--text); font-size: 12.5px; }
 .ask-field { color: var(--quiet); font-size: 12.5px; } .ask-value { color: var(--text-2); font-size: 12.5px; } .ask-frame .ask-fields { padding: 8px 12px; }
 
@@ -225,7 +227,7 @@ button.am-pick { color: alpha(var(--text), .85); font-size: 14px; font-weight: 5
 .am-strip button.am-pick { padding: 3px 8px; }
 .am-strip button.am-pick image.icon { color: var(--text-2); -gtk-icon-palette: success currentColor, warning mix(currentColor, black, .45); }
 .am-strip button.am-pick:hover image.icon { color: var(--text); }
-button.am-tree:checked { background: none; color: var(--accent-text); } button.am-mode:disabled { opacity: .6; filter: none; }
+button.am-mode:disabled { opacity: .6; filter: none; }
 .am-strip button.am-mode.plan, .am-strip button.am-mode.plan > box image.icon {  color: var(--accent-text); } popover.am-modes > contents { min-width: 330px; } .am-strip popover.am-modes .am-model image.icon { color: var(--text-2); }
 .am-home { padding: 0 48px 26px 48px; }
 button.am-home-btn { border-radius: 6px; border: none; padding: 0; background: none; }
@@ -436,3 +438,24 @@ button.chat-browse-at label { color: var(--quiet); font-size: 12.5px; } button.c
 .chat-note { padding: 12px 14px; } .chat-note-text { color: var(--text-2); font-size: 14px; }
 button.chat-plan { padding: 10px 14px; border: 1px solid var(--hairline); border-radius: 12px; background: mix(var(--bg), var(--text), .045); font-weight: 400; }
 button.chat-plan:hover { background: var(--hover); } .chat-plan-kind { color: var(--text-2); font-size: 12.5px; } .chat-plan-name { color: var(--text); font-size: 14px; }
+/* the code an agent wrote, under its steps (agentcode.py): the run's files on one card, a line between two */
+.chat-changes { border: 1px solid var(--hairline); border-radius: 12px; background: mix(var(--bg), var(--text), .03); margin: 6px 0 8px 0; }
+.chat-file:not(:first-child), .chat-changes > box:last-child:not(:first-child) { border-top: 1px solid var(--hairline); }
+.chat-file-head { padding: 5px 12px 5px 12px; min-height: 28px; }
+.chat-file-icon { min-width: 16px; }
+.chat-file-name { color: var(--text); font-size: 13.5px; font-weight: 500; }
+.chat-file-where { color: var(--quiet); font-size: 12.5px; }
+.chat-file-head:hover .chat-file-where { color: var(--text-2); }
+.chat-file-state { color: var(--text-2); font-size: 12px; } .chat-file-state.new { color: var(--success); } .chat-file-state.gone { color: var(--danger); }
+.chat-file-count { font-feature-settings: "tnum"; }
+button.chat-file-do { min-width: 24px; min-height: 24px; padding: 0; border-radius: 6px; opacity: 0; transition: opacity 120ms; }
+.chat-file-head:hover button.chat-file-do, button.chat-file-do:focus-visible { opacity: 1; }
+button.chat-file-do .icon { color: var(--quiet); } button.chat-file-do:hover .icon { color: var(--text); }
+.chat-file-body { border-top: 1px solid var(--hairline); padding: 6px 0; }
+.chat-code .mono { font-size: 12.5px; line-height: 1.45; color: alpha(var(--text), .9); }
+button.chat-file-more { min-height: 26px; padding: 0 12px; margin: 4px 8px 0 8px; border-radius: 6px; font-weight: 400; font-size: 12.5px; color: var(--text-2); }
+button.chat-file-more:hover { color: var(--text); background: var(--hover); }
+.chat-file-rest { color: var(--quiet); font-size: 12.5px; padding: 6px 12px; }
+.chat-changes > box:last-child > button.chat-file-more { margin: 4px 8px; }
+.chat-fold-body .chat-changes { margin: 2px 0 6px 0; }
+.ask-frame .chat-code { padding: 6px 0; } .ask-file-in { padding: 8px 12px 2px 12px; }

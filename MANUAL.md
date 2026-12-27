@@ -541,15 +541,16 @@ pins are in the list, so every PC has them). When the panel
 opens, and when you come back to it after an hour, every repo not fetched in the last hour is fetched in
 the background, 8 at a time, so "behind" is current.
 
-**Branches against main.** A project's page opens with two cards: **Status** (the checked-out branch's
-state, its remotes, when it was last fetched) and **Branches**, where main (the repo's main branch, whatever
-it's called) heads a short list with its own state on GitHub: the branches under it are compared to it. Each
-other local branch is a row (the checked-out one has the dot): its state on **GitHub** (`✓ pushed`,
+**A project's page** opens with its name (its status, pin, move and delete at the right; point at the name for its
+folder and its remotes' addresses) and under it one line on its state: the checked-out branch, what's to push or
+pull, changed files, main if it's behind, and when it was last fetched.
+
+**Branches against main.** The *Branches* tab compares each branch to main (the repo's main branch,
+whatever it's called). Each is a row (the checked-out one has the dot): its state on **GitHub** (`✓ pushed`,
 `↑2 to push`, `↓1 to sync`, `↑1 ↓3 diverged`, `• never pushed`, `✗ deleted on GitHub`), then how it stands
 **against main**: `same as main`, `in main` (all of it is in main, which has moved on since), or
 `3 not in main` (3 of its commits main doesn't have yet). So a `dev` that's pushed but not merged reads
-`✓ pushed · 3 not in main`. A click on a branch shows its history (Graph). Up to 6 branches; the
-*Branches* tab has them all.
+`✓ pushed · 3 not in main`. A click on a branch shows its history (Graph).
 
 **Sync with GitHub.** Every branch on GitHub is also a branch here, kept up to date by **Sync** (`s`, one
 project) or **Sync all** (in the *Out of date* section's header; 8 projects at a time, progress in the
@@ -626,14 +627,14 @@ the panel shows, the project's git status is looked at every 2 s (read-only: no 
 a commit, a checkout or a pull shows up by itself, the graph and the tree's dot too. *Graph* and
 *Branches* are the other tabs (`Tab`).
 
-**Move, delete** (at the right of a project's buttons; each opens a popup over the panel):
+**Move, delete** (at the right of a project's name; each opens a popup over the panel):
 *Move…* (`m`) shows the folder tree of `~/code`: pick where it goes, optionally type a new folder to make
 inside it and a new name; the line under them says where it ends up. Its HDD backup copy moves with it
 (`codesync move`) and the list records it; it's refused while something runs inside the project (a
 shell, a dev server, an agent). *Delete* (`Delete`) deletes the folder and drops it from the list,
 first saying what only this copy has (uncommitted changes, commits on no remote, stashes); the HDD
-backup keeps a deleted copy in codesync's trash for 30 days. *Delete on GitHub* shows only when your
-GitHub account may delete the repo (admin on it): type the repo's name to confirm; the folder stays,
+backup keeps a deleted copy in codesync's trash for 30 days. *Delete on GitHub*, in the
+same trash button's menu, shows only when your GitHub account may delete the repo (admin on it): type the repo's name to confirm; the folder stays,
 without that remote (local-only). GitHub can restore a deleted repo for 90 days. The first time, gh
 needs the `delete_repo` permission: the popup offers to grant it (`gh auth refresh`). A listed project
 that isn't here has *Remove from list* instead. From a shell: `projects move`, `projects delete`,
@@ -1273,7 +1274,8 @@ memory takes down that kitty, not VS Code. A window opened while the Code worksp
 (Setups opening a setup) gets its kitty when you first go there, so the screen isn't pulled over. The workspace uses Hyprland's scrolling layout: pairs
 sit side by side and `Super + Q…P` / `Alt + Tab` slide to VS Code window N with its kitty (kittys
 aren't counted). Opening another project in a VS Code window takes its kitty along: it `cd`s
-there if it's idle, or opens a new tab there if something is running. Closing a VS Code window
+there if it's idle, or opens a new tab there if something is running; a project with agentmux threads
+opens as those, and an idle shell nobody typed in closes instead of becoming one more. Closing a VS Code window
 closes its kitty; a kitty that closes on its own (its last tab ended) is opened again beside its VS Code. `Super + F` (fullscreen) or `Super + Alt + F` (maximized, bar stays) makes
 the focused VS Code or kitty fill the screen; press it again and the pair is back side by side.
 `Super + Alt + C` / `Super + Alt + T` do the same for the VS Code / the kitty on screen, whichever
@@ -1356,6 +1358,7 @@ new one starts after each popup. Started at login; by hand: `panel --spare`. Wit
 | Code Sync (`syncgui.py`) | waybar sync icon | see Code backup above |
 | Settings (`settingsgui.py`) | `Super + I`, waybar cog icon, "Settings" in Walker | see Settings panel below |
 | Voice (`voicegui.py`) | `Super + Alt + V` | what agentmux says out loud: the voice, the words, when it is quiet, each project |
+| MCP servers (`mcpgui.py`) | `Super + Ctrl + X` | the tool servers of every agent: add, sign in, switch off, choose their projects ("MCP servers" below) |
 | Notifications (`notifgui.py`) | `Super + .`, the bell beside the clock | see Notifications below |
 | Power (`powergui.py`) | `Super + Esc`, the power key, waybar power button | Lock, Suspend, Log out, Restart, Shutdown as tiles: a tile's letter (`L S O R P`), `←→` + `Enter` or a click. Before Suspend, Log out, Restart or Shutdown, everything shared with the other PC is pushed without asking (`endsync.py`): the dotfiles (`dotsync`: what changed is committed, the other PC's pulled, pushed), the project list (`projects scan`: a project cloned or made today is listed, so `projects clone` finds it there) and token usage (`tokens sync`) — Suspend waits for it in the popup (`Esc` cancels), the others in the session-end panel; a part that fails (offline) doesn't stop it. A project's own code is never committed for you: work only this PC has — uncommitted changes or commits not pushed, in any project in `~/code` or a worktree of one (`~/code/.wt/…`), or commits on a `~/dotfiles` branch other than the one `dotsync` pushes — turns the popup into a warning first: each project and what it has, **Commit…** (its Commit popup), **Back**, or the same letter / **… anyway** to go regardless; with nothing pending it goes on as before. Log out, Restart and Shutdown ask once (the tile turns red: the same again within 3 s does it), then a panel shows it happen (`sessionendgui.py`): every app is a row going closing… → closed (each window closed as `Super + W` would, an app with several windows such as Chrome or VS Code told to quit so it reopens all of them), then agentmux's threads end (they come back next time), the dotfiles, the project list and token usage sync with the other PC (each a row, started as the apps close, waited for), and the panel lists what systemd stops after that (your services, Docker's containers) as the system goes down. If an app is still open after 15 s (asking to save?) nothing goes down: it's focused with the panel beside it, Show / Force quit per app, `F` force quits them all, and once the last one closes it carries on. `Esc` cancels |
 | Clipboard (`clipgui.py`) | `Super + V` | the clipboard history by day, with pinning, search and a preview: see Clipboard below |
@@ -1944,8 +1947,10 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
 - **Several repos in one project:** a project folder that isn't in a git repo but holds some directly inside it (`backend` and
   `frontend`, up to 8; more is a folder of projects) shows theirs. Projects says `dev · 2 repos` when all are on one branch, else each with
   its own (`backend dev · frontend main`), their changes added up. Checkpoints are made in each; Changes has a dropdown for the repo, and compares,
-  rewinds and commits that one only. A worktree is of one repo, so such a project can't have worktree threads, and says so: open one of the
-  repos as a project for that. `lib.nested_repos`.
+  rewinds and commits that one only. A worktree thread of such a project gets a folder with a worktree of each repo side by side, all on
+  the same new branch name; the project's other files (its `AGENTS.md`, a compose file) are links there to the real ones, so a change to
+  those is the project's at once. **Merge** merges each repo's branch into that repo's own, or none if one can't be; closing the thread
+  removes all of them or none. `lib.nested_repos`.
 - **Worktree threads:** in a git project, the New thread picker has **In a worktree** (`Tab` flips it;
   `agentmux new-thread <agent> --worktree`). The thread runs in a git worktree of its own, on a new branch
   `am/<repo>-<n>` from the project's HEAD, so it can't trip over the project's other threads. The folder is
@@ -1970,6 +1975,18 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   **VS Code** opens it; a worktree thread's has **Merge** too. With no checkpoints yet it shows what's uncommitted and offers **Turn on** (for this project).
   With nothing changed it says so (*Everything is committed*, and the last commit) with buttons to what there is to see.
   Each file shows its name, then its folder; in the diff the words that changed within a line are marked.
+- **MCP servers for every agent, without starting a thread again** (`Super + Ctrl + X`, `panels/mcpgui.py`): paste what a server's
+  page tells you (its address, a command, a line for Claude Code or Codex, or JSON) and press *Add*. Claude Code (every account), Codex,
+  opencode and Antigravity have its tools at their next step, in the threads already open too. *Move here* takes over a server that only
+  one agent has, once it works from here. If a server wants a sign-in, its page opens in your browser, once for all agents.
+  Each server and each of its tools has a switch, and *Projects* keeps it to the projects that need it (their worktrees too): what's off
+  costs no tokens. The page says about how many tokens its tools are.
+  How it works (`local/lib/mcphub`): every agent has one server, `hub`, which has no tools of its own. In a thread it's a waiter of
+  0.6 MB. A server starts at its first call (one for each thread, or *One for all threads*) and stops after 15 minutes without one, or
+  with its thread; the hub (`mcphub.socket`, about 12 MB) runs only while one is in use. Adding a server keeps what the agents have cached:
+  Claude Code only gets the new tools' names, at the end of the conversation. Keys and sign-ins are in `~/.local/share/mcphub`, only yours to read,
+  on this PC only and not in the dotfiles. Only tools go through it, not a server's prompts or resources. A thread started before the hub was there needs
+  starting again once.
 - **A browser for every agent**, to test the project it works on: ask it to "open localhost:3000 and
   check the sign-up form" and it opens pages, clicks and types, takes screenshots, reads the console
   and network requests, runs Lighthouse or a performance trace. It's the `browser` MCP server
@@ -2101,7 +2118,7 @@ what you send. Codex threads started here run on Codex's own app-server.
 | `Enter` / `Shift+Enter` | send / a new line (`/` the agent's commands, `@` the project's files; `↑` in an empty box: your last message, again: the ones before it, `↓` back) |
 | `Ctrl+J` | the next thread that needs you (also *1 needs you*, over the list) |
 | *2 working* · *3 done*, over the list | the threads at work (with the agents they started), and the finished ones you haven't looked at: each click goes to the next one (all three counts at once are a sign and a number each) |
-| `Alt+Y` / `Alt+N` · `Alt+1…9` | allow / deny · pick an answer to its question |
+| `Alt+Y` / `Alt+N` · `Alt+1…9` · `Alt+S` | allow / deny · pick an answer to its question · skip the question |
 | `F1` | all the keys (change them in its Settings → Shortcuts: click one, press the new key) |
 | `Ctrl+N` · `Ctrl+O` | new thread · open a project |
 | `Ctrl+K` · `Alt+↑↓` | search threads and projects (Enter opens the first) · previous / next |
@@ -2118,10 +2135,18 @@ what you send. Codex threads started here run on Codex's own app-server.
   (`agentmux ask`, a hook `agentmux hooks` installs: run that once on each PC); the small terminal icon hands one back to its own screen.
   A permission says what it is for in plain words, then all it was given (a command, a file's change, the other settings by name); several wait their turn.
   With no window open the agent shows its own dialog, as before. Nothing is ever answered for you.
+  A question only on its screen (going on on another account asks two in a row) stays one card: what you chose is marked while it's
+  pressed in, the next question fades in where it was, and the card slides away once nothing more is asked.
   A question is T3 Code's: over the box, one at a time (*2/3*, *Back*); a click on a choice, or `Alt+1` … `Alt+9`, goes on to the next (several choices: tick them, then *Next*).
   While the box is empty `←` / `→` (or the arrows by *2/3*) go between the questions, answered or not, and `↑` / `↓` between the choices (`Enter` takes one).
   After the last one comes a review of every answer: click one (or its `Alt+number`) to change it, and nothing goes before *Send answers* (`Alt+Y`, or `Enter`).
-  A single question waits for *Send answer* too. Or write your own answer in the box and press `Enter`. What
+  *Skip* (`Alt+S`) leaves the one shown unanswered and goes on; the review says *Skipped*, and you can still answer it there. A single
+  question skipped goes back to the agent at once. Codex and opencode get no answer for it, Claude Code (and opencode asking only one) the word *Skipped*.
+  A single question waits for *Send answer* too. **Your own answer**: the last choice (*Write your own answer*), or just write in the box:
+  it's that question's answer as you type, in place of a single choice, beside the ticked ones; go to another question and back, and your
+  words are in the box again. A message you were writing when the question came stays a message (the card says so); choosing *Write your
+  own answer* puts it aside until you've answered. All of it is kept if you look at another thread, or if the question moves to the agent's
+  own screen (after 10 minutes, or with no window open): it's the same card there, and your answers are typed in for you. What
   you were already writing when it came stays a message. Its header folds it away.
 - **Files with a message**: drop them anywhere in the box, or the paperclip, or `Ctrl+V` for a copied image. A picture
   shows as itself, another file or folder as a small card (`×` takes it out); the agent gets their paths. A limit that's
@@ -2131,7 +2156,8 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **`/` and `@`**: `/` at the start lists the agent's commands, then yours (skills and commands, with what each is for);
   `@` the project's files. `↑↓` or the pointer choose, `↵`, `Tab` or a click puts it in the box, `Esc` closes the list.
 - **The box** is T3 Code's: what you write, then the agent (a thread: its model) and Send. Under it, a new thread's
-  project, *New worktree* and account; a thread's account (a click: every account's limits and today's part of the week, and moving this thread to another, once it isn't working; its branch too, beside it), then a small ring each for its 5-hour limit, its week (a click: the accounts) and its context (a click: the thread's details; amber from 75%,
+  project, where it works and the account (where: the project's folder, said by its branch, or by each repo's when it holds several
+  (`backend dev · frontend main`); a click offers *New worktree*, a folder and branch of its own made from what's committed there, and switching branches); a thread's account (a click: every account's limits and today's part of the week, and moving this thread to another, once it isn't working; its branch too, beside it), then a small ring each for its 5-hour limit, its week (a click: the accounts) and its context (a click: the thread's details; amber from 75%,
   red from 90%; point at them for when they reset, click the account or the limits for the list; *Manage accounts…* is the Accounts page). There, a card has one line on who it is and a
   meter per limit and one for the daily budget; *Use for this thread* and *Make default* show on the card you point at, the rest is in its ⋯. An image (pasted, dropped, picked, or its path typed) shows as
   a picture in the box, with a × to take it out, and as a small *Image 1* plate in the words where it was put, with the same number on the picture: the
@@ -2179,7 +2205,8 @@ what you send. Codex threads started here run on Codex's own app-server.
   **Its mode**, under the box: each agent's own, also while it works. Claude Code: *Auto*, *Manual*, *Accept edits*, *Plan*. Antigravity: *Auto*, *Plan*,
   *Default*, *Accept edits*. opencode: its agents (*Build*, *Plan*, one of yours). Codex: *Default*, *Plan*. `Shift+Tab` in the box goes to the next, as in the
   agent itself. The button says the one it's in. A new thread of Claude Code, Antigravity or Codex starts in the one you pick.
-  A plan waits up to a day; with the window closed, Claude Code asks on its own screen. agentmux adds only your words, each under a short quote of its part, and never
+  A plan waits up to a day; with the window closed, Claude Code asks on its own screen, and the card you find later answers it there for you
+  (only your own changes in the text can't be handed over there: they go as a message). agentmux adds only your words, each under a short quote of its part, and never
   answers a plan by itself. `agentmux/plans.py`, `panels/agentplan.py`.
 - **Another branch**: click the card's branch. *New branch* starts one from where you are; type to find one. One that's only on GitHub
   gets a copy here that follows it; those open in another worktree can't be switched to, and wait behind the last line. Threads in one folder share its branch, so the list says how many
@@ -2219,6 +2246,14 @@ what you send. Codex threads started here run on Codex's own app-server.
   and how it was answered, click it to go there; the arrows over and under them go to the message before and the next one.
 - **Its steps** between two answers are one line in words (*Ran 2 commands, read 1 file*, then the newest one as the agent
   describes it, and a failure); a click opens them, and a step opens to its command and what came back.
+- **The code it writes** stands under its steps, a card for each run of them: every file with how much changed, its lines numbered and in
+  their syntax colours, what was added or taken out tinted and the words that changed marked. A file changed several times in the run is
+  there once. The first three files are open at 14 lines (*Show 40 more lines* has the rest), a click on a name folds or opens one, and
+  pointing at it shows *Copy* (the new code) and *Open* (the Code window). Deleted files, lock files, `.env` files and what a `git pull` or a
+  checkout brought are listed shut. It's read from what each agent notes itself: Claude Code's edits and what its shell commands changed,
+  opencode's and Codex's edits, and Antigravity's as it wrote them (often without line numbers). Of a shell command of the other three only a
+  file written out in it (`cat > a.py <<EOF`) is known; the Changes window has all of it. An edit that failed, or that you refused, isn't
+  shown as code. A question whether it may change a file shows the change the same way, all of it.
 - **In a browser** its steps are a card: *Background browser* (its own) or *Your Chrome*, the page it's on (a click on the address
   opens it in your Chrome), what it's doing in words (*Clicking Sign in*, *Waiting for "Jobs"*) and the newest picture it took (a click
   opens it). A click on the card shows every step, with its pictures and what went wrong; a step opens to what was sent and what came
@@ -2270,6 +2305,8 @@ what you send. Codex threads started here run on Codex's own app-server.
   don't send stays with its thread.
 - **Screen** is the agent's own terminal; **Terminals** the project's shells, a column on the right like the list on the left, open or closed for each project by itself (it's remembered; drag the line between, which lights up under the pointer, to make it wider or narrower: it stays so; double-click it for the usual width). Their tabs
   scroll (the wheel) when there are many; the × on the one you point at closes it, asking first if something runs in it.
+- **Reload** (the round arrow under the threads) starts the window again in place, with the code as it is now: the thread it shows and what
+  you're writing stay, the agents keep working. With a question half answered it asks you to finish that first.
 - **It follows the theme and the style** (`Super + Shift + T`): the window starts again in place in the new look, on
   its own workspace, with the thread and the text you had. While a question is on screen it waits for your answer.
 - **Trying another checkout:** with `AGENTMUX_NS` set it's a sandbox: its own threads, the desktop's look, and its
@@ -2296,7 +2333,7 @@ agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. 
 [terms of use](https://openai.com/policies/terms-of-use/); opencode is MIT.
 
 - **0 tokens added.** agentmux never adds a system prompt or instructions, never registers MCP tools
-  of its own (the `browser` server is the only one, used when the agent chooses to), and never calls a model
+  of its own (the `browser` server is the only one, used when the agent chooses to; the `hub` only passes on the servers you add), and never calls a model
   by itself (no titles, commit or branch names written by a model). Everything it shows is read from the
   agents' own files and hooks. The one exception is the **subthread hint**: about 75 tokens, added only to a
   message of yours that names another agent, never to any other. Off: Ctrl+Alt+S, *Tell an agent how to hand
@@ -2459,11 +2496,15 @@ It can reach the internet and nothing of this PC or the home network; nothing ca
   to install by hand), then `sudo system/vm/install.sh`. No BIOS change if virtualization is already on (`/dev/kvm`
   exists).
 - **Open it:** Super + Space → *Isolated VM*, or `isolated-vm`; it asks for your password and starts it. Its window
-  (`panels/vmwindow.py`) has a bar with *Shut down* (*Force off* if it doesn't answer in 20 s), *Kill and wipe* and
-  *Full screen*, where the bar comes back with the pointer at the top edge. Floating (Super + T), the
-  bar moves it. `Ctrl + Alt + M`, also from inside the VM, or the − in the bar minimizes it into the dock at the bottom of
-  the screen, still running; a click there or opening it again brings it back. It takes up to 3 GB of memory while on.
-- **Off means wiped.** Closing the window, *Shut down*, *Kill and wipe* (each asks once more, in the button), shutting
+  (`panels/vmwindow.py`) has a bar with *Start fresh* (deletes everything in it and starts a new one), minimize,
+  *Full screen* and ×. In full screen the bar comes back with the pointer at the top edge. Floating (Super + T), the
+  bar moves it. `F12` (or `Ctrl + Alt + M`), also from inside the VM, or the − in the bar minimizes it into the dock at the bottom of
+  the screen. The keys are handled by Hyprland itself (`hypr/modules/vm.lua`), not by the window, so it's out of sight at once
+  also when the VM, its window or the whole PC is overloaded; pausing it (and its sound) and the dock's icon follow as
+  soon as the PC gets to them. **Everything in it is paused there**: pages, downloads and sound stop, and go on where they were when a click there or
+  opening it again brings it back. (Should it still be paused with its window in view: move the pointer over it, or press a key.) It keeps its memory, nothing is wiped. After a long pause sites may have dropped the connection
+  (reload the page), and its clock is behind until it has asked the internet for the time. It takes up to 3 GB of memory while on.
+- **Off means wiped.** Closing the window, *Start fresh* (each asks once more, in the button), shutting
   down inside it, a crash of the VM or of its window, logging out: each switches it off, and everything it stored is
   deleted. The next start is a fresh system. There's no undo, so what you want to keep has to be uploaded from in there.
   Restarting inside it keeps its files. `isolated-vm kill` (your password) does the same without the window, and also
