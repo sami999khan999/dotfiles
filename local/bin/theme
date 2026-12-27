@@ -7,15 +7,16 @@
   theme next            the next theme in the list
   theme style           every style (the active one marked *)
   theme style <id>      switch the style: terminal (the look the files are written in) or modern
-  theme restore         make the files for the active theme if they're missing or stale (no reload):
+  theme restore         make the files for the active theme if they're missing or stale:
                         hyprland.lua runs this before the config loads, so a new PC or a synced
-                        change comes up right
+                        change comes up right (what's running then reloads, in the background)
 
 A theme is config/themes/<id>/theme.json: one colour for every role of Tokyo Night, the palette all
 the repo's files are written in. The files programs read are made from those files by swapping each
 Tokyo Night colour for the theme's (local/lib/theme/themelib.py recolor) into config/themes/current/
 (gitignored), and each program has one line that reads its file after its own colours:
   kitty, alacritty, btop, qt6ct, GTK 3 / 4 apps, waybar, walker, swayosd, swaync, hyprlock,
+  hyprtoolkit (Hyprland's own dialogs),
   Hyprland's borders, agentmux's tmux, starship.
 The GTK panels and agentmux's screens recolor their own text at start (themelib). With Tokyo Night
 active every file made is the original's bytes or empty: nothing changes. The login screen takes the theme
@@ -49,6 +50,7 @@ TARGETS = {
     "swayosd.css": (["config/swayosd/style.css"], "css", "/*"),
     "swaync.css": (["config/swaync/style.css"], "css", "/*"),
     "hyprlock.conf": (["config/hypr/hyprlock.conf"], "lines", "#"),
+    "hyprtoolkit.conf": (["config/hypr/hyprtoolkit.conf"], "lines", "#"),
     "hypr.lua": (["config/hypr/modules/colors.lua"], "lines", "--"),
     "tmux-app.conf": (["config/agentmux/app.conf"], "lines", "#"),
     "tmux-agents.conf": (["config/agentmux/agents.conf"], "lines", "#"),
@@ -200,9 +202,12 @@ def pids(name):
     return [int(p) for p in r.stdout.split()]
 
 
-def reload_running():
-    """Make everything that's up use the new files. Each step on its own: one failing leaves the rest."""
-    sh("hyprctl", "reload")                       # borders and the lua colours
+def reload_running(from_hyprland=False):
+    """Make everything that's up use the new files. Each step on its own: one failing leaves the rest.
+    from_hyprland: Hyprland is loading its config (restore, below), so not reloaded again, and waybar is only
+    restarted if it runs (at login it isn't started yet: autostart does that)."""
+    if not from_hyprland:
+        sh("hyprctl", "reload")                   # borders and the lua colours
     sh("swaync-client", "-sw", "--reload-css")
     for pid in pids("kitty"):                     # kitty reloads its config on SIGUSR1: every terminal
         try:
@@ -218,11 +223,38 @@ def reload_running():
         time.sleep(0.3)
     for cmd in again:
         sh("uwsm", "app", "--", *cmd, detach=True)
-    sh("systemctl", "--user", "--no-block", "restart", "waybar")   # not waited for: it starts while the rest goes
+    if not from_hyprland or sh("systemctl", "--user", "--quiet", "is-active", "waybar") == 0:
+        sh("systemctl", "--user", "--no-block", "restart", "waybar")   # not waited for: it starts while the rest goes
+    # the password prompt (polkitgui.py, a service) takes its look as it starts: started again, unless it's asking
+    # now (that would answer no for you)
+    try:
+        asking = any(c.get("class") == "panels.polkit" for c in json.loads(
+            subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True).stdout))
+    except (ValueError, OSError):
+        asking = True
+    if not asking:
+        sh("systemctl", "--user", "--no-block", "try-restart", "polkit-agent.service")
     if sh("tmux", "-L", "agentmux", "has-session", "-t", "=main") == 0:
         # both tmux configs, the screens, the bar: on its own (some hundred tmux calls), not waited for
         sh(os.path.expanduser("~/.local/bin/agentmux"), "reload", detach=True)
     restart_panels()
+
+
+def reload_later():
+    """restore remade the files (a sync brought another theme or style): what's running reloads too, or what reads
+    its stylesheet once (swayosd, walker, kitty, the workspace apps) kept the old look until the next login. In a
+    child of its own, after a pause: hyprland.lua waits for restore, and Hyprland is loading its config meanwhile."""
+    if os.fork():
+        return
+    os.setsid()
+    if os.fork():
+        os._exit(0)
+    devnull = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(devnull, fd)
+    time.sleep(2)
+    reload_running(from_hyprland=True)
+    os._exit(0)
 
 
 def busy_with_git(pid):
@@ -351,7 +383,8 @@ def main(argv):
     elif cmd == "style":
         style(args)
     elif cmd == "restore":
-        generate(T.active())
+        if generate(T.active()) and live() and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+            reload_later()
     else:
         sys.exit(__doc__)
 
