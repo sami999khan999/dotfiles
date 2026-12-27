@@ -11,8 +11,8 @@
 import os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import popups
 from gtkkit import Gdk, GLib, Gtk, View, box, button, clear, hypr_events, icon, label, rule_heading, run, scrolled, setting_row, themelib
+import popups   # (after gtkkit, which puts the theme's folder on the path popups needs)
 import uiframe
 from uikit import Reorder
 
