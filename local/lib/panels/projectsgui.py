@@ -330,6 +330,9 @@ def set_health(p, h):
                       counted=time.time())   # the .git watch skips the echo of a count's own fetch
 
 
+MAX_CHANGES = 300   # rows in the Changes tab: a build folder git doesn't ignore is 46,000 files, and drawing them all froze the panel
+
+
 def status_lines(path):
     """`git status --porcelain` lines as git writes them: XY, a space, the path. Not git_lines(): its
     strip() takes the first line's leading space (" M a.txt", modified but not staged) with it."""
@@ -1437,9 +1440,8 @@ class Projects(View):
         what = {"M": ("modified", "amber"), "A": ("added", "green"), "D": ("deleted", "red"),
                 "R": ("renamed", "cyan"), "C": ("copied", "cyan"), "U": ("conflict", "red"), "?": ("new", "green"),
                 "T": ("type changed", "amber")}
-        for l in lines:
-            if len(l) < 4:
-                continue
+        lines = [l for l in lines if len(l) >= 4]
+        for l in lines[:MAX_CHANGES]:
             x, y, path = l[0], l[1], l[3:]
             code = "U" if "U" in (x, y) or (x, y) in (("A", "A"), ("D", "D")) else (x if x not in " ?" else y)
             word, colour = what.get(code, ("changed", "amber"))
@@ -1451,9 +1453,11 @@ class Projects(View):
             item = Gtk.ListBoxRow(child=row)
             item.path = path.split(" -> ")[-1]
             self.change_list.append(item)
-        if not any(len(l) >= 4 for l in lines):
+        n = len(lines)
+        if not n:
             self.change_list.append(empty_row("\uf058", "Nothing changed", "The working tree is clean"))
-        n = sum(len(l) >= 4 for l in lines)
+        elif n > MAX_CHANGES:
+            self.change_list.append(Gtk.ListBoxRow(child=label(f"and {n - MAX_CHANGES:,} more", "dim"), activatable=False))
         self.tab_btns["changes"].set_label(f"Changes {n}" if n else "Changes")
         if getattr(self, "commit_btn", None) is not None:
             self.commit_btn.set_visible(n > 0)
