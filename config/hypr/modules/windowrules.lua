@@ -26,7 +26,8 @@ hl.window_rule({
 })
 
 -- The isolated VM: black in screenshots, screen sharing and Mirror, so no program of this PC can take its picture
-hl.window_rule({ match = { class = "^(isolated-vm)$" }, no_screen_share = true })
+-- (no_anim: F12 takes it off the screen in one frame, no fade: vm.lua)
+hl.window_rule({ match = { class = "^(isolated-vm)$" }, no_screen_share = true, no_anim = true })
 
 -- Gaming
 local gamingApps = "^(steam_app.*|gamescope)$"
@@ -158,6 +159,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.lsend)$"
 hl.window_rule({ match = { class = "^(scrcpy)$" }, float = true, center = true })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentmux)$" }, size = { 860, 620 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.voice)$" }, size = { 900, 660 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.mcp)$" }, size = { 940, 660 } })
 -- agentmux's pickers (agentpickgui.py): New thread (which agent), Open project (folder browser)
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.newthread)$" }, size = { 620, 440 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.openproject)$" }, size = { 820, 600 } })

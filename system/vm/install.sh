@@ -42,7 +42,7 @@ if [ ! -e "$BASE" ] || [ "${1:-}" = --replace ]; then
 fi
 # before anything is touched: its network is made again below, and a running VM would lose it
 state=$(v domstate isolated 2>/dev/null || true)
-if [ -n "$state" ] && [ "$state" != "shut off" ]; then echo "the VM is running: shut it down first (Shut down in its window)"; exit 1; fi
+if [ -n "$state" ] && [ "$state" != "shut off" ]; then echo "the VM is running: close its window first"; exit 1; fi
 
 echo "== 1. Packages"
 pacman -S --needed --noconfirm qemu-desktop libvirt dnsmasq cryptsetup libvirt-python ||

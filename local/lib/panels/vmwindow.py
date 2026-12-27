@@ -5,15 +5,17 @@
 #
 #   The bar       drag it to move the window when it floats (Super + T); a double click is full screen
 #   Full screen   the bar goes; the pointer at the top edge brings it back
-#   Minimize      Ctrl+Alt+M, also from inside the VM: into the panels' dock (windock.py); not Ctrl+M, Enter in a terminal
-#   Shut down     asks the VM to switch off; if it hasn't after 20 s the button becomes Force off
-#   Kill and wipe off at once; the window stays, to start a fresh one
-#   Those two and closing take two presses: what was in the VM can't be brought back.
+#   Minimize      F12 (or Ctrl+Alt+M), also from inside the VM: into the panels' dock (windock.py); not Ctrl+M, Enter in a terminal.
+#                 Hyprland itself does it (hypr/modules/vm.lua), so it works at once when this program is stuck; the keys
+#                 here are for when that config isn't loaded. The VM is frozen while it's there, and goes on where it was when the window is back
+#   Start fresh   the VM off at once, everything in it deleted, and a new one started. With newer code than this window
+#                 runs, the window starts again too (and asks for the password)
+#   That and closing take two presses: what was in the VM can't be brought back.
 #
 # GTK 3, unlike the panels: it began around SPICE's widget. The screen is vmscreen.py. libvirt asks for the password
 # (polkit) once per window. What virt-manager's window offers and this one must not: the clipboard, dropping files on
 # the screen, USB, smart cards, a microphone. domain.xml has none of them; here they're never asked for.
-import ctypes, os, socket, subprocess, sys, threading
+import ctypes, os, socket, subprocess, sys, threading, time
 import gi
 
 gi.require_version("Gdk", "3.0")   # or the newest is taken
@@ -24,17 +26,25 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "theme"), os.path.join(HERE, "..", "hypr")]
 import hyprsock
 import themelib
+import vmscreen
 from vmscreen import Screen
 
 NAME, URI = "isolated", "qemu:///system"
 MODERN = themelib.style() != themelib.TERMINAL
 ICONS = os.path.join(themelib.STYLES, themelib.style(), "icons")
-GLYPHS = {"shield": "\U000f0498", "play": "\uf04b", "power": "\uf011", "trash-bin-trash": "\uf1f8",
+GLYPHS = {"shield": "\U000f0498", "play": "\uf04b", "restart": "\uf021",
           "full-screen": "\uf065", "quit-full-screen": "\uf066", "close": "\uf00d", "danger-triangle": "\uf071",
           "minus": "\uf068"}
 DOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "panels-dock")   # as in gtkkit.py, which is GTK 4
 DISK = "/dev/mapper/isolated-vm"   # there while the VM has one: qemu-hook
-FORCE_AFTER = 20   # s without an answer to Shut down
+
+
+def code():
+    """When the files this window runs were written."""
+    return [os.stat(f).st_mtime_ns for f in (__file__, vmscreen.__file__, hyprsock.__file__, themelib.__file__)]
+
+
+LOADED = code()
 
 CSS = """
 window { background: #16161e; color: #c0caf5; font-family: %(font)s; font-size: %(size)s; }
@@ -102,6 +112,8 @@ class Machine:
 
     def __init__(self, changed):
         self.changed, self.conn = changed, None
+        self.still, self.turn = False, threading.Lock()   # whether it's to be frozen; one freezing or thawing at a time
+        self.frozen = False   # whether it is
 
     def connect(self):
         import libvirt
@@ -132,18 +144,38 @@ class Machine:
             return "gone"
 
     def ask(self, what):
-        """create, shutdown or destroy."""
+        """create, or fresh: off at once (and so wiped) first."""
         def work():
             try:
                 dom = self.conn.lookupByName(NAME)
-                if what == "create":   # libvirt switches it off when this window's connection ends, however that happens
-                    self.current(dom)
-                    dom.createWithFlags(self.lib.VIR_DOMAIN_START_AUTODESTROY)
-                else:
-                    getattr(dom, what)()
+                self.current(dom)
+                if what == "fresh" and dom.isActive():
+                    dom.destroy()
+                dom.createWithFlags(self.lib.VIR_DOMAIN_START_AUTODESTROY)   # off when this window's connection ends, however that happens
             except (self.lib.libvirtError, RuntimeError) as e:
                 self.tell(self.state(), str(e))
         threading.Thread(target=work, daemon=True).start()
+
+    def pause(self, still):
+        """Everything in it stops where it is (its processors get no time), or goes on. Quick changes of mind end at the last."""
+        self.still = still
+
+        def work():
+            with self.turn:
+                try:
+                    dom = self.conn.lookupByName(NAME)
+                    now = dom.state()[0]
+                    if self.still and now == self.lib.VIR_DOMAIN_RUNNING:
+                        dom.suspend()
+                        self.frozen = True
+                    elif not self.still and now == self.lib.VIR_DOMAIN_PAUSED:
+                        dom.resume()
+                    if not self.still:
+                        self.frozen = False
+                except self.lib.libvirtError as e:
+                    self.tell(self.state(), str(e))
+        if self.conn:
+            threading.Thread(target=work, daemon=True).start()
 
     def current(self, dom):
         if DISK not in dom.XMLDesc():
@@ -181,13 +213,12 @@ class Window(Gtk.Window):
         self.vm = machine(self.changed)
         self.state, self.display = "wait", None
         self.begun = self.full = False
-        self.force, self.asked = 0, None
+        self.asked = None
 
         self.dot = classed(Gtk.Label(label="\u25cf"), "dot")
         self.says = classed(Gtk.Label(), "state")
-        self.wipe = button("Kill and wipe", "trash-bin-trash", self.kill, "danger", tip="Off at once; everything in it is deleted")
+        self.fresh = button("Start fresh", "restart", self.start_fresh, "danger", tip="Delete everything in it and start a new one")
         self.shut = button("", "close", self.close, tip="Close: the VM goes off and everything in it is deleted")
-        self.off = button("Shut down", "power", self.shut_down, tip="Switch it off; everything in it is deleted")
         self.wide = button("", "full-screen", self.toggle_full, tip="Full screen")
         line = classed(Gtk.Box(spacing=6), "bar")
         self.bar = Gtk.EventBox()   # what the pointer drags the window by
@@ -199,7 +230,7 @@ class Window(Gtk.Window):
         for w in (picture("shield", 16, "lead"), classed(Gtk.Label(label="Isolated VM", margin_start=4), "title"), self.dot, self.says):
             line.pack_start(w, False, False, 0)
         self.dot.set_margin_start(8)
-        for w in (self.shut, self.wide, button("", "minus", self.minimize, tip="Minimize (Ctrl+Alt+M)"), self.off, self.wipe):
+        for w in (self.shut, self.wide, button("", "minus", self.minimize, tip="Minimize and pause the VM (F12)"), self.fresh):
             line.pack_end(w, False, False, 0)
 
         self.holder = Gtk.Box()
@@ -224,7 +255,44 @@ class Window(Gtk.Window):
         self.connect("destroy", lambda *_: Gtk.main_quit())
         self.page("shield", "Opening the VM", "It may ask for your password.")
         self.paint()
+        self.docked = False
+        threading.Thread(target=hyprsock.follow, args=(self.moved, self.where), daemon=True).start()
         self.vm.connect()
+
+    # ---- frozen while it's in the dock -------------------------------------------------------------
+    def moved(self, events):
+        if any(e.startswith((b"movewindowv2>>", b"activespecial>>")) for e in events):
+            self.where()
+
+    def where(self):
+        """Asked of Hyprland, however the window went into the dock or came out of it. (In hyprsock's thread.)
+        Until it answers: on a busy PC it can take longer than hyprsock waits, and the VM stayed frozen with its window back."""
+        while (windows := hyprsock.query("clients")) is None or (screens := hyprsock.query("monitors")) is None:
+            time.sleep(.3)
+        me = next((c for c in windows if c["pid"] == os.getpid()), None)
+        if me:
+            place = me["workspace"]["name"]   # the dock's workspace can itself be in view: focusing a window on it does that
+            GLib.idle_add(self.put, place == "special:panels" and all(m["specialWorkspace"]["name"] != place for m in screens))
+
+    def touched(self, _w, event):
+        """The pointer or a key on the VM's screen: it's in view, whatever else was said, so the VM goes on."""
+        if event.type not in (Gdk.EventType.MOTION_NOTIFY, Gdk.EventType.BUTTON_PRESS, Gdk.EventType.KEY_PRESS):
+            return False
+        if self.docked:
+            self.put(False)
+        elif self.vm.frozen and not self.vm.turn.locked():   # thawing it failed
+            self.rest()
+        return False
+
+    def put(self, docked):
+        if docked != self.docked:
+            self.docked = docked
+            self.rest()
+            self.paint()
+        return False
+
+    def rest(self):
+        self.vm.pause(self.docked and self.state == "on")
 
     # ---- what's shown ------------------------------------------------------------------------------
     def fill(self, w):
@@ -249,27 +317,27 @@ class Window(Gtk.Window):
 
     def paint(self):
         words, kind = {"on": ("Running", "on"), "off": ("Off", ""), "gone": ("Not available", ""), "wait": ("Starting", "wait"),
-                       "stopping": ("Shutting down", "wait")}[self.state]
+                       "fresh": ("Starting", "wait")}[self.state]
+        if self.state == "on" and self.docked:
+            words, kind = "Paused", "wait"
         self.says.set_text(words)
         for c in ("on", "wait"):
             (self.dot.get_style_context().add_class if c == kind else self.dot.get_style_context().remove_class)(c)
-        self.off.set_visible(self.state in ("on", "stopping"))
-        self.off.set_sensitive(self.state == "on" or bool(self.force == -1))
-        if self.asked != self.off:
-            self.off.words.set_text("Force off" if self.force == -1 else "Shut down")
-        self.wipe.set_sensitive(self.state in ("on", "stopping"))
+        self.fresh.set_visible(self.state == "on")
 
     def changed(self, state, problem=""):
         """What libvirt says, now or after something happened."""
         first, self.begun = not self.begun, True
         if state == "on":
-            if self.state != "stopping" or problem:
+            if self.state != "on":
                 self.state = "on"
-                self.calm()
+                if self.docked:   # minimized while it was starting
+                    self.rest()
             if not self.display:
                 self.open_screen()
+        elif state == "off" and self.state == "fresh" and not problem:
+            return   # the old one has gone, the new one is on its way
         else:
-            self.calm()
             self.close_screen()
             self.state = state
             if state == "gone":
@@ -284,12 +352,6 @@ class Window(Gtk.Window):
                 self.page("shield", "The VM is off", "Everything in it is deleted. The next start is a fresh one.", ("Start", "play", self.start))
         self.paint()
 
-    def calm(self):
-        """No longer waiting for it to switch off."""
-        if self.force > 0:
-            GLib.source_remove(self.force)
-        self.force = 0
-
     # ---- its screen --------------------------------------------------------------------------------
     def open_screen(self):
         try:
@@ -297,6 +359,7 @@ class Window(Gtk.Window):
         except Exception as e:   # libvirtError, or a screen that went as it was asked for
             self.lost(str(e))
             return
+        self.display.connect("event", self.touched)   # comes before the screen's own handlers, which end each event
         self.fill(classed(self.display, "screen"))
         self.display.grab_focus()
 
@@ -313,11 +376,19 @@ class Window(Gtk.Window):
             old.close()
 
     # ---- the buttons -------------------------------------------------------------------------------
-    def start(self):
-        self.state = "wait"
+    def start(self, what="create"):
+        self.state = "fresh" if what == "fresh" else "wait"
+        self.close_screen()
         self.page("shield", "Starting", "Its desktop shows in a moment.")
         self.paint()
-        self.vm.ask("create")
+        if code() != LOADED:
+            self.vm.end(lambda: os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)]))
+        else:
+            self.vm.ask(what)
+
+    def start_fresh(self):
+        if self.sure(self.fresh, "Delete everything?"):
+            self.start("fresh")
 
     def again(self):
         self.begun, self.state = False, "wait"
@@ -325,29 +396,9 @@ class Window(Gtk.Window):
         self.paint()
         self.vm.connect()
 
-    def shut_down(self):
-        if self.force == -1:
-            self.vm.ask("destroy")
-            return
-        if not self.sure(self.off, "Delete everything?"):
-            return
-        self.state = "stopping"
-        self.force = GLib.timeout_add_seconds(FORCE_AFTER, self.no_answer)
-        self.vm.ask("shutdown")
-        self.paint()
-
-    def no_answer(self):
-        self.force = -1
-        self.paint()
-        return False
-
-    def kill(self):
-        if self.sure(self.wipe, "Delete everything?"):
-            self.vm.ask("destroy")
-
     def closing(self, *_):
         """True keeps the window: it asks first while the VM has something to lose, and goes when the VM is off."""
-        if self.state in ("on", "stopping"):
+        if self.state == "on":
             if self.full:
                 self.slide.set_reveal_child(True)
             if not self.sure(self.shut, "Close and delete everything?"):
@@ -400,7 +451,8 @@ class Window(Gtk.Window):
 
     def shortcut(self, _w, e):
         both = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK
-        if e.hardware_keycode == 58 and e.state & both == both:   # the M key, whatever the layout
+        held = e.state & (both | Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.MOD4_MASK)
+        if e.hardware_keycode == 96 and not held or e.hardware_keycode == 58 and e.state & both == both:   # F12 alone; the M key, whatever the layout
             self.minimize()
             return True
         return False

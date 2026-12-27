@@ -16,6 +16,7 @@ require("modules.environment")
 require("modules.inputs")
 require("modules.mousekeys") -- before binds: the toggle
 require("modules.binds")
+require("modules.vm")        -- the isolated VM's F12
 require("modules.apps")
 require("modules.codepair")   -- before wsgroups: it sets PAIR_WS
 require("modules.wsgroups")
