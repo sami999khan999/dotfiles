@@ -155,6 +155,8 @@ def describe(path, pids=()):
         return TITLES.get(prog, prog), "app"
     if re.fullmatch(r"session-\d+\.scope", leaf):
         return "Login session (Hyprland)", "system"
+    if leaf.startswith("app-agentmux."):   # its window, its service, its threads' tmux server (lib.own_share)
+        return "agentmux", "app"
     # an app's own scopes: app-com.google.Chrome-3129674, app-com.microsoft.VSCode-164068, kitty-1353-0
     if m := re.fullmatch(r"(?:app-)?(?:[a-z]+\.)*([A-Za-z][\w-]*?)(?:-\d+)+\.scope", leaf):
         return {"Chrome": "Chrome", "VSCode": "VS Code"}.get(m.group(1), m.group(1)), "app"

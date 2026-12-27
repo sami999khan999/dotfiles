@@ -106,6 +106,7 @@ colours, with one line:
 | Hyprland borders | `colors.lua`: `dofile …/hypr.lua` | `modules/colors.lua` |
 | waybar, walker, swayosd, swaync | `@import` at the end of their `style.css` | the statements that change |
 | hyprlock | `source =` | `hyprlock.conf` |
+| Hyprland's own dialogs (*Application Not Responding*) | `source =` | `hyprtoolkit.conf` |
 | kitty, alacritty | `include` / `import` | `themes/tokyo-night.*` |
 | btop | `color_theme = "current"` (a link in `btop/themes/`) | `themes/tokyo-night.theme` |
 | GTK 3 / 4 apps | `@import` in `gtk.css` | `tokyo-night.css`, `prompt.css` |
@@ -321,6 +322,9 @@ for the toolchains that don't come from pacman.
   instances in one slice, the hidden ones agents test with as well: those get 20, one with a window 400
   (`closed-windows.service` sees the window). With nine test browsers and four busy panes a page went from 30 to 60
   frames a second. Check: `systemctl --user show 'app-com.google.Chrome-*.scope' -p Id,CPUWeight`.
+  agentmux's app and the tmux server its threads are on have 400 too, its service 100: each moves itself to a scope of its own
+  (`lib.own_share`: `app-agentmux.app-<pid>.scope`…), or one an agent restarted would count as that agent's work. Check:
+  `systemctl --user show 'app-agentmux.*.scope' -p Id,CPUWeight`.
 - Per-project versions: put a `mise.toml` in the project (`mise use node@22`).
 - `Super + Shift + C` jumps to or opens VS Code.
 
@@ -614,7 +618,7 @@ construction rather than by instruction (`asklib.py`):
 It's sent the project list, branches, commit messages and authors and changed files' names, never a file's
 contents; free models may keep what they're sent. Commit's *Write it for me* runs in the same sandbox.
 
-**Changes, live.** A project's page opens on its *Changes* tab: every changed file (modified, new,
+**Changes, live.** A project's page opens on its *Changes* tab: every changed file (the first 300, then how many more; modified, new,
 deleted, renamed; staged or not; a click on one opens Commit on its diff), and the chips above (branch, ahead / behind, how many changed). While
 the panel shows, the project's git status is looked at every 2 s (read-only: no index lock), so an edit,
 a commit, a checkout or a pull shows up by itself, the graph and the tree's dot too. *Graph* and
@@ -984,10 +988,14 @@ pasted (`Ctrl+V`) or typed at the top is downloaded too (`downloads add <url>…
   (no seeding afterwards). Everything goes to `~/Downloads`; a name already there gets `.1`.
 - **Two networks at once:** with a second way to the internet up beside the cable — the PC on a phone's
   hotspot (Wi-Fi) or the phone's USB tethering, on mobile data — a download goes over both and their speeds add
-  up (aria2 spreads its connections over the networks). Everything else on the PC still uses the main network
-  (the cable). The panel then shows a **Networks** strip: each network's share of the speed, the data the extra
+  up (aria2 spreads its connections over the networks). Everything else on the PC is shared too (browsing, `git`,
+  `npm`, updates): each new connection goes out one network or the other by the address it's for, two in three over
+  the main one, so a site stays on one network and one stream is no faster, many at once are. Containers, VMs and IPv6
+  keep to the main network, and so does everything while a VPN is up. A network that stops answering is left out until
+  it's back (asked every 10 s). **On a phone's hotspot this spends mobile data** on everything, not only downloads: its
+  switch takes it out. The panel then shows a **Networks** strip: each network's share of the speed, the data the extra
   one has brought (mobile data), and a switch to take it out. It needs `system/root-setup.sh` once (a
-  NetworkManager hook, `system/netsplit/`, so each network's traffic leaves through its own gateway); until then
+  NetworkManager hook and `netshare.service`, both in `system/netsplit/`); until then
   the strip says so. A phone that is itself on your home Wi-Fi gains nothing: it's the same line.
 - **The bar:** an icon appears while something downloads, with the overall %; green when it's finished,
   red when one failed, until the panel is opened. The tooltip has the count and the speed.
@@ -1344,6 +1352,7 @@ new one starts after each popup. Started at login; by hand: `panel --spare`. Wit
 | Backups (`backupsgui.py`) | `Super + Ctrl + H`, Settings → Other panels | see Backups below |
 | Code Sync (`syncgui.py`) | waybar sync icon | see Code backup above |
 | Settings (`settingsgui.py`) | `Super + I`, waybar cog icon, "Settings" in Walker | see Settings panel below |
+| Voice (`voicegui.py`) | `Super + Alt + V` | what agentmux says out loud: the voice, the words, when it is quiet, each project |
 | Notifications (`notifgui.py`) | `Super + .`, the bell beside the clock | see Notifications below |
 | Power (`powergui.py`) | `Super + Esc`, the power key, waybar power button | Lock, Suspend, Log out, Restart, Shutdown as tiles: a tile's letter (`L S O R P`), `←→` + `Enter` or a click. Before Suspend, Log out, Restart or Shutdown, everything shared with the other PC is pushed without asking (`endsync.py`): the dotfiles (`dotsync`: what changed is committed, the other PC's pulled, pushed), the project list (`projects scan`: a project cloned or made today is listed, so `projects clone` finds it there) and token usage (`tokens sync`) — Suspend waits for it in the popup (`Esc` cancels), the others in the session-end panel; a part that fails (offline) doesn't stop it. A project's own code is never committed for you: work only this PC has — uncommitted changes or commits not pushed, in any project in `~/code` or a worktree of one (`~/code/.wt/…`), or commits on a `~/dotfiles` branch other than the one `dotsync` pushes — turns the popup into a warning first: each project and what it has, **Commit…** (its Commit popup), **Back**, or the same letter / **… anyway** to go regardless; with nothing pending it goes on as before. Log out, Restart and Shutdown ask once (the tile turns red: the same again within 3 s does it), then a panel shows it happen (`sessionendgui.py`): every app is a row going closing… → closed (each window closed as `Super + W` would, an app with several windows such as Chrome or VS Code told to quit so it reopens all of them), then agentmux's threads end (they come back next time), the dotfiles, the project list and token usage sync with the other PC (each a row, started as the apps close, waited for), and the panel lists what systemd stops after that (your services, Docker's containers) as the system goes down. If an app is still open after 15 s (asking to save?) nothing goes down: it's focused with the panel beside it, Show / Force quit per app, `F` force quits them all, and once the last one closes it carries on. `Esc` cancels |
 | Clipboard (`clipgui.py`) | `Super + V` | the clipboard history by day, with pinning, search and a preview: see Clipboard below |
@@ -1848,6 +1857,17 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   its answer, or the very question or command it waits on. A click (or **Open**) shows the thread in the agentmux you
   used last, the app or the tmux one. None comes for the thread you're looking at. A subthread finishing a task for another thread doesn't notify you: its
   reply goes to that thread. Settings → *Also when a turn took under a minute* off: only longer turns notify.
+- **Voice:** what a notification says is also said out loud, with which thread it is: *Dotfiles, Claude 2, thread 3, finished*
+  (the project, the agent and its account by the name you gave it, the thread's # in the lists), *Renovo, Codex 1, thread 1, wants to run a
+  command*. Several at once are one sentence, and what you opened or answered meanwhile isn't said.
+  The **Voice panel** (`Super + Alt + V`, `agentmux voice panel`, or Settings → Voice) has all of it: *Voice* (volume, speed, and which one:
+  listen, use, download, remove), *What it says* (the account, the number, the title, the start of the answer; for which events),
+  *When it's quiet* (do not disturb, the microphone in use, hours of the day) and *Projects* (say nothing about one, or how to
+  say its name: type it as it sounds). `Space` there: hear it, `s`: stop talking. `agentmux voice on | off | test | stop` from a terminal.
+  Online voices (Jenny at first) are Microsoft's, through edge-tts, installed with Piper; Audio Cursor isn't needed: **each sentence is sent to
+  Microsoft**, which makes the speech. The others are Piper's, made on this PC (`~/.local/share/agentmux-voice`, installed by `setup/setup-dev.sh`):
+  nothing is sent, and one of them (Amy) steps in when the online one can't be reached: no internet, or no answer in 10 s and three
+  tries, each on a new connection (how it went is in `journalctl --user | grep Neural`). No tokens either way, and it only runs while it speaks.
 - **A working thread's row says how long its turn has run** (`working 4m`, from its first minute).
 - **`y`** on a thread's row copies its agent's last answer (the text, no tool calls) to the clipboard
   (`agentmux copy-reply`).
@@ -1918,6 +1938,11 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   open). A turn that changed nothing adds none. The last 50 per thread are kept, and they go when the thread is
   closed. `agentmux checkpoints [thread]` lists them. A worktree thread always has them. They are what the diff
   panel's *last turn* and its rewind work from. 0 tokens: the agent never hears of them.
+- **Several repos in one project:** a project folder that isn't in a git repo but holds some directly inside it (`backend` and
+  `frontend`, up to 8; more is a folder of projects) shows theirs. Projects says `dev · 2 repos` when all are on one branch, else each with
+  its own (`backend dev · frontend main`), their changes added up. Checkpoints are made in each; Changes has a dropdown for the repo, and compares,
+  rewinds and commits that one only. A worktree is of one repo, so such a project can't have worktree threads, and says so: open one of the
+  repos as a project for that. `lib.nested_repos`.
 - **Worktree threads:** in a git project, the New thread picker has **In a worktree** (`Tab` flips it;
   `agentmux new-thread <agent> --worktree`). The thread runs in a git worktree of its own, on a new branch
   `am/<repo>-<n>` from the project's HEAD, so it can't trip over the project's other threads. The folder is
@@ -1931,7 +1956,7 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   merged); otherwise both stay, and the status bar says where.
 - **Changes (`Ctrl+Alt+G`, the diff panel):** what the shown thread changed in its folder, a popup like every panel
   (`agentdiffgui.py`). The dropdown picks what to compare against: **Last turn** (the checkpoint made as its last
-  turn began), **Since turn N**, **Uncommitted** (HEAD) or **Branch** (where it left the base branch: the remote's
+  turn began), **Since turn N**, **Uncommitted** (HEAD), **Last commit** (what it changed) or **Branch** (where it left the base branch: the remote's
   default, else main / master). The changed files are listed with their +/- lines, and the selected one's diff
   is beside them (`diffview.py`, shared with Commit). **Rewind** (on a turn; press twice, it turns red first)
   puts the folder's files back to how they were as that turn began: changed and deleted ones restored, files made
@@ -1940,6 +1965,7 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   the same folder. The conversation isn't touched (Claude Code's `/rewind` does that). The index and branch aren't
   touched either: what was staged stays staged. **Commit…** opens Commit on the folder, wherever it is;
   **VS Code** opens it; a worktree thread's has **Merge** too. With no checkpoints yet it shows what's uncommitted and offers **Turn on** (for this project).
+  With nothing changed it says so (*Everything is committed*, and the last commit) with buttons to what there is to see.
   Each file shows its name, then its folder; in the diff the words that changed within a line are marked.
 - **A browser for every agent**, to test the project it works on: ask it to "open localhost:3000 and
   check the sign-up form" and it opens pages, clicks and types, takes screenshots, reads the console
@@ -2069,12 +2095,14 @@ what you send. Codex threads started here run on Codex's own app-server.
 
 | Key | |
 |---|---|
-| `Enter` / `Shift+Enter` | send / a new line (`/` the agent's commands, `@` the project's files; `↑` in an empty box: your last message) |
+| `Enter` / `Shift+Enter` | send / a new line (`/` the agent's commands, `@` the project's files; `↑` in an empty box: your last message, again: the ones before it, `↓` back) |
 | `Ctrl+J` | the next thread that needs you (also *1 needs you*, over the list) |
+| *2 working* · *3 done*, over the list | the threads at work, and the finished ones you haven't looked at: each click goes to the next one (all three counts at once are a sign and a number each) |
 | `Alt+Y` / `Alt+N` · `Alt+1…9` | allow / deny · pick an answer to its question |
 | `F1` | all the keys (change them in its Settings → Shortcuts: click one, press the new key) |
 | `Ctrl+N` · `Ctrl+O` | new thread · open a project |
 | `Ctrl+K` · `Alt+↑↓` | search threads and projects (Enter opens the first) · previous / next |
+| `Ctrl+F` | find words in the conversation, all of it: `Enter` (or `↑`) the match before, `Shift+Enter` (`↓`) the next, `Esc` closes. In what you and the agent said, not in its steps |
 | `Ctrl+T` · `` Ctrl+` `` | the thread's real screen · the project's terminals |
 | `Ctrl+G` · `Ctrl+I` | its changes · its details |
 | `Ctrl+B` | the card at the right: shown or minimized |
@@ -2095,10 +2123,12 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **Files with a message**: drop them anywhere in the box, or the paperclip, or `Ctrl+V` for a copied image. A picture
   shows as itself, another file or folder as a small card (`×` takes it out); the agent gets their paths. A limit that's
   nearly used up says under the box when it resets.
+- **What you wrote and didn't send** stays in its thread's box, also after the window was closed or the PC was off (30 days, `app-drafts.json`
+  in agentmux's state folder, only yours to read). The list marks those threads with a pencil: point at it for the words.
 - **`/` and `@`**: `/` at the start lists the agent's commands, then yours (skills and commands, with what each is for);
   `@` the project's files. `↑↓` or the pointer choose, `↵`, `Tab` or a click puts it in the box, `Esc` closes the list.
 - **The box** is T3 Code's: what you write, then the agent (a thread: its model) and Send. Under it, a new thread's
-  project, *New worktree* and account; a thread's account (a click: every account's limits and today's part of the week, and moving this thread to another, once it isn't working; its branch too while the card isn't shown), then a small ring each for its 5-hour limit, its week (a click: the accounts) and its context (a click: the thread's details; amber from 75%,
+  project, *New worktree* and account; a thread's account (a click: every account's limits and today's part of the week, and moving this thread to another, once it isn't working; its branch too, beside it), then a small ring each for its 5-hour limit, its week (a click: the accounts) and its context (a click: the thread's details; amber from 75%,
   red from 90%; point at them for when they reset, click the account or the limits for the list; *Manage accounts…* is the Accounts page). There, a card has one line on who it is and a
   meter per limit and one for the daily budget; *Use for this thread* and *Make default* show on the card you point at, the rest is in its ⋯. An image (pasted, dropped, picked, or its path typed) shows as
   a picture in the box, with a × to take it out, and as a small *Image 1* plate in the words where it was put, with the same number on the picture: the
@@ -2117,6 +2147,8 @@ what you send. Codex threads started here run on Codex's own app-server.
   top right or `Ctrl+B` minimizes it, and that's remembered; its numbers are in the header then. On the agent's own
   screen, and on a new thread's page without the room for it, it goes by itself, and the button opens it as a menu.
   git is asked when a thread is opened, when its agent finishes a step, and after a commit or a switch made anywhere; never on a timer.
+  A project of several repos has a row for each, with its branch (a click switches that repo only), and under it what isn't committed or pushed there, with its own Commit button.
+  The branch button under the box has them all in one menu: a part for each repo with *New branch* and its branches, one search over them.
 - **Its plan** (Claude Code's plan mode, Codex's): when one is ready the thread says *Plan ready*, and a card over the box says what it's about and how it goes on, with *Review*
   (`Alt+1`) and *Start working* (`Alt+Y`). Review opens it beside the chat, to read whole: point at any part and its button writes a
   comment under it (`Ctrl+Enter` keeps it), and the box at the bottom is for the rest: a question about the plan, or what to change. *Send* (`Enter`) sends them all as your message, and the
@@ -2124,8 +2156,9 @@ what you send. Codex threads started here run on Codex's own app-server.
   under what you had asked for. *Start working* lets it begin; the arrow beside it says how Claude Code goes on (*Continue in auto mode*, *Edit files
   without asking* or *Ask before each edit*, remembered); the card has the same arrow. Comments you haven't sent are kept, also when the window closes (30 days), and it asks before
   starting without them. `Esc` closes it; a plan's row in the chat opens it again.
-  **Click anywhere in the plan and write**: it's one text, with the caret where you clicked. It looks as when you read it (a table shows as its `| … |` lines), a drag still
-  selects and links open. `Ctrl+Z` undoes, `Esc` or a click beside the panel goes back to reading; what you wrote is kept, also with the window closed. Your changes are marked,
+  **Click anywhere in the plan and write**: a click puts the caret there and changes nothing else, tables stay tables. `Enter` begins the next paragraph or step (the numbers after it
+  follow), in a table it goes to the cell below and `Tab` to the next, after the last one a new row; `Tab` in a list goes a level in. What you type is Markdown (`- `, `` `code` ``), `Ctrl+B` / `Ctrl+I`
+  bold and italic. A drag selects, also to type over, and links open. `Ctrl+Z` undoes, `Esc` or a click beside the panel goes back to reading; what you wrote is kept, also with the window closed. Your changes are marked,
   *Undo my changes* takes them all back. A new version opens whole, a green line beside what's new; the versions are a list at the top. Claude Code starts
   with the plan as you left it, with no turn in between; Codex can't be handed one, so *Send* sends it your changes.
   All the thread's plans are in the card at the top right: *3 plans* opens the list in place (kept open or shut), the newest first, the one you're reading marked; the number on
@@ -2173,6 +2206,12 @@ what you send. Codex threads started here run on Codex's own app-server.
   hang under it on a branch.
 - **Long threads** cost no more than short ones: a thread opens with its newest 100 items, *Show earlier* puts 100 more over
   them while what you read stays where it is, and following a thread for hours lets its oldest rows go (*Show earlier* has them).
+- **Switching threads** is at once: the last 5 chats you left stay made, hidden (2 MB each), and agentmuxd keeps every thread as far as it has
+  read it (about 0.5 MB each), so only what was said since is read and drawn. The threads you haven't opened are read ahead, one by one.
+- **What you send** shows the moment you press Enter, before the agent has it (it's typed into its terminal, a second or so): in the
+  chat, or dashed in its queue while it works. The agent's own copy then takes its place; refused, it goes back into the box.
+- **What agentmux costs the agents**: a hook after each step and before each message, answered by the launcher itself (`local/bin/agentmux`,
+  in sh: about 10 ms) unless something changed. All of agentmux together is under 2% of the PC's CPU while agents work.
 - **The dashes** at the chat's left edge (T3 Code's) are your messages, the ones in view lit. Point at one for what you asked
   and how it was answered, click it to go there; the arrows over and under them go to the message before and the next one.
 - **Its steps** between two answers are one line in words (*Ran 2 commands, read 1 file*, then the newest one as the agent

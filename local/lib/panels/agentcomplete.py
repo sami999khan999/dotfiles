@@ -6,6 +6,7 @@ import functools, os, re, subprocess, threading
 
 from gtkkit import GLib, Gtk, Pango, box, gliding, icon, label, recolor
 from keysgui import marked
+import lib
 
 # each agent's own commands (the ones worth typing; the rest are on its real screen)
 BUILTIN = {
@@ -108,11 +109,15 @@ def files(project, ready):
     _files[project] = []
 
     def read():
+        out, inside = [], lib.nested_repos(project)
         try:
-            out = subprocess.run(["git", "-C", project, "ls-files", "--cached", "--others", "--exclude-standard"],
-                                 capture_output=True, text=True, timeout=10).stdout.splitlines()
+            for repo in inside or [project]:   # several repos side by side: the files of each, under its folder
+                got = subprocess.run(["git", "-C", repo, "ls-files", "--cached", "--others", "--exclude-standard"],
+                                     capture_output=True, text=True, timeout=10).stdout.splitlines()
+                out += [f"{os.path.basename(repo)}/{f}" for f in got] if inside else got
+            out += [e.name for e in os.scandir(project) if e.is_file()] if inside else []   # and those beside them
         except (OSError, subprocess.TimeoutExpired):
-            out = []
+            pass
         if not out:   # not a git repo: two levels of the folder
             for root, dirs, names in os.walk(project):
                 dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "vendor")]
@@ -159,6 +164,7 @@ class Completer:
         # drawn in the window itself, over the rest: as a popup of its own it changed size at every letter, and Hyprland
         # showed the last picture of it stretched to the new size
         self.anchor, self.over = anchor, None
+        self.quiet = None   # words put in the box, not typed: nothing is suggested for them (hush)
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, can_focus=False)
         self.list.connect("row-activated", lambda _l, row: self.take(row))
         self.room = gliding(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, vexpand=True, child=self.list))
@@ -186,9 +192,16 @@ class Completer:
         start = buf.get_iter_at_offset(len(before) - len(m.group(2)) - 1)
         return m.group(1), m.group(2), start
 
+    def hush(self):
+        """What's in the box now was put there whole (an earlier message): no list until it's changed."""
+        self.quiet = self.view.get_buffer().props.text
+        self.close()
+
     def update(self):
         w = self.word()
-        if not w:
+        if self.quiet is not None and self.quiet != self.view.get_buffer().props.text:
+            self.quiet = None
+        if not w or self.quiet is not None:
             return self.close()
         sign, query, _ = w
         harness, project, account_dir = self.context()

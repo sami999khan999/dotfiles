@@ -10,7 +10,7 @@
 # here run on Codex's own app-server instead. "Terminal" is the thread's real screen, for what only it has
 # (/login, its pickers); the project's terminals are a panel at the window's foot.
 #
-#   Ctrl+K / Ctrl+F  search threads     Ctrl+N  new thread     Enter  send (Shift+Enter: a new line)
+#   Ctrl+K  search threads   Ctrl+F  in the conversation (agentfind.py)     Ctrl+N  new thread     Enter  send (Shift+Enter: a new line)
 #   Alt+Up / Down  previous / next thread     Ctrl+T  the thread's real screen     Ctrl+`  the project's terminals
 #   Ctrl+G  its changes     Ctrl+I  its details     Esc  stop the agent (in the composer)     Ctrl+V  pastes an image too
 #   Ctrl+O  open a project     in the composer: /  the agent's commands     @  the project's files
@@ -18,7 +18,7 @@
 #
 # It follows the desktop's look: a colour theme or style switched (Super + Shift + T) starts it again in
 # place, on the thread it showed and with what you had written (look_changed).
-import json, math, os, re, socket, subprocess, sys, threading, time
+import atexit, json, math, os, re, socket, subprocess, sys, threading, time, traceback
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -52,6 +52,7 @@ import agentchat
 import chat
 import agentcard
 import agentcomplete
+import agentfind
 import agentlogos
 import agentpickgui
 import agentplan
@@ -66,6 +67,8 @@ import uikit
 
 APP_ID = "agentmux.app"   # not sami.*: `theme` stops those and opens their workspace's app; this one follows by itself
 QUIET = APP_ID.replace(".", "\\.")   # as a class rule matches it (wsgroups.lua openQuietly)
+DRAFTS = os.path.join(os.path.dirname(lib.STATE), "app-drafts.json")   # what's written and not sent, for the next window: {whose: [text, when]}
+DRAFT_DAYS = 30
 RESUME = f"{lib.RUN}/app-resume.json"   # what the window showed, for the one that takes its place
 MODERN = True   # one layout in every style
 AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
@@ -122,6 +125,8 @@ TERMS_SHARE, TERMS_LEAST = .6, 180   # beside the terminals: the chat's part of 
 PLAN_SHARE, PLAN_LEAST = .47, 380   # and beside a plan (Modern: its page is narrower by its edges)
 GRIP = 12      # px to hold on the line between the two
 ROWS, KEPT = 260, 160   # following a thread, its oldest rows go past ROWS, down to KEPT ("Show earlier" has them)
+HURRY = .1     # s: the same on the way to a match far up (Ctrl+F): what counts is getting there
+ROOMS, LEFT = 5, 60   # chats left that stay made, hidden (gone back to, one is there at once), and the rows each keeps: 2 MB
 SLICE = .006   # s: older messages are made this long at a time, between two frames
 COLUMN = 832 if MODERN else 760   # the chat's widest: T3 Code's 736 and the margins: long lines stay readable
 STATE_WORD = {"needs": "needs you", "error": "error", "working": "working", "done": "done", "limit": "waits for its usage limit to reset", "idle": "idle",
@@ -265,8 +270,8 @@ button.plan-say { opacity: 0; min-width: 26px; min-height: 24px; padding: 0; col
 .plan-out .plan-text { opacity: .45; } .plan-mine { margin: 2px 0 0 0; } .plan-part.plan-fresh { border-left-color: #9ece6a; }
 .am-info-plans { padding: 0 0 2px 0; } button.am-info-plan.on { background: #292e42; } button.am-info-versions { color: #a9b1d6; min-width: 24px; padding: 0; font-size: 12px; }
 button.am-info-versions.on { color: #c0caf5; background: #292e42; } .plan-changes { color: #a9b1d6; }
-.plan-marks { padding: 4px 8px 4px 14px; border-bottom: 1px solid alpha(#3b4261, .7); } .plan-write-page { margin: 10px 10px 0 18px; }
-textview.plan-write, textview.plan-write text { background: none; color: #c0caf5; } .plan-part.plan-edited { border-left-color: #e0af68; }
+.plan-marks { padding: 4px 8px 4px 14px; border-top: 1px solid alpha(#3b4261, .7); }
+.plan-part.plan-edited { border-left-color: #e0af68; }
 .plan-comment { margin: 6px 0 4px 0; padding: 6px 6px 6px 10px; background: #292e42; } .plan-comment-text { color: #c0caf5; }
 button.plan-do { min-width: 24px; min-height: 22px; padding: 0; color: #a9b1d6; }
 .plan-writing { margin: 6px 0 6px 0; }
@@ -427,6 +432,8 @@ button.am-model.chosen levelbar.am-ctx block.empty { background: #3b4261; }
 .am-state { font-size: 12px; }
 .am-new { color: #c0caf5; font-weight: bold; }
 button.am-needs { color: #f7768e; font-weight: bold; font-size: 12px; padding: 0 8px; min-height: 24px; }
+button.am-works { color: #9ece6a; } button.am-dones { color: #6b8fe0; }
+.am-list .icon.am-draft { color: #e0af68; }
 button.am-view.on { color: #6b8fe0; }
 button.am-chip { color: #6b8fe0; background: alpha(#6b8fe0, .15); padding: 1px 10px; min-height: 22px; font-size: 12px; }
 .am-menu-head { color: #565f89; font-size: 12px; padding: 8px 10px 2px 10px; }
@@ -435,6 +442,9 @@ button.am-chip { color: #6b8fe0; background: alpha(#6b8fe0, .15); padding: 1px 1
 .am-head button.am-tool { min-width: 26px; min-height: 26px; padding: 2px; color: #a9b1d6; font-size: 15px; }
 .am-head button.am-tool:hover { background: #292e42; color: #c0caf5; }
 .am-head button.on, .am-head button.am-tool.on { background: #292e42; color: #6b8fe0; }
+.am-find-bar { padding: 4px 4px 4px 12px; margin-top: 8px; background: #16161e; border: 1px solid #3b4261; }
+.am-find-bar entry { background: none; border: none; box-shadow: none; outline: none; min-height: 26px; }
+.am-find-count { color: #a9b1d6; font-size: 12px; margin: 0 4px; }
 button.am-latest { min-height: 22px; padding: 0 10px; margin-bottom: 8px; background: #292e42; border: 1px solid #3b4261; color: #c0caf5; font-size: 12px; }
 button.am-latest:hover { border-color: #565f89; }
 .chat-rail { color: #c0caf5; }
@@ -729,7 +739,8 @@ class Keys:
     Settings, kept in state "app_keys")."""
     ACTIONS = [("previous", "previous thread", "<Alt>Up"), ("next", "next thread", "<Alt>Down"),
                ("needs", "next thread that needs you", "<Control>j"),
-               ("search", "search threads and projects (Enter opens the first)", "<Control>k"), ("new", "new thread", "<Control>n"),
+               ("search", "search threads and projects (Enter opens the first)", "<Control>k"),
+               ("find", "find words in the conversation", "<Control>f"), ("new", "new thread", "<Control>n"),
                ("open", "open a project", "<Control>o"), ("screen", "the agent's screen", "<Control>t"),
                ("terminals", "the terminals", "<Control>grave"), ("changes", "its changes", "<Control>g"),
                ("details", "its details", "<Control>i"),
@@ -983,6 +994,10 @@ class Agents(View):
         self.keys = Keys()
         self.running = []   # the commands and agents the thread's agent left running in the background
         self.waits = None, []   # (thread, what you sent it that the agent hasn't read yet)
+        self.stand_in = False   # the chat shows what you sent before the agent has it (paint_unanswered)
+        self.counted = None    # what the counts over the list say (paint_counts)
+        self.rooms = {}   # thread -> its chat as you left it (leave_chat), the oldest first
+        self.going = {}   # thread -> [what you sent that neither its chat nor its queue has yet: {"text", "at", "row"}]
         self.unanswered, self.first_words = {}, None   # thread -> what was sent and isn't in its chat yet; a new one's
         self.cleared = set()   # the threads whose conversation was cleared (/clear) and not begun again
         self.plans, self.plan_said, self.plan_seen = [], None, None   # the thread's plans; an answer on its way
@@ -991,13 +1006,16 @@ class Agents(View):
         self.listed = None   # the projects the daemon last named; None: not heard from it yet
         self.home_for = None   # the project the new thread's page was drawn for
         self.drafts = {}   # what's written and not sent, per thread
+        self.in_box, self.kept_drafts, self.draft_tick = "", {}, 0   # what the box holds; what's in DRAFTS
+        self.drafted = set()   # the threads the list marks for their draft
+        self.recalled = None   # (how many messages back, its text): one of yours that the arrows brought back
         self.only = view.get("project") or ""   # the one project whose threads are listed
         self.popular = 4   # how many of the models are shown before "More models"
         self.starting = False   # the thread of last time is being opened: a folded project stays so
         self.side_sign, self.cards, self.heads = None, [], {}   # what the list shows; its threads' rows; its projects' (path -> row)
         self.card_on = lib.read_state().get("app_card", True)   # the card at the chat's right, or minimized
         self.facts, self.facts_for, self.card_state, self.look_tick, self.looking, self.look_again = {}, None, None, 0, False, False
-        self.git_log, self.stale, self.small_card = None, False, None
+        self.git_logs, self.stale, self.small_card = {}, False, None
         self.kids_quiet = set() # the threads whose agents are folded away because none worked, not by you
         self.kids_open = {}     # thread -> whether the agents under it show (not said: while one of them works)
         self.folded = set(lib.read_state().get("app_folded") or [])   # the projects folded in the list, kept for next time
@@ -1069,7 +1087,8 @@ class Agents(View):
                 was = json.load(f)
             os.remove(RESUME)
         except (OSError, ValueError):
-            return
+            return self.old_drafts()
+        self.old_drafts(False)
         self.project = was.get("project") or self.project
         self.drafts = was.get("drafts") or {}
         self.show_home()
@@ -1129,7 +1148,10 @@ class Agents(View):
             GLib.timeout_add(800, lambda: (self.connect(), self.current and self.watch(self.current)) and False)
             return False
         for m in msgs:
-            self.event(m)
+            try:
+                self.event(m)
+            except Exception:   # let through, it would end this watch: the window would hear nothing more, in any thread
+                traceback.print_exc()
         return True
 
     def send(self, obj):
@@ -1147,6 +1169,8 @@ class Agents(View):
             had = was is not None   # (one just started may not be in the list yet)
             listed, self.listed = self.listed, m["projects"]
             self.threads, self.every = m["threads"], m["projects"]
+            for name in [n for n in self.rooms if not self.find(n)]:
+                self.drop_room(name)
             self.arrange()
             if was and was.get("side") and not self.thread() and (of := self.find(was["parent"])):   # one of Claude Code's own
                 # agents, off the list since (only the newest are on it): the one you read stays
@@ -1174,26 +1198,28 @@ class Agents(View):
                 self.cleared.discard(self.current)
             elif self.all_items:   # it had some a moment ago
                 self.cleared.add(self.current)
-            self.all_items, self.first = m["items"], m.get("first", 0)
+            ops = self.since(m["items"], m.get("first", 0))
+            if ops is None:
+                self.all_items, self.first = m["items"], m.get("first", 0)
             self.context, self.model, self.ctx_window = m.get("context", 0), m.get("model", ""), m.get("window", 0)
             self.effort = m.get("effort") or self.effort
             self.waits, self.running = (self.current, m.get("waits") or []), m.get("running") or []
-            self.paint_chat()
+            if ops is None:
+                self.paint_chat()
+            else:   # the chat as you left it, and what was said since
+                self.take(ops)
+                self.rail.changed()
+                self.paint_head()
+                self.let_go()
+            self.finder.again()
             self.paint_queue()
             self.ask_plans()
         elif ev == "earlier" and m.get("thread") == self.current:
-            if m.get("first", 0) + len(m["items"]) != self.first or not m["items"]:   # (asked for twice)
-                return
             unsaid(m["items"])
-            self.stick = False
-            seam = self.open_seam()
-            self.all_items, self.first = m["items"] + self.all_items, m.get("first", 0)
-            self.made += len(m["items"])
-            self.paint_more()
-            if seam:   # (at once: gone for a frame, what you read jumped)
-                self.make_before()
-            self.rail.changed()
-            self.make_soon()
+            if self.finder.takes(m.get("first", 0), m["items"]):   # (to search in, no rows)
+                return
+            if m.get("first", 0) + len(m["items"]) == self.first and m["items"]:   # (else asked for twice)
+                self.put_earlier(m["items"], m.get("first", 0))
         elif ev == "items" and m.get("thread") == self.current:
             near_end = self.at_end()
             self.waits, self.running = (self.current, m.get("waits") or []), m.get("running") or []
@@ -1201,23 +1227,7 @@ class Agents(View):
             self.ctx_window = m.get("window", self.ctx_window)
             self.effort = m.get("effort") or self.effort
             unsaid([item for _, item in m["ops"]])
-            for op, item in m["ops"]:
-                if op == "add":
-                    self.all_items.append(item)
-                    self.append_item(item)
-                    continue
-                if 0 <= item["id"] - self.first < len(self.all_items):
-                    self.all_items[item["id"] - self.first] = item
-                if item["id"] in self.items:   # (its row may still be to come)
-                    was = self.items[item["id"]]
-                    if isinstance(was, agentchat.Steps):
-                        was.update(item)
-                    else:   # a message whose images' files are known now, or an answer with more words
-                        self.items[item["id"]] = agentchat.item_widget(item)
-                        if item["kind"] == "text":
-                            self.items[item["id"]].acts.set_visible(was.acts.get_visible())
-                        self.chat.swap(was, self.items[item["id"]])
-                        self.rail.changed()
+            self.take(m["ops"])
             self.paint_head()
             if any(i["kind"] == "tool" and i.get("result") is not None for _op, i in m["ops"]):   # a step done: it may have changed files
                 self.look_soon()
@@ -1225,6 +1235,8 @@ class Agents(View):
                 self.ask_plans()
             if any(item.get("name") in ("EnterPlanMode", "ExitPlanMode") for _op, item in m["ops"]):   # it changed its mode, or will in a moment
                 GLib.timeout_add(800, self.look_mode, self.current)
+            if any(item["kind"] in ("user", "text") for _op, item in m["ops"]):
+                self.finder.changed()
             if any(op == "add" and item["kind"] == "user" for op, item in m["ops"]):
                 self.rail.changed()
             if near_end:
@@ -1281,7 +1293,13 @@ class Agents(View):
         elif ev == "created":
             if m.get("error"):
                 self.say(f"Not started: {m['error']}", "bad", 8)
+                if self.first_words and not self.current:
+                    text, self.first_words = self.first_words[3], None
+                    self.show_home()
+                    if not self.written().strip():
+                        self.write(text)   # yours again
             elif m.get("thread"):
+                self.drop_draft(m["thread"])   # (one closed elsewhere had that name)
                 self.open_thread(m["thread"])
         elif ev == "edited" and m.get("thread") == self.current:
             mine = self.items.get(m.get("id"))
@@ -1304,6 +1322,7 @@ class Agents(View):
                 self.write(m["text"])   # yours again, to send another way
         elif ev == "sent" and m.get("thread") == self.current and not m.get("ok"):
             self.say("Not sent: it asks you something. Answer that first", "bad", 6)
+            self.arrived(self.current, self.sent_last[1])
             if self.sent_last[0] == self.current and not self.written().strip():
                 self.write(self.sent_last[1])   # yours again
             self.ask_screen()
@@ -1323,9 +1342,15 @@ class Agents(View):
         # a thread waiting for you is said here whatever the list shows; a click (Ctrl+J) goes to it
         self.needs_btn = button("", self.next_needs, "flat", "am-needs", tooltip="Go to it (Ctrl+J)")
         self.needs_btn.set_visible(False)
-        top = box(False, 4, label("agentmux", "am-brand"), self.needs_btn, classes=("am-side-top",))
-        top.set_size_request(-1, 36)   # (the same with and without that button: the list doesn't move)
+        # and how many work: each click goes to the next of them
+        self.work_btn = button("", self.next_working, "flat", "am-needs", "am-works", tooltip="Go to it")
+        self.work_btn.set_visible(False)
+        self.done_btn = button("", self.next_done, "flat", "am-needs", "am-dones", tooltip="Go to it")   # finished, not looked at yet
+        self.done_btn.set_visible(False)
+        top = box(False, 4, label("agentmux", "am-brand"), self.done_btn, self.work_btn, self.needs_btn, classes=("am-side-top",))
+        top.set_size_request(-1, 36)   # (the same with and without those buttons: the list doesn't move)
         top.get_first_child().set_hexpand(True)
+        top.get_first_child().set_ellipsize(Pango.EllipsizeMode.END)   # (two buttons with two digits: the name gives way)
         new = self.new_btn = button("", self.new_thread, "flat", "am-view", tooltip="New thread (Ctrl+N)", icon="\uf14b" if MODERN else "\uf067")
         self.search.set_hexpand(True)
         self.search.connect("activate", lambda *_: self.open_found())
@@ -1400,7 +1425,8 @@ class Agents(View):
         self.queue_box.set_visible(False)
         self.queue_shown = None
         self.hurried = set()   # (thread, (text, its place in the queue)): "Send now" was pressed on it
-        column = agentchat.Clamp(box(True, 0, self.chat, self.working, self.queue_box), COLUMN)
+        self.chats = box(True, 0, self.chat, self.working, self.queue_box)   # (and the hidden ones: self.rooms)
+        column = agentchat.Clamp(self.chats, COLUMN)
         self.chat_scroll = scrolled(column)
         self.chat_scroll.get_child().set_scroll_to_focus(False)   # focus landing on a picture took the chat up to it
         # kept at the newest message while you're there (it grows as the agent works); scrolled up, it stays put
@@ -1412,7 +1438,7 @@ class Agents(View):
         # sized doesn't move it: the chat opened at its top), but before that frame is painted: from an idle callback
         # it came a frame late, and each new line flickered: the text lower, its last line in the edge's fade
         self.end_tick = 0
-        self.behind = False
+        self.behind = self.glides = False
         self.to_see = None   # what see() was asked to show, once it has its height
         self.chat_scroll.connect("realize", lambda w: w.get_frame_clock().connect_after("layout", self.laid_out))
         self.folding = 0   # steps sliding open or shut: the row you clicked stays where it is
@@ -1451,6 +1477,10 @@ class Agents(View):
         self.blank.set_visible(False)
         over.add_overlay(self.blank)
         self.rail = agentchat.Rail(self, self.glide, over, COLUMN)
+        self.finder = agentfind.Find(self)
+        self.finder.set_halign(Gtk.Align.CENTER)
+        self.finder.set_valign(Gtk.Align.START)
+        over.add_overlay(self.finder)
         self.card = agentcard.Card(self, hide=self.toggle_card)
         self.card.set_halign(Gtk.Align.END)
         self.card.set_valign(Gtk.Align.START)
@@ -1543,6 +1573,7 @@ class Agents(View):
         self.watch_look()
         self.answer_calls()
         self.resume()
+        atexit.register(self.keep_drafts)
         whole = box(False, 0, side, self.main)
         whole.add_controller(keys)   # the list's side too: the keys work wherever you are
         early = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)   # a terminal takes every key it's given
@@ -1595,7 +1626,7 @@ class Agents(View):
         self.tree_pick = Gtk.ToggleButton(child=box(False, 6, gtkkit.icon("\ue725", size=14), label("New worktree"), self.tree_on),
                                           css_classes=["flat", "am-pick", "am-tree"],
                                           tooltip_text="Work in a git worktree of its own, on its own branch")
-        self.tree_pick.connect("toggled", lambda b: self.tree_on.set_visible(b.get_active()))
+        self.tree_pick.connect("toggled", self.tree_picked)
         self.mode_pick = Pick(lambda pick, _items: self.mode_menu(pick), "", lambda m: gtkkit.icon(mode_words(self.mode_of(), m)[1], size=14))
         self.mode_pick.add_css_class("am-mode")
         self.mode_pick.set_focus_on_click(False)   # (you go on writing)
@@ -1613,7 +1644,7 @@ class Agents(View):
                                     tooltip_text="Its account and its limits, and switching to another")
         inner.append(gtkkit.icon("\uf078", "am-pick-caret", size=11))
         self.whose_btn.connect("clicked", lambda b: self.thread_account(b))
-        inner, self.on_branch = chip("\ue725")   # (while the card isn't shown: it says it)
+        inner, self.on_branch = chip("\ue725")
         inner.append(gtkkit.icon("\uf078", "am-pick-caret", size=11))
         self.branch = Gtk.Button(child=inner, css_classes=["flat", "am-pick"], valign=Gtk.Align.CENTER)
         self.branch.connect("clicked", lambda b: agentcard.branch_menu(self, b))
@@ -1746,7 +1777,7 @@ class Agents(View):
             meters.append(w.get_child())
             w = w.get_next_sibling()
         names = [m.get_first_child().get_next_sibling() for m in meters]
-        branch = bool(self.thread() and self.on_branch.get_text()) and not self.card.get_visible()
+        branch = bool(self.thread() and self.on_branch.get_text())   # (the card says it too: shown here all the same)
         backs = [w for m in meters[1:] if (w := m.get_last_child()).has_css_class("am-meter-name")]
         steps = ((True, True, True, True), (False, True, True, True), (False, False, True, True), (False, False, False, True),
                  (False, False, False, False))
@@ -1902,9 +1933,56 @@ class Agents(View):
             self.drafts[was] = self.written()
             self.write(self.drafts.pop(now, ""))
 
+    def old_drafts(self, use=True):
+        """What the last window left unsent (closed, or the PC went off): each in its thread's box again."""
+        try:
+            with open(DRAFTS) as f:
+                self.kept_drafts = {k: [str(text), at] for k, (text, at) in json.load(f).items() if time.time() - at < DRAFT_DAYS * 86400}
+        except (OSError, ValueError, TypeError, AttributeError):
+            self.kept_drafts = {}
+        if use:
+            self.drafts = {k: text for k, (text, _at) in self.kept_drafts.items()}
+            self.write(self.drafts.pop(self.shown_draft, ""))
+            self.mark_drafts()
+
+    def drafts_soon(self):
+        if not self.draft_tick:
+            self.draft_tick = GLib.timeout_add(700, self.keep_drafts)
+
+    def keep_drafts(self):
+        """On disk, only you can read it: a moment after you stop at a key, and as the window ends (atexit: no widget is
+        asked then)."""
+        if self.draft_tick:
+            GLib.source_remove(self.draft_tick)
+            self.draft_tick = 0
+        now = {k: text for k, text in {**self.drafts, self.shown_draft: self.in_box}.items() if text.strip()}
+        if now == {k: text for k, (text, _at) in self.kept_drafts.items()}:
+            return False
+        self.kept_drafts = {k: self.kept_drafts[k] if self.kept_drafts.get(k, [None])[0] == text else [text, time.time()] for k, text in now.items()}
+        try:
+            os.makedirs(os.path.dirname(DRAFTS), exist_ok=True)
+            with open(os.open(DRAFTS + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                json.dump(self.kept_drafts, f)
+            os.replace(DRAFTS + ".new", DRAFTS)
+        except OSError:
+            pass   # (a full disk: they're still in this window)
+        return False
+
+    def mark_drafts(self):
+        """The list marks the threads with something unsent; the one shown has it in the box."""
+        if {k for k, text in self.drafts.items() if text.strip()} != self.drafted:
+            GLib.idle_add(lambda: self.paint_side() and False)
+
+    def drop_draft(self, name):
+        """A closed thread's: its name may go to a new one."""
+        if self.drafts.pop(name, None):
+            self.drafts_soon()
+
     def typed(self):
         """The box changed: its placeholder, and Send or (nothing written, the agent working) Stop."""
-        empty = not self.written()
+        self.in_box = self.written()
+        empty = not self.in_box
+        self.drafts_soon()
         buf = self.text.get_buffer()
         words, marks, broken = self.shot_marks()
         if not self.lifting and (broken or agentchat.image_spans(words)
@@ -2099,7 +2177,7 @@ class Agents(View):
         self.home_sub = label("A project is a folder your agents work in.", "am-sub", xalign=0.5)
         self.home_open = button("Open project", self.open_project, "primary", icon="\uf07c", tooltip="Ctrl+O")
         self.home_open.set_halign(Gtk.Align.CENTER)
-        self.tipped = [(self.needs_btn, "Go to it", "needs"), (self.new_btn, "New thread", "new"),
+        self.tipped = [(self.new_btn, "New thread", "new"),
                        (self.open_btn, "Open a folder as a project", "open"), (self.term_btn, "The agent's own screen", "screen"),
                        (self.terms_btn, "The project's terminals", "terminals"), (self.info_btn, "Details", "details"),
                        (self.card_btn, "The card: branch, commit, changes", "card"),
@@ -2269,7 +2347,7 @@ class Agents(View):
 
     def show_keys(self):
         k = self.keys.text
-        groups = [[("\uf14b", "New thread", k("new")), ("\U000f0257", "Open a project", k("open")), ("\uf002", "Search", k("search")),
+        groups = [[("\uf14b", "New thread", k("new")), ("\U000f0257", "Open a project", k("open")), ("\uf002", "Search threads", k("search")), ("\uf002", "Find in the conversation", k("find")),
                    ("\uf0ec", "Previous \u00b7 next thread", k("previous"), k("next")), ("\uf071", "Next that needs you", k("needs"))],
                   [("\U000f048a", "Send \u00b7 new line", "Enter", "Shift+Enter"), ("\uf0e2", "Your last message again", "\u2191"),
                    ("\uf04d", "Stop the agent", "Esc"), ("\U000f0498", "Allow \u00b7 deny", "Alt+Y", "Alt+N"),
@@ -2309,8 +2387,45 @@ class Agents(View):
         page = self.pages["settings"]
         page.side.select_row(page.rows["keys"])
 
+    def at_work(self):
+        """The threads at work, those that need you left out (they have their own button), as the list orders them."""
+        needs = self.waiting()
+        return [t["name"] for p in self.projects + self.archived for t in self.threads
+                if t["project"] == p and t["kind"] == "agent" and self.is_running(t) and t["name"] not in needs]
+
+    def finished(self):
+        """The threads done that you haven't looked at yet, as the list orders them."""
+        other = {*self.waiting(), *self.at_work()}
+        return [t["name"] for p in self.projects + self.archived for t in self.threads
+                if t["project"] == p and t["kind"] == "agent" and t["state"] == "done" and t["name"] not in other]
+
+    def next_done(self):
+        self.next_of(self.finished())
+
+    def paint_counts(self):
+        """Over the list: how many need you, work, are done. In words; all three at once, as a sign and a number."""
+        needs, works, done = len(self.waiting()), len(self.at_work()), len(self.finished())
+        short = bool(needs and works and done)
+        if (needs, works, done) == self.counted:   # (made again under the pointer, they'd flicker)
+            return
+        self.counted = needs, works, done
+        for b, n, state, words, key in ((self.needs_btn, needs, "needs", f"need{'s' * (needs == 1)} you", f" ({self.keys.text('needs')})"),
+                                        (self.work_btn, works, "working", "working", ""), (self.done_btn, done, "done", "done", "")):
+            b.set_visible(bool(n))
+            if short:
+                b.set_child(box(False, 5, gtkkit.icon(STATE_GLYPH[state][0], size=14), label(str(n))))
+            else:
+                b.set_label(f"{n} {words}")
+            b.set_tooltip_text((f"{n} {words}: go to " if short else "Go to ") + ("it" if n == 1 else "the next one") + key)
+
     def next_needs(self):
-        names = self.waiting()
+        self.next_of(self.waiting())
+
+    def next_working(self):
+        self.next_of(self.at_work())
+
+    def next_of(self, names):
+        """The one after the thread shown, round to the first again; from any other thread, the first."""
         if names:
             self.open_thread(names[(names.index(self.current) + 1) % len(names)] if self.current in names else names[0])
 
@@ -2364,9 +2479,8 @@ class Agents(View):
     def paint_side(self):
         lst = self.side_list
         asked = {a["thread"] for a in self.asks.values()}
-        n = len(self.waiting())
-        self.needs_btn.set_visible(bool(n))
-        self.needs_btn.set_label(f"{n} need{'s' * (n == 1)} you")
+        self.drafted = {k for k, text in self.drafts.items() if text.strip()}
+        self.paint_counts()
         self.fill_projects()
         if self.only and self.projects and self.only not in self.projects:   # closed since
             self.only = ""
@@ -2377,6 +2491,8 @@ class Agents(View):
             return
         sign = self.side_signature(asked)
         if sign == self.side_sign:   # nothing to show anew: the rows stay (redrawn under the pointer, they flicker)
+            return self.typed()
+        if self.touch_up(sign, asked):
             return self.typed()
         self.side_sign = sign
         stay = self.side_place()
@@ -2537,7 +2653,7 @@ class Agents(View):
                     self.head_row(t["project"], [k for k in some if k["project"] == t["project"] and not over(k)], asked, away)
             mine = [] if t.get("depth") else self.kids_of(t, ts, narrowed)
             r = self.card_row(t, t["name"] in asked, mine, t["name"] in ends, head or away)
-            r.head, r.away = head, away
+            r.head, r.away, r.made = head, away, (mine, t["name"] in ends, head or away)
             if head and away:
                 r.add_css_class("am-in-put")
             r.project, r.thread, r.fold = t["project"], t["name"], None
@@ -2555,11 +2671,44 @@ class Agents(View):
         alone()
 
     def side_signature(self, asked):
-        """All that the list shows, as text."""
-        ts = [{**t, "depth": 0, "ago": ago(t["created"])} for t in self.threads]
-        return repr((self.projects, ts, sorted((a["thread"], a["kind"]) for a in self.asks.values()), self.query, self.filter, self.sort, self.only,
-                     sorted(self.unfolded), self.pinned, self.archived, sorted(self.folded), sorted(self.folded_now), sorted(self.kids_open.items()), self.current, self.project, lib.read_state().get("app_logos"),
-                     [self.own_branch(t) for t in ts]))
+        """All that the list shows: (what decides which rows there are and where, each thread's own looks, the one shown)."""
+        kinds, ts, looks = {}, [], {}
+        for a in self.asks.values():
+            kinds.setdefault(a["thread"], []).append(a["kind"])
+        for t in self.threads:
+            # (a subthread's state counts on its parent's row too, and opens what hangs under it)
+            ts.append({k: v for k, v in t.items() if k != "depth" and (t.get("parent") or k not in self.LOOKS)})
+            looks[t["name"]] = repr(([t.get(k) for k in self.LOOKS], ago(t["created"]), sorted(kinds.get(t["name"], ())), t["name"] in self.drafted, self.own_branch(t)))
+        return repr((self.projects, ts, self.query, self.filter, self.sort, self.only, sorted(self.unfolded), self.pinned, self.archived, sorted(self.folded),
+                     sorted(self.folded_now), sorted(self.kids_open.items()), lib.read_state().get("app_logos"))), looks, (self.current, self.project)
+
+    LOOKS = "state", "title", "note", "queue", "plan"   # what changes on a thread's row, and nothing else of the list
+
+    def touch_up(self, sign, asked):
+        """The same rows, some looking different (an agent started or finished, another thread is shown): only those made again,
+        in their place. The whole list took a quarter of a second, at each step of any agent. False: it's to be made."""
+        if not self.side_sign or sign[0] != self.side_sign[0] or self.narrowed() or self.sort != "manual" or self.curtains:
+            return False
+        rows = {r.thread: r for r in self.cards if getattr(r, "made", None)}
+        ts = {t["name"]: t for t in self.threads}
+        fresh = [n for n, look in sign[1].items() if look != self.side_sign[1].get(n) and n in rows]
+        if any(rows[n].get_focus_child() for n in fresh):   # (the keyboard is in one: side_place keeps it)
+            return False
+        self.side_sign = sign
+        for n, r in rows.items():
+            ts[n]["depth"] = r.depth
+        for n in fresh:
+            row, new = rows[n], self.card_row(ts[n], n in asked, *rows[n].made)
+            inner = new.get_child()
+            new.set_child(None)
+            row.slide = uikit.Curtain(inner)
+            row.set_child(row.slide)
+            row.set_tooltip_text(new.get_tooltip_text())
+            row.menu = new.menu
+        for key in {rows[n].head for n in fresh} & set(self.heads):
+            self.head_says(self.heads[key], [ts[n] for n, r in rows.items() if r.head == key], asked)
+        self.select_side()
+        return True
 
     def own_branch(self, t):
         """The branch of a thread that has a worktree of its own ("" for one in the project's folder, whose branch says nothing of it)."""
@@ -2662,12 +2811,9 @@ class Agents(View):
 
     def head_row(self, project, ts, asked, away=""):
         """Its picture, name and how many threads; folded, also what they're up to. Pointed at: New thread there, and its menu."""
-        states = ["needs" if t["name"] in asked else t["state"] for t in ts]
-        state = min(states, key=lambda s: STATE_RANK.get(s, 9), default="idle")
-        said = {"needs": "Needs you", "error": "Failed", "working": "Working", "done": "Done"}.get(state)
         name = label(lib.project_name(project), "am-project", ellipsize=True)
         name.set_hexpand(False)
-        up_to = box(False, 5, *([gtkkit.icon(STATE_GLYPH[state][0], "am-state", size=15), label(said)] if said else []), classes=("am-head-said", f"am-said-{state}"))
+        up_to = box(False, 5)
         more = button("", lambda: self.project_menu(project, more), "flat", "am-more", tooltip="More", icon="\uf141")
         add = button("", lambda: self.new_in(project), "flat", "am-more", tooltip="New thread here", icon="\uf067")
         tools = box(False, 0, side_icon(add), side_icon(more))
@@ -2687,7 +2833,8 @@ class Agents(View):
         caret.set_opacity(1 if holds else 0)   # (nothing to fold; its room kept, the buttons stay in one column)
         r = Gtk.ListBoxRow(child=box(False, 9, project_mark(project, 21), name, *pin, count, end, caret, classes=("am-head-line",)),
                            css_classes=["am-head-row"], selectable=False, tooltip_text=os.path.relpath(project, lib.HOME))
-        r.project, r.thread, r.fold, r.of, r.head, r.said, r.up_to = project, None, None, None, None, said, up_to
+        r.project, r.thread, r.fold, r.of, r.head, r.up_to = project, None, None, None, None, up_to
+        self.head_says(r, ts, asked)
         r.holds = holds
         r.key, r.away = self.head_key(project, away), away
         if away:   # it slides in and out with its threads (its height is its contents', a row's own can't shrink)
@@ -2705,6 +2852,20 @@ class Agents(View):
         self.heads[r.key] = r
         self.head_shut(r, r.key in self.shut_projects())
         self.side_list.append(r)
+
+    def head_says(self, r, ts, asked):
+        """The most pressing of what a project's threads are up to."""
+        states = ["needs" if t["name"] in asked else t["state"] for t in ts]
+        state = min(states, key=lambda s: STATE_RANK.get(s, 9), default="idle")
+        r.said = {"needs": "Needs you", "error": "Failed", "working": "Working", "done": "Done"}.get(state)
+        gtkkit.clear(r.up_to)
+        for w in [gtkkit.icon(STATE_GLYPH[state][0], "am-state", size=15), label(r.said)] if r.said else []:
+            r.up_to.append(w)
+        for c in [c for c in r.up_to.get_css_classes() if c.startswith("am-")]:
+            r.up_to.remove_css_class(c)
+        for c in ("am-head-said", f"am-said-{state}"):
+            r.up_to.add_css_class(c)
+        r.up_to.set_visible(bool(getattr(r, "folded", False) and r.said))
 
     @staticmethod
     def head_shut(row, shut):
@@ -2853,13 +3014,18 @@ class Agents(View):
         what = label(title, "am-thread-title", *(("am-new",) if state in ("done", "needs", "allow", "error") else ()), ellipsize=True)
         what.set_hexpand(True)
         under = bool(t.get("depth"))
+        draft = []
+        if t["name"] in self.drafted:   # something you wrote there and didn't send
+            draft = [gtkkit.icon("\uf044", "am-draft", size=14)]
+            words = " ".join(self.drafts.get(t["name"], "").split())
+            draft[0].set_tooltip_text("Not sent yet: " + words[:120] + ("\u2026" if len(words) > 120 else ""))
         if under or headed:
             lines = []
         else:
             whose = label(lib.project_name(t["project"]), "am-card-project", ellipsize=True)
             whose.set_hexpand(True)
             pin = [gtkkit.icon("\uf08d", "am-pin", size=13)] if t.get("group") == 0 else []
-            lines = [box(False, 7, project_mark(t["project"], 17), whose, *pin, end, classes=("am-card-top",)), what]
+            lines = [box(False, 7, project_mark(t["project"], 17), whose, *draft, *pin, end, classes=("am-card-top",)), what]
         branch = self.own_branch(t)
         words = branch or (lib.account_label(t["harness"], t["account"] or "main") if t["harness"] in lib.ACCOUNT_AGENTS
                            else harness_name(t["harness"]))
@@ -2875,7 +3041,7 @@ class Agents(View):
         if headed or under:   # a line: whose agent, the title, what it's up to or its age; a second only for what's special
             mark = agent_mark(t["harness"], 15 if under else 17)
             mark.set_valign(Gtk.Align.CENTER)
-            lines = [box(False, 10, mark, what, *([self.kids_button(t, mine, True)] if mine else []), end, classes=("am-line", f"am-is-{state}"))]
+            lines = [box(False, 10, mark, what, *draft, *([self.kids_button(t, mine, True)] if mine else []), end, classes=("am-line", f"am-is-{state}"))]
             if branch or extra:
                 lines.append(box(False, 6, *([gtkkit.icon("\ue725", "am-card-icon", size=13)] if branch else []),
                                  label(" \u00b7 ".join([w for w in [branch, *extra] if w]), "am-thread-sub", ellipsize=True), classes=("am-line-more",)))
@@ -2886,7 +3052,8 @@ class Agents(View):
                            tooltip_text=f"{title}\n{harness_name(t['harness'])} \u00b7 {STATE_WORD.get(state, 'needs you')} \u00b7 {ago(t['created'])}"
                            + (" \u00b7 pinned" if t.get("group") == 0 else ""))
         click = Gtk.GestureClick(button=3)
-        click.connect("pressed", lambda *_: self.thread_menu(t, more))
+        r.menu = lambda: self.thread_menu(t, more)   # (touch_up gives the row a new one)
+        click.connect("pressed", lambda *_: r.menu())
         r.add_controller(click)
         return r
 
@@ -3188,11 +3355,13 @@ class Agents(View):
                     self.send({"op": "close", "thread": t["name"]})
                     if self.current == t["name"]:
                         self.show_home()
+                    self.drop_draft(t["name"])
                 elif dlg.choose_finish(res) == 1:
                     lib.forget_thread(t["name"])
                     lib.agents("kill-session", "-t", f"={t['name']}")
                     if self.current == t["name"]:
                         self.show_home()
+                    self.drop_draft(t["name"])
             except GLib.Error:
                 pass
         d.choose(self.main.get_root(), None, done)
@@ -3237,6 +3406,7 @@ class Agents(View):
         self.page_done()
         if self.current and self.current != name:
             self.send({"op": "unwatch", "thread": self.current})
+        self.leave_chat()
         self.current = name
         t = self.find(name)
         if t and t.get("side"):
@@ -3252,6 +3422,7 @@ class Agents(View):
         if name in self.rows and self.side_list.get_selected_row() is not self.rows[name]:
             self.side_list.select_row(self.rows[name])
         if was != name:
+            self.finder.close(False)
             self.close_plan()
             self.plans, self.plan_seen = [], None
             self.card.plans([])
@@ -3265,9 +3436,10 @@ class Agents(View):
         self.context, self.model, self.ctx_window = 0, "", 0   # the last thread's, until this one's come
         self.stop_term()
         self.stack.set_visible_child_name("chat")
-        self.clear_chat()
+        self.enter_chat()
         self.swap_draft(was)
         self.shown_draft = self.draft_key()
+        self.mark_drafts()
         self.watch(name)
         self.paint_head()
         self.paint_asks()
@@ -3280,11 +3452,13 @@ class Agents(View):
     def show_home(self):
         was = self.shown_draft
         self.page_done()
+        self.finder.close(False)
         self.close_plan()
         self.plans = []
         self.card.plans([])
         if self.current:
             self.send({"op": "unwatch", "thread": self.current})
+        self.leave_chat()
         self.current = None
         self.stop_term()
         self.stack.set_visible_child_name("home")
@@ -3300,6 +3474,7 @@ class Agents(View):
         (self.text if self.project else self.home_open).grab_focus()
         self.swap_draft(was)
         self.shown_draft = self.draft_key()
+        self.mark_drafts()
         self.paint_closed()
         self.paint_head()
         self.agent_picked(self.home_agent)
@@ -3316,6 +3491,13 @@ class Agents(View):
         # what the agent has but hasn't read (its own queue: only while a turn goes on, or it's one a stopped agent left)
         waits = self.waits[1] if t and self.waits[0] == self.current and t["state"] not in ("idle", "asleep", "done", "shell") else []
         items = [(text, None) for text in waits] + [(text, n) for n, text in enumerate((t or {}).get("queue") or [])]
+        there, late = {" ".join(text.split()) for text, _n in items}, []
+        for it in [it for it in self.going.get(self.current, ()) if not it["row"]]:   # sent just now: till it's in one of them
+            if " ".join(it["text"].split()) in there:
+                self.going[self.current].remove(it)
+            else:
+                late.append((it["text"], "going"))
+        items += late
         self.hurried = {h for h in self.hurried if h[0] != self.current or h[1] in items}
         shown = self.current, items, sorted(self.hurried, key=repr)
         if shown == self.queue_shown:   # (made anew under the pointer, they'd flicker)
@@ -3330,12 +3512,12 @@ class Agents(View):
             said = [agentchat.numbered(w, at) if marked else w for at, w in enumerate((agentchat.picture(p, 220, 110) for p in shots), 1) if w]
             if words or not said:
                 said.append(agentchat.readable(agentchat.marked_lines(words or text.strip(), 4, "am-queue-text")))
-            row = box(True, 2, box(True, 6, *said, classes=("am-queue-row",)))   # a message not read yet: its bubble dashed
+            row = box(True, 2, box(True, 6, *said, classes=("am-queue-row", *(["sent"] if n == "going" else []))))   # a message not read yet: its bubble dashed
             row.set_halign(Gtk.Align.END)
             self.queue_box.append(row)
             if n is None and at + 1 < len(waits):   # (the agent reads its own all at once: said under the last one)
                 continue
-            if (self.current, (text, n)) in self.hurried:
+            if n == "going" or (self.current, (text, n)) in self.hurried:
                 foot = box(False, 6, label("Sending\u2026", "am-queue-glyph"))
             else:
                 it = "it" if n is not None or len(waits) == 1 else "them"
@@ -3395,6 +3577,14 @@ class Agents(View):
                 t["queue"] = items
             self.paint_queue()
 
+    def tree_picked(self, b):
+        """New worktree, on or off; a folder of several repos can't have one, and says so."""
+        why = b.get_active() and lib.no_worktree(self.project or "")
+        if why:
+            b.set_active(False)
+            return self.say(f"No worktree: {why}", "bad", 8)
+        self.tree_on.set_visible(b.get_active())
+
     def paint_head(self):
         t = self.thread()
         if self.call:
@@ -3405,6 +3595,8 @@ class Agents(View):
             w.set_visible(bool(t))
         for w in (self.agent_pick, self.project_pick, self.tree_pick):
             w.set_visible(not t)
+        if self.tree_pick.get_active():   # (another project may have been picked since)
+            self.tree_picked(self.tree_pick)
         self.account_pick.set_visible(not t and bool(self.account_pick.options))
         if self.project and self.project != getattr(self, "head_for", None):
             self.head_for = self.project
@@ -3750,6 +3942,7 @@ class Agents(View):
         self.folding = 0
         self.blank.set_visible(False)
         self.chat.clear()
+        self.stand_in = False
         self.items, self.made, self.keep_from_end = {}, 0, None
         if self.make_tick:
             GLib.source_remove(self.make_tick)
@@ -3757,6 +3950,7 @@ class Agents(View):
 
     def paint_chat(self):
         """The thread anew: its newest screenful at once, the messages before that between the next frames."""
+        self.lift_going()
         self.clear_chat()
         self.made = len(self.all_items)
         self.paint_more()
@@ -3765,14 +3959,165 @@ class Agents(View):
             for w in self.make_before():
                 room -= w.measure(Gtk.Orientation.VERTICAL, max(wide, w.measure(Gtk.Orientation.HORIZONTAL, -1)[0]))[1]
         self.rail.changed()
-        self.make_soon()
+        self.make_later()
         if self.all_items:
             self.unanswered.pop(self.current, None)
+            for i in self.all_items[-6:]:
+                if i["kind"] == "user":
+                    self.arrived(self.current, i["text"], i.get("ts") or 0)
+            self.show_going()
         else:
             self.paint_unanswered()
         self.paint_head()
         if self.stick:
             self.end_soon()
+
+    # ---- the chats you left, still made ----
+    ROOM = "chat", "items", "all_items", "first", "made", "open_step", "context", "model", "ctx_window", "effort", "running"
+
+    def leave_chat(self):
+        """Another thread is next: this one's chat is hidden, not taken apart. Made anew, a chat took a third of a second."""
+        self.finder.close(False)
+        self.lift_going()
+        if not self.current or not self.all_items or self.stand_in:
+            return self.clear_chat()
+        if self.make_tick:
+            GLib.source_remove(self.make_tick)
+            self.make_tick = 0
+        self.folding, self.keep_from_end = 0, None
+        if len(self.chat.rows) > LEFT:
+            self.cut_to(LEFT)
+        self.drop_room(self.current)
+        self.rooms[self.current] = {k: getattr(self, k) for k in self.ROOM}
+        self.chat.set_visible(False)
+        while len(self.rooms) > ROOMS:
+            self.drop_room(next(iter(self.rooms)))
+        self.chat = agentchat.Column()
+        self.chat.follow(self.chat_scroll.get_vadjustment())
+        self.chats.prepend(self.chat)
+        self.clear_chat()
+
+    def enter_chat(self):
+        """The thread's chat as you left it, at its newest message; what was said since comes with the next event."""
+        self.clear_chat()
+        self.stick = True
+        room = self.rooms.pop(self.current, None)
+        if room:
+            self.chats.remove(self.chat)
+            self.chat.end()
+            for k, v in room.items():
+                setattr(self, k, v)
+            self.chat.set_visible(True)
+            self.behind = True   # (its end, once it's laid out)
+            self.rail.changed()
+            self.show_going()
+            self.make_later()
+        elif self.unanswered.get(self.current) or self.first_words:
+            self.paint_unanswered()
+            self.blank.set_visible(False)   # (that it's empty isn't known yet)
+
+    def drop_room(self, name):
+        room = self.rooms.pop(name, None)
+        if room:
+            self.chats.remove(room["chat"])
+            room["chat"].end()
+
+    def since(self, items, first):
+        """What's new in the thread's items, for the chat there is: ops as agentmuxd's. None: it's to be made anew (another
+        conversation, gone back to an earlier message, or a lot was said)."""
+        end = self.first + len(self.all_items)
+        if not self.all_items or self.stand_in or not first < end <= first + len(items):
+            return None
+        ops = []
+        for i in items:
+            if i["id"] < self.first:   # (a row it no longer has: "Show earlier")
+                continue
+            if i["id"] >= end:
+                ops.append(("add", i))
+            elif i != (was := self.all_items[i["id"] - self.first]):
+                if i["kind"] != was["kind"] or i.get("ts") != was.get("ts") or i["kind"] == "user" and i["text"] != was["text"]:
+                    return None
+                ops.append(("set", i))
+        return ops if len(ops) < 40 else None
+
+    def take(self, ops):
+        """New items, and those that changed."""
+        lifted = any(op == "add" for op, _i in ops) and self.lift_going()
+        for op, item in ops:
+            if op == "add":
+                if item["kind"] == "user":
+                    self.arrived(self.current, item["text"], item.get("ts") or 0, True)
+                self.all_items.append(item)
+                self.append_item(item)
+                continue
+            if 0 <= item["id"] - self.first < len(self.all_items):
+                self.all_items[item["id"] - self.first] = item
+            if item["id"] in self.items:   # (its row may still be to come)
+                was = self.items[item["id"]]
+                if isinstance(was, agentchat.Steps):
+                    was.update(item)
+                else:   # a message whose images' files are known now, or an answer with more words
+                    self.items[item["id"]] = agentchat.item_widget(item)
+                    if item["kind"] == "text":
+                        self.items[item["id"]].acts.set_visible(was.acts.get_visible())
+                    self.chat.swap(was, self.items[item["id"]])
+                    self.rail.changed()
+        if lifted:
+            self.show_going()
+
+    # ---- what you just sent, before the agent has it (it's typed into its terminal: a second or so) ----
+    def sent_now(self, text):
+        """Shown at once: in the chat, or in its queue while it works."""
+        t = self.thread()
+        if not t or self.side() or text[0] in "/!" or not self.all_items:   # (a command isn't a message; an empty chat: paint_unanswered)
+            return
+        name = self.current
+        it = {"text": text, "at": time.time(), "row": t["state"] not in ("working", "busy", "needs"), "shown": None}
+        self.going.setdefault(name, []).append(it)
+        GLib.timeout_add_seconds(90, lambda: self.gone(name, it) and False)   # (never said: not left there for good)
+        if it["row"]:
+            self.show_going()
+            self.stick = self.behind = self.glides = True
+            self.chat.queue_resize()
+        else:
+            self.paint_queue()
+
+    def show_going(self):
+        """At the chat's end; the row made once, it comes in only then."""
+        for it in self.going.get(self.current, ()):
+            if it["row"] and not (it["shown"] and it["shown"].get_parent()):
+                if not it["shown"]:
+                    w = it["shown"] = agentchat.item_widget({"kind": "user", "text": it["text"], "images": 0, "id": -1})
+                    w.acts.set_sensitive(False)
+                    w.add_css_class("sent")
+                    GLib.timeout_add(400, lambda w=w: w.remove_css_class("sent"))
+                self.chat.append(it["shown"])
+
+    def lift_going(self):
+        """Out of the chat, for what comes before them."""
+        rows = [it["shown"] for it in self.going.get(self.current, ()) if it["shown"] and it["shown"].get_parent()]
+        for w in rows:
+            self.chat.pop(w)
+        return bool(rows)
+
+    def arrived(self, name, text, ts=0, new=False):
+        """The agent has it, in its own words' form (new: a message of yours came just now, so the oldest one if none is the same)."""
+        mine = self.going.get(name, [])
+        same = lambda s: " ".join(s.split())
+        it = next((it for it in mine if same(it["text"]) == same(text) and (not ts or ts >= it["at"] - 5)), mine[0] if new and mine else None)
+        if it:
+            self.gone(name, it)
+
+    def gone(self, name, it):
+        mine = self.going.get(name, [])
+        if it in mine:
+            mine.remove(it)
+            if it["shown"] and it["shown"].get_parent():
+                self.chat.pop(it["shown"])
+            if it["shown"]:
+                agentchat.free(it["shown"])
+            if not it["row"] and name == self.current:
+                self.paint_queue()
 
     def paint_unanswered(self):
         """A thread without a conversation yet: what you sent, and where to look if nothing comes."""
@@ -3782,12 +4127,27 @@ class Agents(View):
         text = self.unanswered.get(self.current)
         if not text:
             return self.paint_blank(t)
+        self.stand_in = True
         self.chat.append(agentchat.item_widget({"kind": "user", "text": text, "images": 0, "id": -1}))
         who = harness_name(t["harness"]) if t else "The agent"
         look = button("Open its own screen", self.toggle_term, "flat")
         look.set_valign(Gtk.Align.CENTER)
         self.chat.append(box(False, 10, label(f"Waiting for {who}. A question or an error may be on its own screen.", "am-sub"),
                              *([look] if t and not t.get("app") else [])))
+
+    def show_starting(self, text):
+        """A new thread's first message, before there is a thread (a second or two): in the chat, as it will be there."""
+        if self.current or self.page:   # (Codex's may be there already)
+            return
+        self.clear_chat()
+        self.stand_in = True
+        w = agentchat.item_widget({"kind": "user", "text": text, "images": 0, "id": -1})
+        w.acts.set_sensitive(False)
+        w.add_css_class("sent")
+        self.chat.append(w)
+        self.chat.append(box(False, 10, label(f"Starting {harness_name(self.home_agent)}\u2026", "am-sub")))
+        self.stack.set_visible_child_name("chat")
+        self.paint_head()
 
     def paint_blank(self, t):
         """Nothing said yet, or all of it cleared: whose thread it is and where, as a new thread's page asks it."""
@@ -3803,6 +4163,18 @@ class Agents(View):
         if self.current in self.cleared:
             self.blank.append(label(f"Conversation cleared. {harness_name(t['harness'])} starts fresh.", "am-sub", xalign=0.5, wrap=True))
         self.blank.set_visible(True)
+
+    def put_earlier(self, items, first):
+        """Older items over the ones there are: their rows are made between the next frames."""
+        self.stick = False
+        seam = self.open_seam()
+        self.all_items, self.first = items + self.all_items, first
+        self.made += len(items)
+        self.paint_more()
+        if seam:   # (at once: gone for a frame, what you read jumped)
+            self.make_before()
+        self.rail.changed()
+        self.make_soon()
 
     def earlier(self):
         self.send({"op": "earlier", "thread": self.current, "before": self.first})
@@ -3869,13 +4241,26 @@ class Agents(View):
         self.chat.prepend(w)
         return [w]
 
+    def make_later(self):
+        """Once what's in view has been drawn: made first, the older ones kept it from showing for up to a second."""
+        chat, frames = self.chat, [0]
+        def drawn(*_):
+            frames[0] += 1
+            if chat is not self.chat:
+                return False
+            if frames[0] < 3:
+                return True
+            self.make_soon()
+            return False
+        chat.add_tick_callback(drawn) if chat.get_mapped() else self.make_soon()
+
     def make_soon(self):
         if self.made and not self.make_tick:
             self.make_tick = GLib.idle_add(self.make_some, priority=GLib.PRIORITY_LOW)
 
     def make_some(self):
         self.keep_place()
-        till = time.monotonic() + SLICE
+        till = time.monotonic() + (HURRY if self.finder.tick else SLICE)   # (each time all of the chat is laid out again)
         rows = 0
         while self.made and time.monotonic() < till:
             rows += len(self.make_before())
@@ -3893,14 +4278,18 @@ class Agents(View):
         if not self.stick or self.folding or self.made or len(self.chat.rows) <= ROWS or any(
                 isinstance(w, agentchat.Mine) and w.box for w in self.chat.rows):
             return
+        self.cut_to(KEPT)
+
+    def cut_to(self, kept):
         rows = self.chat.rows
-        cut = len(rows) - KEPT
+        cut = len(rows) - kept
         cut = next((n for n in range(cut, max(0, cut - 60), -1) if isinstance(rows[n], agentchat.Mine)), cut)
         go = set(rows[:cut])
         n = next((n for n, i in enumerate(self.all_items) if i["id"] in self.items and self.items[i["id"]] not in go), 0)
         for i in self.all_items[:n]:
             self.items.pop(i["id"], None)
         self.chat.drop(cut)
+        self.finder.keep(self.all_items[:n])
         del self.all_items[:n]
         self.first += n
         self.paint_more()
@@ -3912,6 +4301,10 @@ class Agents(View):
         if item["kind"] == "thinking" and not item.get("text"):
             return
         self.blank.set_visible(False)
+        if self.stand_in:   # the conversation has begun: your message comes as its own item
+            self.chat.clear()
+            self.stand_in = False
+            self.unanswered.pop(self.current, None)
         self.cleared.discard(self.current)
         before = self.chat.last()
         if before and before.has_css_class("chat-answer") and item["kind"] in ("tool", "thinking", "text", "plan"):   # the turn goes on
@@ -3981,6 +4374,9 @@ class Agents(View):
             to, self.keep_from_end = adj.get_upper() - self.keep_from_end, None
             self.glide.shift(to - adj.get_value())
             adj.set_value(to)
+        elif self.stick and (self.glides or self.glide.tick):   # (what you sent comes in, it doesn't jump)
+            self.glides = False
+            self.glide.to(self.glide.end())
         elif self.stick:
             self.scroll_end()
 
@@ -4524,10 +4920,8 @@ class Agents(View):
         if keyval == Gdk.KEY_Escape and self.big:
             self.expand(False)
             return True
-        if keyval == Gdk.KEY_Up and not state & Gdk.ModifierType.ALT_MASK and self.current and not self.written():
-            mine = [i["text"] for i in self.all_items if i["kind"] == "user" and i.get("text")]
-            if mine:
-                self.write(agentchat.NUMBERED.sub("", mine[-1]))
+        if keyval in (Gdk.KEY_Up, Gdk.KEY_Down) and not state & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.CONTROL_MASK) \
+                and self.recall(keyval == Gdk.KEY_Up):
             return True
         if keyval == Gdk.KEY_Escape and self.asides.items and not self.asides.asking:   # as on the agent's own screen
             self.close_asides()
@@ -4536,6 +4930,28 @@ class Agents(View):
             self.stop()
             return True
         return False
+
+    def recall(self, older):
+        """\u2191 in an empty box: your last message again, then the ones before it; \u2193 back to the newest, then the empty box.
+        Only while it's as it came, the caret at its end: once you're in it, the arrows move the caret."""
+        now, buf = self.written(), self.text.get_buffer()
+        if not self.current or now and not (self.recalled and self.recalled[0] == self.current and now == self.recalled[2]
+                                            and buf.props.cursor_position == buf.get_char_count()):
+            return False
+        back = self.recalled[1] if now else 0
+        if not back and not older:
+            return False
+        mine = []
+        for i in self.all_items:
+            text = agentchat.NUMBERED.sub("", i["text"]) if i["kind"] == "user" and i.get("text") else ""
+            if text and mine[-1:] != [text]:
+                mine.append(text)
+        back = min(len(mine), back + 1) if older else back - 1
+        self.write(mine[-back] if back else "")
+        buf.place_cursor(buf.get_end_iter())
+        self.recalled = self.current, back, self.written()
+        self.complete.hush()   # (a /command among them: the arrows go on through your messages)
+        return True
 
     def ask_aside(self):
         self.write("/btw ")
@@ -4578,6 +4994,7 @@ class Agents(View):
         if self.current:
             self.sent_last = (self.current, text)
             self.send({"op": "send", "thread": self.current, "text": text})
+            self.sent_now(text)
             if self.side():   # typed in through its thread's screen, which takes a few seconds
                 self.say("Sending it to the agent\u2026", "ok", 8)
             if not self.all_items and not text.startswith("/"):
@@ -4585,6 +5002,9 @@ class Agents(View):
                 self.paint_chat()
         elif self.project:
             self.start_thread(text)
+            self.write("")
+            self.expand(False)
+            return self.show_starting(text)
         else:
             self.say("Open a project first", "bad", 4)
             return
@@ -4757,6 +5177,7 @@ class Agents(View):
         pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
         for b in card.leaving:   # (the branches open over it)
             b.connect("clicked", lambda *_: pop.popdown())
+        card.leave = pop.popdown
         self.card_pop = pop
         pop.popup()
 
@@ -4764,19 +5185,23 @@ class Agents(View):
         """The thread's folder (a new one's: the project) in the card: known at once when it's the last one's, and looked at anew."""
         if folder != self.facts_for:
             self.facts_for = folder
-            self.facts = {"folder": folder, "root": agentcard.root_of(folder), "branch": lib.git_branch(agentcard.root_of(folder) or folder, whole=True), "files": None, "adds": 0, "dels": 0, "ahead": 0}   # (files: not known yet)
+            self.facts = agentcard.known(folder)
             self.show_facts()
-            if self.git_log:
-                self.git_log.cancel()
-                self.git_log = None
-            log = agentcard.log_of(self.facts["root"]) if self.facts["root"] else ""
-            if log:   # a commit or a switch, whoever makes it
-                self.git_log = Gio.File.new_for_path(log).monitor_file(Gio.FileMonitorFlags.NONE, None)
-                self.git_log.connect("changed", lambda *_: self.look_soon(300))
+            self.follow_logs()
             self.look_soon(1)
         elif state != self.card_state:   # another thread, a turn over
             self.look_soon()
         self.card_state = state
+
+    def follow_logs(self):
+        """A commit or a switch, whoever makes it, in the folder's repo or in each of those it holds."""
+        roots = [self.facts["root"]] if self.facts.get("root") else [r["root"] for r in self.facts.get("repos") or []]
+        logs = {log for r in roots if (log := agentcard.log_of(r))}
+        for log in set(self.git_logs) - logs:
+            self.git_logs.pop(log).cancel()
+        for log in logs - set(self.git_logs):
+            self.git_logs[log] = Gio.File.new_for_path(log).monitor_file(Gio.FileMonitorFlags.NONE, None)
+            self.git_logs[log].connect("changed", lambda *_: self.look_soon(300))
 
     def look_soon(self, ms=900):
         """git asked again, once for all that comes meanwhile; not while the window isn't on a screen (shown_changed)."""
@@ -4808,6 +5233,7 @@ class Agents(View):
         if facts["folder"] == self.facts_for and facts != self.facts:
             self.facts = facts
             self.show_facts()
+            self.follow_logs()
             self.paint_side()
         if self.look_again or facts["folder"] != self.facts_for:
             self.look_again = False
@@ -4826,27 +5252,28 @@ class Agents(View):
             self.small_card.paint(f)
         agentcard.counts(self.diff_nums, f)
         self.on_branch.set_text(f.get("branch") or "")
-        self.branch.set_tooltip_text(f"Its branch, in {(f.get('root') or f['folder']).replace(lib.HOME, '~', 1)}: switch to another")
+        where = (f.get("root") or f["folder"]).replace(lib.HOME, "~", 1)
+        self.branch.set_tooltip_text(f"The branches in {where}: {f['branch']}" if f.get("repos") else f"Its branch, in {where}: switch to another")
         self.fit_strip()
 
     def sharing(self, root):
         """(the title of a thread at work in that checkout or "", how many others are in it)"""
-        here = [t for t in self.threads if t["kind"] == "agent" and agentcard.root_of(self.folder_of(t)) == root]
+        here = [t for t in self.threads if t["kind"] == "agent" and root in agentcard.roots_of(self.folder_of(t))]
         busy = next((t for t in here if t["state"] in ("working", "busy", "needs") or any(a["state"] == "working" for a in t.get("agents") or [])), None)
         me = (self.current or "").partition("@")[0]
         return (said_title(busy) or busy["name"]) if busy else "", sum(t["name"] != me for t in here)
 
-    def switch(self, name, how, where=""):
-        root = self.facts.get("root")
+    def switch(self, name, how, where="", root=""):
+        root = root or self.facts.get("root")
         busy, _ = self.sharing(root)   # (one may have started since the list was opened)
         if busy:
             return self.say(f"\u201c{busy}\u201d is working in this folder: switch once it's done", "bad", 6)
 
         def go():
-            GLib.idle_add(self.switched, name, *agentcard.switch(root, name, how, where))
+            GLib.idle_add(self.switched, root, name, *agentcard.switch(root, name, how, where))
         threading.Thread(target=go, daemon=True).start()
 
-    def switched(self, name, ok, said, files):
+    def switched(self, root, name, ok, said, files):
         self.look_soon(1)
         if ok:   # (the card says it)
             return False
@@ -4860,27 +5287,27 @@ class Agents(View):
         def done(dlg, res):
             try:
                 if dlg.choose_finish(res) == 1:
-                    self.commit()
+                    self.commit(root)
             except GLib.Error:
                 pass
         d.choose(self.main.get_root(), None, done)
         return False
 
-    def beside(self, *argv):
+    def launch(self, *argv):   # (not "beside": self.beside is the box beside the chat, and hid it)
         subprocess.Popen(argv, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def open_code(self):
-        self.peers("uwsm", "app", "--", "code", self.facts.get("root") or self.facts["folder"])
+        self.launch("uwsm", "app", "--", "code", self.facts.get("root") or self.facts["folder"])
 
-    def commit(self):
-        """Commit (commitgui.py), which takes a path from ~/code."""
-        self.peers(os.path.join(os.path.dirname(os.path.abspath(__file__)), "commitgui.py"),
-                    os.path.relpath(self.facts["root"], os.path.expanduser("~/code")))
+    def commit(self, root=""):
+        """Commit (commitgui.py), which takes a path from ~/code. root: that one of the folder's repos."""
+        self.launch(os.path.join(os.path.dirname(os.path.abspath(__file__)), "commitgui.py"),
+                    os.path.relpath(root or self.facts["root"], os.path.expanduser("~/code")))
 
-    def uncommitted(self):
+    def uncommitted(self, root=""):
         if not self.current:   # (the diff panel is a thread's; Commit lists the folder's changes)
-            return self.commit()
-        self.peers(AGENTMUX, "diff", self.current.partition("@")[0], "uncommitted")
+            return self.commit(root)
+        self.launch(AGENTMUX, "diff", self.current.partition("@")[0], "uncommitted", *([root] if root else []))
 
     def in_kitty(self, name):
         """The thread's own screen in a kitty window of its own (the thread keeps running when it closes)."""
@@ -4906,6 +5333,7 @@ class Agents(View):
         if not self.current:
             return
         self.stop_term()
+        self.finder.close(False)
         self.term_on = True
         self.paint_asks()
         env = [f"{k}={v}" for k, v in lib.no_tmux_env().items()] + ["TERM=xterm-256color"]
@@ -5045,12 +5473,19 @@ class Agents(View):
 
     def act(self, action):
         {"previous": lambda: self.step(-1), "next": lambda: self.step(1), "needs": self.next_needs,
-         "search": self.search.grab_focus, "new": self.new_thread, "open": self.open_project, "screen": self.toggle_term,
+         "search": self.search.grab_focus, "find": self.find_words, "new": self.new_thread, "open": self.open_project, "screen": self.toggle_term,
          "terminals": self.toggle_terms, "changes": self.changes, "details": self.details, "card": self.toggle_card,
          "expand": lambda: self.composer.get_mapped() and self.expand(not self.big)}[action]()
 
+    def find_words(self):
+        """In the conversation shown; anywhere else (home, a page, the agent's own screen) in the threads."""
+        if self.current and not self.page and self.stack.get_visible_child_name() == "chat":
+            return self.finder.open()
+        self.search.grab_focus()
+
     def tips(self):
         """The buttons' tooltips name their keys."""
+        self.counted = None   # (*needs you* names its own: paint_counts)
         for b, text, action in self.tipped:
             b.set_tooltip_text(f"{text} ({self.keys.text(action)})")
 
@@ -5061,7 +5496,7 @@ class Agents(View):
         if keyval == Gdk.KEY_Escape and self.page and not self.typing():
             self.leave_page()
             return True
-        if self.keys.action(keyval, state) == "search" or ctrl and keyval == Gdk.KEY_f:
+        if self.keys.action(keyval, state) == "search":
             self.search.grab_focus()
         elif keyval == Gdk.KEY_Escape and self.plan.get_visible() and not self.typing():
             self.close_plan()
@@ -5082,6 +5517,7 @@ def main():
             pass
     except ChildProcessError:
         pass
+    lib.own_share("app", 400)   # as your Chrome's (closedlib.YOURS)
     run(make(), APP_ID, (1280, 760), toggle=False)
 
 

@@ -1,60 +1,43 @@
-#!/usr/bin/env python3
-# agentmux — the command; what it does is in local/lib/agentmux/cli.py (`agentmux help`). Only a
-# launcher: Python caches a module's compiled code but compiles a script on every run, and compiling
-# all of cli.py was 20 ms of each hook call (Claude Code waits for one after every tool call).
-import os, sys
+#!/bin/sh
+# agentmux — the command; what it does is in local/lib/agentmux/ (main.py; `agentmux help`). In sh for the hooks: every
+# agent runs one after each step and one before each message, and nearly all of them change nothing. Those are answered
+# here in 10 ms; only starting Python to find that out took 50 ms of CPU each time, from the agents' own share.
+main="$HOME/.local/lib/agentmux/main.py"
+case "$1${AGENTMUX_NS:+ sandbox}" in
+notify | hint) ;;
+*) exec python3 "$main" "$@" ;;
+esac
+[ -t 0 ] && exec python3 "$main" "$@"
 
-
-def still_working():
-    """A hook fired on every tool call (Claude Code's PostToolUse, Codex's PreToolUse) in a thread that is
-    already working changes nothing (cli.notify returns at once): answered here, with one tmux call and
-    without importing cli (~55 ms each time). Anything else, or any doubt: cli.main, with stdin as it was."""
-    global stdin_text
-    if sys.argv[1:2] != ["notify"] or "--from" not in sys.argv:
-        return False
-    stdin_text = sys.stdin.read() if not sys.stdin.isatty() else ""
-    event = next((a for a in sys.argv[2:] if not a.startswith("--") and a != sys.argv[sys.argv.index("--from") + 1]), "")
-    if not event:   # "hook_event_name": "PostToolUse" (found by hand: importing json is ~7 ms of this)
-        at = stdin_text.find('"hook_event_name"')
-        if at < 0:
-            return False
-        rest = stdin_text[at + 17:].lstrip(" \t\n:").lstrip()
-        event = rest[1:rest.find('"', 1)] if rest.startswith('"') else ""
-    if event not in ("PostToolUse", "PreToolUse"):
-        return False
-    ns = "".join(c for c in os.environ.get("AGENTMUX_NS", "").lower() if c.isalnum())
-    sock, pane = os.environ.get("TMUX", "").split(",")[0], os.environ.get("TMUX_PANE", "")
-    if os.path.basename(sock) != ("agents-" + ns if ns else "agents") or not pane:
-        return True   # not an agentmux thread: cli.notify would do nothing either
-    try:   # tmux by fork + exec: importing subprocess is ~10 ms of this
-        r, w = os.pipe()
-        pid = os.fork()
-        if pid == 0:
-            os.dup2(w, 1)
-            os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
-            os.execvp("tmux", ["tmux", "-S", sock, "display-message", "-p", "-t", pane, "#{@agent_state}"])
-        os.close(w)
-        out = os.read(r, 64).decode(errors="replace").strip()
-        os.close(r)
-        _, status = os.waitpid(pid, 0)
-    except OSError:
-        return False
-    return status == 0 and out == "working"
-
-
-stdin_text = None
-sys.path.insert(0, os.path.expanduser("~/.local/lib/agentmux"))
-if still_working():
-    sys.exit(0)
-if stdin_text is not None:   # read above: cli.notify reads it again
-    import io
-    sys.stdin = io.StringIO(stdin_text)
-if sys.argv[1:2] == ["limits"]:   # Claude Code's status line command, run at every change (limits.py)
-    import limits
-    limits.main()
-elif sys.argv[1:2] == ["hint"]:   # the message hook: kept light, the agent waits for it (hint.py)
-    import hint
-    hint.main(sys.argv)
-else:
-    import cli
-    cli.main(sys.argv)
+{   # (read whole before it runs: this file may be saved meanwhile)
+    was=${LC_ALL-} set=${LC_ALL+yes}
+    LC_ALL=C   # (bytes: as text, a step that printed 1 MB took this ten times as long)
+    said=$(cat)
+    sock=${TMUX%%,*}
+    thread=
+    [ "${sock##*/}" = agents ] && [ -n "$TMUX_PANE" ] && thread=1
+    if [ "$1" = notify ]; then
+        # after a tool call, in a thread already working: nothing new (cli.notify). In what a tool said, the quotes
+        # would be escaped: this is the hook's own field
+        case "$said" in
+        *'"hook_event_name":"PostToolUse"'* | *'"hook_event_name":"PreToolUse"'* | \
+        *'"hook_event_name": "PostToolUse"'* | *'"hook_event_name": "PreToolUse"'*)
+            if [ $# = 3 ]; then
+                [ -z "$thread" ] && exit 0
+                [ "$(tmux -S "$sock" display-message -p -t "$TMUX_PANE" '#{@agent_state}' 2>/dev/null)" = working ] && exit 0
+            fi ;;
+        esac
+    else
+        # a message that names no other agent gets no hint (hint.py says exactly when; here, any doubt goes there)
+        [ -z "$thread" ] && exit 0
+        case "$3" in
+        claude) others='codex|agy|antigravity|opencode' ;;
+        codex) others='claude|agy|antigravity|opencode' ;;
+        *) others= ;;
+        esac
+        [ -n "$others" ] && ! printf '%s' "$said" | grep -qiE "$others" && exit 0
+    fi
+    if [ -n "$set" ]; then LC_ALL=$was; else unset LC_ALL; fi
+    printf '%s' "$said" | python3 "$main" "$@"
+    exit $?
+}

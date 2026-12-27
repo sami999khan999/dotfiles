@@ -4,7 +4,8 @@
 #   look(folder)               what git says about it, for the card (a thread: a few git commands)
 #   Card(app)                  the card; paint(facts) fills it. In its place while the chat has the room for both, else
 #                              in a menu under the header's button
-#   branch_menu(app, anchor)   the branches; app.switch(name, how) does it
+#   branch_menu(app, anchor)   the branches; app.switch(name, how) does it. In a folder of several repos: a part
+#                              for each; (…, repo): that one's only
 #   switch(root, name, how)    git switch, which refuses rather than lose a change. (ok, what to say, files in the way)
 import os, re, subprocess, time
 
@@ -27,6 +28,28 @@ def root_of(folder):
     return ""
 
 
+def roots_of(folder):
+    """The checkouts a thread in that folder works in: the one it's in, else those directly inside it."""
+    root = root_of(folder)
+    return [root] if root else lib.nested_repos(folder)
+
+
+def known(folder):
+    """What can be said of a folder without asking git, until look() has (files None: not known yet)."""
+    one = lambda root: {"root": root, "branch": lib.git_branch(root, whole=True), "files": None, "adds": 0, "dels": 0, "ahead": 0}
+    root = root_of(folder)
+    return {"folder": folder, **(one(root) if root else together([one(r) for r in lib.nested_repos(folder)]))}
+
+
+def together(repos):
+    """The facts of a folder that isn't a repo: those of each one inside it, and their sum. No root: nothing is done to them all."""
+    if not repos:
+        return {"root": ""}
+    return {"root": "", "repos": repos, "branch": lib.repos_text([r["root"] for r in repos], whole=True),
+            "files": None if any(r["files"] is None for r in repos) else sum(r["files"] for r in repos),
+            **{k: sum(r[k] for r in repos) for k in ("adds", "dels", "ahead")}}
+
+
 def log_of(root):
     """The file git adds a line to at each commit and switch: followed, so the card is right whoever did it."""
     git = os.path.join(root, ".git")
@@ -46,8 +69,10 @@ def branch_of(root):
 
 def look(folder):
     root = root_of(folder)
-    if not root:
-        return {"folder": folder, "root": ""}
+    return {"folder": folder, **(look_at(root) if root else together([look_at(r) for r in lib.nested_repos(folder)]))}
+
+
+def look_at(root):
     files = adds = dels = 0
     rc, out = lib.git(root, "diff", "--numstat", "-M", "HEAD", "--")
     if rc:   # no commit yet
@@ -67,7 +92,7 @@ def look(folder):
         except OSError:
             pass
     rc, ahead = lib.git(root, "rev-list", "--count", "@{u}..HEAD")
-    return {"folder": folder, "root": root, "branch": branch_of(root), "files": files + len(new), "adds": adds, "dels": dels,
+    return {"root": root, "branch": branch_of(root), "files": files + len(new), "adds": adds, "dels": dels,
             "ahead": int(ahead) if rc == 0 and ahead.isdigit() else 0}
 
 
@@ -134,7 +159,9 @@ def counts(into, facts):
 
 
 SAID = {"approved": "Approved", "changes": "Sent back"}   # what became of a plan; else it waits for you
+FEW = 5            # branches a repo shows beside others, until "more" or a search
 PLANS_HIGH = 200   # px of the card its plans take at most, then they scroll
+REPOS_HIGH = 260   # and its repos, when the folder holds several
 
 
 class Card(Gtk.Box):
@@ -157,6 +184,13 @@ class Card(Gtk.Box):
         self.changes, self.what, self.nums = self.row("\uf440", "Changes", app.uncommitted, "What isn't committed yet")
         for w in (self.branch, self.commit, self.changes):
             self.append(w)
+        self.repos, self.repo_rows = box(True, 0), {}   # a folder of several repos: each one's rows, by its root
+        self.repo_room = scrolled(self.repos, vexpand=False)
+        self.repo_room.set_propagate_natural_height(True)
+        self.repo_room.set_max_content_height(REPOS_HIGH)
+        self.repo_room.set_visible(False)
+        self.append(self.repo_room)
+        self.leave = lambda: None   # called when one of those opens a window
         self.app, self.rows, self.shown = app, [], None   # the thread's plans, each the row of its versions; what's drawn of them
         self.plan, self.plan_said, self.plan_state = self.row("\uf15c", "Plan", self.open_plans, "The plans of this thread")
         self.plan.set_visible(False)
@@ -191,7 +225,7 @@ class Card(Gtk.Box):
         """How many plans the thread made (each with its versions), and what became of the last one; open, all of them."""
         self.rows = rows
         self.plan.set_visible(bool(rows))
-        self.line.set_visible(bool(rows) or self.branch.get_visible())
+        self.line.set_visible(bool(rows) or self.branch.get_visible() or self.repo_room.get_visible())
         clear(self.plan_state)
         if rows:
             state, many = rows[-1][-1]["state"], self.many()
@@ -246,11 +280,52 @@ class Card(Gtk.Box):
             row.append(button(f"{versions}", unfold, "flat", "am-info-versions", *(["on"] if opened else []), tooltip=f"{versions} versions"))
         return row
 
+    def paint_repos(self, repos):
+        """Each repo's name and branch (a click: its branches), and under it what isn't committed yet and Commit.
+        The rows are kept while the repos are the same: the branches open over one."""
+        if [r["root"] for r in repos] != list(self.repo_rows):
+            pop = getattr(self.app, "branch_pop", None)
+            if pop and pop.get_parent() and pop.is_ancestor(self.repos):
+                pop.popdown()
+                pop.unparent()
+            clear(self.repos)
+            self.repo_rows = {r["root"]: self.repo_row(r["root"]) for r in repos}
+        for r in repos:
+            on, changes, what, nums, up = self.repo_rows[r["root"]]
+            n, ahead = r["files"], r["ahead"]
+            on.set_text(r["branch"] or "No branch")
+            on.set_tooltip_text(r["branch"])
+            commits = f"{ahead} commit{'s' * (ahead != 1)}"
+            what.set_text(f"{n} changed file{'s' * (n != 1)}" if n else f"{commits} to push" if ahead else "Changes" if n is None else "No changes")
+            (changes.remove_css_class if n or ahead else changes.add_css_class)("quiet")
+            counts(nums, r)
+            up.set_tooltip_text(f"Commit & push {os.path.basename(r['root'])}" + (f": {commits} not pushed yet" if ahead else ""))
+        self.repo_room.set_visible(bool(repos))
+
+    def repo_row(self, root):
+        name = os.path.basename(root)
+
+        def away(fn):
+            fn(root)
+            self.leave()
+        head, _, end = self.row("\ue725", name, lambda: branch_menu(self.app, head, root), f"{name}: switch to another branch, or make one")
+        on = label("", "am-info-quiet", ellipsize=True, xalign=1.0)
+        on.set_max_width_chars(18)
+        end.append(on)
+        end.append(icon("\uf078", "am-caret", size=11))
+        changes, what, nums = self.row("\uf440", "", lambda: away(self.app.uncommitted), f"What isn't committed yet in {name}")
+        changes.set_hexpand(True)
+        up = button("", lambda: away(self.app.commit), "flat", "am-info-hide", icon="\uf417")
+        self.repos.append(head)
+        self.repos.append(box(False, 2, changes, up))
+        return on, changes, what, nums, up
+
     def paint(self, facts):
-        repo = bool(facts.get("root"))
+        repo, several = bool(facts.get("root")), facts.get("repos") or []
+        self.paint_repos(several)
         for w in (self.branch, self.commit, self.changes):
             w.set_visible(repo)
-        self.line.set_visible(repo or self.plan.get_visible())
+        self.line.set_visible(repo or bool(several) or self.plan.get_visible())
         if not repo:
             return
         self.on.set_text(facts["branch"] or "No branch")
@@ -266,13 +341,17 @@ class Card(Gtk.Box):
 
 
 # ---- the branches ----------------------------------------------------------------------------------------
-def branch_menu(app, anchor):
+def branch_menu(app, anchor, repo=""):
     """What can be switched to, under a heading each: here, only on GitHub. Those open in another worktree can't be (git
-    allows a branch in one folder at a time): one line at the end, which shows them, as finding one does."""
-    root = app.facts.get("root")
-    if not root:
+    allows a branch in one folder at a time): one line at the end, which shows them, as finding one does. A folder of several
+    repos: the same for each under its name, and what's picked is done in that one only."""
+    on = {r["root"]: r["branch"] for r in app.facts.get("repos") or [app.facts] if r.get("root")}
+    roots = [repo] if repo else list(on)
+    if not roots:
         return
-    busy, others = app.sharing(root)
+    many = len(roots) > 1
+    held = {root: app.sharing(root) for root in roots}   # (who is at work there, how many others are in it)
+    busy, others = next((b for b, _ in held.values() if b), ""), max(n for _, n in held.values())
     find = Gtk.SearchEntry(placeholder_text="Find or create a branch", css_classes=["am-branch-find"])
     rows = Gtk.ListBox(css_classes=["am-branches"], selection_mode=Gtk.SelectionMode.BROWSE)
     room = scrolled(rows)
@@ -294,44 +373,57 @@ def branch_menu(app, anchor):
         if ok and ok2:
             pop.get_child().set_size_request(round(edge.get_width()) - 2, -1)   # as wide as the card, edge on edge
             pop.set_offset(round(edge.get_x() + edge.get_width() - at.get_x() - at.get_width()), 2)
-    known, naming, whole = branches(root), [], []
+    known, naming, whole = {root: branches(root) for root in roots}, [], set()   # naming: the repo a new one is for; whole: those shown to the end
 
     def head(text):
         r = Gtk.ListBoxRow(child=label(text, "am-branch-head"), activatable=False, selectable=False, css_classes=["am-branch-group"])
-        r.does = None, "head", ""
+        r.does, r.root = (None, "head", ""), ""
         return r
 
-    def line(name, how, where=""):
-        glyph = {"new": "\uf067", "name": "\uf067", "remote": "\uf0c2", "more": "\uf07b", "elsewhere": "\uf07b"}.get(how, "\ue725")
+    def line(root, name, how, where=""):
+        glyph = {"new": "\uf067", "name": "\uf067", "remote": "\uf0c2", "more": "\ue725" if many else "\uf07b", "elsewhere": "\uf07b"}.get(how, "\ue725")
         words = label({"new": f"Create \u201c{name}\u201d", "name": "New branch"}.get(how, name), "am-branch-name", ellipsize=True)
         words.set_hexpand(True)
         end = icon("\uf00c", "am-tick", size=14) if how == "here" else icon("\uf078", "am-caret", size=11) if how == "more" else None
         r = Gtk.ListBoxRow(child=box(False, 10, slot(glyph, 14), words, *([end] if end else [])), css_classes=[f"am-is-{how}"],
-                           tooltip_text={**dict.fromkeys(("new", "name"), f"From {app.facts.get('branch')}, as it is now"), "remote": f"{name}: a copy here that follows {where}",
-                                         "more": "git allows a branch in one folder at a time", "elsewhere": f"{name}: open in {where.replace(lib.HOME, '~', 1)}"}.get(how, name))
-        r.does = name, how, where
-        r.set_sensitive(how in ("here", "more") or not busy and how != "elsewhere")
+                           tooltip_text={**dict.fromkeys(("new", "name"), f"From {on.get(root)}, as it is now"), "remote": f"{name}: a copy here that follows {where}",
+                                         "more": "Show all of them" if many else "git allows a branch in one folder at a time", "elsewhere": f"{name}: open in {where.replace(lib.HOME, '~', 1)}"}.get(how, name))
+        r.does, r.root = (name, how, where), root
+        r.set_sensitive(how in ("here", "more") or not held[root][0] and how != "elsewhere")
         return r
+
+    def part(root, asked, some):
+        """One repo's: a new branch, then those there are. Beside other repos only the first few, and no headings of its own."""
+        if not asked and not naming:
+            rows.append(line(root, "", "name"))
+        elif asked and asked not in {b[0] for b in known[root]}:
+            rows.append(line(root, asked, "new"))
+        if many:
+            shown = some if asked or root in whole else [b for b in some if b[1] != "elsewhere"][:FEW]
+            for b in shown:
+                rows.append(line(root, *b))
+            if len(some) > len(shown):
+                rows.append(line(root, f"{len(some) - len(shown)} more", "more"))
+            return
+        for title, hows in (("Branches", ("here", "local")), ("On GitHub", ("remote",)), ("Open in another folder", ("elsewhere",))):
+            these = [b for b in some if b[1] in hows]
+            if not these:
+                continue
+            if "elsewhere" in hows and not asked and root not in whole:
+                rows.append(line(root, f"{len(these)} open in {'other folders' if len(these) > 1 else 'another folder'}", "more"))
+                continue
+            rows.append(head(title))
+            for b in these:
+                rows.append(line(root, *b))
 
     def fill(*_):
         clear(rows)
         asked = re.sub(r"\s+", "-", find.get_text().strip())
         words = asked.lower().split("-") if asked else []
-        some = [b for b in known if all(w in b[0].lower() for w in words)][:200] if not naming else []
-        if not asked and not naming:
-            rows.append(line("", "name"))
-        elif asked and asked not in {b[0] for b in known}:
-            rows.append(line(asked, "new"))
-        for title, hows in (("Branches", ("here", "local")), ("On GitHub", ("remote",)), ("Open in another folder", ("elsewhere",))):
-            these = [b for b in some if b[1] in hows]
-            if not these:
-                continue
-            if "elsewhere" in hows and not asked and not whole:
-                rows.append(line(f"{len(these)} open in {'other folders' if len(these) > 1 else 'another folder'}", "more"))
-                continue
-            rows.append(head(title))
-            for b in these:
-                rows.append(line(*b))
+        for root in naming[-1:] or roots:
+            if many:
+                rows.append(head(os.path.basename(root)))
+            part(root, asked, [b for b in known[root] if all(w in b[0].lower() for w in words)][:200] if not naming else [])
         can = [r for r in iter_rows(rows) if r.get_sensitive() and r.does[1] not in ("here", "head", "more")]
         first = next((r for r in can if r.does[1] != "new"), can[0] if can else None)   # (Enter goes to one there is, before a new one)
         rows.select_row(first if asked else None)
@@ -340,17 +432,17 @@ def branch_menu(app, anchor):
         if r.does[1] == "head":
             return
         if r.does[1] == "more":
-            whole.append(True)
+            whole.add(r.root)
             fill()
             return find.grab_focus()
         if r.does[1] == "name":   # the field is its name now
-            naming.append(True)
-            find.set_property("placeholder-text", "Name the new branch")
+            naming.append(r.root)
+            find.set_property("placeholder-text", "Name the new branch" + (f" in {os.path.basename(r.root)}" if many else ""))
             find.grab_focus()
             return fill()
         pop.popdown()
         if r.does[1] != "here":
-            app.switch(*r.does)
+            app.switch(*r.does, root=r.root)
     rows.connect("row-activated", go)
     find.connect("search-changed", fill)
     find.connect("activate", lambda *_: (fill(), rows.get_selected_row() and go(rows, rows.get_selected_row())))

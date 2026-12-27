@@ -60,6 +60,21 @@ elif npm install -g --silent --no-fund --no-audit audio-cursor >/dev/null; then
 else
   say "FAILED   audio-cursor (network?) - re-run setup/setup-dev.sh"
 fi
+# agentmux's voice (local/lib/agentmux/voice.py): Piper (speech made on this PC) and edge-tts, in a folder of its own with its own
+# Python (uv's: a new system Python doesn't break it)
+PIPER_VERSION=1.9.2
+EDGE_TTS_VERSION=7.4.3   # Microsoft's online voices; refused by the service one day: a newer version
+vdir="$HOME/.local/share/agentmux-voice"
+if [[ "$("$vdir/env/bin/python" -c 'import importlib.metadata as m; print(m.version("piper-tts"), m.version("edge-tts"))' 2>/dev/null)" == "$PIPER_VERSION $EDGE_TTS_VERSION" ]]; then
+  say "ok       piper-tts $PIPER_VERSION, edge-tts $EDGE_TTS_VERSION"
+elif mkdir -p "$vdir" && { [[ -x "$vdir/env/bin/python" ]] || uv venv -q --clear --python 3.13 --managed-python "$vdir/env"; } \
+    && uv pip install -q --python "$vdir/env/bin/python" "piper-tts==$PIPER_VERSION" "edge-tts==$EDGE_TTS_VERSION"; then
+  say "installed piper-tts $PIPER_VERSION, edge-tts $EDGE_TTS_VERSION"
+else
+  say "FAILED   piper-tts, edge-tts (network?) - re-run setup/setup-dev.sh"
+fi
+# the chosen voice and the spare one (voices/voices.json has their sums)
+python3 "$REPO/local/lib/agentmux/voice.py" get 2>/dev/null | sed 's/^/  /' || say "FAILED   the voices (network?) - re-run setup/setup-dev.sh"
 # agentmux hears from the agents through their own hooks (Claude Code, Codex, agy configs live
 # outside this repo): install them, merged into whatever is there; it also gives each the browser
 [[ -x "$HOME/.local/bin/agentmux" ]] && "$HOME/.local/bin/agentmux" hooks | sed 's/^/  /'

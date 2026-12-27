@@ -84,6 +84,10 @@ row:selected .am-thread-title { color: var(--text); }
 .am-thread-sub { color: var(--quiet); font-size: 13px; }
 .am-new { color: var(--text); font-weight: 600; }
 button.am-needs { color: mix(var(--accent-text), var(--special), .4); background: alpha(mix(var(--accent-text), var(--special), .4), .14); border-radius: 999px; padding: 0 11px; min-height: 26px; font-size: 13px; font-weight: 500; }
+button.am-works { color: var(--accent-text); background: alpha(var(--accent), .14); }
+button.am-dones { color: var(--success); background: alpha(var(--success), .14); }
+button.am-needs .icon { color: inherit; }
+.am-list .icon.am-draft { color: var(--warning); }
 button.am-chip { color: var(--accent); background: alpha(var(--accent), .14); border-radius: 999px; }
 button.am-view.on { color: var(--accent); }
 .am-menu-head { color: var(--text-2); font-size: 12px; font-weight: 500; padding: 6px 8px; }
@@ -94,6 +98,8 @@ button.am-stop .icon { color: #fff; }
 button.am-send:not(:disabled):not(.am-stop) .icon { color: var(--on-accent); }
 .am-head button.am-tool:hover .icon { color: var(--text); }
 .am-head button.on { background: var(--raised); } .am-head button.on .icon { color: var(--accent); }
+.am-find-bar { background: var(--raised); border: 1px solid var(--field-line); border-radius: 10px; }
+.am-find-count { color: var(--text-2); font-size: 13px; }
 button.am-latest { min-height: 22px; padding: 0 10px; margin-bottom: 8px; background: var(--raised); border: 1px solid var(--field-line); border-radius: var(--r); color: var(--text); font-size: 12px; font-weight: 500; }
 button.am-latest:hover { background: var(--selected); }
 .chat-rail { color: var(--text); }
@@ -116,6 +122,8 @@ button.am-crumb-btn:hover, button.am-pick:hover { background: var(--hover); colo
 .chat { padding: 8px 48px 0 48px; }
 .chat-row { margin-bottom: 8px; }
 .chat-row-user { margin-left: 147px; margin-bottom: 16px; }
+@keyframes sent { from { opacity: 0; transform: translateY(12px); } }
+window.motion .chat-row-user.sent, window.motion .am-queue-row.sent { animation: sent 200ms cubic-bezier(.22, 1, .36, 1); }   /* what you just sent comes in */
 .chat-acts button { min-width: 24px; min-height: 24px; border-radius: 6px; }
 .chat-acts button .icon { color: var(--quiet); } .chat-acts button:hover .icon { color: var(--text); }
 .chat-user { background: mix(var(--bg), var(--text), .11); border: none; border-radius: 16px; padding: 12px; }
@@ -394,8 +402,7 @@ button.am-foot:hover { background: var(--hover); }
 button.am-info-row.am-info-plan { font-size: 13px; min-height: 28px; padding: 1px 10px 1px 36px; } button.am-info-row.am-info-plan.under { padding-left: 48px; color: var(--text-2); }
 button.am-info-row.am-info-plan.on { background: var(--selected); color: var(--text); } button.am-info-plan .icon.plan-approved { color: var(--success); } button.am-info-plan .icon.plan-waiting { color: var(--accent); }
 button.am-info-versions { min-width: 26px; min-height: 26px; padding: 0; border-radius: 8px; color: var(--text-2); font-size: 12px; font-weight: 500; } button.am-info-versions.on { background: var(--selected); color: var(--text); }
-.plan-marks { padding: 4px 12px 4px 18px; border-bottom: 1px solid var(--hairline); } .plan-write-page { margin: 10px 14px 0 22px; }
-textview.plan-write, textview.plan-write text { background: none; color: var(--text); font-size: 14px; }
+.plan-marks { padding: 4px 12px 4px 18px; border-top: 1px solid var(--hairline); }
 .plan-part.commented, .plan-part.plan-edited { margin: 2px 0; } .plan-mine { margin: 4px 0 0 4px; }
 .plan-part:hover { background: alpha(var(--text), .03); }
 .plan-part.commented { background: alpha(var(--accent), .08); } .plan-part.plan-edited { background: alpha(var(--warning), .07); }

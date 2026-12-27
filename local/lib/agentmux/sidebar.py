@@ -37,7 +37,7 @@ except ImportError:   # not linked yet (setup/install.sh): no count
 AGENTMUX = lib.BIN   # the live launcher, or a sandbox's (lib.NS)
 ASKED = ["#{session_name}", "#{@project}", "#{@harness}", "#{@kind}", "#{pane_title}",
          "#{session_attached}", "#{pane_current_command}", "#{session_created}",
-         "0", lib.BUSY, lib.ASKS, "#{@agent_state}", "#{@subagents}", "#{@account}", "#{pane_pid}"]
+         "0", lib.SCREEN, "#{@agent_state}", "#{@subagents}", "#{@account}", "#{pane_pid}"]
 SUB = lib.each_session(ASKED)
 # "0": lib.FIELDS' activity, not shown here; #{session_activity} changed on every redraw of an agent's
 # screen (an idle one's too), and each change rebuilt the sidebars. #{pane_pid} never changes (no
@@ -176,6 +176,7 @@ class Sidebar(App):
     # ---- the control-mode client ----
     def connect(self):
         lib.agents("new-session", "-d", "-s", lib.WATCH)   # an invisible session to sit on
+        lib.share_server()
         if self.ctl:   # the last client, gone: closed and reaped (not left a zombie with open pipes)
             self.fds.pop(self.ctl.stdout.fileno(), None)
             for f in (self.ctl.stdin, self.ctl.stdout):
@@ -317,10 +318,13 @@ class Sidebar(App):
                               else ("●", "accent") if cur else ("○" if ts else "·", "muted"))
                 # line 2: git (branch, changed files, commits ahead / behind) and VS Code; line 3: threads
                 git = []
-                branch = lib.git_branch(p)
+                branch, its = lib.git_branch(p), [p]
+                if not branch and (inside := lib.nested_repos(p)):   # several repos side by side: their numbers added up
+                    branch, its = lib.repos_text(inside), inside
                 if branch:
-                    repos.append(p)
-                    st = lib.git_status(p, wait=False) or {}   # what's known; git_refresh() asks again
+                    repos += its
+                    known = [lib.git_status(r, wait=False) or {} for r in its]   # what's known; git_refresh() asks again
+                    st = {k: sum(x.get(k, 0) for x in known) for k in ("changes", "ahead", "behind")}
                     git.append(("\ue0a0 " + branch, "sub" if cur else "muted"))
                     if st.get("changes"):
                         git.append((f" ~{st['changes']}", "amber"))

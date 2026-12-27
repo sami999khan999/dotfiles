@@ -157,6 +157,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.lsend)$"
 -- the phone's screen (mirror, scrcpy): floats at the phone's own shape, beside what you work on
 hl.window_rule({ match = { class = "^(scrcpy)$" }, float = true, center = true })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentmux)$" }, size = { 860, 620 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.voice)$" }, size = { 900, 660 } })
 -- agentmux's pickers (agentpickgui.py): New thread (which agent), Open project (folder browser)
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.newthread)$" }, size = { 620, 440 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.openproject)$" }, size = { 820, 600 } })

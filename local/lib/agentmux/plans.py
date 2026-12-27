@@ -68,18 +68,6 @@ def gather(text, shown, new):
     return "\n".join(lines)
 
 
-def reach(part, letters, after=True):
-    """The place in a part's Markdown after so many of the letters it shows; after: right behind the last of them, else
-    before the next one. What isn't shown (a list's numbers, a link's address, a block's language) isn't counted."""
-    hidden = [m.span() for m in re.finditer(r"(?m)^\s*(?:\d+[.)]|[-*+])\s+(?:\[[ xX]\]\s)?|\]\([^)\n]*\)|^\s*(?:```|~~~).*$", part)]
-    seen = [i for i, c in enumerate(part) if c.isalnum() and not any(a <= i < b for a, b in hidden)]
-    if not seen:
-        return len(part)
-    if letters and (after or letters >= len(seen)):
-        return seen[min(letters, len(seen)) - 1] + 1
-    return seen[letters]
-
-
 def flow(part):
     """The part with its lines joined where they were only cut to a width: the panel wraps them to its own."""
     out, fence = [], None
