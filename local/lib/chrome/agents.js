@@ -323,6 +323,22 @@ async function settle(tab, most = 1000, fresh = false) {
 }
 const ready = (tab) => run(tab, 0, "ready").catch(() => false);
 
+// `area` of a picture of the whole view (`view` CSS pixels wide), at most `most` pixels wide
+async function cut(data, area, view, most) {
+  const all = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
+  const k = all.width / view;      // the screen's scale and the page's zoom
+  const scale = Math.min(1, most / area.width);
+  const to = new OffscreenCanvas(Math.max(1, Math.round(area.width * scale)), Math.max(1, Math.round(area.height * scale)));
+  const g = to.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(all, area.x * k, area.y * k, area.width * k, area.height * k, 0, 0, to.width, to.height);
+  all.close();
+  const bytes = new Uint8Array(await (await to.convertToBlob({ type: "image/webp", quality: 0.75 })).arrayBuffer());
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return { data: btoa(s), scale };
+}
+
 async function windowFor() {
   const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
   if (w && w.type === "normal" && !w.incognito) return w.id;
@@ -469,12 +485,12 @@ const OPS = {
     await attach(tab);
     const box = ref ? (await point({ tab, ref }))[2] : null;
     const at = await run(tab, 0, "read").then((r) => ({ w: r.w, h: r.h }));
-    const area = box ? { x: Math.max(0, box[0] - 8), y: Math.max(0, box[1] - 8), width: box[2] + 16, height: box[3] + 16 }
+    const x = box ? Math.max(0, box[0] - 8) : 0, y = box ? Math.max(0, box[1] - 8) : 0;
+    const area = box ? { x, y, width: Math.min(at.w, box[0] + box[2] + 8) - x, height: Math.min(at.h, box[1] + box[3] + 8) - y }
       : { x: 0, y: 0, width: at.w, height: at.h };
-    const { cssVisualViewport: v } = await cdp(tab, "Page.getLayoutMetrics");
-    const scale = Math.min(1, (width || 1024) / area.width);
-    const shot = (ms) => cdp(tab, "Page.captureScreenshot", { format: "webp", quality: 75,
-      clip: { ...area, x: area.x + v.pageX, y: area.y + v.pageY, scale } }, ms);
+    // the whole view as it is, cut and made smaller here: given a clip with a scale, Chrome draws the tab itself at that
+    // scale for the picture, and whoever watches sees the page shrink into a corner
+    const shot = (ms) => cdp(tab, "Page.captureScreenshot", { format: "jpeg", quality: 92 }, ms);
     // with the focus emulated, a picture of a tab that isn't in front may never come: off for the moment it takes
     await cdp(tab, "Emulation.setFocusEmulationEnabled", { enabled: false });
     await run(tab, 0, "show", null).catch(() => {});      // not in the agent's own picture
@@ -486,7 +502,7 @@ const OPS = {
         if (!active) await chrome.tabs.update(tab, { active: true });
         try { r = await shot(2500).catch(() => { throw new Error("no picture came: the user's Chrome is probably on a workspace that isn't on the screen. Use read, or ask them to bring it up"); }); } finally { if (!active && was) await chrome.tabs.update(was.id, { active: true }).catch(() => {}); }
       }
-      return { data: r.data, scale, x: area.x, y: area.y };
+      return { ...(await cut(r.data, area, at.w, width || 1024)), x: area.x, y: area.y };
     } finally { await cdp(tab, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {}); }
   },
   async close({ tab }) { own(tab); await chrome.tabs.remove(tab); },
