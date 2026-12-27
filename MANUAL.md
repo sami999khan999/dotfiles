@@ -2097,7 +2097,7 @@ what you send. Codex threads started here run on Codex's own app-server.
 |---|---|
 | `Enter` / `Shift+Enter` | send / a new line (`/` the agent's commands, `@` the project's files; `↑` in an empty box: your last message, again: the ones before it, `↓` back) |
 | `Ctrl+J` | the next thread that needs you (also *1 needs you*, over the list) |
-| *2 working* · *3 done*, over the list | the threads at work, and the finished ones you haven't looked at: each click goes to the next one (all three counts at once are a sign and a number each) |
+| *2 working* · *3 done*, over the list | the threads at work (with the agents they started), and the finished ones you haven't looked at: each click goes to the next one (all three counts at once are a sign and a number each) |
 | `Alt+Y` / `Alt+N` · `Alt+1…9` | allow / deny · pick an answer to its question |
 | `F1` | all the keys (change them in its Settings → Shortcuts: click one, press the new key) |
 | `Ctrl+N` · `Ctrl+O` | new thread · open a project |
@@ -2235,7 +2235,7 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **Side questions**: `/btw` and a question asks the agent something beside its conversation, also while it works or a question or plan of
   its waits. The question and its answer stand on a card over the box and never get into the conversation. *Ask another* begins the next
   one, *Copy* takes the last answer, × or `Esc` closes the card (closed, they're gone: no agent keeps them). It works in all four, each its own
-  way: Claude Code's and Antigravity's own `/btw` is typed in, its card read and closed again; opencode's own server answers, with the
+  way: Claude Code's and Antigravity's own `/btw` is typed in, its card (since Claude Code 2.1.358 a panel at the right of a wide screen) read and closed again; opencode's own server answers, with the
   words its `/btw` sends; Codex gets a fork of the conversation that isn't saved and can only read (its `/side`, which works as a name for it
   too), and there the next question knows the ones before it, until you close the card. Each costs what a question costs. A message
   you send while Claude Code answers one goes in right after it.

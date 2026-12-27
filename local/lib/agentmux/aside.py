@@ -7,7 +7,7 @@ and opencode's /btw, Codex's /side). None of them writes the answer into the con
   opencode(sid, q, held)           through opencode's own server, with the words its /btw sends: nothing on its screen
   close_card(name)                 one that's open on the screen closed: Esc would only do that, instead of stopping the agent
 Codex's: codexapp.Server.aside (a fork that's never saved, and may only read)."""
-import json, re, subprocess, time
+import json, re, subprocess, time, unicodedata
 
 import lib
 
@@ -143,11 +143,72 @@ def screen(name):
     return lib.agents("capture-pane", "-p", "-e", "-t", f"={name}:")[1].splitlines()
 
 
+def edge(text, column):
+    """Where in a row the panel's line stands: the bar nearest to that column of the screen (signs two columns wide, and
+    vowel signs that take none, stand before it in the conversation); None without one."""
+    at, best = 0, None
+    for n, c in enumerate(text):
+        if c in "│╭" and (best is None or abs(at - column) < best[0]):
+            best = abs(at - column), n
+        at += 0 if unicodedata.category(c) in ("Mn", "Me", "Cf") else 2 if unicodedata.east_asian_width(c) in "WF" else 1
+    return best[1] if best and best[0] <= 2 else None
+
+
+KEYS = re.compile(r"│   (?:(esc to (?:go back|stop)\b)|ctrl\+x tab to type here)")
+MORE = re.compile(r"\s*(?:↑ (\d+) more)?(?: · )?(?:↓ (\d+) more)?\s*$")
+
+
+def panel(rows, text):
+    """Claude Code's since 2.1.358: at the right of a wide screen, in a box over the input of a narrow one, with the earlier
+    side questions over the last one. As card() says it; "q" is "" while it's scrolled out of view, "keys": what's typed goes
+    to it, "over" / "under": lines out of view, "all": those in view, "ask": which of them the question ends at (None: out of view), "width": its own."""
+    foot = next((n for n in range(len(text) - 1, -1, -1) if KEYS.search(text[n])), None)
+    if foot is None:
+        return None
+    keys = KEYS.search(text[foot])
+    wide = lambda t: sum(0 if unicodedata.category(c) in ("Mn", "Me", "Cf") else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in t)
+    column, top, inner = wide(text[foot][:keys.start()]), foot, []
+    boxed = column < 3
+    while top >= 0 and (at := edge(text[top], column)) is not None and text[top][at] == "│":
+        row = rows[top][at + 2:]
+        if boxed:   # (its right side)
+            end = max((n for n, c in enumerate(row) if c[0] == "│"), default=len(row))
+            row = row[:end]
+        inner.insert(0, row)
+        top -= 1
+    if not boxed:   # (its first row is the ✕ that closes it)
+        inner = inner[1:]
+    if inner and re.match(r" \S", plain(inner[0])):   # (its earlier side questions, as tabs: what's said starts at the edge or two in)
+        inner = inner[1:]
+    shown = [plain(r) for r in inner]
+    box = next((n for n in range(len(shown) - 2, 0, -1) if shown[n].startswith("❯")), None)
+    if box is None or shown[box - 1].strip("─ "):
+        return None
+    last = len(shown[box - 1])   # (the line over the input goes right across: at its end, a scroll bar stands beside the rest)
+    inner = [r[:-1] if len(r) >= last - 1 and r[-1][0] in "┃│↑↓" else r for r in inner[:box - 1]]
+    shown, over, under = [plain(r) for r in inner], 0, 0
+    if shown and shown[-1].strip() and (m := MORE.match(shown[-1])):
+        over, under = int(m[1] or 0), int(m[2] or 0)
+        inner.pop(), shown.pop()
+    asked = max((n for n, t in enumerate(shown) if t.startswith("❯ ")), default=None)
+    q, at = "", 0
+    if asked is not None:
+        at = next((n for n in range(asked, len(shown)) if not shown[n].strip()), len(shown))
+        q = " ".join(t[2:].strip() for t in shown[asked:at])
+    body = [r[2:] for r in inner[at:]]
+    busy = keys[1] == "esc to stop" or any(re.match(r"\S Answering…", t) for t in shown[at:])
+    return {"q": q, "rows": body, "busy": busy or asked is not None and not any(plain(r).strip() for r in body), "up": over > 0, "down": under > 0,
+            "span": None, "short": False, "keys": bool(keys[1]), "over": over, "under": under, "ask": at if asked is not None else None,
+            "width": last, "all": inner}
+
+
 def card(lines, harness):
     """The side question's card, or None: {"q" (as much as it shows), "rows" (the answer's, in view), "busy", "up", "down",
-    "span" ((first, last, of) agy says), "short" (agy shows only its start)}."""
+    "span" ((first, last, of) agy says), "short" (agy shows only its start)}; Claude Code's newer one: panel()."""
     rows = runs(lines)
     text = [plain(r) for r in rows]
+    if harness == "claude" and (now := panel(rows, text)):
+        return now
     if harness == "agy":
         at = [n for n, t in enumerate(text) if t.startswith(" ┃")]
         if not at or not (m := re.match(r" ┃ /btw (.*)", text[at[0]])):
@@ -234,6 +295,32 @@ def whole(name, harness, first):
             if not now or not now["span"] or now["span"][0] <= a:
                 break
         return [got.get(n, []) for n in range(1, max(got) + 1)]
+    if "over" in now:   # (it says how many lines are over those in view: each has its number)
+        got, ask, all_there = {}, None, False
+        for key, more in (("PageDown", "down"), ("PageUp", "up")) * 3:   # (a page it skipped while it drew: caught on the way back)
+            for _ in range(200):
+                got.update((now["over"] + n, r) for n, r in enumerate(now["all"]))
+                ask = now["over"] + now["ask"] if now["ask"] is not None else ask
+                end = now["over"] + len(now["all"]) + now["under"]
+                all_there = ask is not None and all(n in got for n in range(ask, end))
+                if all_there or not now[more]:
+                    break
+                keys(key)
+                stop, after = time.time() + 1.5, None
+                while time.time() < stop and not (after and (after["over"], after["under"]) != (now["over"], now["under"])):
+                    time.sleep(0.05)
+                    after = card(screen(name), harness)
+                if not after:
+                    break
+                now = after
+            if all_there:
+                break
+        rows = [got[n][2:] for n in sorted(got) if ask is None or n >= ask]
+        while rows and not plain(rows[0]).strip():
+            rows.pop(0)
+        while rows and not plain(rows[-1]).strip():
+            rows.pop()
+        return rows
     rows = now["rows"]
     for _ in range(400):
         if not now["down"]:
@@ -247,13 +334,15 @@ def whole(name, harness, first):
 
 
 def close_card(name, harness=""):
-    """An open card closed with its own Esc; whether there was one. Looked at right before: with none there, Esc stops the agent."""
+    """An open card that takes the keys closed (its own Esc, or Ctrl+X x: Esc leaves the newer one open at the right); whether there
+    was one. Looked at right before: with none there, Esc stops the agent."""
     harness = harness or lib.agents("display-message", "-p", "-t", f"={name}:", "#{@harness}")[1].strip()
-    if harness not in ("claude", "agy") or not card(screen(name), harness):
+    takes = lambda: harness in ("claude", "agy") and (now := card(screen(name), harness)) and now.get("keys", True) and now
+    if not (now := takes()):
         return False
-    lib.agents("send-keys", "-t", f"={name}:", "Escape")
+    lib.agents("send-keys", "-t", f"={name}:", *(["C-x", "x"] if "keys" in now else ["Escape"]))
     end = time.time() + 1.5
-    while time.time() < end and card(screen(name), harness):
+    while time.time() < end and takes():
         time.sleep(0.05)
     return True
 
@@ -276,7 +365,7 @@ def on_screen(name, harness, q, on, gone=lambda: False):
                 return "", "Closed"
             if not now["busy"]:
                 with lib.typing(name):   # (nobody types into it while it's scrolled)
-                    text = markdown(whole(name, harness, now), width, harness)
+                    text = markdown(whole(name, harness, now), now.get("width", width), harness)
                     close_card(name, harness)
                 return (text, "") if text else ("", "It gave no answer")
             if harness == "agy" and now["rows"] and now["rows"] != told:

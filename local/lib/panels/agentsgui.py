@@ -2388,10 +2388,13 @@ class Agents(View):
         page.side.select_row(page.rows["keys"])
 
     def at_work(self):
-        """The threads at work, those that need you left out (they have their own button), as the list orders them."""
-        needs = self.waiting()
-        return [t["name"] for p in self.projects + self.archived for t in self.threads
-                if t["project"] == p and t["kind"] == "agent" and self.is_running(t) and t["name"] not in needs]
+        """The threads at work, those that need you left out (they have their own button), as the list orders them;
+        after each, the agents it started that work (whatever turns in the list is counted)."""
+        needs, out = self.waiting(), []
+        for t in (t for p in self.projects + self.archived for t in self.threads if t["project"] == p and t["kind"] == "agent"):
+            out += [t["name"]] if self.is_running(t) and t["name"] not in needs else []
+            out += [f"{t['name']}@{a['id']}" for a in t.get("agents") or [] if a["state"] == "working"]
+        return out
 
     def finished(self):
         """The threads done that you haven't looked at yet, as the list orders them."""
