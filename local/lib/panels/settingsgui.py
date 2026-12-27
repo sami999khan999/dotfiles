@@ -9,9 +9,9 @@
 import os, re, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import popups
 from gtkkit import (note, hushed, Stays, Gdk, GLib, Gtk, Pango, View, backdrop_setting, box, button, clear, dropdown, label,
                     rule_heading, run, scrolled, setting_row, slider, spin, styled, switch, themelib)
+import popups   # (after gtkkit, which puts the theme's folder on the path popups needs)
 from uikit import carded, choice, pages, style_choice
 from uiframe import Frame, nav_list, nav_row
 import keys

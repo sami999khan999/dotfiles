@@ -25,9 +25,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dockerlogs
 import dockerpanel as dp
 import folds
-import popups
 from gtkkit import (Gdk, GLib, Gtk, Pango, View, box, button, clear, hypr_socket, icon, label, recolor, run_windows, scrolled, styled,
                     themelib, wrap_box)
+import popups   # (after gtkkit, which puts the theme's folder on the path popups needs)
 from uiframe import card, mark, split, spread
 
 MODERN = True   # one layout in every style
