@@ -120,7 +120,9 @@ The files are written in Tokyo Night's colours; two of them it shows darker itse
 the window `#0a0a0f` and the page `#07070b`), so with it active only those two are swapped. A missing file (a new PC before its first login) means
 Tokyo Night; `hyprland.lua` runs `theme restore` first thing, which makes the files when they're
 missing or out of date: only when one of the files they're made from (listed in `current/.sources`) is
-newer than `current/.stamp`, a quick `find` on every other config reload.
+newer than `current/.stamp`, a quick `find` on every other config reload. When it does make them on a running
+desktop (a sync brought another theme or style), what's running reloads too, as after `theme apply`: the pop-ups for
+volume and media (swayosd), walker, kitty, the bar, the password prompt and the workspace apps would keep the old look until the next login.
 
 **A new theme:** copy `config/themes/crimson/` to `config/themes/<id>/`, change the name and the 34
 colours, `theme apply <id>`, then take its preview: `grim config/themes/<id>/preview.png` on the
@@ -792,7 +794,8 @@ hyprpolkitagent does the job instead (its prompt is styled by `hypr/hyprtoolkit.
 Folder, GTK apps…) are Files windows too (`pickergui.py`): the same places, path, table and theme, the
 app's file types as a filter, and for Save a name field (a click on a file takes its name; saving over one
 asks first). It opens like every panel popup: the screen blurred behind it, pinned above it. `Enter` or a double click chooses; `Esc`, Cancel, a click outside it or a workspace switch cancels. It only picks: rename, trash and
-paste are off (a new folder is allowed). It remembers its own last folder (`picker.json`).
+paste are off (a new folder is allowed). It remembers its own last folder (`picker.json`). Another colour theme
+or style and it quits once no dialog is open, so the next one opens in the new look.
 How it's wired: it's the FileChooser backend of xdg-desktop-portal, a D-Bus service started on the first
 dialog (`local/share/dbus-1/services/`), registered per user (`local/share/xdg-desktop-portal/portals/sami.portal`)
 and chosen for Hyprland in `config/xdg-desktop-portal/hyprland-portals.conf` (GTK's picker after it, if it's
@@ -2097,7 +2100,7 @@ what you send. Codex threads started here run on Codex's own app-server.
 |---|---|
 | `Enter` / `Shift+Enter` | send / a new line (`/` the agent's commands, `@` the project's files; `↑` in an empty box: your last message, again: the ones before it, `↓` back) |
 | `Ctrl+J` | the next thread that needs you (also *1 needs you*, over the list) |
-| *2 working* · *3 done*, over the list | the threads at work, and the finished ones you haven't looked at: each click goes to the next one (all three counts at once are a sign and a number each) |
+| *2 working* · *3 done*, over the list | the threads at work (with the agents they started), and the finished ones you haven't looked at: each click goes to the next one (all three counts at once are a sign and a number each) |
 | `Alt+Y` / `Alt+N` · `Alt+1…9` | allow / deny · pick an answer to its question |
 | `F1` | all the keys (change them in its Settings → Shortcuts: click one, press the new key) |
 | `Ctrl+N` · `Ctrl+O` | new thread · open a project |
@@ -2235,7 +2238,7 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **Side questions**: `/btw` and a question asks the agent something beside its conversation, also while it works or a question or plan of
   its waits. The question and its answer stand on a card over the box and never get into the conversation. *Ask another* begins the next
   one, *Copy* takes the last answer, × or `Esc` closes the card (closed, they're gone: no agent keeps them). It works in all four, each its own
-  way: Claude Code's and Antigravity's own `/btw` is typed in, its card read and closed again; opencode's own server answers, with the
+  way: Claude Code's and Antigravity's own `/btw` is typed in, its card (since Claude Code 2.1.358 a panel at the right of a wide screen) read and closed again; opencode's own server answers, with the
   words its `/btw` sends; Codex gets a fork of the conversation that isn't saved and can only read (its `/side`, which works as a name for it
   too), and there the next question knows the ones before it, until you close the card. Each costs what a question costs. A message
   you send while Claude Code answers one goes in right after it.
