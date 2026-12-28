@@ -1933,6 +1933,23 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
     Closing a parent leaves its subthreads as ordinary threads. A reply file goes when its thread is closed.
   - `agentmux hooks` once (after updating) adds the hint hook to each agent; agents already running may pick
     it up only in their next session.
+- **One thread reads another, when you name it.** Every thread has a number, unique in its project: it's at the end of its row (`#2`), in the app and the tmux one. What a thread started
+  (subthreads, Claude Code's own agents) counts as `#S1`, `#S2` … under it in the app; a subthread's own number is in its tooltip. Write *"see what thread 2 decided about the login"* (or *threads 2 and 3*) and
+  the agent you wrote it to can run `agentmux read 2`: that thread's last turn (your message, its answer, the files it changed).
+  `agentmux read 2 5` gives the last five turns, `agentmux read 2 all` puts the whole conversation in a file to search.
+  - **Only the ones you name**, in your own words: any other is refused, and so are numbers in a paste, in an agent's report or in
+    another project. It goes one way (thread 2 can't read this one), and ends when either thread closes or the PC restarts. A
+    subthread reads none. It's `agentmux` that refuses, not a sandbox: an agent's shell can still open files of yours.
+  - Thread 2 isn't woken, told or asked: its own conversation file is read, whichever agent it is. It costs one line (~70 tokens),
+    on that message only, and what the agent then reads. A bare `#2` does nothing (it may be a pull request).
+  - **Every agent can**, and can be read. The line comes from a hook in Claude Code, Codex and Antigravity; for the app's own Codex
+    threads it goes beside your message, where Codex takes such notes. opencode has neither, so the line is put under your message
+    (you see it in opencode's own screen, not in the app), and only for messages sent from the app or the queue: typed in
+    opencode's own screen, nothing sees them. Codex and opencode get a pass in the line (`--pass …`): it says which thread asks,
+    as Codex's sandbox can't reach tmux.
+- **Two threads on the same file** (the app): when both changed it within the hour, each one's row says *Same file as thread 2: lib.py*,
+  in amber; point at it for all of them. Looked up as a turn ends, only in a project with more than one thread awake, from what the
+  agents noted down; threads in worktrees of their own never clash. Only you see it: 0 tokens.
 - **Git numbers in Projects** (`~3 ↑1`) are asked again at most once a minute, and only while agentmux can be
   seen (its window on a shown workspace, or attached in another terminal). Coming back to it refreshes them.
 - **Queue (`Ctrl+Alt+J`):** write the shown thread's next message while it works. Enter queues it, and it's typed in
@@ -2343,10 +2360,10 @@ agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. 
 - **0 tokens added.** agentmux never adds a system prompt or instructions, never registers MCP tools
   of its own (the `browser` server is the only one, used when the agent chooses to; the `hub` only passes on the servers you add), and never calls a model
   by itself (no titles, commit or branch names written by a model). Everything it shows is read from the
-  agents' own files and hooks. The one exception is the **subthread hint**: about 75 tokens, added only to a
-  message of yours that names another agent, never to any other. Off: Ctrl+Alt+S, *Tell an agent how to hand
+  agents' own files and hooks. The two exceptions are one line each, added only to a message of yours that asks for it: the **subthread hint** (about 75 tokens)
+  when it names another agent, and how to read a thread (about 70) when it names one (*thread 2*). The first can be turned off: Ctrl+Alt+S, *Tell an agent how to hand
   a task to another*. (Checked by recording what Claude Code 2.1.358 sends with and without agentmux: the same,
-  but for that hint.)
+  but for those lines.)
 - **Nothing sent on your behalf.** What goes into an agent is what you wrote, or what you asked for: a queued
   message is typed in once, when that thread is idle; a subthread's task is the prompt the agent you asked
   wrote; its reply goes back to that agent once per task. Never in a loop, never on a timer, never into a dialog
@@ -2510,8 +2527,9 @@ It can reach the internet and nothing of this PC or the home network; nothing ca
   the screen. The keys are handled by Hyprland itself (`hypr/modules/vm.lua`), not by the window, so it's out of sight at once
   also when the VM, its window or the whole PC is overloaded; pausing it (and its sound) and the dock's icon follow as
   soon as the PC gets to them. **Everything in it is paused there**: pages, downloads and sound stop, and go on where they were when a click there or
-  opening it again brings it back. (Should it still be paused with its window in view: move the pointer over it, or press a key.) It keeps its memory, nothing is wiped. After a long pause sites may have dropped the connection
-  (reload the page), and its clock is behind until it has asked the internet for the time. It takes up to 4 GB of memory while on.
+  opening it again brings it back. (Should it still be paused with its window in view: move the pointer over it, or press a key.) It keeps its memory, nothing is wiped. After more than a minute there its network card is
+  taken out and put back as it returns (half a second): sites had dropped its connections meanwhile, and Chromium waited on the dead ones with every page stuck.
+  A download or call that was running is cut off, and its clock is behind until it has asked the internet for the time. It takes up to 4 GB of memory while on.
 - **Off means wiped.** Closing the window, *Start fresh* (each asks once more, in the button), shutting
   down inside it, a crash of the VM or of its window, logging out: each switches it off, and everything it stored is
   deleted. The next start is a fresh system. There's no undo, so what you want to keep has to be uploaded from in there.
@@ -2534,7 +2552,8 @@ It can reach the internet and nothing of this PC or the home network; nothing ca
   git has only the code that builds it.
 - **Its look** is copied when it's built (`stage.py`), never shared: no accounts, projects, agents or user name. Two
   workspaces, the browser and the terminal, and nothing else. There's no graphics card, the CPU draws it all, so windows
-  are solid and square, without blur, shadows or animations: 50 to 57 pictures a second on a page that changes non-stop.
+  are solid and square, without blur, shadows or animations: up to 60 pictures a second. Each takes 27 ms of CPU, so the VM gets a larger share of it than
+  your other programs while its window is in view (`machine.slice.conf`); with every core taken by dev servers it's still nearer 50.
 - **Many tabs:** what doesn't fit in its 4 GB is compressed inside them (zram, never on the disk), and tabs out of view get
   less of the CPU than the one you look at. If even that is full, the browser loses a tab instead of the VM hanging.
 - **Update it:** Super + Ctrl + U in it lasts until the next wipe; for good, run `build.sh` again, then

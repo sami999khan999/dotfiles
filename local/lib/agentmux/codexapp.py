@@ -207,6 +207,7 @@ class Server:
 
     def __init__(self, account, on_event):
         self.account, self.on_event = account, on_event
+        self.note = lambda tid, text: ""   # what the agent is to know beside a message (daemon.note)
         self.next_id, self.waiting, self.threads, self.buf = 1, {}, {}, b""
         self.sides = {}   # side chats (aside): their id -> {"told", "text", "turn"}
         env = dict(lib.no_tmux_env())
@@ -329,6 +330,9 @@ class Server:
         loaded from Codex's own files; no turn of its own)."""
         th = self.thread(tid)
         params = {"threadId": tid, "input": [{"type": "text", "text": text}]}
+        note = self.note(tid, text)
+        if note or getattr(th, "noted", False):   # beside your words, not in them; it would stay for every turn: cleared with the next
+            params["additionalContext"], th.noted = {"agentmux": {"kind": "application", "value": note}} if note else {}, bool(note)
         th.next_model, th.next_effort, chosen, level = None, None, th.next_model, th.next_effort
         if chosen:   # the model you chose: from this turn on (Codex keeps it for the next ones)
             params["model"] = th.model = chosen

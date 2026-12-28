@@ -37,7 +37,7 @@ def _tmux_conf():
     os.makedirs(out, exist_ok=True)
     for name in ("app.conf", "agents.conf"):
         text = open(f"{src}/{name}").read().replace("~/.local/bin/agentmux", BIN)
-        with open(f"{out}/{name}", "w") as f:
+        with contextlib.suppress(OSError), open(f"{out}/{name}", "w") as f:   # (it's there already when Codex's sandbox runs this)
             f.write(text)
     return out
 
@@ -1283,8 +1283,8 @@ def side_agent_file(rec, aid):
 
 
 def side_agents(rec, since, hidden=()):
-    """The agents Claude Code started by itself in a thread's session, oldest first: [{"id", "title", "state", "at"}],
-    from the files it keeps on each. Only its own, not those of its agents. since: when the thread was opened (one that
+    """The agents Claude Code started by itself in a thread's session, oldest first: [{"id", "title", "state", "at", "n"}],
+    from the files it keeps on each. n: the how manieth it was, those hidden or no longer listed counted too. Only its own, not those of its agents. since: when the thread was opened (one that
     never finished before that was cut off, and isn't at work)."""
     path = side_agent_file(rec, "x")
     out = []
@@ -1304,7 +1304,7 @@ def side_agents(rec, since, hidden=()):
                     began = json.loads(f.readline()).get("timestamp", "")
                 _memo[key] = at, meta, began
             _at, meta, began = _memo[key]
-            if meta.get("spawnDepth", 1) != 1 or e.name[len("agent-"):-len(".meta.json")] in hidden:
+            if meta.get("spawnDepth", 1) != 1:
                 continue
             on = not meta.get("finished") and not meta.get("stoppedByUser") and os.stat(log).st_mtime > since
         except (OSError, ValueError, AttributeError):   # being written: listed the next time
@@ -1312,6 +1312,9 @@ def side_agents(rec, since, hidden=()):
         out.append({"id": e.name[len("agent-"):-len(".meta.json")], "title": meta.get("description") or "Agent",
                     "state": "working" if on else "idle", "at": began})
     out.sort(key=lambda a: a["at"])
+    for n, a in enumerate(out, 1):
+        a["n"] = n
+    out = [a for a in out if a["id"] not in hidden]
     return [a for n, a in enumerate(out) if n >= len(out) - SIDE_AGENTS or a["state"] == "working"]
 
 
@@ -1605,9 +1608,13 @@ def agy_transcript(sid):
 PASTED = re.compile(r'<pasted_content id="(\w+)"[^>\n]*>\n?(.*?)\n?</pasted_content id="\1">', re.S)
 
 
+# the line under a message to opencode that names a thread (hint.with_note): not your words
+NOTED = re.compile(r"\n\n\[agentmux: the user lets you read thread [^\n]*\]\s*\Z")
+
+
 def _prompt(text):
     """Your words, or "" for what the agent adds as a user message (a command's output, its instructions file)."""
-    text = (text or "").strip()
+    text = NOTED.sub("", text or "").strip()
     return "" if not text or text.startswith(NOT_PROMPTS) else PASTED.sub(lambda m: m[2], text).strip()
 
 
@@ -2326,14 +2333,15 @@ def last_title(harness, rec):
 
 
 def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None, cwd=None, branch="", mode="",
-               asleep=False):
+               asleep=False, yours=False):
     """A new agent thread in path running the harness: a fresh session, (resume) the latest one of
     that agent in path, or (session) that exact conversation. prompt_file's text, if given, is its
     first message (the file is removed). Quitting the agent leaves a shell in the thread. Any number
     of threads, of any agent, per project: each is its own session named <project>·<n> (name: that
     one, if it's free). account: the one it runs on (by default the harness's default account). cwd: the
     folder it runs in when that isn't the project (a worktree thread's own, its branch named). mode: the one Claude Code or agy
-    starts in ("": its usual one). asleep: its agent only starts once it's needed (wake)."""
+    starts in ("": its usual one). asleep: its agent only starts once it's needed (wake).
+    yours: the first message is your own words (not a task from another thread), so a thread it names may be read."""
     if not name or agents("has-session", "-t", f"={name}")[0] == 0:
         name = next_name(path)
     drop_checkpoints(name, path)   # an earlier thread's of the same name
@@ -2343,6 +2351,12 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
             set_queue(name, [])
         if marks(name):
             set_mark(name, pin=None, snooze=None, settle=None, zstep=None, shelve=None, unshelved=None)
+    if yours and prompt_file and harness == "opencode":   # (the others' hooks see to it)
+        import hint
+        with open(prompt_file) as f:
+            text = f.read()
+        with open(prompt_file, "w") as f:
+            f.write(hint.with_note(name, harness, text, BIN if NS else "agentmux"))
     if read_state().get("notes", {}).get(name):
         set_note(name, "")
         if read_state().get("names", {}).get(name):
@@ -3417,7 +3431,9 @@ def report(child, error=""):
 
 def drop_subthread(name):
     """A thread closed: as a child, its owed reply and reply file go; as a parent, its children stay
-    as ordinary threads."""
+    as ordinary threads. What it may read, and who may read it, goes too."""
+    import across
+    across.forget(name)
     def change(s):
         subs = s.get("subthreads", {})
         subs.pop(name, None)

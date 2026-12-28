@@ -69,6 +69,9 @@
   agentmux tell <n> <prompt file | ->
                                more work for subthread #n (when it's at its prompt), reported back the same way
   agentmux result <n>          where subthread #n's last reply was saved
+  agentmux read <n> [how many | all]
+                               (from inside a thread) thread n's last turn, once you named that thread in a message
+                               ("see thread 2"): no other can be read, and thread n isn't woken or told
   agentmux mark pin|settle|shelve|snooze|wake [thread]
                                pin a thread (listed first), settle it (done for now: dimmed, last), archive it (shelve)
                                (folded at the bottom until it works again), snooze it (30 min, 2 h,
@@ -554,7 +557,7 @@ def new_thread(harness=None, prompt_file=None, account=None, worktree=False, mod
         if err:
             return msg(f"No worktree: {err}")
     name = lib.new_thread(project, harness, prompt_file, account=account,
-                          cwd=folder or None, branch=branch, mode=mode)
+                          cwd=folder or None, branch=branch, mode=mode, yours=True)
     lib.wait_started(name, harness)   # show it running, not half-started
     show(name)
     if folder:   # not in the VS Code kitty: that's the project's own folder
@@ -1682,7 +1685,8 @@ def send_queued(name):
         return
     text = lib.queue_pop(name)
     if text:
-        lib.type_message(name, text)
+        import hint
+        lib.type_message(name, text if lib.parent_of(name) else hint.with_note(name, t["harness"], text, lib.BIN if lib.NS else "agentmux"))
         poke()
 
 
@@ -1753,6 +1757,29 @@ def result_cmd(args):
     child = args[0] if args and lib.SEP in args[0] else parent.rsplit(lib.SEP, 1)[0] + lib.SEP + (args or ["?"])[0].lstrip("#")
     path = f"{lib.REPLIES}/{child}.md"
     print(path if os.path.exists(path) else f"no reply from {child} yet")
+
+
+def read_cmd(args):
+    """agentmux read <n> [how many | all]: another thread of the project, if you named it to this one (across.py)."""
+    import across
+    given = args[args.index("--pass") + 1:][:1] if "--pass" in args else None
+    if given is not None:   # (which thread asks, where no terminal can say)
+        at = args.index("--pass")
+        args, reader = args[:at] + args[at + 2:], across.holder((given or [""])[0])
+    else:
+        reader = thread_of_hook()
+    if not reader:
+        sys.exit("agentmux read: that pass isn't any open thread's" if given else "agentmux read: run it from inside an agentmux thread")
+    text, why = across.read(reader, args, given is not None)
+    if why:
+        sys.exit(f"agentmux read: {why}")
+    print(text)
+
+
+def edited_cmd(args):
+    """agentmux edited <thread> [conversation] [position]: for agentmuxd, as a turn ends."""
+    import across
+    print(json.dumps(across.edited(args[0], args[1] if len(args) > 2 else "", int(args[2]) if len(args) > 2 else None)))
 
 
 def reported(parent):
@@ -2653,6 +2680,7 @@ def main(argv):
         "hint": lambda: __import__("hint").main(argv),
         "tell": lambda: tell_cmd(args),
         "result": lambda: result_cmd(args),
+        "read": lambda: read_cmd(args), "edited": lambda: edited_cmd(args),
         "report": lambda: reported(lib.report(args[0])),
         "reopen": lambda: reopen(args[0]),
     }

@@ -384,6 +384,8 @@ levelbar.am-ctx trough { min-height: 5px; padding: 0; border: none; background: 
 button.am-foot { color: var(--text-2); min-width: 34px; min-height: 34px; padding: 0; border-radius: var(--r); }
 button.am-foot:hover { background: var(--hover); }
 .am-thread-age { color: var(--quiet); font-size: 13px; }
+/* a thread's number, beside its age: there to look up, not to read each time */
+.am-num { color: var(--text-2); opacity: .5; font-size: 12px; font-feature-settings: "tnum"; } row:hover .am-num, row:selected .am-num { opacity: .85; }
 .am-said-error, .am-said-error .icon { color: var(--danger); } .am-said-allow, .am-said-allow .icon, .am-said-limit, .am-said-limit .icon { color: var(--warning); }
 .am-said-needs, .am-said-needs .icon { color: mix(var(--accent-text), var(--special), .4); }
 .am-said-working, .am-said-working .icon { color: var(--accent-text); } .am-said-done, .am-said-done .icon { color: var(--success); } .am-said-asleep .icon { color: var(--quiet); }

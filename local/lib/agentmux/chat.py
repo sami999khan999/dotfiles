@@ -631,7 +631,7 @@ class OpencodeReader:
     def message(self, mid, kind, updated, d):
         new = []
         if kind == "user" and (d.get("text") or "").strip():
-            new.append({"kind": "user", "text": d["text"], "images": len(d.get("files") or []),
+            new.append({"kind": "user", "text": lib.NOTED.sub("", d["text"]), "images": len(d.get("files") or []),
                         "ts": (d.get("time") or {}).get("created", 0) / 1000})
         elif kind == "assistant":
             m = d.get("model") or {}

@@ -27,7 +27,8 @@ Protocol: one JSON object per line, both ways.
   hook   -> {"op": "ask", "thread", "kind": "permission" | "question" | "plan", "tool", "input", "suggestions"?}
             <- {"answer": ...} once a window answers (null: show the agent's own dialog)
   daemon -> {"ev": "threads", "threads": [{name, project, harness, kind, title, state, account, created, group
-             (0 pinned, 1, 2 settled, 3 snoozed, 4 shelved), note, parent, worktree}],
+             (0 pinned, 1, 2 settled, 3 snoozed, 4 shelved), note, parent, worktree,
+             shares: [[another thread's number, [files both changed within the hour]]] (across.py)}],
              "projects": [paths]}   on hello and whenever a thread opens, closes, changes state or name
             {"ev": "reset", "thread", "items" (the newest SHOWN), "first" (the first one's id), "context", "model",
              "waits" (what you sent that Claude Code hasn't read yet; also in "items"),
@@ -45,10 +46,12 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib
 
+import across
 import aside
 import chat
 import codexapp
 import effort
+import hint
 import lib
 import plans
 
@@ -469,6 +472,8 @@ class Daemon:
                 self.titles = json.load(f)
         except (OSError, ValueError):
             self.titles = {}
+        self.edited = {}   # thread -> {"sid", "pos", "files": {path: when}}: what it changed lately (across.py)
+        self.at_work, self.reading = set(), set()   # threads working when the list last came; those whose files are being read
         self.seen_states = {}   # thread -> its state when the list last came (screens)
         self.threads = Threads(lambda rows: (self.screens(rows), self.list_threads()))
 
@@ -484,7 +489,15 @@ class Daemon:
     def codex_server(self, account):
         if account not in self.codex or self.codex[account].proc.poll() is not None:
             self.codex[account] = codexapp.Server(account, lambda kind, data, a=account: self.codex_event(a, kind, data))
+            self.codex[account].note = self.note
         return self.codex[account]
+
+    def note(self, sid, text):
+        """Beside a message of yours to a Codex thread of the app's that names another thread: how to read that one (hint.py, which
+        does it for the threads in a terminal)."""
+        name = next((n for n, r in self.app_threads().items() if r.get("sid") == sid), None)
+        numbers = hint.named(text) if name else []
+        return hint.may_read(lib.BIN if lib.NS else "agentmux", name, numbers, "codex") if numbers else ""
 
     def codex_event(self, account, kind, data):
         if kind == "gone":
@@ -761,6 +774,41 @@ class Daemon:
                 return False
             self.listing = GLib.timeout_add(1000, now)
 
+    def files_of(self, out):
+        """A turn ended: which files it changed, read by a process of its own (then the list says which threads are on the same
+        file). The project's others too, the first time; nothing for a project with one thread awake."""
+        work = {t["name"] for t in out if t["state"] == "working"}
+        ended, self.at_work = self.at_work - work, work
+        awake = {t["name"]: t for t in out if t["kind"] == "agent" and t["sid"] and t["state"] != "asleep"}
+        for gone in self.edited.keys() - {t["name"] for t in out}:
+            del self.edited[gone]
+        for project in {awake[n]["project"] for n in ended if n in awake}:
+            here = [n for n, t in awake.items() if t["project"] == project]
+            for n in here if len(here) > 1 else ():
+                if n not in self.reading and (n in ended or n not in self.edited):
+                    self.read_files(n)
+
+    def read_files(self, name):
+        had = self.edited.get(name) or {}
+        try:
+            p = Gio.Subprocess.new(["nice", lib.BIN, "edited", name, *([had["sid"], str(had["pos"])] if had else [])],
+                                   Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+        except GLib.Error:
+            return
+        self.reading.add(name)
+
+        def done(p, res):
+            self.reading.discard(name)
+            try:
+                new = json.loads(p.communicate_utf8_finish(res)[1] or "")
+            except (GLib.Error, ValueError):
+                return
+            old = time.time() - across.LATELY
+            new["files"] = {**{f: at for f, at in had.get("files", {}).items() if at > old}, **new["files"]}
+            self.edited[name] = new
+            self.list_soon()
+        p.communicate_utf8_async(None, None, done)
+
     def list_threads(self):
         """What the windows list: each thread with its state and name (yours, else its agent's title)."""
         if self.threads.value is None:
@@ -800,6 +848,10 @@ class Daemon:
                         "group": lib.group({"name": name}, st), "note": st.get("notes", {}).get(name, ""), "parent": "",
                         "worktree": bool(rec.get("worktree")), "app": True, "queue": lib.queued(name, st),
                         "plan": bool(th and th.state != "working" and th.waiting_plan())})
+        self.files_of(out)
+        same = across.shares({n: e["files"] for n, e in self.edited.items()}, {t["name"]: t["project"] for t in out})
+        for t in out:
+            t["shares"] = same.get(t["name"], [])
         projects = lib.projects(self.threads.rows)
         projects += [r["project"] for r in self.app_threads(st).values() if r["project"] not in projects]
         listed = {"ev": "threads", "holds": True, "threads": out, "projects": projects, "marks": st.get("project_marks") or {}}
@@ -935,6 +987,7 @@ class Daemon:
         elif op == "close" and m.get("thread") in self.app_threads():
             name = m["thread"]
             lib.edit_state(lambda s: s.get("app_threads", {}).pop(name, None))
+            across.forget(name)
             fl = self.follows.pop(name, None)
             if fl:
                 fl.stop()
@@ -1092,7 +1145,8 @@ class Daemon:
             end = time.time() + 30
             while self.aside_waits(thread) and time.time() < end:
                 time.sleep(0.1)
-            ok = lib.type_message(thread, text)
+            harness = (lib.read_state().get("sessions", {}).get(thread) or {}).get("harness", "")
+            ok = lib.type_message(thread, text if lib.parent_of(thread) else hint.with_note(thread, harness, text, lib.BIN if lib.NS else "agentmux"))
             try:
                 os.makedirs(os.path.dirname(SENDS), exist_ok=True)
                 with open(SENDS, "a") as f:

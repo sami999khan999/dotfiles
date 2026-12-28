@@ -28,11 +28,11 @@ esac
             fi ;;
         esac
     else
-        # a message that names no other agent gets no hint (hint.py says exactly when; here, any doubt goes there)
+        # a message that names no other agent and no thread gets no hint (hint.py says exactly when; here, any doubt goes there)
         [ -z "$thread" ] && exit 0
         case "$3" in
-        claude) others='codex|agy|antigravity|opencode' ;;
-        codex) others='claude|agy|antigravity|opencode' ;;
+        claude) others='codex|agy|antigravity|opencode|threads?[[:blank:]]*#?[0-9]' ;;
+        codex) others='claude|agy|antigravity|opencode|threads?[[:blank:]]*#?[0-9]' ;;
         *) others= ;;
         esac
         [ -n "$others" ] && ! printf '%s' "$said" | grep -qiE "$others" && exit 0

@@ -2719,7 +2719,8 @@ class Agents(View):
         return repr((self.projects, ts, self.query, self.filter, self.sort, self.only, sorted(self.unfolded), self.pinned, self.archived, sorted(self.folded),
                      sorted(self.folded_now), sorted(self.kids_open.items()), lib.read_state().get("app_logos"))), looks, (self.current, self.project)
 
-    LOOKS = "state", "title", "note", "queue", "plan"   # what changes on a thread's row, and nothing else of the list
+    started_as = {}   # what a thread started -> its S1, S2 … (count_spawned)
+    LOOKS = "state", "title", "note", "queue", "plan", "shares"   # what changes on a thread's row, and nothing else of the list
 
     def touch_up(self, sign, asked):
         """The same rows, some looking different (an agent started or finished, another thread is shown): only those made again,
@@ -2931,6 +2932,7 @@ class Agents(View):
     def kids_of(self, t, ts, narrowed):
         """[a thread], those under t; Claude Code's own as threads too ("side"). Says whether they show."""
         out = [k for k in ts if k.get("depth") and k.get("parent") == t["name"]]
+        self.count_spawned(t, out)
         if narrowed:   # (what you look for is never hidden, and what isn't isn't shown)
             self.kids_open.pop(t["name"], None)
             return out + [self.side_thread(t, a) for a in t.get("agents") or [] if self.filter == "running" and a["state"] == "working"]
@@ -2945,6 +2947,15 @@ class Agents(View):
             self.kids_quiet.discard(t["name"])
         return out
 
+    def count_spawned(self, t, subs):
+        """S1, S2 …: what a thread started, subthreads and Claude Code's own agents in one count, by when each began."""
+        own = [self.side_thread(t, a) | {"n": a.get("n", i)} for i, a in enumerate(t.get("agents") or [], 1)]
+        for k in own:   # (its n counts the ones no longer listed too)
+            self.started_as[k["name"]] = f"S{k['n'] + sum(s['created'] <= k['created'] for s in subs)}"
+        for i, k in enumerate(sorted(subs, key=lambda s: s["created"]), 1):
+            before = [o["n"] for o in own if o["created"] < k["created"]]
+            self.started_as[k["name"]] = f"S{i + (max(before) if before else own[0]['n'] - 1 if own else 0)}"
+
     @staticmethod
     def side_thread(t, a):
         """An agent Claude Code started by itself, as a thread of the list: you read it, write to it and stop it there."""
@@ -2953,7 +2964,7 @@ class Agents(View):
         except ValueError:
             began = t["created"]
         return {**t, "name": f"{t['name']}@{a['id']}", "title": a.get("said") or a["title"], "state": a["state"], "parent": t["name"], "created": began,
-                "side": True, "agents": [], "queue": [], "note": "", "depth": 1, "group": 1}
+                "side": True, "agents": [], "queue": [], "note": "", "shares": [], "depth": 1, "group": 1}
 
     def kids_button(self, t, mine, small=False):
         """On a thread's own row: how many agents it has under it; a click folds them."""
@@ -3053,6 +3064,9 @@ class Agents(View):
         end.add_overlay(more)
         what = label(title, "am-thread-title", *(("am-new",) if state in ("done", "needs", "allow", "error") else ()), ellipsize=True)
         what.set_hexpand(True)
+        number = "" if t.get("side") else t["name"].rsplit(lib.SEP, 1)[-1]   # (what you call it by in another thread: "see thread 2")
+        shown = self.started_as.get(t["name"], number) if t.get("depth") else number   # (one that a thread started: S1, S2 … under it)
+        num = [label(f"#{shown}", "am-num")] if shown else []
         under = bool(t.get("depth"))
         draft = []
         if t["name"] in self.drafted:   # something you wrote there and didn't send
@@ -3065,7 +3079,7 @@ class Agents(View):
             whose = label(lib.project_name(t["project"]), "am-card-project", ellipsize=True)
             whose.set_hexpand(True)
             pin = [gtkkit.icon("\uf08d", "am-pin", size=13)] if t.get("group") == 0 else []
-            lines = [box(False, 7, project_mark(t["project"], 17), whose, *draft, *pin, end, classes=("am-card-top",)), what]
+            lines = [box(False, 7, project_mark(t["project"], 17), whose, *draft, *pin, *num, end, classes=("am-card-top",)), what]
         branch = self.own_branch(t)
         words = branch or (lib.account_label(t["harness"], t["account"] or "main") if t["harness"] in lib.ACCOUNT_AGENTS
                            else harness_name(t["harness"]))
@@ -3081,16 +3095,23 @@ class Agents(View):
         if headed or under:   # a line: whose agent, the title, what it's up to or its age; a second only for what's special
             mark = agent_mark(t["harness"], 15 if under else 17)
             mark.set_valign(Gtk.Align.CENTER)
-            lines = [box(False, 10, mark, what, *draft, *([self.kids_button(t, mine, True)] if mine else []), end, classes=("am-line", f"am-is-{state}"))]
+            lines = [box(False, 10, mark, what, *draft, *([self.kids_button(t, mine, True)] if mine else []), *num, end, classes=("am-line", f"am-is-{state}"))]
             if branch or extra:
                 lines.append(box(False, 6, *([gtkkit.icon("\ue725", "am-card-icon", size=13)] if branch else []),
                                  label(" \u00b7 ".join([w for w in [branch, *extra] if w]), "am-thread-sub", ellipsize=True), classes=("am-line-more",)))
             if t.get("note"):
                 lines.append(label("\u270e " + t["note"], "am-note", "am-line-more", ellipsize=True))
+        same = [(n, [os.path.basename(p) for p in paths]) for n, paths in t.get("shares") or ()]
+        if same:   # another thread changed the same file within the hour (agentmux/across.py)
+            words = label("Same file as thread " + ", ".join(n for n, _ in same) + ": " + ", ".join(dict.fromkeys(f for _, fs in same for f in fs)),
+                          "am-note", *(["am-line-more"] if headed or under else []), ellipsize=True)
+            lines.append(words)
         inner = box(True, 0, *lines, classes=("am-card",))
         r = Gtk.ListBoxRow(child=self.under(inner, last) if under else inner, css_classes=["am-card-row", *(["am-under-row"] if under else []), *(["am-headed"] if headed else [])],
                            tooltip_text=f"{title}\n{harness_name(t['harness'])} \u00b7 {STATE_WORD.get(state, 'needs you')} \u00b7 {ago(t['created'])}"
-                           + (" \u00b7 pinned" if t.get("group") == 0 else ""))
+                           + (" \u00b7 pinned" if t.get("group") == 0 else "")
+                           + "".join(f"\nThread {n} changed the same files within the hour: {', '.join(fs[:8])}" for n, fs in same)
+                           + (f"\nSay \u201cthread {number}\u201d in another thread of this project and its agent can read this one" if number else ""))
         click = Gtk.GestureClick(button=3)
         r.menu = lambda: self.thread_menu(t, more)   # (touch_up gives the row a new one)
         click.connect("pressed", lambda *_: r.menu())
