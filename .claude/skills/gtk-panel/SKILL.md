@@ -18,7 +18,9 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
    by copying that line.
 2. **A size rule.** Add one line to `config/hypr/modules/windowrules.lua` beside the others:
    `hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.<name>)$" }, size = { W, H } })`.
-   The size given to `run()` is only a fallback; the rule is what makes it open the same every time. Then
+   Give `run()` the same size: Hyprland draws the first frame at the app's size and then resizes it to the rule's, a
+   visible jump. A share of the screen is `"rint(monitor_w*0.75)"` in the rule and `(0.75, 0.82)` in `run()`. Nothing
+   inside may need more width than that (text: `ellipsize=True` or `wrap=True`), or the window grows as it loads. Then
    `hyprctl reload`, and check that `hyprctl configerrors` prints nothing.
    A question whose length varies sets `fits = <width>`: in Modern the window is then as tall as what it shows
    (`ViewHost.fit`, called again when that changes); the rule stays for Terminal.
@@ -50,6 +52,7 @@ neighbour before writing one (`wsgui.py` list + detail, `pairgui.py` settings, `
      real window, not off-screen);
    - text that may not fit → `label(…, ellipsize=True)`: Modern fades it out where it's cut, whole in its tooltip (never
      "…"), Terminal keeps the "…"; `set_ellipsize(START)` for a path, whose end matters;
+     a file's name under its icon → `filesgui.TileName` (breaks at _ - or a space, "…" in the middle, the extension stays);
    - in Modern a panel is a window to move and minimize; one that's picked from and gone sets `floats = False`, one that draws its whole surface `framed = False`;
    - a tooltip → `tooltip="What it does (key)"` or `set_tooltip_text`, as always: `tips.py` draws it inside the window, the
      key as a cap. One that depends on where the pointer is (a chart) → a `tip_at(x, y)` method, never `query-tooltip`;

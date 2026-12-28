@@ -9,10 +9,10 @@
 # selected (or the folder) — size (a folder's added up), dates, permissions, owner, an image's size.
 # In the filter ↑ / ↓ move through what matches and Enter opens it. Remembered (~/.local/state/files): the
 # last folder, list or grid, whether hidden files show and whether the details pane does.
-import collections, gc, grp, json, os, pwd, shutil, stat, subprocess, sys, threading, time
+import collections, gc, grp, json, os, pwd, shutil, stat, subprocess, sys, threading, time, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Stays, Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, draw_icon, fading_lines, icon, label, scrolled, styled, themelib
+from gtkkit import Stays, Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, draw_icon, icon, label, scrolled, styled, themelib
 from uiframe import split
 from uikit import empty, segments
 from gi.repository import GdkPixbuf, GObject, Graphene
@@ -246,6 +246,88 @@ class Thumbs:
         return False
 
 
+def letters(text):
+    """The text's characters as they're seen: a mark (a vowel sign, an accent, a joined emoji) stays with its letter."""
+    out = []
+    for c in text:
+        if out and (unicodedata.category(c)[0] == "M" or c == "\u200d" or out[-1][-1] == "\u200d"):
+            out[-1] += c
+        else:
+            out.append(c)
+    return out
+
+
+def most(n, fits):
+    """The largest i up to n with fits(i), 0 if none: a longer text is never narrower."""
+    lo, hi = 0, n
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        lo, hi = (mid, hi) if fits(mid) else (lo, mid - 1)
+    return lo
+
+
+def name_lines(name, width, wide):
+    """A file's name in one or two lines, as file managers write it: broken after a space, _ or - or before the
+    extension (inside a word only when there's no such place), and one that's still too long is shortened in the
+    middle of its second line, so its end stays: the number and the extension tell alike names apart.
+    wide(text): its width in px."""
+    if wide(name) <= width:
+        return [name]
+    chars = letters(name)
+    full = max(most(len(chars), lambda i: wide("".join(chars[:i])) <= width), 1)
+    dot = len(letters(os.path.splitext(name)[0]))
+    at = next((i for i in range(full, 0, -1) if chars[i - 1] in " _-" or i == dot < len(chars)), 0)
+    if at < full * .4:   # nearly a whole line lost
+        at = full
+    first, rest = "".join(chars[:at]).rstrip(), chars[at:]
+    if wide("".join(rest)) <= width:
+        return [first, "".join(rest).lstrip()]
+    end = most(len(rest), lambda i: wide("".join(rest[len(rest) - i:])) <= width * .55)
+    end = "".join(rest[len(rest) - end:]).lstrip()
+    start = most(len(rest), lambda i: wide("".join(rest[:i]) + "\u2026" + end) <= width)
+    return [first, "".join(rest[:start]).rstrip() + "\u2026" + end]
+
+
+class TileName(Gtk.Widget):
+    """A tile's name (name_lines), centred. Drawn here, not a label's: where it breaks depends on the width it gets."""
+    __gtype_name__ = "TileName"
+
+    def __init__(self):
+        super().__init__()
+        self.text = ""
+
+    def set_text(self, text):
+        if text != self.text:
+            self.text = text
+            self.queue_resize()
+            self.queue_draw()
+
+    def lines(self, width):
+        layout = self.create_pango_layout("")
+
+        def wide(text):
+            layout.set_text(text, -1)
+            return layout.get_pixel_size()[0]
+        return name_lines(self.text, width, wide)
+
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+    def do_measure(self, orientation, for_size):
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            return 0, 0, -1, -1   # as wide as the picture over it
+        text = "\n".join(self.lines(for_size if for_size > 0 else TILE_W))
+        h = self.create_pango_layout(text).get_pixel_size()[1]
+        return h, h, -1, -1
+
+    def do_snapshot(self, snap):
+        width = self.get_width()
+        layout = self.create_pango_layout("\n".join(self.lines(width)))
+        layout.set_width(width * Pango.SCALE)
+        layout.set_alignment(Pango.Alignment.CENTER)
+        snap.append_layout(layout, self.get_color())
+
+
 class Tile(Gtk.Box):
     """A file in the grid: its icon or its picture, its name under it in two lines."""
     def __init__(self):
@@ -257,9 +339,7 @@ class Tile(Gtk.Box):
             w.set_size_request(TILE_W, TILE_H)
             w.set_halign(Gtk.Align.CENTER)
             self.append(w)
-        self.name = fading_lines("", 2)
-        self.name.text.set_xalign(0.5)
-        self.name.text.set_justify(Gtk.Justification.CENTER)
+        self.name = TileName()
         self.append(self.name)
 
     def picture(self, tex):
@@ -493,7 +573,7 @@ class Files(View):
     def tile_bind(self, _f, item):
         e, w = item.get_item(), item.get_child()
         self.draw_glyph(w.glyph, e)
-        w.name.text.set_text(e.name + (" →" if e.link else ""))
+        w.name.set_text(e.name + (" →" if e.link else ""))
         w.set_tooltip_text(e.name + (f" → {os.path.realpath(e.path)}" if e.link else ""))
         w.set_opacity(0.6 if e.hidden else 1.0)
         self.thumbs.show(w, e)

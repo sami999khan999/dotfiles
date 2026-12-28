@@ -288,7 +288,7 @@ class Picker(fg.Files):
 class Dialog(ViewHost):
     """A picker's window, a popup like every panel's (gtkkit.ViewHost): the screen blurred behind it, a click
     there or a workspace switch cancels, as Esc and Close do."""
-    def __init__(self, view, app, size=(1100, 700)):
+    def __init__(self, view, app, size=(0.70, 0.78)):
         self.view, self.app, view.host = view, app, self
         self.backdrop = self.make_backdrop() if view.backdrop else None
         self.build_window(app, size)

@@ -351,4 +351,4 @@ class Ask(View):
 
 
 if __name__ == "__main__":
-    run(Ask(sys.argv[1] if len(sys.argv) > 1 else ""), "panels.ask", (1100, 680))
+    run(Ask(sys.argv[1] if len(sys.argv) > 1 else ""), "panels.ask", (0.75, 0.82))

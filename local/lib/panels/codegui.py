@@ -643,7 +643,7 @@ def main():
     asked = [os.path.abspath(args[0]), args[1] if len(args) > 1 else "", against]
     main_loop_gc()
     view = make(*asked)
-    app = PanelApp(view, "panels.code", (1230, 690))
+    app = PanelApp(view, "panels.code", (0.90, 0.90))
     act = Gio.SimpleAction.new("open", GLib.VariantType.new("as"))
 
     def opened(_a, given):

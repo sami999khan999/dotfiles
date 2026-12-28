@@ -427,7 +427,7 @@ def make():
 
 
 def main():
-    run(make(), "panels.notifications", (460, 620))
+    run(make(), "panels.notifications", (490, 620))
 
 
 if __name__ == "__main__":

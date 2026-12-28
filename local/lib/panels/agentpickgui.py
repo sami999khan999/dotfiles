@@ -391,8 +391,8 @@ class Switch(Picker):
             yield None, label("No thread matches." if self.threads else "No other threads open.", "dim"), False
         for _, _, name, st, title, where, th, wh in found:
             glyph, fg, word = SWITCH_WORD.get(st, SWITCH_WORD["idle"])
-            text = box(True, 2, label(marked(title, th, HIT), "bold", markup=True),
-                       label(marked(where, wh, HIT) + f" · {word}", "setting-sub", markup=True))
+            text = box(True, 2, label(marked(title, th, HIT), "bold", ellipsize=True, markup=True),
+                       label(marked(where, wh, HIT) + f" · {word}", "setting-sub", ellipsize=True, markup=True))
             text.set_hexpand(True)
             yield name, box(False, 12, label(glyph, fg, "pick-glyph"), text), True
 

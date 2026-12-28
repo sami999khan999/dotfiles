@@ -110,7 +110,7 @@ class Term(View):
 def main():
     if len(sys.argv) < 4 or sys.argv[2] != "--":
         sys.exit("usage: termgui.py TITLE -- COMMAND [ARG…]")
-    run(Term(sys.argv[1], sys.argv[3:]), "panels.term", (1100, 680))
+    run(Term(sys.argv[1], sys.argv[3:]), "panels.term", (0.75, 0.82))
 
 
 if __name__ == "__main__":

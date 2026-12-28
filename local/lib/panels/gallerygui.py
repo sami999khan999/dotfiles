@@ -339,7 +339,7 @@ def make():
 
 
 def main():
-    run(make(), "panels.gallery", (900, 660))
+    run(make(), "panels.gallery", (1040, 660))
 
 
 if __name__ == "__main__":

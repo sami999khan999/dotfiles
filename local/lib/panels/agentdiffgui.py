@@ -472,7 +472,7 @@ def make(name, *source):
 def main():
     if len(sys.argv) < 2:
         sys.exit("agentdiffgui.py <thread>")
-    run(make(*sys.argv[1:4]), "panels.agentdiff", (1100, 680))
+    run(make(*sys.argv[1:4]), "panels.agentdiff", (0.80, 0.86))
 
 
 if __name__ == "__main__":

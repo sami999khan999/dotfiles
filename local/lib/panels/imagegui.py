@@ -1156,7 +1156,7 @@ class ImagesApp(PanelApp):
     """One viewer: what's opened while it runs goes to it (xdg-open, Files). Esc leaves fullscreen first."""
 
     def __init__(self, view):
-        super().__init__(view, "panels.images", (1100, 680), toggle=True)
+        super().__init__(view, "panels.images", (0.80, 0.86), toggle=True)
         self.set_flags(Gio.ApplicationFlags.HANDLES_OPEN)
 
     def do_activate(self):

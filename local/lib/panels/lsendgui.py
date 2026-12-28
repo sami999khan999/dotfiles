@@ -546,7 +546,7 @@ class LSendApp(PanelApp):
     """One window: files passed while it's open are added to it (`lsend send`, Files)."""
 
     def __init__(self, view):
-        super().__init__(view, "panels.lsend", (980, 620), toggle=True)
+        super().__init__(view, "panels.lsend", (1000, 690), toggle=True)
         self.set_flags(Gio.ApplicationFlags.HANDLES_OPEN)
 
     def do_open(self, files, _n, _hint):

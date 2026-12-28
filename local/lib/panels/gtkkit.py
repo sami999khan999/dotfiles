@@ -619,7 +619,9 @@ def box(vertical=False, spacing=0, *children, classes=()):
 
 def setting_row(title, sub, *controls):
     """A settings line: title with a dim explanation under it, the control(s) at the right."""
-    text = box(True, 1, label(title, "setting-title"), classes=())
+    name = label(title, "setting-title", wrap=True)   # a long one wraps: on one line it made the whole window wider
+    name.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    text = box(True, 1, name, classes=())
     about = sub if hushed(sub) else None
     if sub and not about:
         text.append(label(sub, "setting-sub", wrap=True))
@@ -1393,7 +1395,7 @@ class ViewHost:
         modern = True
         if themelib.style() != themelib.TERMINAL and animations_on():
             self.win.add_css_class("motion")   # the only windows a style may animate anything in
-        self.win.set_default_size(*size)
+        self.win.set_default_size(*self.first_size(size))
 
         lead = box(False, 10, *([icon(self.view.icon, "head-icon")] if self.view.icon else []),
                    label(self.view.title, "title"))
@@ -1452,6 +1454,15 @@ class ViewHost:
         self.timer, self.timer_every = 0, 0
         self.arm_timer()
         return self.win
+
+    def first_size(self, size):
+        """The size of the window's first frame, in px: a share of the screen (0.75, 0.82) worked out as its rule in
+        windowrules.lua does. Hyprland shows a new window as it comes and then resizes it to the rule: another size here
+        is a jump just after it opens."""
+        if max(size) > 1:
+            return size
+        w, h, _ = self.focused_monitor() or (1366, 768, "")
+        return int(w * size[0] + 0.5), int(h * size[1] + 0.5)
 
     def panel_head(self, lead, extra, close):
         """The other panels' header: the title, and a line under it that is blue below the title."""

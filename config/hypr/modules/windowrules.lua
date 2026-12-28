@@ -127,6 +127,8 @@ hl.window_rule({ match = { tag = "floating-window" }, float = true, center = tru
 -- the code sync panel (waybar sync icon): two columns of details
 hl.window_rule({ match = { tag = "floating-window", title = "^(syncpanel\\.py)$" }, size = { 1180, 640 } })
 -- GUI panels (local/lib/panels, GTK): sized here, not by the app, so they open the same every time.
+-- Each one's own size (its run()) must be the same as here: Hyprland shows a new window as the app made it and only
+-- then resizes it, a visible jump. A share of the screen is (0.75, 0.82) there, rint(…) here: whole pixels in both.
 -- A light pop-in: windowsIn's zoom from 87 % came on top of the panel's own start and made a click feel
 -- ~1 s slow; none at all just blinked it in. From 92 % the zoom is small enough to be done at a glance,
 -- and the fade (fadeIn, 173 ms) goes with the backdrop's
@@ -138,7 +140,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.network)
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.connections)$" }, size = { 900, 690 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.launcher)$" }, size = { 640, 560 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.bluetooth)$" }, size = { 760, 600 } })
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.notifications)$" }, size = { 460, 620 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.notifications)$" }, size = { 490, 620 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.power)$" }, size = { 640, 290 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.polkit)$" }, size = { 560, 420 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.mychrome)$" }, size = { 560, 380 } })
@@ -146,7 +148,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.clip)$" 
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.sessionend)$" }, size = { 620, 520 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.setups)$" }, size = { 900, 560 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.theme)$" }, size = { 1060, 480 } })
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.gallery)$" }, size = { 900, 660 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.gallery)$" }, size = { 1040, 660 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.overview)$" }, size = { 1200, 690 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.shortcuts)$" }, size = { 760, 600 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.backups)$" }, size = { 1000, 680 } })
@@ -155,6 +157,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.settings
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.pair)$" }, size = { 680, 670 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.mirror)$" }, size = { 760, 690 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.lsend)$" }, size = { 1000, 690 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.downloads)$" }, size = { 900, 580 } })
 -- the phone's screen (mirror, scrcpy): floats at the phone's own shape, beside what you work on
 hl.window_rule({ match = { class = "^(scrcpy)$" }, float = true, center = true })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentmux)$" }, size = { 860, 620 } })
@@ -172,17 +175,17 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.thread)$
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentswitch)$" }, size = { 620, 520 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentaccounts)$" }, size = { 1040, 700 } })
 -- agentmux's diff panel (agentdiffgui.py): the files and the selected one's diff side by side
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentdiff)$" }, size = { "monitor_w*0.80", "monitor_h*0.86" } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentdiff)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })
 -- Commit, from the Projects panel (commitgui.py): the message and the changed files
 -- Commit (commitgui.py): the files and the selected one's diff side by side, so by the screen's size
 -- Code (codegui.py): a file beside its project's folders
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.code)$" }, size = { "monitor_w*0.90", "monitor_h*0.90" } })
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.commit)$" }, size = { "monitor_w*0.80", "monitor_h*0.86" } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.code)$" }, size = { "rint(monitor_w*0.90)", "rint(monitor_h*0.90)" } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.commit)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })
 -- Ask, from the Projects panel (askgui.py) and the Databases window (dbaskgui.py): large, by the screen's size
 -- (1440×886 on 1920×1080, 1024×630 on 1366×768)
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.(ask|dbask))$" }, size = { "monitor_w*0.75", "monitor_h*0.82" } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.(ask|dbask))$" }, size = { "rint(monitor_w*0.75)", "rint(monitor_h*0.82)" } })
 -- the System agent (sysagentgui.py): larger still, for long logs and config files (1536×929 on 1920×1080)
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.sysagent)$" }, size = { "monitor_w*0.80", "monitor_h*0.86" } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.sysagent)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.ports)$" }, size = { 900, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.storage)$" }, size = { 900, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.updates)$" }, size = { 900, 640 } })
@@ -190,17 +193,17 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.tokens)$
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.env)$" }, size = { 1000, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.runsetup)$" }, size = { 820, 600 } })
 -- a program in a terminal popup (termgui.py: the Docker panel's logs, shell, lazydocker)
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.term)$" }, size = { "monitor_w*0.75", "monitor_h*0.82" } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.term)$" }, size = { "rint(monitor_w*0.75)", "rint(monitor_h*0.82)" } })
 -- the Open / Save dialogs (pickergui.py, the portal's file picker): Files' window, a little smaller than the screen
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.picker)$" }, size = { "monitor_w*0.70", "monitor_h*0.78" } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.picker)$" }, size = { "rint(monitor_w*0.70)", "rint(monitor_h*0.78)" } })
 -- the "Open with…" app chooser (openwithgui.py, the same service): a list of apps, not a page
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.picker)$", title = "^(Open with)$" }, size = { 560, 520 } })
 -- the image viewer (imagegui.py): most of the screen, the picture is what matters
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.images)$" }, size = { "monitor_w*0.80", "monitor_h*0.86" } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.images)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })
 -- the video player (videogui.py): the same
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.videos)$" }, size = { "monitor_w*0.80", "monitor_h*0.86" } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.videos)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })
 -- the PDF viewer (docgui.py): the same
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.documents)$" }, size = { "monitor_w*0.80", "monitor_h*0.86" } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.documents)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })
 -- the audio mixer (waybar volume click, Super + Ctrl + A): a few rows of streams, not a full page
 hl.window_rule({ match = { tag = "floating-window", title = "^(wiremix)$" }, size = { 720, 300 } })
 

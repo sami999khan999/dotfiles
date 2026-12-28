@@ -486,4 +486,4 @@ class Commit(View):
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit("commitgui.py <project, under ~/code> [file]")
-    run(Commit(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None), "panels.commit", (1500, 900))
+    run(Commit(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None), "panels.commit", (0.80, 0.86))

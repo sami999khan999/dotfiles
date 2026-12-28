@@ -405,4 +405,4 @@ class SysAgent(View):
 
 
 if __name__ == "__main__":
-    run(SysAgent(), "panels.sysagent", (1100, 680))
+    run(SysAgent(), "panels.sysagent", (0.80, 0.86))

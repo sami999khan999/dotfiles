@@ -101,4 +101,4 @@ if __name__ == "__main__":
         ctx = json.loads(os.environ.get("DBASK_CONTEXT") or "{}")
     except ValueError:
         ctx = {}
-    run(DbAsk(ctx), "panels.dbask", (1100, 680))
+    run(DbAsk(ctx), "panels.dbask", (0.75, 0.82))
