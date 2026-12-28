@@ -78,14 +78,43 @@ def worktrees(path):
     return found
 
 
+def only_there(folder):
+    """How many changed files of a worktree hold something no branch, remote or tag has. An agent's old
+    worktree can differ from its HEAD in every file with all of it committed since (its branch moved on in
+    another folder): nothing to lose. When it can't be told, every change counts."""
+    ok, st = pj.git(folder, "status", "--porcelain", "-uall", timeout=10)
+    if not ok or not st:
+        return 0
+    every = len(st.splitlines())
+    ok, changed = pj.git(folder, "diff", "HEAD", "--name-only", "--no-renames", "--no-relative", "-z", timeout=10)
+    ok2, new = pj.git(folder, "ls-files", "--others", "--exclude-standard", "-z", timeout=10)
+    if not ok or not ok2:
+        return every
+    here = [f for f in {*changed.split("\0"), *new.split("\0")} if f and os.path.lexists(os.path.join(folder, f))]
+    if not here:
+        return every   # only deletions
+    # a link, a repo inside, a name git can't be given by line: not compared, so it counts
+    files = [f for f in here if "\n" not in f and os.path.isfile(os.path.join(folder, f))
+             and not os.path.islink(os.path.join(folder, f))]
+    try:
+        hashed = subprocess.run(["git", "-C", folder, "hash-object", "--stdin-paths"], input="\n".join(files) + "\n",
+                                capture_output=True, text=True, timeout=10) if files else None
+    except subprocess.TimeoutExpired:
+        return every
+    ok, objects = pj.git(folder, "rev-list", "--objects", "--branches", "--remotes", "--tags", timeout=10)
+    if not ok or hashed and hashed.returncode:
+        return every
+    known = {line[:line.find(" ")] if " " in line else line for line in objects.splitlines()}
+    return len(here) - sum(h in known for h in (hashed.stdout.split() if hashed else []))
+
+
 def in_worktrees(path):
-    """[(folder, phrases)] of the repo's other worktrees with uncommitted changes (their commits are the
-    repo's own: unsaved_in counts those)."""
+    """[(folder, phrases)] of the repo's other worktrees with uncommitted changes that are nowhere else
+    (their commits are the repo's own: unsaved_in counts those)."""
     out = []
     for folder in worktrees(path):
-        ok, st = pj.git(folder, "status", "--porcelain", timeout=10)
-        if ok and st:
-            n = len(st.splitlines())
+        n = only_there(folder)
+        if n:
             out.append((folder, [f"{n} uncommitted change{'s' * (n != 1)}"]))
     return out
 
