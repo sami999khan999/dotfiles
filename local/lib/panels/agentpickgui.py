@@ -9,6 +9,7 @@
 #                             or a click), the picked one's logins at the right (who, plan, each usage
 #                             window with its reset); ↵ puts the thread on it (same conversation),
 #                             Ctrl+D or Make default: new threads start on it. A new name adds one.
+#                             A card is dragged to another place (Shift+↑↓, or its ⋯): their order everywhere.
 #   agentpickgui.py project   Open project: a folder browser. The first time it asks for the projects
 #                             folder (the root, remembered in agentmux's state.json); after that it opens there.
 #   agentpickgui.py rename <thread> / note <thread>
@@ -155,7 +156,7 @@ class Picker(View):
         early = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         early.connect("key-pressed", lambda _c, keyval, _code, state: self.key_early(keyval, state))
         self.search.add_controller(early)   # before the text field turns ← → Backspace into editing
-        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.list = self.make_list()
         self.list.add_css_class("pick-list")
         self.list.connect("row-activated", lambda _l, row: self.clicked(row.get_index()))
         self.scroll = scrolled(self.list)
@@ -167,6 +168,9 @@ class Picker(View):
         self.paint()
         GLib.idle_add(lambda: self.focus_list() and False)   # once the window is up
         return page
+
+    def make_list(self):
+        return Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
 
     def laid_out(self, find):
         if MODERN:
@@ -472,6 +476,7 @@ class Account(Picker):
         self.removing = None   # (harness, account) whose Remove was clicked once
         self.fresh = None      # (harness, account) just added: kept only if its login works
         self.asking = False    # a round of live asks is running (refresh)
+        self.late = False      # something to draw came while a card was being dragged
         self.painted = 0       # when the cards were last drawn: their "in 2h 38m" moves on
         self.set_hints()
 
@@ -483,7 +488,8 @@ class Account(Picker):
     def set_hints(self):
         here = self.current and self.current[0] == self.h
         self.hints = [("Enter", "switch the thread" if here else "make default"),
-                      *([("Ctrl+D", "make default")] if here else []), ("F2", "rename"), ("Del", "remove"), ("Tab", "agent"),
+                      *([("Ctrl+D", "make default")] if here else []), ("F2", "rename"), ("Del", "remove"),
+                      *([("Shift+↑↓", "reorder")] if len(lib.accounts(self.h)) > 1 else []), ("Tab", "agent"),
                       ("F5", "update"), ("↑↓", "move"), ("Esc", "close")]
         if self.host:
             self.host.show_hints()
@@ -510,6 +516,56 @@ class Account(Picker):
         cards = uiframe.split(self.side, box(True, 0, page)) if self.own else box(False, 0, self.side, page)
         self.stack.add_named(cards, "cards")
         return self.stack
+
+    # ---- their order ----
+    def make_list(self):
+        cards = uikit.Reorder(self.dragged, units=self.dragged_among, done=self.drag_over,
+                              selection_mode=Gtk.SelectionMode.SINGLE)
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)   # before the list selects with them
+        keys.connect("key-pressed", lambda _c, keyval, _code, state: self.reorder_key(keyval, state))
+        cards.add_controller(keys)
+        return cards
+
+    def paint(self, select=0):
+        if self.list.held:   # not under a card in your hand
+            self.late = True
+            return
+        self.late = False
+        self.list.rest()
+        super().paint(select)
+        for n, item in enumerate(self.items):
+            self.list.get_row_at_index(n).item = item
+
+    def dragged_among(self, row):
+        """The cards (not + Add account). None while searching (some are left out) or typing a name."""
+        if self.renaming or self.search.get_text().strip() or not row.item or row.item[0] != "use":
+            return None
+        return [[r] for r in self.list.all if r.item and r.item[0] == "use"]
+
+    def dragged(self, row, to):
+        order = [u[0].item[2] for u in self.list.list]
+        order.insert(to, order.pop(self.list.at))
+        self.put_in_order(row.item[1], order, row.item[2])
+
+    def drag_over(self):
+        if self.late:
+            self.paint(self.selected())
+
+    def shift(self, h, a, step):
+        """An account one place up (-1) or down (1)."""
+        order = lib.accounts(h)
+        at = order.index(a)
+        if 0 <= at + step < len(order):
+            order.insert(at + step, order.pop(at))
+            self.put_in_order(h, order, a)
+
+    def put_in_order(self, h, order, a):
+        """Kept, and drawn with a's card selected."""
+        lib.order_accounts(h, order)
+        self.paint()
+        self.select(next((n for n, it in enumerate(self.items) if it == ("use", h, a)), 0))
+        if not self.search.get_visible():
+            self.focus_list()
 
     def paint_side(self):
         """An entry per agent: its name, how many accounts, the default one."""
@@ -613,10 +669,14 @@ class Account(Picker):
         """What's done to an account once in a while, behind a ⋯; Remove asked again on the card itself."""
         if self.removing == (h, a):
             head.append(button("Click again to remove", lambda: self.remove(h, a), "danger"))
+        order = lib.accounts(h)
+        at = order.index(a) if a in order and not self.search.get_text().strip() else None   # (searching: some are left out)
+        moves = [] if at is None else [*([("\uf062", "Move up", lambda: self.shift(h, a, -1))] if at else []),
+                                       *([("\uf063", "Move down", lambda: self.shift(h, a, 1))] if at < len(order) - 1 else [])]
         items = [*([("\uf090", "Log in again", lambda: self.login(h, a))] if email else []),
-                 ("\uf044", "Rename", lambda: self.start_rename(h, a)),
+                 ("\uf044", "Rename", lambda: self.start_rename(h, a)), *moves,
                  *([("", None, None), ("\uf00d", "Remove\u2026", lambda: self.remove(h, a))] if a != "main" else [])]
-        dots = button("", lambda: self.menu(dots, items), "flat", tooltip="Log in again, rename, remove", icon="\uf141")
+        dots = button("", lambda: self.menu(dots, items), "flat", tooltip="Log in again, rename, move, remove", icon="\uf141")
         head.append(dots)
 
     def menu(self, anchor, items):
@@ -941,13 +1001,25 @@ class Account(Picker):
             step = -1 if keyval == Gdk.KEY_ISO_Left_Tab or state & Gdk.ModifierType.SHIFT_MASK else 1
             self.show_agent(self.harnesses[(self.harnesses.index(self.h) + step) % len(self.harnesses)])
             return True
-        return False
+        return self.reorder_key(keyval, state)
+
+    def reorder_key(self, keyval, state):
+        """Shift+↑ / Shift+↓: the selected account a place up / down (Alt+↑↓ is the app's: the next thread)."""
+        if not state & Gdk.ModifierType.SHIFT_MASK or keyval not in (Gdk.KEY_Up, Gdk.KEY_Down):
+            return False
+        i = self.selected()
+        if not self.renaming and not self.search.get_text().strip() and 0 <= i < len(self.items) \
+                and self.items[i] and self.items[i][0] == "use":
+            self.shift(*self.items[i][1:], -1 if keyval == Gdk.KEY_Up else 1)
+        return True
 
     def key(self, keyval, state):
         if (self.renaming or self.removing) and keyval == Gdk.KEY_Escape:   # not after all
             self.renaming = self.removing = None
             self.paint(self.selected())
             self.focus_list()
+            return True
+        if self.reorder_key(keyval, state):
             return True
         if keyval == Gdk.KEY_Delete and not self.search.get_text():
             i = self.selected()

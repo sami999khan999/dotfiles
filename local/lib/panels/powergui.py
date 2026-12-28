@@ -8,7 +8,7 @@
 # the branch it's on) turns the popup into a warning: each project and what it has, Commit…
 # (commitgui.py), and the same key or "… anyway" to go regardless. What's shared with the other PCs (the
 # dotfiles, the project list, token usage: endsync.py) is pushed without asking: Suspend here, the
-# others in the session-end panel.
+# others in the session-end panel. If the dotfiles can't be pushed, both ask: Try again, or go anyway.
 import importlib.machinery, importlib.util, os, subprocess, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -149,6 +149,7 @@ class Power(View):
         self.armed, self.armed_timer = None, 0
         self.unsaved = None       # [(rel, phrases)] once checked
         self.syncing = False      # Suspend: endsync first
+        self.unpushed = False     # it couldn't push the dotfiles, and the warning says so
         self.waiting = None       # the action pressed before the check was done
         self.warned = None        # the action the warning is up for (its key again goes anyway)
         threading.Thread(target=self.check, daemon=True).start()
@@ -212,13 +213,6 @@ class Power(View):
 
     def warn(self, key):
         """The popup becomes the warning: each repo, what it has, a way to save it; Back, or go anyway."""
-        name = next(a[1] for a in ACTIONS if a[0] == key)
-        self.disarm()
-        self.warned = key
-        child = self.warning.get_first_child()
-        while child:
-            self.warning.remove(child)
-            child = self.warning.get_first_child()
         rows = box(True, 0)
         for rel, what in self.unsaved:
             act = button("Commit…", lambda r=rel: self.commit(r), "flat")
@@ -226,11 +220,30 @@ class Power(View):
             detail.set_hexpand(True)
             rows.append(box(False, 10, label(rel.removeprefix("../"), "sub"), detail, act, classes=("unsaved-row",)))
         n = len(self.unsaved)
-        self.warning.append(rule_heading("Not committed", f"{n} repo{'s' * (n != 1)}"))
+        self.ask(key, "Not committed", f"{n} repo{'s' * (n != 1)}", rows, "Only this PC has these. Commit and push first?")
+
+    def warn_unpushed(self, key, problem):
+        """Suspend's sync couldn't push the dotfiles: the warning, with why."""
+        why = label(problem, "amber", ellipsize=True)
+        why.set_hexpand(True)
+        row = box(False, 10, label("dotfiles", "sub"), why,
+                  button("Try again", lambda: self.sync_then(key), "flat"), classes=("unsaved-row",))
+        self.ask(key, "Not pushed", "", box(True, 0, row), "The other PCs won't have today's changes.")
+        self.unpushed = True
+
+    def ask(self, key, heading, right, rows, question):
+        name = next(a[1] for a in ACTIONS if a[0] == key)
+        self.disarm()
+        self.warned = key
+        child = self.warning.get_first_child()
+        while child:
+            self.warning.remove(child)
+            child = self.warning.get_first_child()
+        self.warning.append(rule_heading(heading, right))
         self.warning.append(scrolled(rows))
         anyway = button(f"{name} anyway", lambda: self.go(key), "danger")
         back = button("Back", self.back, "flat")
-        said = label("Only this PC has these. Commit and push first?", "dim", ellipsize=True)
+        said = label(question, "dim", ellipsize=True)
         said.set_hexpand(True)
         bottom = box(False, 8, said, back, anyway)
         bottom.set_margin_top(12)
@@ -241,7 +254,7 @@ class Power(View):
         GLib.idle_add(lambda: back.grab_focus() and False)
 
     def back(self):
-        self.warned = None
+        self.warned, self.unpushed = None, False
         self.stack.set_visible_child_name("tiles")
         self.hints = type(self).hints
         self.host.show_hints()
@@ -275,24 +288,31 @@ class Power(View):
 
     def go(self, key):
         cmd = next(a[3] for a in ACTIONS if a[0] == key)
-        if key == "s" and not self.syncing:   # the PC may sleep for days: the other PC gets today's work first
+        if key == "s" and not self.syncing and not self.unpushed:   # the PC may sleep for days: the other PC gets today's work first
             return self.sync_then(key)
         self.close()
         # after the popup is gone (the lock screen mustn't show it, a restart needn't wait for it)
         subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def sync_then(self, key):
-        """endsync, the popup saying so (Esc cancels), then the action; a part that fails doesn't stop it."""
+        """endsync, the popup saying so (Esc cancels), then the action. Only the dotfiles failing stops it, to ask."""
         self.back()
-        self.syncing, left = True, {p for p, *_ in endsync.PARTS}
+        self.syncing, left, failed = True, {p for p, *_ in endsync.PARTS}, {}
         self.note.set_text("syncing with the other PCs: dotfiles, project list, token usage…")
         self.hints = [("Esc", "cancel")]
         self.host.show_hints()
 
         def synced(part, problem):
             left.discard(part)
+            if problem:
+                failed[part] = problem
             if not left and self.syncing:
-                self.go(key)
+                if "dotfiles" in failed:
+                    self.syncing = False
+                    self.note.set_text("")
+                    self.warn_unpushed(key, failed["dotfiles"])
+                else:
+                    self.go(key)
             return False
         endsync.sync(lambda part, problem: GLib.idle_add(synced, part, problem))
 

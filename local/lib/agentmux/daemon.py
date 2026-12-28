@@ -586,10 +586,16 @@ class Daemon:
             f.write(text)
         opts = (["--account", account] if account and account != "main" else []) + (["--worktree"] if m.get("worktree") else []) + \
             (["--mode", m["mode"]] if m.get("mode") in effort.STARTS.get(harness, ("", []))[1] else [])
-        subprocess.Popen(["sh", "-c", '"$0" project "$1" && shift && exec "$0" new-thread "$@"',
-                          lib.BIN, project, harness, "--prompt-file", path, *opts], start_new_session=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        run = subprocess.Popen(["sh", "-c", '"$0" project "$1" && shift && exec "$0" new-thread "$@"',
+                                lib.BIN, project, harness, "--prompt-file", path, *opts], start_new_session=True, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
         c.send({"ev": "created", "thread": None})
+        def watch():   # it didn't start: the window says why and gives your words back, instead of an empty page
+            said = run.communicate()[1].strip().splitlines()
+            if run.returncode and os.path.exists(path):   # (the agent takes the file as it starts)
+                self.log_send(f"new {harness} thread in {lib.project_name(project)} FAILED: {(said or ['?'])[-1]}", text)
+                GLib.idle_add(lambda: c.send({"ev": "created", "error": (said or ["agentmux couldn't start it"])[-1]}) and False)
+        threading.Thread(target=watch, daemon=True).start()
 
     def ask_trust(self, server, tid, cwd, text, plan):
         """Codex only reads in a folder you haven't told it to trust, and in the app nothing said so: its terminal's question, here."""
@@ -704,6 +710,13 @@ class Daemon:
                     GLib.idle_add(lambda: self.waking.discard(name))
             threading.Thread(target=run, daemon=True).start()
 
+    def restore(self):
+        """A window opened after a restart: every open project's threads back, asleep (the tmux agentmux does it as
+        it opens, but with only the app nobody did, and a project stayed empty until you wrote in it)."""
+        if lib.option("resume-on-open") and not lib.restored():
+            subprocess.Popen([lib.BIN, "restore", "--threads"], start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def screens(self, rows):
         """What only an agent's screen says, no hook: opencode's turns (it has none), a dialog as an agent starts, one
         that quit. The tmux agentmux's sidebar does this while it runs (sidebar.py); with only the app open, this does."""
@@ -757,6 +770,8 @@ class Daemon:
         finished = set(st.get("finished", []))
         out = []
         for t in lib.ordered(self.threads.rows, st):
+            if t["kind"] == "agent" and not lib.runs_agent(t):   # only the shell of a kitty beside VS Code: no thread until an agent runs in it
+                continue
             state = lib.state_of(t)
             if state == "asleep" and self.shown(t["name"]):   # a window has it open
                 self.wake(t["name"])
@@ -824,6 +839,7 @@ class Daemon:
         elif op == "hello":
             c.role = m.get("role", "")
             if c.role == "app":   # the threads, and questions already waiting
+                self.restore()
                 if self.listed:
                     c.send(self.listed)
                 self.start_ahead()

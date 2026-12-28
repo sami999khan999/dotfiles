@@ -749,12 +749,21 @@ ACCOUNT_AGENTS = ["claude", "codex", "agy"]   # the agents that can have several
 
 
 def accounts(harness):
-    """The harness's accounts, main first, then in the order they were added: the ones accounts.json
-    lists (one added on another PC gets its folder here the first time it's used; one removed on
-    another PC is gone here too)."""
+    """The harness's accounts in the order accounts.json lists them (yours, order_accounts; a new one last;
+    main first when it isn't in there). One added on another PC gets its folder here the first time it's
+    used; one removed on another PC is gone here too."""
     if harness not in ACCOUNT_AGENTS:
         return ["main"]
-    return ["main"] + [a for a in account_names().get(harness, {}) if a != "main"]
+    names = list(account_names().get(harness, {}))
+    return names if "main" in names else ["main", *names]
+
+
+def order_accounts(harness, order):
+    """List the harness's accounts in that order everywhere, on every PC. One not in it (added meanwhile) goes last."""
+    names, now = account_names(), accounts(harness)
+    order = [a for a in order if a in now]
+    names[harness] = {a: names.get(harness, {}).get(a, "") for a in order + [a for a in now if a not in order]}
+    save_account_names(names)
 
 
 def new_account(harness, name=""):
@@ -939,7 +948,7 @@ def account_names():
 
 def save_account_names(names):
     with open(ACCOUNT_NAMES, "w") as f:   # in place: config/agentmux is a dotfiles symlink
-        json.dump(names, f, indent=2, ensure_ascii=False)   # in the order added: the panel lists them so
+        json.dump(names, f, indent=2, ensure_ascii=False)   # in their order: the panel lists them so
         f.write("\n")
 
 
@@ -954,6 +963,8 @@ def set_account_label(harness, account, name):
     """Show the account as name ("" or its own: back to its own)."""
     names = account_names()
     name = name.strip()[:NAME_MAX]
+    if account == "main" and "main" not in names.get(harness, {}):   # listed from now on: where it was, first
+        names[harness] = {"main": "", **names.get(harness, {})}
     names.setdefault(harness, {})[account] = "" if name == account else name
     save_account_names(names)
 
@@ -2089,6 +2100,15 @@ def forget_session(name):
         save_state(s)
 
 
+def restored():
+    """True once this agents server has its threads back: a new one (after a restart, a quit) hasn't."""
+    return bool(agents("show-options", "-gqv", "@restored")[1].strip())
+
+
+def set_restored(on=True):
+    agents("set-option", *(["-g", "@restored", "1"] if on else ["-gu", "@restored"]))
+
+
 def session_exists(path, harness, sid):
     """True if the agent still has that conversation on disk (so --resume won't just fail)."""
     if harness == "claude":
@@ -2413,13 +2433,17 @@ def projects(known_threads=None):
     """Opened projects: the ones opened by hand, every @project a thread has, and the folders the VS
     Code kittys are in (open in VS Code = open here). Listed in a fixed order (state "order": each
     keeps the place it first got), so they never swap places as threads and VS Code windows come and
-    go; a new one goes last."""
+    go; a new one goes last. The folder all projects are in is none itself: a kitty waits there until its VS Code
+    says its project (it's listed once opened by hand, or with an agent in it)."""
     seen, out = set(), []
     s = read_state()
     hand = s.get("projects", [])
     ts = threads() if known_threads is None else known_threads
+    above = s.get("root")
+    if above in hand or any(t["project"] == above and runs_agent(t) for t in ts):
+        above = None
     for p in hand + [t["project"] for t in ts if t["project"]] + [f for _, f in pair_kittys()]:
-        if p and p not in seen and os.path.isdir(p):
+        if p and p not in seen and p != above and os.path.isdir(p):
             seen.add(p)
             out.append(p)
     order = [p for p in s.get("order", []) if os.path.isdir(p)]
@@ -2787,6 +2811,19 @@ def set_queue(name, items):
     edit_state(change)
 
 
+def unqueue(name, n, text):
+    """The queue's message n taken off it. False: it isn't there any more (it was sent just now)."""
+    def take(s):
+        items = s.get("queue", {}).get(name) or []
+        if not 0 <= n < len(items) or items[n] != text:
+            return False
+        del items[n]
+        if not items:
+            s["queue"].pop(name, None)
+        return True
+    return edit_state(take)
+
+
 def queue_pop(name):
     """The thread's oldest queued message, taken off the queue (None: none)."""
     def take(s):
@@ -2810,6 +2847,20 @@ DIALOG = re.compile(r"esc to cancel|enter to confirm|enter confirm|enter continu
 
 LIMIT_WAIT = re.compile(r"continuing (automatically|shortly)", re.I)   # "… at 12:20am · esc to cancel": no dialog, it takes messages
 AGY_WORKS = re.compile(r"^esc to cancel\s{2,}\S.* \u00b7 ")   # agy's last line while it works, its model after it: it takes messages too
+
+
+CLOSES = re.compile(r"^\s*closes in \d+ ?s\b", re.I)   # a notice of Claude Code's own ("Autocompact now defaults to…"), gone after a countdown
+
+
+def notice_over(name, most=90):
+    """Waits while a notice that closes by itself is on the thread's screen: it asks nothing of the work, and refusing your
+    message for it left you looking for a question. Never answered here: its choices are settings of yours."""
+    end = time.time() + most
+    while time.time() < end:
+        rows = [r for r in agents("capture-pane", "-p", "-t", f"={name}:")[1].splitlines() if r.strip()]
+        if not rows or not CLOSES.match(rows[-1]):
+            return
+        time.sleep(0.5)
 
 
 def shows_dialog(name):
@@ -2849,7 +2900,10 @@ def type_message(name, text):
     import aside
     with typing(name, 60):   # (one that wakes takes its time)
         aside.close_card(name)   # (a side question's card open there takes the keys: the message would be lost)
-        if not ready(name) or shows_dialog(name) or not Tasks(name).to_main():
+        if not ready(name):
+            return False
+        notice_over(name)
+        if shows_dialog(name) or not Tasks(name).to_main():
             return False
         return paste_message(name, text)
 
@@ -2862,6 +2916,54 @@ def send_waiting(name):
         if shows_dialog(name) or not Tasks(name).to_main():
             return False
         return agents("send-keys", "-t", f"={name}:", "C-x", "C-s")[0] == 0
+
+
+def claude_box(name):
+    """What's written in Claude Code's own box, "" for its grey hint, None when it isn't on screen."""
+    rows = agents("capture-pane", "-e", "-p", "-t", f"={name}:")[1].splitlines()
+    bare = [re.sub(r"\x1b\[[0-9;:]*m", "", r) for r in rows]
+    at = max((i for i, r in enumerate(bare) if r.startswith("\u276f")), default=None)
+    foot = next((i for i in range(at + 1, len(bare)) if bare[i].startswith("\u2500\u2500")), None) if at is not None else None
+    if foot is None:
+        return None
+    words = [re.sub(r"\x1b\[(?:0;)?2m.*?(?=\x1b\[(?:0|22)?m|$)", "", r) for r in rows[at:foot]]
+    said = "\n".join(re.sub(r"\x1b\[[0-9;:]*m", "", r) for r in words)[1:].strip()
+    return "" if said == "Press up to edit queued messages" else said
+
+
+def take_waiting(name):
+    """What you sent Claude Code that it hasn't read, taken back out of its own queue to be changed: (your messages, why
+    not). Its \u2191 puts all of them in its box (never only one), its log says each word for word, then the box is emptied by
+    keys that do nothing in an empty one: Ctrl+C or Esc would stop its work."""
+    import aside
+    rec = load_state().get("sessions", {}).get(name) or {}
+    log = conversation_file("claude", rec_dir(rec), rec["id"]) if rec.get("harness") == "claude" and rec.get("id") else None
+    with typing(name):
+        aside.close_card(name)
+        if not log or not os.path.exists(log) or shows_dialog(name) or not Tasks(name).to_main():
+            return [], "The agent has a question or a menu open. Answer that first."
+        if claude_box(name) != "":   # (it would be taken for a message of the queue)
+            return [], "Something is written in the agent's own box. Send or clear that first."
+        begun = os.path.getsize(log)
+        def back():
+            with open(log, "rb") as f:
+                f.seek(begun)
+                lines = f.read().split(b"\n")[:-1]
+            return [d for d in (json.loads(l) for l in lines if b'"queue-operation"' in l) if d.get("operation") == "popAll"]
+        agents("send-keys", "-t", f"={name}:", "Up")
+        took = Tasks.until(back, 2) or []
+        if took:   # (one line each: all of them written)
+            time.sleep(0.15)
+            took = back()
+        if any(not isinstance(d.get("content"), str) for d in took):   # (a version that doesn't say them: left where you can see them)
+            return [], "It's in the agent's own box now: change it on its screen."
+        end = time.time() + 8
+        while claude_box(name) and time.time() < end:   # (nothing taken: it had read them, and \u2191 brought up an old one)
+            was = claude_box(name)
+            agents("send-keys", "-t", f"={name}:", "C-e", "C-k", "C-u", "BSpace")
+            Tasks.until(lambda: claude_box(name) != was, 0.4)
+    said = [t for t in (_prompt(d["content"]) for d in took) if t]
+    return said, "" if said else "The agent has just read it."
 
 
 def stop_agent(name):

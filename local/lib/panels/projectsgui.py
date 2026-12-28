@@ -277,6 +277,12 @@ def against_main(b):
     return f"same as {main}", "green", f"{b['name']} and {main} are the same"
 
 
+def other_repo(b, remotes):
+    """The remote a branch not on this PC is on, when that's another repo than the project's own (origin), else ""."""
+    return "" if b["local"] or "origin" not in remotes else \
+        next((r for r in remotes if r != "origin" and b["name"].startswith(f"{r}/")), "")
+
+
 def branch_state(b):
     """(text, colour class) for a branch_states() row."""
     if not b["local"]:
@@ -309,7 +315,7 @@ def sync_summary(reps):
     if n("created"):
         bits.append(f"{n('created')} new")
     if n("deleted"):
-        bits.append(f"{n('deleted')} deleted (gone on GitHub, all in main)")
+        bits.append(f"{n('deleted')} deleted (gone on GitHub, all in another branch there)")
     skipped = [f"{b} ({why})" for r in reps for b, why in r["skipped"]]
     if skipped:
         bits.append("skipped " + ", ".join(skipped[:3]) + ("…" if len(skipped) > 3 else ""))
@@ -399,6 +405,7 @@ class Projects(View):
         self.projects = load_projects()
         self.list_seen = self.list_stamp()
         self.folded = set(FOLDED)
+        self.open_repos = set()   # (project, remote): another repo's branches, shown (Branches tab)
         self.selected = None          # rel of the project shown on the right
         self.ref = ""                 # the graph's branch ("" = every branch)
         self.gen = 0                  # detail loads: only the newest one draws
@@ -557,7 +564,7 @@ class Projects(View):
         self.graph.add_css_class("graph")
         self.branch_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.branch_list.add_css_class("branch-list")
-        self.branch_list.connect("row-activated", lambda _l, row: self.show_graph_of(row.ref, tab=True))
+        self.branch_list.connect("row-activated", lambda _l, row: self.fold_repo(row.repo) if row.repo else self.show_graph_of(row.ref, tab=True))
         self.tab_pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE, vexpand=True,
                                    hhomogeneous=False)   # sized by the shown tab, not the widest one
         self.change_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
@@ -1510,7 +1517,7 @@ class Projects(View):
                             "subject": f[4], "author": f[5], "when": f[6]})
         head = git_lines(p.path, "rev-parse", "HEAD")
         remotes = set(pj.remotes(p.path))
-        local = set(git_lines(p.path, "for-each-ref", "--format=%(refname:short)", "refs/heads"))
+        local = set(git_lines(p.path, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"))
         GLib.idle_add(self.paint_graph, gen, ref, commits, graph_rows(commits), head[0] if head else "",
                       remotes, local)
 
@@ -1521,7 +1528,9 @@ class Projects(View):
         the dot; a branch's name shows its history (Graph)."""
         clear(self.others)
         local = [b for b in branches if b["local"]]
-        remote_only = sum(not b["local"] for b in branches)
+        p = self.current()
+        remotes = pj.remotes(p.path) if p else {}
+        remote_only = sum(not b["local"] and not other_repo(b, remotes) for b in branches)
         main = next((b["main"] for b in branches if b.get("main")), "")
         # shown even for a lone main, so the Status card beside it keeps half the width, not all of it
         self.others.set_visible(bool(local))
@@ -1643,8 +1652,32 @@ class Projects(View):
         for i, (text, cls) in enumerate(said):   # (the dot goes with the words before it when the line wraps)
             self.chips.append(box(False, 8, label(text, cls), *([label("\u00b7", "dim")] if i + 1 < len(said) else [])))
 
+    def fold_repo(self, key):
+        self.open_repos ^= {key}
+        head = next((r for r in children(self.branch_list) if r.repo == key), None)
+        folds.fold(head, lambda: self.paint_branches(self.branches), key)
+
     def paint_branches(self, branches):
+        """The project's branches; those of another repo it's also connected to come last, folded under that repo's name."""
         clear(self.branch_list)
+        self.branches, p = branches, self.current()
+        remotes = pj.remotes(p.path) if p else {}
+        others = {}
+        for b in branches:
+            others.setdefault(other_repo(b, remotes), []).append(b)
+        self.add_branches(others.pop("", []))
+        for remote, theirs in sorted(others.items()):
+            key = (p.rel, remote)
+            shown = key in self.open_repos
+            repo = "/".join(re.split(r"[:/]", pj.norm_url(remotes[remote]))[-2:])
+            line = box(False, 8, folds.caret(key, shown), label(repo, "bold", ellipsize=True), label(str(len(theirs)), "dim"))
+            row = Gtk.ListBoxRow(child=line, tooltip_text=f"Branches of another GitHub repo this folder is connected to ({remote})")
+            row.ref, row.repo = "", key
+            self.branch_list.append(row)
+            if shown:
+                self.add_branches(theirs, f"{remote}/")
+
+    def add_branches(self, branches, prefix=""):
         def column(widget, width):
             """A fixed-width cell, so the rows line up as a table (and long names don't widen the window)."""
             cell = box(False, 0, widget)
@@ -1655,7 +1688,7 @@ class Projects(View):
             return cell
         for b in branches:
             text, cls = branch_state(b)
-            name = label(b["name"], *(("bold",) if b["head"] else ("dim",) if not b["local"] else ()),
+            name = label(b["name"].removeprefix(prefix), *(("bold",) if b["head"] else ("dim",) if not b["local"] else ()),
                          ellipsize=True)
             up = label(b["upstream"] if b["local"] else "", "dim", ellipsize=True)
             for w in (name, up):
@@ -1681,7 +1714,7 @@ class Projects(View):
             for w in children(line):
                 w.set_valign(Gtk.Align.CENTER)
             row = Gtk.ListBoxRow(child=line, tooltip_text="click: its history in the graph")
-            row.ref = b["name"]
+            row.ref, row.repo = b["name"], None
             self.branch_list.append(row)
 
     def paint_graph(self, gen, ref, commits, rows, head, remotes, local):
