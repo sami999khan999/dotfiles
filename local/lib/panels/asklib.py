@@ -117,6 +117,8 @@ def checked_ref(path, ref):
         return "HEAD"
     if not isinstance(ref, str) or len(ref) > 120 or ref.startswith("-") or not re.fullmatch(r"[\w./@{}~^-]+", ref):
         raise Bad(f"not a ref: {json.dumps(ref)}")
+    if git(path, "show-ref", "--verify", "--quiet", f"refs/heads/{ref}")[0]:
+        return f"refs/heads/{ref}"   # a bare name would be the tag, if there's one of the same name
     if not git(path, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")[0]:
         raise Bad(f"no {ref} in this repo")
     return ref

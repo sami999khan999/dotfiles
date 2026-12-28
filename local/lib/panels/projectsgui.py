@@ -1508,7 +1508,9 @@ class Projects(View):
     def load_graph(self, p, gen, ref):
         sep = "\x1f"
         fmt = sep.join(["%H", "%P", "%h", "%D", "%s", "%an", "%cr"])
-        which = [ref] if ref else ["--branches", "--remotes", "--tags", "HEAD"]
+        local = set(git_lines(p.path, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"))
+        # a branch by its full name: a tag may have the same
+        which = [f"refs/heads/{ref}" if ref in local else ref] if ref else ["--branches", "--remotes", "--tags", "HEAD"]
         lines = git_lines(p.path, "log", "--topo-order", f"-n{HISTORY}", f"--format={fmt}", *which, "--")
         commits = []
         for l in lines:
@@ -1517,7 +1519,6 @@ class Projects(View):
                             "subject": f[4], "author": f[5], "when": f[6]})
         head = git_lines(p.path, "rev-parse", "HEAD")
         remotes = set(pj.remotes(p.path))
-        local = set(git_lines(p.path, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"))
         GLib.idle_add(self.paint_graph, gen, ref, commits, graph_rows(commits), head[0] if head else "",
                       remotes, local)
 

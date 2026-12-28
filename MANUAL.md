@@ -559,7 +559,7 @@ status line, a summary after). Sync fetches, makes a local branch for every bran
 fast-forwards the branches that are only behind, and deletes a local branch whose GitHub branch was
 deleted, but only when all its commits are in a branch still there (main, dev…). It **never merges, pushes, forces or stashes**, and
 never touches a folder with uncommitted changes: that branch is skipped and the reason said ("commit
-them, then sync"). A branch where you and GitHub both have new commits is left as it is and listed in
+them, then sync"). A branch checked out in another folder (a worktree) is left alone too: pull it there. A branch where you and GitHub both have new commits is left as it is and listed in
 **Conflicts**. From a shell: `projects sync [path…] [-n]` (`-n`: only say what it would do).
 
 **The sections** on the left: Pinned · Changes (uncommitted `● N`, unpushed `↑N`) · **Out of date**
@@ -2511,7 +2511,7 @@ It can reach the internet and nothing of this PC or the home network; nothing ca
   also when the VM, its window or the whole PC is overloaded; pausing it (and its sound) and the dock's icon follow as
   soon as the PC gets to them. **Everything in it is paused there**: pages, downloads and sound stop, and go on where they were when a click there or
   opening it again brings it back. (Should it still be paused with its window in view: move the pointer over it, or press a key.) It keeps its memory, nothing is wiped. After a long pause sites may have dropped the connection
-  (reload the page), and its clock is behind until it has asked the internet for the time. It takes up to 3 GB of memory while on.
+  (reload the page), and its clock is behind until it has asked the internet for the time. It takes up to 4 GB of memory while on.
 - **Off means wiped.** Closing the window, *Start fresh* (each asks once more, in the button), shutting
   down inside it, a crash of the VM or of its window, logging out: each switches it off, and everything it stored is
   deleted. The next start is a fresh system. There's no undo, so what you want to keep has to be uploaded from in there.
@@ -2534,8 +2534,11 @@ It can reach the internet and nothing of this PC or the home network; nothing ca
   git has only the code that builds it.
 - **Its look** is copied when it's built (`stage.py`), never shared: no accounts, projects, agents or user name. Two
   workspaces, the browser and the terminal, and nothing else. There's no graphics card, the CPU draws it all, so windows
-  are solid and square, without blur, shadows or animations: 50 to 57 pictures a second on a page that changes non-stop. Super + Ctrl + U in it updates it until the next wipe; for good,
-  run `build.sh` again, then `sudo system/vm/install.sh --replace`.
+  are solid and square, without blur, shadows or animations: 50 to 57 pictures a second on a page that changes non-stop.
+- **Many tabs:** what doesn't fit in its 4 GB is compressed inside them (zram, never on the disk), and tabs out of view get
+  less of the CPU than the one you look at. If even that is full, the browser loses a tab instead of the VM hanging.
+- **Update it:** Super + Ctrl + U in it lasts until the next wipe; for good, run `build.sh` again, then
+  `sudo system/vm/install.sh --replace`.
 - **Remove it:** `sudo system/vm/install.sh --remove`.
 
 ### Control Center (workspace 10)

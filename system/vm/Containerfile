@@ -28,7 +28,7 @@ RUN mkdir -p /etc/mkinitcpio.conf.d && printf "%s\n" \
       "MODULES=(virtio_pci virtio_blk virtio_gpu ext4)" \
       "HOOKS=(base systemd modconf fsck)" > /etc/mkinitcpio.conf.d/vm.conf
 RUN --mount=type=cache,id=isolated-vm-pkg,sharing=locked,target=/var/cache/pacman/pkg pacman --config /tmp/pacman.conf -S --needed --noconfirm \
-      base linux-cachyos mkinitcpio sudo networkmanager \
+      base linux-cachyos mkinitcpio sudo networkmanager zram-generator \
       hyprland uwsm xdg-desktop-portal-hyprland xdg-desktop-portal-gtk waybar swaync swayosd awww \
       gtk4 gtk4-layer-shell gtk-layer-shell json-glib python-gobject python-cairo adw-gtk-theme \
       adwaita-icon-theme adwaita-fonts ttf-jetbrains-mono-nerd noto-fonts noto-fonts-emoji noto-fonts-cjk \

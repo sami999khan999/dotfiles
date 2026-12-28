@@ -386,6 +386,7 @@ def branch_states(path):
     """Every branch, local and remote side by side: dicts with name, head, local, upstream, ahead, behind,
     gone (the upstream was deleted), date; remote-only branches have local False. Newest first."""
     sep = "\x1f"
+    # lstrip=2, not short: beside a tag of the same name git's short name is "heads/<name>"
     fmt = sep.join(["%(refname)", "%(refname:lstrip=2)", "%(upstream:lstrip=2)", "%(upstream:track)",
                     "%(committerdate:relative)", "%(HEAD)", "%(committerdate:unix)"])
     ok, out = git(path, "for-each-ref", f"--format={fmt}", "refs/heads", "refs/remotes")
@@ -415,7 +416,7 @@ def pull_ff(path, branch):
     if not ok:
         return False, f"{branch} has no upstream"
     remote, _, rbranch = up.partition("/")
-    ok, out = git(path, "fetch", "-q", remote, f"{rbranch}:{branch}", timeout=300)
+    ok, out = git(path, "fetch", "-q", remote, f"refs/heads/{rbranch}:refs/heads/{branch}", timeout=300)
     return ok, f"{branch} fast-forwarded" if ok else last_line(out, "fetch failed")
 
 
@@ -425,11 +426,24 @@ def pull_ff(path, branch):
 # fast-forward); one that has diverged is left as it is and reported, with the files that would clash.
 def _branches(path):
     """[(name, upstream, track, sha)] of the local branches. Names by lstrip=2, here and wherever branches are listed:
-    refname:short says heads/<name> once a tag or a remote has the same name, and Sync took it for a missing branch."""
+    refname:short says heads/<name> once a tag or a remote has the same name, and Sync took it for a missing branch.
+    A git command that reads one needs refs/heads/ before its name, for the same reason."""
     sep = "\x1f"
     ok, out = git(path, "for-each-ref", f"--format=%(refname:lstrip=2){sep}%(upstream){sep}%(upstream:track){sep}%(objectname)",
                   "refs/heads")
     return [tuple((l.split(sep) + ["", "", ""])[:4]) for l in out.splitlines()] if ok else []
+
+
+def _elsewhere(path):
+    """The branches checked out in the repo's other worktrees. Moving or deleting one from here would leave
+    that folder's files behind its branch: its next commit would undo what came down."""
+    ok, out = git(path, "worktree", "list", "--porcelain")
+    here, found = os.path.realpath(path), set()
+    for block in out.split("\n\n") if ok else []:
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        if os.path.realpath(fields.get("worktree", "")) != here:
+            found.add(fields.get("branch", "").removeprefix("refs/heads/"))
+    return found - {""}
 
 
 def _counts(track):
@@ -467,6 +481,7 @@ def sync(rel, dry=False):
     head = current_branch(path)
     local = _branches(path)
     have = {n for n, *_ in local}
+    elsewhere = _elsewhere(path)
     ok, remote = git(path, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/remotes/origin")
     for ref in remote.split() if ok else []:   # every branch on GitHub, locally too
         name = ref.partition("/")[2]
@@ -478,7 +493,7 @@ def sync(rel, dry=False):
         if not upstream:
             continue   # never pushed: nothing to bring down
         if "gone" in track:   # deleted on GitHub: its local copy goes only if a branch still there (main, dev…) has all of it
-            if name != head and git(path, "for-each-ref", "--contains", sha, "--count=1", "refs/remotes/origin")[1].strip():
+            if name != head and name not in elsewhere and git(path, "for-each-ref", "--contains", sha, "--count=1", "refs/remotes/origin")[1].strip():
                 if dry or git(path, "update-ref", "-d", f"refs/heads/{name}", sha)[0]:
                     rep["deleted"].append(name)
             continue
@@ -487,6 +502,9 @@ def sync(rel, dry=False):
             continue
         if ahead:   # both sides have new commits: you merge it (VS Code); here it's only reported
             rep["diverged"].append((name, clash_files(path, f"refs/heads/{name}", upstream)))
+            continue
+        if name in elsewhere:
+            rep["skipped"].append((name, "checked out in another folder (a worktree): pull it there"))
             continue
         if name == head:
             if dirty:

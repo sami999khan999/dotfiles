@@ -3,9 +3,9 @@
 <domain type='kvm'>
   <name>isolated</name>
   <title>Isolated VM</title>
-  <memory unit='GiB' dumpCore='off'>3</memory>
+  <memory unit='GiB' dumpCore='off'>4</memory>
   <memtune>
-    <hard_limit unit='GiB'>5</hard_limit>
+    <hard_limit unit='GiB'>6</hard_limit>
   </memtune>
   <memoryBacking>   <!-- never swapped out, so none of it reaches the SSD; not merged with other programs' memory -->
     <nosharepages/>

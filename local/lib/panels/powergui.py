@@ -127,12 +127,12 @@ def in_dotfiles():
         return []
     found = dict(in_worktrees(DOTFILES))
     _, current = pj.git(DOTFILES, "branch", "--show-current", timeout=5)
-    ok, refs = pj.git(DOTFILES, "for-each-ref", "--format=%(refname:short)", "refs/heads", timeout=5)
+    ok, refs = pj.git(DOTFILES, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads", timeout=5)
     where = {b: f for f, b in worktrees(DOTFILES).items() if b}
     for b in refs.splitlines() if ok else []:
         if b == current:
             continue
-        ok, n = pj.git(DOTFILES, "rev-list", "--count", b, "--not", "--remotes", current or "HEAD", timeout=10)
+        ok, n = pj.git(DOTFILES, "rev-list", "--count", f"refs/heads/{b}", "--not", "--remotes", current or "HEAD", timeout=10)
         if ok and n not in ("", "0"):
             folder = where.get(b, DOTFILES)
             phrase = f"{n} commit{'s' * (n != '1')} not pushed" + ("" if folder in where.values() else f" ({b})")

@@ -15,6 +15,7 @@ mkdir -p boot; cp -a root/boot/. boot/; rm -rf root/boot; mkdir root/boot
 bootid=$(printf "%04X-%04X" $RANDOM $RANDOM)
 printf "UUID=%s / ext4 rw,noatime 0 1\nUUID=%s /boot vfat rw,umask=0077 0 2\n" "$uuid" "$bootid" > root/etc/fstab
 kernel=$(cd boot && ls vmlinuz-* | head -1); name=${kernel#vmlinuz-}
+# zswap off: the VM's swap is compressed memory already (overlay/etc/systemd/zram-generator.conf)
 cat > boot/limine.conf <<L
 timeout: 0
 quiet: yes
@@ -22,7 +23,7 @@ quiet: yes
     protocol: linux
     path: boot():/$kernel
     module_path: boot():/initramfs-$name.img
-    cmdline: root=UUID=$uuid rw quiet loglevel=3
+    cmdline: root=UUID=$uuid rw quiet loglevel=3 zswap.enabled=0
 L
 cp /usr/share/limine/limine-bios.sys boot/
 disk=/out/disk.raw; rm -f "$disk"; truncate -s "${SIZE_G}G" "$disk"
