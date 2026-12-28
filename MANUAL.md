@@ -764,6 +764,9 @@ workspace 7 too).
 - **The folder:** a table (name, size or a folder's item count, modified, type), folders first, sorted
   by a click on a column. The folder is watched: changes made anywhere show by themselves.
 - **Details** (`Ctrl+I`, the button at the top right, or Details in the right-click menu): a pane on the right
+- **List or grid:** the two buttons beside the filter, or `Ctrl+1` / `Ctrl+2`. The grid shows icons, and pictures as
+  themselves (a video too, when another app has made its thumbnail). It has no columns to click: the button left of
+  the two sorts it (the same one again turns the order round). What's selected and the order stay when you switch.
   for what's selected, or the folder you're in when nothing is — type, size (a folder's added up as you
   watch: its files and folders, links not followed, not into another drive), where the folder is, what a link
   points to, modified / created / opened, what you may do with it, owner, MIME type, a picture's size in pixels.
@@ -779,7 +782,7 @@ workspace 7 too).
   *Compress to zip…* (`Ctrl+Shift+E`) zips what's selected, asking for the name. Both by `bsdtar`.
 - Copy and cut put the files on the clipboard as file URIs too, so they paste into other apps; files another
   app copied paste here. A name that's taken gets " (2)". A drive without a trash (NTFS, `/tmp`) asks
-  before deleting for good. It remembers the last folder, the hidden-files choice and whether the details
+  before deleting for good. It remembers the last folder, list or grid, the hidden-files choice and whether the details
   pane is open (`~/.local/state/files`).
 
 **The password prompt.** When something needs your password (pkexec, starting a system service, mounting
@@ -792,7 +795,7 @@ shows the polkit action. polkit's own helper checks the password; if the prompt 
 hyprpolkitagent does the job instead (its prompt is styled by `hypr/hyprtoolkit.conf`).
 
 **The file picker.** The Open / Save dialogs apps show (a browser's upload and Save as, VS Code's Open
-Folder, GTK apps…) are Files windows too (`pickergui.py`): the same places, path, table and theme, the
+Folder, GTK apps…) are Files windows too (`pickergui.py`): the same places, path, list or grid, and theme, the
 app's file types as a filter, and for Save a name field (a click on a file takes its name; saving over one
 asks first). It opens like every panel popup: the screen blurred behind it, pinned above it. `Enter` or a double click chooses; `Esc`, Cancel, a click outside it or a workspace switch cancels. It only picks: rename, trash and
 paste are off (a new folder is allowed). It remembers its own last folder (`picker.json`). Another colour theme

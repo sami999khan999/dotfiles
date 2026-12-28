@@ -897,14 +897,14 @@ def snapshot_fading(widget, snap, draw, above, below, edge=24, head=0):
 
 
 class FadeTable(Gtk.ScrolledWindow):
-    """A table scrolls itself, under titles that stay sharp: its rows fade below them and at its foot."""
+    """A table scrolls itself, under titles that stay sharp: its rows fade below them and at its foot. A grid: with no titles."""
     __gtype_name__ = "FadeTable"
 
     def do_snapshot(self, snap):
         adj = self.get_vadjustment()
         below = adj.get_upper() - adj.get_page_size() - adj.get_value()
         above = adj.get_value() - adj.get_lower()
-        titles = self.get_child().get_first_child()   # the column view's header
+        titles = self.get_child().get_first_child() if isinstance(self.get_child(), Gtk.ColumnView) else None   # its header
         head = 0
         if titles and titles.get_visible():
             ok, area = titles.compute_bounds(self)   # with its line: get_height() leaves the border out
@@ -933,7 +933,7 @@ class FadeTable(Gtk.ScrolledWindow):
 
 def scrolled(child, vexpand=True):
     """What every panel scrolls in: it fades at its edges, and the wheel glides."""
-    table = isinstance(child, Gtk.ColumnView)
+    table = isinstance(child, (Gtk.ColumnView, Gtk.GridView))
     s = (FadeTable if table else Gtk.ScrolledWindow)(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=vexpand)
     if not isinstance(child, Gtk.Scrollable):
         child = FadeViewport(child=child)   # GTK would put a plain one around it

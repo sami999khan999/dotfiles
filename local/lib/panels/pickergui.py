@@ -83,12 +83,15 @@ class Picker(fg.Files):
                                                          else "Open")
         self.hints = [("Enter", "open folder / choose"), ("Bksp", "back"), ("Ctrl+Shift+N", "new folder"),
                       ("Ctrl+H", "hidden"), ("/", "filter"),
-                      ("Ctrl+L", "type a path"), ("Ctrl+I", "details"), ("Esc", "cancel")]
+                      ("Ctrl+L", "type a path"), ("Ctrl+1 / 2", "list / grid"), ("Ctrl+I", "details"), ("Esc", "cancel")]
 
     def build(self):
         page = super().build()
         if fg.MODERN:   # the page's border and margins take their room from it, so the dialog isn't wider
-            self.filter.set_size_request(170, -1)
+            self.filter.set_width_chars(5)   # (else its own width is the least it takes)
+            self.details.set_size_request(240, -1)
+            self.details.connect("notify::visible", lambda *_: self.fit_filter())
+            self.fit_filter()
         bits = []
         if self.mode == "save":
             self.name_entry = Gtk.Entry(text=self.name, hexpand=True)
@@ -111,6 +114,10 @@ class Picker(fg.Files):
         self.main.append(box(False, 8, *bits, classes=("pick-bar",)))
         self.sel.connect("selection-changed", lambda *_: self.picked_row())
         return page
+
+    def fit_filter(self):
+        """Beside the details the toolbar has less room: the filter gives way, not the dialog's width."""
+        self.filter.set_size_request(100 if self.details.get_visible() else 170, -1)
 
     def focus_name(self):
         self.name_entry.grab_focus()

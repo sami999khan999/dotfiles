@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 # filesgui.py — Files, the file manager (Super + E, workspace 7): the panels' look, in every colour theme.
 #   filesgui.py [folder]      opens there (the running one goes there: xdg-open of a folder lands here)
-# Places and drives on the left; a path bar, the folder as a sortable table (folders first), a filter.
+# Places and drives on the left; a path bar, the folder as a sortable table (folders first) or a grid of icons and
+# the pictures themselves (the two buttons beside the filter, Ctrl+1 / Ctrl+2), a filter.
 # Open, rename, new folder / file (the + button, Ctrl+Shift+N / Ctrl+N), copy / cut / paste (also to and from other apps, as file URIs), to the
 # trash (permanently with Shift+Delete, or where a drive has no trash, after asking), a terminal here.
 # The folder is watched: what changes in it shows by itself. A details pane (Ctrl+I) on the right: what's
 # selected (or the folder) — size (a folder's added up), dates, permissions, owner, an image's size.
 # In the filter ↑ / ↓ move through what matches and Enter opens it. Remembered (~/.local/state/files): the
-# last folder, whether hidden files show and whether the details pane does.
-import gc, grp, json, os, pwd, shutil, stat, subprocess, sys, threading, time
+# last folder, list or grid, whether hidden files show and whether the details pane does.
+import collections, gc, grp, json, os, pwd, shutil, stat, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gtkkit import Stays, Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, draw_icon, icon, label, scrolled, styled, themelib
+from gtkkit import Stays, Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, draw_icon, fading_lines, icon, label, scrolled, styled, themelib
 from uiframe import split
-from uikit import empty
+from uikit import empty, segments
 from gi.repository import GdkPixbuf, GObject, Graphene
 
 HOME = os.path.expanduser("~")
@@ -23,6 +24,11 @@ STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state",
 G_FOLDER, G_FILE, G_LINK = "\uf07b", "\uf15b", "\uf0c1"
 G_HOME, G_DRIVE, G_ROOT, G_UP = "\uf015", "\uf0a0", "\uf0a0", "\uf062"
 G_INFO, G_MANY, G_NEW = "\uf05a", "\uf0c5", "\uf067"
+G_LIST, G_GRID, G_SORT = "\uf03a", "\U000f0570", "\uf0dc"
+TILE_W, TILE_H = 112, 76   # a grid tile's picture, px
+THUMBS_KEPT = 400
+THUMB_MAX = 100 << 20      # a bigger picture file keeps its icon: it isn't worth decoding for a tile
+SORTS = (("name", "Name"), ("size", "Size"), ("mtime", "Modified"), ("type", "Type"))
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()   # English, like the rest (not the locale's)
 # a file's glyph and its colour, by extension (Nerd Font; the rest: G_FILE, dim)
 KINDS = [({"png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif", "heic"}, "\uf1c5", "magenta"),
@@ -57,6 +63,14 @@ CSS = """
 .files columnview listview > row:selected { background: #292e42; color: #c0caf5; }
 .files columnview listview > row > cell { padding: 3px 8px; }
 .files columnview rubberband { background: alpha(#6b8fe0, .14); border: 1px solid alpha(#6b8fe0, .7); }   /* drag to select */
+.files gridview { background: transparent; color: #c0caf5; }
+.files gridview > child { padding: 0; margin: 2px; background: transparent; }
+.files gridview > child:hover { background: alpha(#292e42, .45); }
+.files gridview > child:selected { background: #292e42; color: #c0caf5; }
+.files gridview rubberband { background: alpha(#6b8fe0, .14); border: 1px solid alpha(#6b8fe0, .7); }
+.file-tile { padding: 10px 8px 8px 8px; }
+.tile-glyph { font-size: 32pt; }
+.view-switch button { padding: 2px 9px; }
 .file-glyph { min-width: 18px; }
 .prompt { border-bottom: 1px solid alpha(#3b4261, .7); padding: 2px 2px 8px 2px; }
 .menu-btn { padding: 4px 14px; }
@@ -159,6 +173,101 @@ class Entry(GObject.Object):
         self.key = self.name.casefold()
 
 
+class Thumbs:
+    """The pictures in a grid's tiles, made in a thread, the last one asked for first (what's in view now). The thread
+    ends when there's nothing left to make: a closed file picker leaves none behind."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.want, self.busy = [], False
+        self.made = collections.OrderedDict()   # (path, mtime) → its texture, None: it can't be drawn
+        self.tiles = {}   # (path, mtime) → the tiles showing it
+
+    def show(self, tile, e):
+        """The entry's picture in a tile, now or once it's made; the tile keeps its icon until then."""
+        self.drop(tile)
+        if e.is_dir or not e.mtime or e.size > THUMB_MAX or e.glyph not in (KINDS[0][1], KINDS[1][1]):
+            return
+        key = tile.key = (e.path, e.mtime)
+        if key in self.made:
+            self.made.move_to_end(key)
+            tile.picture(self.made[key])
+            return
+        self.tiles.setdefault(key, set()).add(tile)
+        with self.lock:
+            self.want.append(key)
+            if self.busy:
+                return
+            self.busy = True
+        import imagegui   # here, not in the thread: it defines widgets
+        threading.Thread(target=self.work, args=(imagegui,), daemon=True).start()
+
+    def drop(self, tile):
+        """The tile shows something else, or went out of view: what nobody waits for isn't made."""
+        key, tile.key = tile.key, None
+        tile.picture(None)
+        waiting = self.tiles.get(key)
+        if waiting:
+            waiting.discard(tile)
+            if not waiting:
+                del self.tiles[key]
+                with self.lock:
+                    if key in self.want:
+                        self.want.remove(key)
+
+    def work(self, images):
+        while True:
+            with self.lock:
+                if not self.want:
+                    self.busy = False
+                    return
+                key = self.want.pop()
+            path, mtime = key
+            tex = None
+            try:
+                pb = images.cached_thumb(path, mtime)   # a video only has the one another app made
+                if not pb and kind_of(path, False)[0] == KINDS[0][1]:
+                    _fmt, w, h = GdkPixbuf.Pixbuf.get_file_info(path)
+                    if 0 < w <= TILE_W and 0 < h <= TILE_H:   # an icon: its own size, not blown up
+                        pb = GdkPixbuf.Pixbuf.new_from_file(path)
+                    else:
+                        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, TILE_W * 2, TILE_H * 2, True)
+                if pb:
+                    tex = images.texture(pb.apply_embedded_orientation() or pb)
+            except (GLib.Error, OSError, TypeError):
+                pass
+            GLib.idle_add(self.done, key, tex)
+
+    def done(self, key, tex):
+        self.made[key] = tex
+        while len(self.made) > THUMBS_KEPT:
+            self.made.popitem(last=False)
+        for tile in self.tiles.pop(key, ()):
+            tile.picture(tex)
+        return False
+
+
+class Tile(Gtk.Box):
+    """A file in the grid: its icon or its picture, its name under it in two lines."""
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6, css_classes=["file-tile"])
+        self.key = None   # what Thumbs knows its picture by
+        self.glyph = Gtk.Image(pixel_size=48, css_classes=["icon", "file-icon"]) if DRAWN else label("", "tile-glyph", xalign=0.5)
+        self.pic = Gtk.Picture(content_fit=Gtk.ContentFit.SCALE_DOWN, can_shrink=True, visible=False)
+        for w in (self.glyph, self.pic):
+            w.set_size_request(TILE_W, TILE_H)
+            w.set_halign(Gtk.Align.CENTER)
+            self.append(w)
+        self.name = fading_lines("", 2)
+        self.name.text.set_xalign(0.5)
+        self.name.text.set_justify(Gtk.Justification.CENTER)
+        self.append(self.name)
+
+    def picture(self, tex):
+        self.pic.set_paintable(tex)
+        self.pic.set_visible(tex is not None)
+        self.glyph.set_visible(tex is None)
+
+
 class Files(View):
     icon = G_FOLDER
     title = "Files"
@@ -167,7 +276,7 @@ class Files(View):
     css = CSS
     manages = True       # it changes files, and says its counts beside its name (the picker: False)
     hints = [("Enter", "open"), ("Bksp", "back"), ("F2", "rename"), ("Del", "trash"), ("Ctrl+C/X/V", "copy / cut / paste"),
-             ("Ctrl+Shift+N / N", "new folder / file"), ("Ctrl+E", "extract"), ("Ctrl+H", "hidden"), ("/", "filter"), ("Ctrl+I", "details"), ("F4", "terminal")]
+             ("Ctrl+Shift+N / N", "new folder / file"), ("Ctrl+E", "extract"), ("Ctrl+H", "hidden"), ("/", "filter"), ("Ctrl+1 / 2", "list / grid"), ("Ctrl+I", "details"), ("F4", "terminal")]
 
     def __init__(self, start=None):
         super().__init__()
@@ -177,6 +286,8 @@ class Files(View):
         except (OSError, ValueError):
             self.state = {}
         self.show_hidden = bool(self.state.get("hidden", False))
+        self.gridded = self.state.get("view") == "grid"
+        self.thumbs = Thumbs()
         self.cwd = None
         self.start = start if start and os.path.isdir(start) else self.state.get("dir", HOME)
         if not os.access(self.start, os.R_OK | os.X_OK):   # gone or closed to you since: not a blank window
@@ -230,10 +341,18 @@ class Files(View):
         # New: a full folder has no empty part left to right-click
         self.new_btn = button(G_NEW, lambda: self.pop_menu(self.new_items(), self.new_btn), "flat",
                               tooltip="new folder (Ctrl+Shift+N) or file (Ctrl+N)")
+        self.sort_btn = button("", lambda: self.pop_menu(self.sort_items(), self.sort_btn), "flat", icon=G_SORT,
+                               tooltip="sort by")   # the grid has no column titles to click
+        self.views = segments([("list", G_LIST), ("grid", G_GRID)], "grid" if self.gridded else "list",
+                              lambda v: self.set_view(v == "grid"))
+        self.views.add_css_class("view-switch")
+        self.view_btns = (self.views.get_first_child(), self.views.get_last_child())
+        for b, tip in zip(self.view_btns, ("list (Ctrl+1)", "grid (Ctrl+2)")):
+            b.set_tooltip_text(tip)
         self.details_btn = Gtk.ToggleButton(label=G_INFO, tooltip_text="details (Ctrl+I)")
         self.details_btn.add_css_class("flat")
         bar = box(False, 4, self.nav_back, self.nav_fwd, up, self.crumb_scroll, self.path_entry, self.new_btn,
-                  self.filter, self.details_btn)
+                  self.filter, self.sort_btn, self.views, self.details_btn)
 
         self.store = Gio.ListStore(item_type=Entry)
         self.filt = Gtk.CustomFilter.new(self.visible)
@@ -262,17 +381,25 @@ class Files(View):
         self.sorted = Gtk.SortListModel(model=filtered, sorter=sorter)
         self.sel = Gtk.MultiSelection(model=self.sorted)
         self.sel.connect("selection-changed", lambda *_: (self.update_info(), self.details_soon()))
-        self.table.set_model(self.sel)
         self.table.sort_by_column(cols["name"], Gtk.SortType.ASCENDING)
         self.table.connect("activate", lambda _t, pos: self.open_entry(self.sorted.get_item(pos)))
-        empty = Gtk.GestureClick(button=3)   # right click on the empty part: the folder's menu
-        empty.connect("pressed", lambda g, _n, x, y: self.menu(None, self.table, x, y))
-        self.table.add_controller(empty)
-        self.list_scroll = scrolled(self.table)
-        self.list_scroll.add_css_class("files")
+        tiles = Gtk.SignalListItemFactory()
+        tiles.connect("setup", self.tile_setup)
+        tiles.connect("bind", self.tile_bind)
+        tiles.connect("unbind", lambda _f, item: self.thumbs.drop(item.get_child()))
+        self.grid = Gtk.GridView(factory=tiles, enable_rubberband=True, min_columns=1, max_columns=40)
+        self.grid.connect("activate", lambda _g, pos: self.open_entry(self.sorted.get_item(pos)))
+        self.scrolls = {}
+        for w in (self.table, self.grid):
+            empty = Gtk.GestureClick(button=3)   # right click on the empty part: the folder's menu
+            empty.connect("pressed", lambda g, _n, x, y: self.menu(None, g.get_widget(), x, y))
+            w.add_controller(empty)
+            self.scrolls[w] = scrolled(w)
+            self.scrolls[w].add_css_class("files")
         self.empty_note = box(True, 0)   # over the empty list, its middle; a right click goes through to the folder's menu
         self.empty_note.set_can_target(False)
-        listing = Gtk.Overlay(child=self.list_scroll)
+        listing = self.listing = Gtk.Overlay()
+        self.show_view()
         listing.add_overlay(self.empty_note)
 
         # the question bar under the toolbar: a name to type (rename, new folder) or a yes / no
@@ -318,6 +445,74 @@ class Files(View):
             return split(side, stage)
         return box(False, 0, side, main, self.details)
 
+    # ---- list or grid --------------------------------------------------------------------------------
+    def show_view(self):
+        """The table or the grid over the same files, order and selection; the other one has none, so it does no work."""
+        self.lister, other = (self.grid, self.table) if self.gridded else (self.table, self.grid)
+        other.set_model(None)
+        self.lister.set_model(self.sel)
+        self.list_scroll = self.scrolls[self.lister]
+        self.listing.set_child(self.list_scroll)
+        self.sort_btn.set_visible(self.gridded)
+
+    def set_view(self, grid):
+        if grid == self.gridded:
+            return
+        self.gridded = grid
+        self.show_view()
+        self.view_btns[grid].set_active(True)   # (by its key: the button follows)
+        self.save_state()
+        bits = self.sel.get_selection()
+        if self.sorted.get_n_items():   # what's selected stays in view
+            self.scroll_to(bits.get_nth(0) if bits.get_size() else 0, Gtk.ListScrollFlags.FOCUS)
+        self.lister.grab_focus()
+
+    def scroll_to(self, pos, flags=Gtk.ListScrollFlags.NONE):
+        self.lister.scroll_to(pos, *(() if self.gridded else (None,)), flags, None)   # (a table's has a column too)
+
+    def sort_items(self):
+        """The grid's order, the table's columns: the one it's in shows which way, and picked again it turns round."""
+        by = self.table.get_sorter()
+        now, up = by.get_primary_sort_column(), by.get_primary_sort_order() == Gtk.SortType.ASCENDING
+
+        def pick(kind):
+            same = self.cols[kind] is now
+            first_up = kind in ("name", "type")   # the newest and the largest are what's looked for
+            self.table.sort_by_column(self.cols[kind], Gtk.SortType.ASCENDING if (not up if same else first_up)
+                                      else Gtk.SortType.DESCENDING)
+            if self.sorted.get_n_items():
+                self.scroll_to(0)
+        return [(text, lambda kind=kind: pick(kind), ("↑" if up else "↓") if self.cols[kind] is now else "")
+                for kind, text in SORTS]
+
+    def tile_setup(self, _f, item):
+        w = Tile()
+        self.menu_on(w, item)
+        item.set_child(w)
+
+    def tile_bind(self, _f, item):
+        e, w = item.get_item(), item.get_child()
+        self.draw_glyph(w.glyph, e)
+        w.name.text.set_text(e.name + (" →" if e.link else ""))
+        w.set_tooltip_text(e.name + (f" → {os.path.realpath(e.path)}" if e.link else ""))
+        w.set_opacity(0.6 if e.hidden else 1.0)
+        self.thumbs.show(w, e)
+
+    def menu_on(self, w, item):
+        menu = Gtk.GestureClick(button=3)   # right click on a row: its menu (selected first)
+        menu.connect("pressed", lambda g, _n, x, y: self.row_menu(g, item, x, y))
+        w.add_controller(menu)
+
+    def draw_glyph(self, w, e):
+        drawn = e.glyph if not e.link or e.is_dir else G_LINK
+        if DRAWN:
+            draw_icon(w, drawn) or draw_icon(w, G_FILE)
+        else:
+            w.set_text(drawn)
+            for c in ("accent", "magenta", "amber", "red", "cyan", "sub", "dim"):
+                w.remove_css_class(c)
+            w.add_css_class(e.cls)
+
     def cell_setup(self, _f, item, kind):
         if kind == "name":
             w = box(False, 8, Gtk.Image(pixel_size=16, css_classes=["icon", "file-icon"]) if DRAWN else label("", "file-glyph"), label("", ellipsize=True))
@@ -327,23 +522,14 @@ class Files(View):
             w = label("", "dim" if kind != "size" else "sub", ellipsize=True)
             if kind == "size":
                 w.set_xalign(1.0)
-        menu = Gtk.GestureClick(button=3)   # right click on a row: its menu (selected first)
-        menu.connect("pressed", lambda g, _n, x, y, item=item: self.row_menu(g, item, x, y))
-        w.add_controller(menu)
+        self.menu_on(w, item)
         item.set_child(w)
 
     def cell_bind(self, _f, item, kind):
         e, w = item.get_item(), item.get_child()
         if kind == "name":
             glyph, name = w.get_first_child(), w.get_last_child()
-            drawn = e.glyph if not e.link or e.is_dir else G_LINK
-            if DRAWN:
-                draw_icon(glyph, drawn) or draw_icon(glyph, G_FILE)
-            else:
-                glyph.set_text(drawn)
-                for c in ("accent", "magenta", "amber", "red", "cyan", "sub", "dim"):
-                    glyph.remove_css_class(c)
-                glyph.add_css_class(e.cls)
+            self.draw_glyph(glyph, e)
             name.set_text(e.name + (" →" if e.link else ""))   # a link shows → (its target in the tooltip)
             name.set_tooltip_text(os.path.realpath(e.path) if e.link else None)
             name.set_opacity(0.6 if e.hidden else 1.0)
@@ -467,11 +653,11 @@ class Files(View):
                     self.sel.select_item(i, False)
             GLib.idle_add(lambda: self.list_scroll.get_vadjustment().set_value(scroll) and False)
         elif self.sorted.get_n_items():
-            self.table.scroll_to(0, None, Gtk.ListScrollFlags.FOCUS, None)
+            self.scroll_to(0, Gtk.ListScrollFlags.FOCUS)
         self.update_info()
         self.details_soon()
         if not keep:
-            self.table.grab_focus()
+            self.lister.grab_focus()
         return False
 
     def counted(self, gen):
@@ -624,7 +810,7 @@ class Files(View):
         self.refilter()
         if self.filter.get_text().strip() and self.sorted.get_n_items():
             self.sel.select_item(0, True)
-            self.table.scroll_to(0, None, Gtk.ListScrollFlags.NONE, None)
+            self.scroll_to(0)
 
     def filter_key(self, keyval):
         """Keys in the filter: ↑ / ↓ (Page Up / Down) move through the matches, the typing stays here;
@@ -640,7 +826,7 @@ class Files(View):
                     i = bits.get_nth(bits.get_size() - 1 if step > 0 else 0) + step
                 i = max(0, min(n - 1, i))
                 self.sel.select_item(i, True)
-                self.table.scroll_to(i, None, Gtk.ListScrollFlags.NONE, None)
+                self.scroll_to(i)
             return True
         if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             if n and not self.selected():
@@ -699,7 +885,8 @@ class Files(View):
             self.empty_note.append(note)
 
     def save_state(self):
-        self.state.update(dir=self.cwd, hidden=self.show_hidden, details=self.details.get_visible())
+        self.state.update(dir=self.cwd, hidden=self.show_hidden, details=self.details.get_visible(),
+                          view="grid" if self.gridded else "list")
         try:
             os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
             with open(self.state_file, "w") as f:
@@ -766,7 +953,7 @@ class Files(View):
     def prompt_close(self):
         self.prompt_ok = None
         self.prompt.set_visible(False)
-        self.table.grab_focus()
+        self.lister.grab_focus()
 
     def rename(self):
         sel = self.selected()
@@ -1196,8 +1383,8 @@ class Files(View):
         pos = item.get_position()
         if not self.sel.is_selected(pos):
             self.sel.select_item(pos, True)
-        _ok, pt = gesture.get_widget().compute_point(self.table, Graphene.Point().init(x, y))
-        self.menu(self.selected(), self.table, pt.x, pt.y)
+        _ok, pt = gesture.get_widget().compute_point(self.lister, Graphene.Point().init(x, y))
+        self.menu(self.selected(), self.lister, pt.x, pt.y)
 
     def menu(self, sel, parent, x, y):
         items = []
@@ -1262,10 +1449,10 @@ class Files(View):
                 self.prompt_close()
             elif self.path_entry.get_visible():
                 self.paint_crumbs()
-                self.table.grab_focus()
+                self.lister.grab_focus()
             elif self.filter.get_text():
                 self.filter.set_text("")
-                self.table.grab_focus()
+                self.lister.grab_focus()
             else:
                 self.sel.unselect_all()
             return True
@@ -1277,6 +1464,9 @@ class Files(View):
             return True
         if ctrl and k == Gdk.KEY_i:
             self.toggle_details()
+            return True
+        if ctrl and k in (Gdk.KEY_1, Gdk.KEY_2):
+            self.set_view(k == Gdk.KEY_2)
             return True
         if self.typing():
             return False
