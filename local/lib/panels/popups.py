@@ -73,6 +73,8 @@ def popup(pop):
     if pop.get_root():
         pop.get_root().menu_up = pop   # (tips.py: none under it)
     _popup(pop)
+    if pop.get_root():   # typing leaves GTK's focus rings on: a click then drew one round the button and the first row. A key brings it back
+        pop.get_root().set_focus_visible(False)
 
 
 def soft(host):
