@@ -14,7 +14,8 @@
 # What was open is saved first (sessionlib.save): after the next login, restoregui.py offers to open it again.
 # Everything shared with the other PCs is pushed while the apps close (endsync.py: the dotfiles, the
 # project list, token usage; the network is still up), and the system waits for it, so the other PC has
-# today's work.
+# today's work. If the dotfiles can't be pushed it stops there and says why: Try again (T), or go anyway (the
+# power menu's letter). The other two never hold it: the next sync takes them.
 # Esc (or closing the panel) cancels: what's closed stays closed. No backdrop: the apps closing, and a save dialog, stay in view.
 import os, signal, subprocess, sys, threading, time
 
@@ -23,6 +24,7 @@ from gtkkit import Gdk, GLib, View, box, button, hypr_events, hypr_socket, label
 from hyprsock import query
 import endsync, sessionlib
 
+ANYWAY = {"poweroff": "P", "reboot": "R", "logout": "O"}   # the key that goes without the push, as in the power menu
 ACTIONS = {"poweroff": ("Shutdown", "shutting down", "\U000f0425", ["systemctl", "poweroff"]),
            "reboot": ("Restart", "restarting", "\U000f0709", ["systemctl", "reboot"]),
            "logout": ("Log out", "logging out", "\U000f0343", ["uwsm", "stop"])}
@@ -62,7 +64,8 @@ class Row:
         self.glyph = label("", "end-glyph")
         self.status = label("", "dim", xalign=1.0)
         self.buttons = box(False, 6)
-        self.widget = box(False, 10, self.glyph, label(name, "sub"), label(detail, "dim", ellipsize=True),
+        self.detail = label(detail, "dim", ellipsize=True)
+        self.widget = box(False, 10, self.glyph, label(name, "sub"), self.detail,
                           self.status, self.buttons, classes=("end-row",))
         self.set(state)
 
@@ -125,6 +128,7 @@ class SessionEnd(View):
             self.sync_rows[part] = Row(name, detail)
             self.list.append(self.sync_rows[part].widget)
         self.waiting = False
+        self.unpushed = None   # the dotfiles' row while they couldn't be pushed: nothing goes down
         self.list.append(rule_heading("Then systemd", spaced=True))
         self.later = box(True, 0)   # filled from a thread: systemctl and docker take a moment
         self.list.append(self.later)
@@ -322,7 +326,9 @@ class SessionEnd(View):
 
     def part_synced(self, part, problem):
         row = self.sync_rows.pop(part)
-        if problem:   # the end never waits on a failed push: the next sync takes it
+        if problem and part == "dotfiles":
+            self.hold(row, problem)
+        elif problem:   # the end never waits on these: the next sync takes them
             row.set("stuck", "not synced")
             row.status.set_tooltip_text(problem)
         else:
@@ -331,10 +337,47 @@ class SessionEnd(View):
             self.go()
         return False
 
+    def hold(self, row, problem):
+        """The dotfiles aren't on GitHub: what was changed here would stay on a PC that's off."""
+        self.unpushed, self.unpushed_detail = row, row.detail.get_text()
+        row.set("stuck", "not pushed")
+        row.detail.set_text(problem)
+        row.detail.set_tooltip_text(problem)
+        again = button("Try again", self.push_again, "flat")
+        row.buttons.append(again)
+        row.buttons.append(button(f"{self.title} anyway", self.go_anyway, "flat", "danger"))
+        GLib.idle_add(lambda: again.grab_focus() and False)   # scrolls to it, too
+
+    def release(self):
+        row, self.unpushed = self.unpushed, None
+        for b in list(self.buttons_of(row)):
+            row.buttons.remove(b)
+        return row
+
+    def push_again(self):
+        if not self.unpushed:
+            return
+        row = self.sync_rows["dotfiles"] = self.release()
+        row.detail.set_text(self.unpushed_detail)
+        row.detail.set_tooltip_text(None)
+        row.set("busy", "syncing…")
+        if self.waiting:
+            self.go()   # says what it waits for
+        endsync.sync(lambda part, problem: GLib.idle_add(self.part_synced, part, problem), "dotfiles")
+
+    def go_anyway(self):
+        if self.unpushed:
+            self.release()
+            if self.waiting:
+                self.go()
+
     def go(self):
-        if self.sync_rows:
+        if self.sync_rows or self.unpushed:
             self.waiting = True
-            self.set_subtitle("syncing with the other PCs")
+            self.set_subtitle("syncing with the other PCs" if self.sync_rows else "the dotfiles aren't pushed")
+            self.hints = [("T", "try again"), (ANYWAY[self.action], f"{self.title.lower()} anyway")] if self.unpushed else []
+            self.hints.append(("Esc", "cancel"))
+            self.host.show_hints()
             return False
         self.set_subtitle(f"{self.going_text}…")
         self.hints = []
@@ -349,6 +392,11 @@ class SessionEnd(View):
             for app in self.open_apps():
                 self.force(app)
             return True
+        if self.unpushed and self.waiting and not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+            name = (Gdk.keyval_name(keyval) or "").upper()
+            if name in ("T", ANYWAY[self.action]):
+                (self.push_again if name == "T" else self.go_anyway)()
+                return True
         return False
 
 
