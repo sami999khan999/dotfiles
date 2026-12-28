@@ -158,7 +158,7 @@ theme style modern     # switch (and back: theme style terminal)
 
 A style is a folder, `config/themes/styles/<id>/`: `style.json` (name, fonts), `gtk.css` (the panels, in place of
 gtkkit's own CSS), `panels/<module>.css` (what one panel needs more), a file for an app named like its
-generated one (`waybar.css`, `hypr.lua`…), added after that app's colours in `current/`, and `waybar.jsonc` (what the bar's
+generated one (`waybar.css`, `hypr.lua`, `gtk3.css`: VS Code's and other GTK 3 apps' questions…), added after that app's colours in `current/`, and `waybar.jsonc` (what the bar's
 config has different). The choice is
 `styles/active`. Terminal's panels are made from Modern's stylesheets (`themelib.squared`: no round corners, its font, a step
 smaller), then `styles/terminal/gtk.css` over them, so a change to the layout is made once. For the apps outside the panels
@@ -502,7 +502,8 @@ are in the list, so every PC has them, and follow a project that moves. On the r
   same name is there too. The dropdown shows one branch's history instead.
 - **Branches** tab (Tab switches): each local branch next to its remote, `in sync` (green), `↑ to push`
   (amber), `↓ to pull` (cyan), `diverged` or `remote deleted` (red), `local only` (never pushed), and the
-  remote's branches you don't have locally (`remote only`). **Check out** (refused while there are
+  remote's branches you don't have locally (`remote only`). A second GitHub repo the folder is connected to has its
+  branches folded under its name at the end, apart from yours. **Check out** (refused while there are
   uncommitted changes; a remote one becomes a local branch tracking it), **Pull** (fast-forward, even for a
   branch that isn't checked out). Click a row for its history in the graph.
 
@@ -556,7 +557,7 @@ whatever it's called). Each is a row (the checked-out one has the dot): its stat
 project) or **Sync all** (in the *Out of date* section's header; 8 projects at a time, progress in the
 status line, a summary after). Sync fetches, makes a local branch for every branch on GitHub,
 fast-forwards the branches that are only behind, and deletes a local branch whose GitHub branch was
-deleted, but only when all its commits are in main. It **never merges, pushes, forces or stashes**, and
+deleted, but only when all its commits are in a branch still there (main, dev…). It **never merges, pushes, forces or stashes**, and
 never touches a folder with uncommitted changes: that branch is skipped and the reason said ("commit
 them, then sync"). A branch where you and GitHub both have new commits is left as it is and listed in
 **Conflicts**. From a shell: `projects sync [path…] [-n]` (`-n`: only say what it would do).
@@ -763,10 +764,10 @@ workspace 7 too).
   details button.
 - **The folder:** a table (name, size or a folder's item count, modified, type), folders first, sorted
   by a click on a column. The folder is watched: changes made anywhere show by themselves.
-- **Details** (`Ctrl+I`, the button at the top right, or Details in the right-click menu): a pane on the right
 - **List or grid:** the two buttons beside the filter, or `Ctrl+1` / `Ctrl+2`. The grid shows icons, and pictures as
   themselves (a video too, when another app has made its thumbnail). It has no columns to click: the button left of
   the two sorts it (the same one again turns the order round). What's selected and the order stay when you switch.
+- **Details** (`Ctrl+I`, the button at the top right, or Details in the right-click menu): a pane on the right
   for what's selected, or the folder you're in when nothing is — type, size (a folder's added up as you
   watch: its files and folders, links not followed, not into another drive), where the folder is, what a link
   points to, modified / created / opened, what you may do with it, owner, MIME type, a picture's size in pixels.
@@ -1363,7 +1364,7 @@ new one starts after each popup. Started at login; by hand: `panel --spare`. Wit
 | Voice (`voicegui.py`) | `Super + Alt + V` | what agentmux says out loud: the voice, the words, when it is quiet, each project |
 | MCP servers (`mcpgui.py`) | `Super + Ctrl + X` | the tool servers of every agent: add, sign in, switch off, choose their projects ("MCP servers" below) |
 | Notifications (`notifgui.py`) | `Super + .`, the bell beside the clock | see Notifications below |
-| Power (`powergui.py`) | `Super + Esc`, the power key, waybar power button | Lock, Suspend, Log out, Restart, Shutdown as tiles: a tile's letter (`L S O R P`), `←→` + `Enter` or a click. Before Suspend, Log out, Restart or Shutdown, everything shared with the other PC is pushed without asking (`endsync.py`): the dotfiles (`dotsync`: what changed is committed, the other PC's pulled, pushed), the project list (`projects scan`: a project cloned or made today is listed, so `projects clone` finds it there) and token usage (`tokens sync`) — Suspend waits for it in the popup (`Esc` cancels), the others in the session-end panel; a part that fails (offline) doesn't stop it. A project's own code is never committed for you: work only this PC has — uncommitted changes or commits not pushed, in any project in `~/code` or a worktree of one (`~/code/.wt/…`), or commits on a `~/dotfiles` branch other than the one `dotsync` pushes — turns the popup into a warning first: each project and what it has, **Commit…** (its Commit popup), **Back**, or the same letter / **… anyway** to go regardless; with nothing pending it goes on as before. Log out, Restart and Shutdown ask once (the tile turns red: the same again within 3 s does it), then a panel shows it happen (`sessionendgui.py`): every app is a row going closing… → closed (each window closed as `Super + W` would, an app with several windows such as Chrome or VS Code told to quit so it reopens all of them), then agentmux's threads end (they come back next time), the dotfiles, the project list and token usage sync with the other PC (each a row, started as the apps close, waited for), and the panel lists what systemd stops after that (your services, Docker's containers) as the system goes down. If an app is still open after 15 s (asking to save?) nothing goes down: it's focused with the panel beside it, Show / Force quit per app, `F` force quits them all, and once the last one closes it carries on. `Esc` cancels |
+| Power (`powergui.py`) | `Super + Esc`, the power key, waybar power button | Lock, Suspend, Log out, Restart, Shutdown as tiles: a tile's letter (`L S O R P`), `←→` + `Enter` or a click. Before Suspend, Log out, Restart or Shutdown, everything shared with the other PC is pushed without asking (`endsync.py`): the dotfiles (`dotsync`: what changed is committed, the other PC's pulled, pushed), the project list (`projects scan`: a project cloned or made today is listed, so `projects clone` finds it there) and token usage (`tokens sync`) — Suspend waits for it in the popup (`Esc` cancels), the others in the session-end panel; if the dotfiles can't be pushed (offline, or both PCs changed the same lines) it stops there, says why, and offers **Try again** (`T` in the session-end panel) or **… anyway** (the same letter); the other two failing doesn't stop it. A project's own code is never committed for you: work only this PC has — uncommitted changes or commits not pushed, in any project in `~/code` or a worktree of one (`~/code/.wt/…`), or commits on a `~/dotfiles` branch other than the one `dotsync` pushes — turns the popup into a warning first: each project and what it has, **Commit…** (its Commit popup), **Back**, or the same letter / **… anyway** to go regardless; with nothing pending it goes on as before. Log out, Restart and Shutdown ask once (the tile turns red: the same again within 3 s does it), then a panel shows it happen (`sessionendgui.py`): every app is a row going closing… → closed (each window closed as `Super + W` would, an app with several windows such as Chrome or VS Code told to quit so it reopens all of them), then agentmux's threads end (they come back next time), the dotfiles, the project list and token usage sync with the other PC (each a row, started as the apps close, waited for), and the panel lists what systemd stops after that (your services, Docker's containers) as the system goes down. If an app is still open after 15 s (asking to save?) nothing goes down: it's focused with the panel beside it, Show / Force quit per app, `F` force quits them all, and once the last one closes it carries on. `Esc` cancels |
 | Clipboard (`clipgui.py`) | `Super + V` | the clipboard history by day, with pinning, search and a preview: see Clipboard below |
 | Setups (`setupsgui.py`) | `Super + Ctrl + R`, waybar briefcase icon; after a login, when the last Log out / Restart / Shutdown left windows open | save and open work environments, the last session among them: see Setups below |
 | System agent (`sysagentgui.py`) | `Super + Ctrl + S`, waybar sparkles icon | ask an AI about this PC, strictly read-only: see System agent below |
@@ -1735,10 +1736,10 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
 - **Threads come back where you left them.** Each thread remembers its own conversation
   (`sessions` in `state.json`): Claude Code, Codex and agy report its id through their hooks;
   opencode has no hooks, so agentmux names its session itself when it starts the thread
-  (`opencode --session <id>`). When agentmux opens after a restart or a logout, every open project
+  (`opencode --session <id>`). When agentmux (the app or the tmux one) opens after a restart or a logout, every open project
   gets its threads back at once, each on its exact conversation (`claude --resume <id>`,
   `codex resume <id>`, `agy --conversation <id>`, `opencode --session <id>`) under its old name, and
-  the thread you had in front of you is shown. **The others sleep** (a moon in the lists, *Asleep* in the
+  the tmux one shows the thread you had in front of you. **The others sleep** (a moon in the lists, *Asleep* in the
   filter): they're there with their titles, but an agent only starts, in a second or three, once you open
   its thread or something is written to it (your message, a queued one, a subthread's report). A sleeping
   thread takes under 1 MB, a waiting agent 100–300 MB. An agent that runs is never put to sleep, and waking
@@ -1777,6 +1778,8 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   change. `Ctrl+D` or a row's **Make default** makes it the default (with no thread shown, `Enter` does).
   A click on a card does what `Enter` does for the shown thread; it never makes it the default (with no
   thread shown it only selects the card).
+  **Drag** a card to another place to reorder an agent's accounts (or `Shift+↑` / `Shift+↓`, or **Move up** / **Move down**
+  in its **⋯**): the app's account menu lists them in that order too, and so does every PC.
   Not while the agent is working. Any number of accounts per agent: **+ Add account** (under the cards)
   goes straight to its login (below); once logged in it's named after its email (before the @, Rename
   changes it), and one that doesn't get logged in, or turns out to be an account already there (the
@@ -2160,7 +2163,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   `@` the project's files. `↑↓` or the pointer choose, `↵`, `Tab` or a click puts it in the box, `Esc` closes the list.
 - **The box** is T3 Code's: what you write, then the agent (a thread: its model) and Send. Under it, a new thread's
   project, where it works and the account (where: the project's folder, said by its branch, or by each repo's when it holds several
-  (`backend dev · frontend main`); a click offers *New worktree*, a folder and branch of its own made from what's committed there, and switching branches); a thread's account (a click: every account's limits and today's part of the week, and moving this thread to another, once it isn't working; its branch too, beside it), then a small ring each for its 5-hour limit, its week (a click: the accounts) and its context (a click: the thread's details; amber from 75%,
+  (`backend dev · frontend main`); a click lists the branches here, one of which it switches the folder to, *Find or create…* for the others, and *New worktree*, a folder and branch of its own made from what's committed there); a thread's account (a click: every account's limits and today's part of the week, and moving this thread to another, once it isn't working; its branch too, beside it), then a small ring each for its 5-hour limit, its week (a click: the accounts) and its context (a click: the thread's details; amber from 75%,
   red from 90%; point at them for when they reset, click the account or the limits for the list; *Manage accounts…* is the Accounts page). There, a card has one line on who it is and a
   meter per limit and one for the daily budget; *Use for this thread* and *Make default* show on the card you point at, the rest is in its ⋯. An image (pasted, dropped, picked, or its path typed) shows as
   a picture in the box, with a × to take it out, and as a small *Image 1* plate in the words where it was put, with the same number on the picture: the
@@ -2281,7 +2284,9 @@ what you send. Codex threads started here run on Codex's own app-server.
   too), and there the next question knows the ones before it, until you close the card. Each costs what a question costs. A message
   you send while Claude Code answers one goes in right after it.
 - **Queued messages** (sent while it works) wait at the end of the chat in dashed bubbles; each says when it goes, and the × takes a queued
-  one back. *Send now* doesn't wait: Claude Code reads it right away (its own `Ctrl+X Ctrl+S`: a command that runs goes on in the background, an
+  one back. *Edit* puts it in the box again, before what you had begun to write, to change and send again; it isn't sent meanwhile. What Claude
+  Code already has but hasn't read comes back out of its own queue (`agentmux queue back <thread>`: its `↑`), all of it at once, and its work
+  goes on. *Send now* doesn't wait: Claude Code reads it right away (its own `Ctrl+X Ctrl+S`: a command that runs goes on in the background, an
   answer it's writing is cut short), a Codex thread of the app is stopped and given it, and the others get it typed in while they work. It
   isn't sent while the agent has a question open.
 - **Your messages** show Copy and Edit under them while you point at them. Edit makes the message a box to write in (`Enter` sends,
