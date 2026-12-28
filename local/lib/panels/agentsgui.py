@@ -112,6 +112,7 @@ FILTER_TIP = {"asleep": "Not started since the restart: opening one, or writing 
               "worktree": "With a folder and a branch of its own", "archived": "Threads and projects you put away. They go on all the same"}
 SORT_GLYPH = {"manual": "\U000f01dd", "recent": "\uf017", "state": "\uf058", "name": "\uf031"}
 SORTS = [("manual", "Your order"), ("recent", "Newest first"), ("state", "By state"), ("name", "By name")]
+BRANCHES = 8   # listed at once under a new thread's box, beside the one it's on
 STATE_RANK = {"needs": 0, "error": 1, "working": 2, "done": 3, "limit": 4, "idle": 5, "asleep": 6, "shell": 7}
 STEPS = "tool", "thinking"   # what gathers in a Steps line
 FOLD_MS = 260  # a project folding in the list
@@ -1453,6 +1454,7 @@ class Agents(View):
         self.queue_box.set_visible(False)
         self.queue_shown = None
         self.hurried = set()   # (thread, (text, its place in the queue)): "Send now" was pressed on it
+        self.taking = set()    # the threads whose agent is giving back what it hasn't read ("Edit")
         self.chats = box(True, 0, self.chat, self.working, self.queue_box)   # (and the hidden ones: self.rooms)
         column = agentchat.Clamp(self.chats, COLUMN)
         self.chat_scroll = scrolled(column)
@@ -2371,7 +2373,6 @@ class Agents(View):
         pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
         self.view_pop, self.view_pages = pop, pages
         pop.popup()
-        self.view_btn.get_root().set_focus_visible(False)   # (no ring on its first row until a key moves it)
 
     def waiting(self):
         """The threads that need you, as the list orders them."""
@@ -2414,7 +2415,6 @@ class Agents(View):
         pop.set_parent(self.keys_btn)
         pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
         pop.popup()
-        self.keys_btn.get_root().set_focus_visible(False)   # (no ring on its one button until a key asks for it)
 
     def shortcuts(self):
         self.settings()
@@ -3539,7 +3539,7 @@ class Agents(View):
                 late.append((it["text"], "going"))
         items += late
         self.hurried = {h for h in self.hurried if h[0] != self.current or h[1] in items}
-        shown = self.current, items, sorted(self.hurried, key=repr)
+        shown = self.current, items, sorted(self.hurried, key=repr), self.current in self.taking
         if shown == self.queue_shown:   # (made anew under the pointer, they'd flicker)
             return
         self.queue_shown = shown
@@ -3559,10 +3559,15 @@ class Agents(View):
                 continue
             if n == "going" or (self.current, (text, n)) in self.hurried:
                 foot = box(False, 6, label("Sending\u2026", "am-queue-glyph"))
+            elif n is None and self.current in self.taking:
+                foot = box(False, 6, label("Taking it back\u2026" if len(waits) == 1 else "Taking them back\u2026", "am-queue-glyph"))
             else:
                 it = "it" if n is not None or len(waits) == 1 else "them"
                 foot = box(False, 4, label(f"{who} reads {it} after its current step" if n is None else f"Sends when {who} finishes", "am-queue-glyph"),
                            label("\u00b7", "am-queue-glyph", "am-queue-dot"),
+                           button("Edit", lambda i=(text, n): self.edit_waiting(i), "flat", "am-queue-now",
+                                  tooltip="Back in the box below, to change and send again. It isn't sent meanwhile." if it == "it" else
+                                  f"{who} gives back all it hasn't read: together in the box below, to change and send again"),
                            button("Send now", lambda i=(text, n): self.send_now(i), "flat", "am-queue-now", tooltip=self.now_means(t, it)))
                 if n is not None:
                     foot.append(button("", lambda n=n: self.unqueue(n), "flat", "am-more", tooltip="Don't send it", icon="\uf00d"))
@@ -3605,6 +3610,55 @@ class Agents(View):
             GLib.timeout_add(4000 if ok else 0, over, ok)   # (it says so itself a moment later: the message is in the chat)
         threading.Thread(target=run, daemon=True).start()
 
+    def edit_waiting(self, item):
+        """A message that waits, back in the box to be changed. Claude Code's own queue only gives back all it holds."""
+        name, (text, n) = self.current, item
+        if self.answering():
+            return self.say("Answer the question first: the box is for that now", "bad", 5)
+        if n is not None:
+            if not lib.unqueue(name, n, text):
+                return self.say("It has just been sent", "bad", 4)
+            t = self.thread()
+            if t:
+                t["queue"] = lib.queued(name)
+            self.paint_queue()
+            return self.back_in_box(name, text)
+        if name in self.taking:
+            return
+        self.taking.add(name)
+        self.paint_queue()
+        def over(said, why):
+            self.taking.discard(name)
+            if said:
+                if self.waits[0] == name:   # (agentmuxd says so a moment later)
+                    self.waits = name, []
+                self.back_in_box(name, "\n\n".join(said))
+            else:
+                self.say(why, "bad", 6)
+            self.paint_queue()
+            return False
+        def run():
+            try:
+                got = json.loads(subprocess.run([AGENTMUX, "queue", "back", name], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                                stderr=subprocess.DEVNULL, timeout=60).stdout)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                got = {"messages": [], "why": "The agent didn't answer: look at its own screen"}
+            GLib.idle_add(over, got["messages"], got["why"])
+        threading.Thread(target=run, daemon=True).start()
+
+    def back_in_box(self, name, text):
+        """text in the thread's box again, before what you had begun to write there."""
+        after = lambda was: text + (f"\n\n{was}" if (was or "").strip() else "")
+        if name != self.shown_draft:   # (you went to another thread meanwhile)
+            self.drafts[name] = after(self.drafts.get(name))
+            self.mark_drafts()
+            return self.drafts_soon()
+        if self.answering():   # (a question came meanwhile: once that's answered)
+            self.message = name, after(self.message[1] if self.message and self.message[0] == name else "")
+            return self.say("It's in the box again once you've answered", "ok", 5)
+        self.write(after(self.written()))
+        self.text.grab_focus()
+
     def unqueue(self, n):
         """A queued message taken back (agentmux's queue: sent when the thread's turn ends)."""
         name = self.current
@@ -3637,20 +3691,30 @@ class Agents(View):
         self.paint_tree()
 
     def tree_menu(self, pick):
-        """The project's folder or a new worktree; under them each repo's branch, to switch it."""
+        """Where a new thread works: on one of the project's branches (a click on another switches the folder to it) or in a
+        new worktree. A project of several repos: its folder, and each repo's branch under it, which opens that one's list."""
         on = lib.checkouts(self.project)
         if not on:
             return
-        many = len(on) > 1
-        items = [("\uf07b", ("Project folder", "Shared with the project's other threads", f"{len(on)} repos" if many else on[0][1]),
-                  lambda: self.tree_picked(False), not self.in_tree),
-                 ("\uf067", ("New worktree", (f"A folder of its own with all {len(on)} repos, each on a new branch" if many else
-                                              "A folder of its own, on a new branch") + ". What isn't committed stays behind", ""),
-                  lambda: self.tree_picked(True), self.in_tree), ("", None, None)]
+        many, (root, now) = len(on) > 1, on[0]
         def switch(root):
             return lambda: agentcard.branch_menu(self, pick, root)
-        items += [("\ue725", (os.path.basename(r), f"Switch {os.path.basename(r)} to another branch", b), switch(r)) for r, b in on] if many else \
-            [("\ue725", "Switch branch\u2026", switch(on[0][0]))]
+        def go_to(name):
+            return lambda: (self.tree_picked(False), self.switch(name, "local", root=root))
+        apart = ("New worktree", (f"A folder of its own with all {len(on)} repos, each on a new branch" if many else
+                                  "A folder of its own, on a new branch") + ". What isn't committed stays behind", "")
+        worktree = ("\uf067", apart, lambda: self.tree_picked(True), self.in_tree)
+        if many:
+            items = [("\uf07b", ("Project folder", "Shared with the project's other threads", f"{len(on)} repos"),
+                      lambda: self.tree_picked(False), not self.in_tree), worktree, ("", None, None)] + \
+                [("\ue725", (os.path.basename(r), f"Switch {os.path.basename(r)} to another branch", b), switch(r)) for r, b in on]
+        else:
+            others = [n for n, how, _ in agentcard.branches(root) if how == "local"]
+            items = [("\ue725", (now, "The project's folder, on this branch. Shared with its other threads"),
+                      lambda: self.tree_picked(False), not self.in_tree)] + \
+                [("\ue725", (n, f"Switches the project's folder to {n}, for its other threads too"), go_to(n), False) for n in others[:BRANCHES]] + \
+                [("\uf002", (f"{len(others) - BRANCHES} more\u2026" if len(others) > BRANCHES else "Find or create\u2026",
+                             "Every branch, also those only on GitHub, and a new one"), switch(root)), ("", None, None), worktree]
         self.menu(pick, items)
 
     def paint_head(self):

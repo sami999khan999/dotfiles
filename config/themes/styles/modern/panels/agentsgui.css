@@ -2,6 +2,7 @@
    left, a hairline, the conversation: your messages in rounded bubbles at the right, the agent's answers as
    plain text, its tool calls as quiet rows that open, the composer a rounded card at the foot. */
 window.panel { --text: mix(#c0caf5, #a9b1d6, .4); }   /* a page to read all day: a little softer than the other panels' */
+label { caret-color: transparent; }   /* what you only read (agentchat.selectable): GTK draws a caret where you clicked, as if you could type there */
 .am-side { border: none; padding: 0 0 0 0; }
 .am-side scrolledwindow { margin-right: -8px; }   /* its scrollbar in the gap before the page: the rows as far from the page as from the window */
 .am-side-top { padding: 2px 4px 2px 9px; }

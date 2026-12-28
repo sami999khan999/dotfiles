@@ -48,7 +48,8 @@
                                rewind a turn's files, Commit…, VS Code
   agentmux queue [thread]      the queue (Ctrl+Alt+J): messages for a thread (the shown one), typed in one at a
                                time as it finishes a turn; queue add <thread> <text>, queue send <thread>,
-                               queue now <thread> [n]: without waiting for the turn to end
+                               queue now <thread> [n]: without waiting for the turn to end, queue back
+                               <thread>: what Claude Code hasn't read yet, out of its own queue again (JSON)
   agentmux attention [--raise]  the next thread that needs you, failed or finished, in any project (Ctrl+Alt+U)
   agentmux restart [thread]    an agent that quit, again on its last conversation
   agentmux copy-reply [thread] its agent's last answer to the clipboard
@@ -423,7 +424,9 @@ def switch_project(path, build_only=False):
     show_terms = terms_shown(path) and terms_alive(path)
     if terms_shown(path) and not show_terms:
         set_terms_shown(path, False)
-    if show_terms and terms:
+    if not pane("main"):   # only the app is open: no workspace to show a column in (it raised, and a new thread never started)
+        pass
+    elif show_terms and terms:
         respawn_terms(path)
     elif show_terms:
         open_terms(path)
@@ -444,6 +447,16 @@ def switch_project(path, build_only=False):
 
 
 def resume_project(path, quiet=False, asleep=False):
+    """_resume_project, one at a time: the app restores every project while a message you send already opens one of
+    them, and both would start the same conversation."""
+    import fcntl
+    os.makedirs(lib.RUN, mode=0o700, exist_ok=True)
+    with open(f"{lib.RUN}/resume.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _resume_project(path, quiet, asleep)
+
+
+def _resume_project(path, quiet, asleep):
     """Bring back the project's threads that aren't running: each one remembered with its conversation
     (state "sessions") reopens on that exact conversation under its old name; with nothing remembered
     but no thread open at all, the latest session of every agent used there continues (lib.project_agents;
@@ -490,10 +503,12 @@ def resume_project(path, quiet=False, asleep=False):
     return last if last in [n for n, _ in started] + mine else started[-1][0]
 
 
-def restore():
+def restore(show_last=True):
     """agentmux opened on a fresh agents server (after a restart or a logout): every open project gets
     its threads back, the current one first, then the thread you had in front of you is shown. That one's agent
-    starts with it; the others sleep until they're opened (option start-all: all start now)."""
+    starts with it; the others sleep until they're opened (option start-all: all start now).
+    show_last=False: only the threads, for the app's window (agentmuxd), with no tmux workspace to show one in."""
+    lib.set_restored()
     s = lib.load_state()
     current = s.get("project", "")
     projects = [current] + [p for p in s.get("projects", []) if p != current]
@@ -503,6 +518,8 @@ def restore():
             before = len(lib.threads())
             resume_project(p, quiet=True, asleep=not lib.option("start-all"))
             count += len(lib.threads()) - before
+    if not show_last:
+        return
     if current and os.path.isdir(current):
         switch_project(current)
     if count:
@@ -1225,6 +1242,8 @@ def quit_now():
             lib.agents("kill-session", "-t", f"={t['name']}")
     if not lib.threads():   # nothing left that a VS Code kitty shows: the server too
         lib.agents("kill-server")
+    else:
+        lib.set_restored(False)
 
 
 def reload():
@@ -1614,6 +1633,11 @@ def queue_cmd(args):
         return send_queued(args[1])
     if args[:1] == ["now"] and len(args) >= 2:
         sys.exit(0 if queue_now(args[1], int(args[2]) if len(args) > 2 else None) else 1)
+    if args[:1] == ["back"] and len(args) >= 2:
+        said, why = lib.take_waiting(args[1])
+        print(json.dumps({"messages": said, "why": why}))
+        poke()
+        return
     if args[:1] == ["wait"] and len(args) >= 2:   # its first message, held up by a dialog: in once it's gone
         end = time.time() + QUEUE_WAIT
         while lib.queued(args[1]) and time.time() < end and lib.agents("has-session", "-t", f"={args[1]}")[0] == 0:
@@ -2599,7 +2623,7 @@ def main(argv):
         "close-project": lambda: close_project(args[0]),
         "kill-thread": lambda: kill_thread(args[0]), "focus": lambda: focus(args[0]),
         "click": lambda: click(args[0] if args else ""), "save-widths": save_widths, "idle": idle, "reap": reap,
-        "toggle": lambda: toggle(args[0]), "reload": reload, "restore": restore, "wake": lambda: lib.wake(args[0]), "quit": lambda: quit_agentmux(args), "maximize": lambda: maximize(args[0] if args else None),
+        "toggle": lambda: toggle(args[0]), "reload": reload, "restore": lambda: restore("--threads" not in args), "wake": lambda: lib.wake(args[0]), "quit": lambda: quit_agentmux(args), "maximize": lambda: maximize(args[0] if args else None),
         "notify": lambda: notify(args), "notify-screen": lambda: notify_screen(args[0], args[1]),
         "clear-notices": lambda: clear_notices(args[0]),
         "hooks": install_hooks, "apply-keys": apply_keys, "focus-next": focus_next, "settings": settings,

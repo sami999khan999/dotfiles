@@ -5,9 +5,9 @@
     "account-2": "sami1111khan1111"
   },
   "claude": {
-    "main": "claude 3",
     "account": "claude 1",
-    "account-2": "claude 2"
+    "account-2": "claude 2",
+    "main": "claude 3"
   },
   "codex": {
     "main": "codex 1"
