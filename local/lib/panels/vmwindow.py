@@ -16,6 +16,7 @@
 # (polkit) once per window. What virt-manager's window offers and this one must not: the clipboard, dropping files on
 # the screen, USB, smart cards, a microphone. domain.xml has none of them; here they're never asked for.
 import ctypes, os, socket, subprocess, sys, threading, time
+import xml.etree.ElementTree as ET
 import gi
 
 gi.require_version("Gdk", "3.0")   # or the newest is taken
@@ -37,6 +38,7 @@ GLYPHS = {"shield": "\U000f0498", "play": "\uf04b", "restart": "\uf021",
           "minus": "\uf068"}
 DOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "panels-dock")   # as in gtkkit.py, which is GTK 4
 DISK = "/dev/mapper/isolated-vm"   # there while the VM has one: qemu-hook
+STALE = 60   # seconds frozen after which its connections count as dead
 
 
 def code():
@@ -114,6 +116,7 @@ class Machine:
         self.changed, self.conn = changed, None
         self.still, self.turn = False, threading.Lock()   # whether it's to be frozen; one freezing or thawing at a time
         self.frozen = False   # whether it is
+        self.since = self.card = None   # when it was frozen; its network card while that's out
 
     def connect(self):
         import libvirt
@@ -149,6 +152,7 @@ class Machine:
             try:
                 dom = self.conn.lookupByName(NAME)
                 self.current(dom)
+                self.card = None   # a new start has its own
                 if what == "fresh" and dom.isActive():
                     dom.destroy()
                 dom.createWithFlags(self.lib.VIR_DOMAIN_START_AUTODESTROY)   # off when this window's connection ends, however that happens
@@ -167,15 +171,42 @@ class Machine:
                     now = dom.state()[0]
                     if self.still and now == self.lib.VIR_DOMAIN_RUNNING:
                         dom.suspend()
-                        self.frozen = True
+                        self.frozen, self.since = True, time.clock_gettime(time.CLOCK_BOOTTIME)   # counts this PC's own sleep too
                     elif not self.still and now == self.lib.VIR_DOMAIN_PAUSED:
                         dom.resume()
                     if not self.still:
                         self.frozen = False
+                        since, self.since = self.since, None
+                        if self.card or since is not None and time.clock_gettime(time.CLOCK_BOOTTIME) - since > STALE:
+                            self.replug(dom)
                 except self.lib.libvirtError as e:
                     self.tell(self.state(), str(e))
         if self.conn:
             threading.Thread(target=work, daemon=True).start()
+
+    def replug(self, dom):
+        """Its network card out and in again, half a second without network. While it was frozen, sites and the router dropped its
+        connections, but its own clock stood still: Chromium took them for fresh and waited on them for minutes, every page
+        stuck. Losing its address makes it drop them at once. (Only the cable out: the VM keeps its address for 6 s.)"""
+        def card():
+            return ET.fromstring(dom.XMLDesc()).find("devices/interface")
+        nic = card()
+        if nic is not None:
+            for name in ("alias", "target"):   # made anew by libvirt; the rest (its MAC address, its slot) stays
+                for old in nic.findall(name):
+                    nic.remove(old)
+            self.card = ET.tostring(nic, encoding="unicode")
+            dom.detachDeviceFlags(self.card, self.lib.VIR_DOMAIN_AFFECT_LIVE)
+        until = time.monotonic() + 60
+        while self.card and not self.still and time.monotonic() < until:   # minimized meanwhile: the rest when it's back
+            if card() is None:   # the VM lets go of it itself, later when it's busy
+                try:
+                    dom.attachDeviceFlags(self.card, self.lib.VIR_DOMAIN_AFFECT_LIVE)
+                    self.card = None
+                except self.lib.libvirtError:
+                    if not dom.isActive():
+                        raise
+            time.sleep(.05)
 
     def current(self, dom):
         if DISK not in dom.XMLDesc():
@@ -498,14 +529,15 @@ class Window(Gtk.Window):
 
 def private():
     """The VM's picture passes through this program: not in a crash dump, not readable by the user's other programs, not
-    swapped out to the SSD."""
+    swapped out to the SSD. And drawn in time: ahead of the other apps while every core is busy."""
     ctypes.CDLL(None).prctl(4, 0)   # PR_SET_DUMPABLE: also no debugger, no /proc/<pid>/mem
     try:
         with open("/proc/self/cgroup") as f:
             own = f.read().strip().split("::")[-1]
         if own.endswith(".scope") and "vmwindow" in own:   # a scope of its own (uwsm), not a terminal's
-            with open(f"/sys/fs/cgroup{own}/memory.swap.max", "w") as f:
-                f.write("0")
+            for name, value in (("memory.swap.max", "0"), ("cpu.weight", "1000")):
+                with open(f"/sys/fs/cgroup{own}/{name}", "w") as f:
+                    f.write(value)
     except OSError:
         pass
 

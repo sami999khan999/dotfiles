@@ -16,10 +16,11 @@ python3 "$HERE/stage.py" "$CTX"
 cp -r "$HERE/Containerfile" "$HERE/disk.sh" "$HERE/overlay" "$CTX/"
 
 echo "== 2. The system (downloads a few GB the first time)"
-docker build --pull -f "$CTX/Containerfile" --target tools -t isolated-vm-tools "$CTX"
+fresh=$(date +%s)   # one for both builds: they share the updated base
+docker build --pull --build-arg "FRESH=$fresh" -f "$CTX/Containerfile" --target tools -t isolated-vm-tools "$CTX"
 trap 'rm -f "$OUT/rootfs.tar"' EXIT
 # straight to a tar: saving it as an image first only compresses it for minutes
-docker build -f "$CTX/Containerfile" --target system --build-arg "TZ=$(timedatectl show -P Timezone)" --output "type=tar,dest=$OUT/rootfs.tar" "$CTX"
+docker build -f "$CTX/Containerfile" --target system --build-arg "FRESH=$fresh" --build-arg "TZ=$(timedatectl show -P Timezone)" --output "type=tar,dest=$OUT/rootfs.tar" "$CTX"
 
 echo "== 3. The disk"
 docker run --rm -e OWNER="$(id -u):$(id -g)" -v "$OUT:/in:ro" -v "$OUT:/out" isolated-vm-tools bash /disk.sh

@@ -8,7 +8,10 @@ RUN printf 'Server = https://%s/archlinux/$repo/os/$arch\n' mirrors.logal.dev mi
 # pacman runs hooks (the kernel's, icon caches, users) only without network access, which a build container can't
 # take from them: allowed in a config of the build alone, so pacman in the VM keeps the protection
 RUN sed "s/^\[options\]/[options]\nDisableSandboxNetwork/" /etc/pacman.conf > /tmp/pacman.conf
-RUN --mount=type=cache,id=isolated-vm-pkg,sharing=locked,target=/var/cache/pacman/pkg pacman --config /tmp/pacman.conf -Syu --noconfirm
+# FRESH is new in every build.sh: Docker kept this step from days ago, and its package list named versions the mirrors
+# had deleted since (404)
+ARG FRESH=
+RUN --mount=type=cache,id=isolated-vm-pkg,sharing=locked,target=/var/cache/pacman/pkg : "$FRESH" && pacman --config /tmp/pacman.conf -Syu --noconfirm
 
 # the bar tooltips plugin, compiled here so the VM needs no compiler
 FROM base AS bartips

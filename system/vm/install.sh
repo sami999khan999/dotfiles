@@ -30,7 +30,8 @@ if [ "${1:-}" = --remove ]; then
   [ ! -x /etc/libvirt/hooks/qemu ] || /etc/libvirt/hooks/qemu isolated release end - || true
   [ ! -e "$BASE" ] || chattr -i "$BASE"
   rm -f /etc/libvirt/hooks/network /etc/libvirt/hooks/qemu "$RULES" /usr/local/lib/dotfiles/isolated-qemu /etc/libvirt/isolated-vm.nft /etc/libvirt/isolated-vm.xml "$RESET" \
-    /usr/share/polkit-1/actions/org.dotfiles.isolated-vm.policy /etc/ananicy.d/99-local/isolated-vm.rules /var/log/libvirt/qemu/isolated.log*
+    /usr/share/polkit-1/actions/org.dotfiles.isolated-vm.policy /etc/ananicy.d/99-local/isolated-vm.rules /etc/systemd/system/machine.slice.d/isolated-vm.conf /var/log/libvirt/qemu/isolated.log*
+  systemctl daemon-reload
   [ ! -d "$DIR" ] || find "$DIR" -mindepth 1 -delete
   [ ! -d "$DIR" ] || btrfs subvolume delete "$DIR" 2>/dev/null || rmdir "$DIR"
   echo "The isolated VM is gone."
@@ -70,6 +71,8 @@ fi
 echo "== 3. The service (starts when its window asks, stops when unused)"
 systemctl enable --now libvirtd.socket
 systemctl try-restart libvirtd.service   # it looks for hooks as it starts
+install -Dm644 "$HERE/machine.slice.conf" /etc/systemd/system/machine.slice.d/isolated-vm.conf   # its share of the CPU
+systemctl daemon-reload
 if [ -d /etc/ananicy.d ]; then
   install -Dm644 "$HERE/qemu.rules" /etc/ananicy.d/99-local/isolated-vm.rules
   systemctl try-restart ananicy-cpp
