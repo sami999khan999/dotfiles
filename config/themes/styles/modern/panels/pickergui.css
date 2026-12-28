@@ -9,7 +9,11 @@
 .crumbs button.crumb-more { padding: 0 5px; }
 .crumb-sep { color: var(--muted); }
 .crumbs button.crumb-here { color: var(--text); font-weight: 600; }
-.files columnview rubberband { background: alpha(var(--accent), .14); border: 1px solid var(--accent); border-radius: 4px; }
+.files columnview rubberband, .files gridview rubberband { background: alpha(var(--accent), .14); border: 1px solid var(--accent); border-radius: 4px; }
+.files gridview { color: var(--text); }
+.files gridview > child { border-radius: var(--r-small); }
+.files gridview > child:hover { background: var(--hover); }
+.files gridview > child:selected { background: var(--selected); color: var(--text); }
 .prompt { padding: 10px 2px 0 2px; }
 .info { color: var(--quiet); font-size: 12px; }
 /* the toolbar and the details, as in filesgui.css (the picker's service loads only this file) */
