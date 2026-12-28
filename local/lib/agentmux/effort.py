@@ -473,19 +473,36 @@ def as_question(qs, **more):
 
 
 def unbarred(rows):
-    """A dialog's rows without the empty ones, the bar beside a long question, and what plan mode has over it (the plan's file)."""
+    """A dialog's rows without the empty ones, the bar beside a long question, and what plan mode has over it (the plan's file, on
+    as many rows as the pane is narrow). Its tabs, wrapped there too, are one row again."""
     said = [r for r in (re.sub(r"^(\s*)\u2502 ?", r"\1", r) for r in rows) if r.strip()]
     if said and said[0].strip().startswith("Planning:"):
-        said = said[next((i for i, r in enumerate(said[:4]) if ASK_HEAD.match(r)), 0):]
+        first = next((i for i, r in enumerate(said) if CHOICE.match(r)), len(said))
+        said = said[next((i for i, r in enumerate(said[:first]) if ASK_HEAD.match(r)), 0):]
+    if said and ASK_HEAD.match(said[0]) and "\u00b7" not in said[0][:8]:
+        end = next((i for i, r in enumerate(said[:6]) if CHOICE.match(r) or re.search(r"\bSubmit\W*$", r)), 0)   # (the last tab)
+        if end and not CHOICE.match(said[end]):
+            said[:end + 1] = ["  ".join([said[0]] + [r.strip() for r in said[1:end + 1]])]
     return said
+
+
+def key_hints(rows):
+    """The row a page's key hints begin on ("↑/↓ to navigate · … · esc to cancel", wrapped in a narrow pane) and the one after
+    them; (0, 0): none."""
+    for i in range(len(rows) - 1, -1, -1):
+        if "\u2191/\u2193" in rows[i]:
+            for end in range(i + 1, min(i + 5, len(rows)) + 1):
+                if re.search(r"to navigate\b.*\besc to cancel", " ".join(" ".join(rows[i:end]).split())):
+                    return i, end
+    return 0, 0
 
 
 def claude_page(rows):
     """The page shown: {"question", "options": [{"text", "about", "on"}], the last one your own words, "at": which the pointer is on
     (-1: the button under them), "tabs", "many": to be ticked, "review": all answered}, or None."""
-    foot = max((i for i, r in enumerate(rows) if "to navigate" in r and "esc to cancel" in r), default=0)
+    foot, under = key_hints(rows)
     edge = max((i for i, r in enumerate(rows[:foot]) if RULE.match(r)), default=None)
-    if edge is None or any(re.match(r"\s*[\u276f\u203a>]", r) for r in rows[foot + 1:]):   # (its box is back under it: only words in the chat)
+    if edge is None or any(re.match(r"\s*[\u276f\u203a>]", r) for r in rows[under:]):   # (its box is back under it: only words in the chat)
         return None
     said = unbarred(rows[edge + 1:foot])
     if not said or not ASK_HEAD.match(said[0]):

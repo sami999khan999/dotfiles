@@ -545,7 +545,9 @@ def session_base(path):
 
 
 def next_name(path):
-    base, used = session_base(path), {t["name"] for t in threads()} | set(read_state().get("app_threads", {}))   # (the app's own too)
+    s = read_state()   # taken too: the app's own, and a remembered thread's that isn't back yet (a VS Code kitty that opened
+    base = session_base(path)   # first after a restart got its name, and that thread was never restored)
+    used = {t["name"] for t in threads()} | set(s.get("app_threads", {})) | set(s.get("sessions", {}))
     n = 1
     while f"{base}{SEP}{n}" in used:
         n += 1
