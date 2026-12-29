@@ -192,9 +192,12 @@ def starts(text):
 
 def rows(plans):
     """The thread's plans, oldest first, each the row of its versions: one you approved ends its row, what comes later is
-    another plan. plans: [{"text", "state", ...}] as the conversation has them."""
+    another plan, unless it's that one handed in again as it was (its new version wasn't saved): one plan still, as it is
+    now. plans: [{"text", "state", ...}] as the conversation has them."""
     row, rows = [], []
     for p in plans:
+        if not row and rows and rows[-1][-1]["text"].strip() == p["text"].strip():
+            row = rows.pop()[:-1]
         if row and row[-1]["text"] == p["text"] and row[-1]["state"] != "approved":   # sent again as it was
             row[-1] = p
         else:

@@ -206,6 +206,7 @@ class PlanPane(Gtk.Box):
         self.mine, self.told, self.n = None, None, 0   # the plan as you changed it; with the changes the agent has; how many parts of yours
         self.writing, self.dirty, self.was, self.shown = False, False, "", ""   # in the plan; not taken over yet; it before you wrote, and as shown then
         self.changes, self.asking = False, False
+        self.modify, self.start, self.ready = None, None, True   # the foot's buttons; whether they can start it, as shown
         self.filled = False
         self.menu = None   # the window's small menu (anchor, items)
         self.name = agentchat.readable(label("", "am-title", ellipsize=True))
@@ -645,7 +646,7 @@ class PlanPane(Gtk.Box):
             self.modify.set_label("Send" + (f" \u00b7 {n} comment{'s' * (n != 1)}" if n else ""))
             self.modify.set_sensitive(bool(n or mine))
             self.modify.set_tooltip_text("To the agent, which answers, or makes a new version (Enter)" if n or mine else "Write a question or a change, or comment on a part")
-            ready = self.can_start()
+            ready = self.ready = self.can_start()
             self.start.get_parent().set_sensitive(ready)
             self.start.set_tooltip_text("With the plan as you changed it" if mine and self.via in ("hook", *AGAIN) else None)
             self.how.set_text("It's answering\u2026" if not ready else dict(MODES)[self.mode] if self.via in ("hook", "screen", "again") else "")
@@ -655,6 +656,11 @@ class PlanPane(Gtk.Box):
             self.tell.set_tooltip_text(f"Send your {'changes' if mine else 'notes'} to the agent (Enter)" if self.written() or mine else "Nothing to send yet")
             self.how.set_text(f"{some} not sent yet" if some else "")
             self.how.set_visible(bool(some))   # (nothing marked in the plan: the box is all there is)
+
+    def ready_again(self):
+        """Its answer began or ended: the buttons follow (asked at every change of the window: nothing is drawn if it's as shown)."""
+        if self.modify and self.ready != self.can_start():
+            self.paint_buttons()
 
     def choose_mode(self, anchor, then=None):
         def pick(mode):

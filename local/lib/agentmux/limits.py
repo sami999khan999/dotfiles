@@ -37,15 +37,8 @@ def merge(rec, data, now):
     return news
 
 
-def main():
-    try:
-        data = json.load(sys.stdin)
-    except ValueError:
-        return
-    if not data.get("rate_limits"):   # before a conversation's first answer, or an API key
-        return
-    folder = os.environ.get("CLAUDE_CONFIG_DIR", "").rstrip("/")
-    account = "main" if folder in ("", os.path.expanduser("~/.claude")) else os.path.basename(folder)
+def change(account, fn):
+    """fn(the account's record), kept."""
     os.makedirs(os.path.dirname(FILE), mode=0o700, exist_ok=True)
     with open(FILE + ".lock", "w") as lock:   # several conversations at once
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -63,7 +56,40 @@ def main():
                 rec.update({k: had[n] for k, n in FIELDS.items() if n in had})
             except (OSError, ValueError, KeyError):
                 pass
-        merge(rec, data, time.time())
+        fn(rec)
         with open(FILE + ".new", "w") as f:
             json.dump(every, f)
         os.replace(FILE + ".new", FILE)
+
+
+def asked(account, saved):
+    """What Claude Code's /usage just answered (lib.claude_asks), kept here too: an idle conversation's old
+    reading is then measured against it."""
+    from datetime import datetime
+    at, raw = saved.get("fetchedAtMs", 0) / 1000, saved.get("utilization") or {}
+
+    def put(rec):
+        if at <= rec.get("at", 0):   # a thread has answered since
+            return
+        for field in FIELDS:
+            w = raw.get(field) or {}
+            if w.get("utilization") is None:
+                continue
+            try:
+                reset = datetime.fromisoformat(w["resets_at"]).timestamp() if w.get("resets_at") else 0
+            except ValueError:
+                reset = 0
+            rec[field], rec["at"] = [float(w["utilization"]), reset], at
+    change(account, put)
+
+
+def main():
+    try:
+        data = json.load(sys.stdin)
+    except ValueError:
+        return
+    if not data.get("rate_limits"):   # before a conversation's first answer, or an API key
+        return
+    folder = os.environ.get("CLAUDE_CONFIG_DIR", "").rstrip("/")
+    account = "main" if folder in ("", os.path.expanduser("~/.claude")) else os.path.basename(folder)
+    change(account, lambda rec: merge(rec, data, time.time()))

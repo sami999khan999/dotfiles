@@ -536,6 +536,15 @@ if not MODERN:   # Modern has these squares (gtk.css)
 """
 
 
+def log_error(at):
+    """The exception being handled, into errors.log: what the window prints goes nowhere."""
+    try:
+        with open(f"{lib.CACHE}/errors.log", "a") as f:
+            f.write(f"--- {time.strftime('%F %T')} agentsgui.py {at}\n{traceback.format_exc()}")
+    except OSError:
+        pass
+
+
 def ago(ts):
     s = max(0, time.time() - ts)
     return "now" if s < 60 else f"{int(s // 60)}m" if s < 3600 else f"{int(s // 3600)}h" if s < 86400 else f"{int(s // 86400)}d"
@@ -1061,7 +1070,8 @@ class Agents(View):
     def answer_calls(self):
         """The app's D-Bus action "thread": activated with a name it opens that thread (a click on a notification:
         cli.bring_up), its state is the one shown (no notification about the thread you're looking at). "new": a new
-        thread's page (Super + N: cli.new_from_desktop)."""
+        thread's page (Super + N: cli.new_from_desktop). "project": that page for the project just picked
+        (agentpickgui.Project)."""
         text = GLib.VariantType.new("s")
         self.call = Gio.SimpleAction.new_stateful("thread", text, GLib.Variant("s", ""))
         self.call.connect("activate", lambda _a, name: self.open_thread(name.get_string()) if self.find(name.get_string()) else None)
@@ -1069,6 +1079,9 @@ class Agents(View):
         new = Gio.SimpleAction.new("new", None)
         new.connect("activate", lambda *_: self.new_thread())
         self.host.app.add_action(new)
+        opened = Gio.SimpleAction.new("project", text)
+        opened.connect("activate", lambda _a, path: self.new_in(path.get_string()))
+        self.host.app.add_action(opened)
 
     def restart(self):
         """This window again in the new look: Python and GTK read it once, at start. A question on screen is
@@ -1173,7 +1186,7 @@ class Agents(View):
             try:
                 self.event(m)
             except Exception:   # let through, it would end this watch: the window would hear nothing more, in any thread
-                traceback.print_exc()
+                log_error(m.get("ev"))
         return True
 
     def send(self, obj):
@@ -2172,8 +2185,9 @@ class Agents(View):
         gone = []
         pop.connect("closed", lambda p: (gone.append(1), GLib.idle_add(lambda: p.unparent() and False)))
         pop.popup()
-        # Claude's are read as its threads answer; the others' are read anew when they're old, off the main loop
-        old = [a for a in limits if harness != "claude" and time.time() - self.asked_usage.get((harness, a), 0) > 300]
+        # read anew when they're old, off the main loop (Claude's in use are new already: its threads' answers bring them)
+        old = [a for a in limits if time.time() - self.asked_usage.get((harness, a), 0) > 300
+               and not (harness == "claude" and time.time() - lib.account_usage(harness, a).get("at", 0) < lib.CLAUDE_USAGE_EVERY)]
         def fresh():
             for account in old:   # one after the other: they keep their readings in one file
                 try:
@@ -2235,7 +2249,7 @@ class Agents(View):
         self.closed.set_visible(home)
 
     def fill_projects(self):
-        there = self.projects + [p for p in self.archived if p == self.project]
+        there = self.projects + [p for p in [self.project] if p and p not in self.projects]   # (an archived one, or one opened just now)
         self.project_pick.fill([(p, lib.project_name(p)) for p in there], self.project, self.pick_project,
                                [("", None, None), ("\uf07c", "Open a project\u2026", self.open_project)])
 
@@ -3758,6 +3772,8 @@ class Agents(View):
         self.typed()
         self.fit_card()
         self.paint_mode(t)
+        if self.plan.get_visible():   # (not only as the state changes: one repaint that failed left it "answering" for good)
+            self.plan.ready_again()
         if (t and (t["name"], t["state"])) != self.screen_key:
             self.screen_key = t and (t["name"], t["state"])
             if self.on_screen and self.on_screen.ask["thread"] != self.current:   # (its own: ask_screen looks whether it still asks)
@@ -5368,7 +5384,7 @@ class Agents(View):
             self.details_of(self.current.partition("@")[0])   # (an agent's: its thread's)
 
     def open_project(self):
-        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentpickgui.py"), "project"],
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentpickgui.py"), "project", "--app"],
                          start_new_session=True)
 
     def accounts(self):

@@ -1728,11 +1728,13 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   from the Tokens panel's usage db, which the agents' hook writes as each turn ends.
 - **Picking a project** (`Ctrl+Alt+O`, or `+ Open project`) is a folder browser. The first time (agentmux
   opens it by itself) it asks for your projects folder, the **root**, and remembers it
-  (`~/.local/state/agentmux/state.json`); after that it opens there. A project (a git repo: its picture, its branch unless it's main, how long ago
-  something was done in it) opens with a click or `↵`; another folder is gone into. `→` looks inside any of them,
-  `←` goes up (also above the root, to open something anywhere), *Open this folder* (`Ctrl+↵`) opens the shown one,
-  `^R` makes it the root. Typing searches folders
-  up to 3 levels below (fuzzy, like the shortcut list); a query starting with `/` or `~` is a path.
+  (`~/.local/state/agentmux/state.json`); after that it opens there. `↵` or a click opens
+  the folder, a git repo (its picture, its branch unless it's main, how long ago something was done in it) or any other
+  one, and the app goes to a new thread's page for it. The ones worked in last come first. `→`, or the arrow of a folder
+  that's no repo, looks inside; `←` goes up (also above the root, to open something anywhere); in there *Open this folder*
+  (`Ctrl+↵`) opens the shown one and `^R` makes it the root. Typing searches folders
+  up to 3 levels below (fuzzy, like the shortcut list); a query starting with `/` or `~` is a path (with a `/` at its end,
+  that folder is the first).
 - **Threads come back where you left them.** Each thread remembers its own conversation
   (`sessions` in `state.json`): Claude Code, Codex and agy report its id through their hooks;
   opencode has no hooks, so agentmux names its session itself when it starts the thread
@@ -1804,9 +1806,10 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   another PC gets its folder here the first time a thread runs on it). The default stays per PC.
   The usage first shows what was read last (Claude Code's own in each account's `.claude.json`,
   agentmux's in `~/.cache/agentmux/usage.json`), then what the agents have written since (every account at once,
-  again every minute while the panel is open, and right away with **Update** in the header or `F5`); only agy is
-  asked, with its own `agy usage`. A thread's turn shows at once: the panel follows the usage files. An account no
-  thread has run on for a while shows its saved numbers, *as of …*.
+  again every minute while the panel is open, and right away with **Update** in the header or `F5`). agy is
+  asked with its own `agy usage`, Claude Code with its own `/usage` (a reading over 5 minutes old, or with **Update**; about 2
+  seconds, 0 tokens), so an account shows its limits without a prompt on it; Codex writes them only after a turn. A thread's turn shows at once: the panel follows the usage files. An account that
+  couldn't be read shows its saved numbers and when they were (*Read 2h ago*).
   An account is a config folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, agy's `GEMINI_HOME`): `main` is `~/.claude` /
   `~/.codex` / `~/.gemini`, the others are `~/.local/share/agentmux/accounts/<agent>/<name>/` on each PC (logins
   never go in the repo), linked to main's for everything but the login: settings and hooks, skills,
@@ -2387,9 +2390,12 @@ agentmux runs each agent's **own, unmodified CLI** in a terminal you type into. 
   store, or intermediate … session tokens".
   Usage limits come only from what the agents hand out themselves: what Claude Code gives its status line
   command after each answer (`agentmux limits`, set by `agentmux hooks` unless you have a status line of your
-  own; it prints nothing), the
+  own; it prints nothing) and what its own `/usage` screen reads, the
   `rate_limits` in Codex's session logs, `agy usage --json`. (Before 2026-12-24 agentmux asked Claude's and
-  Codex's usage servers with the stored login; that's gone.) Nothing pretends to be an official client.
+  Codex's usage servers with the stored login; that's gone.) For `/usage`, agentmux opens Claude Code itself
+  for about 2 seconds where you don't see it, once per account, and closes it: when you open the Accounts page or an account menu and a
+  reading is over 5 minutes old, on *Update*, and as each account's day begins. It sends no prompt, uses 0 tokens and starts no 5-hour window;
+  if Claude Code asks something (a folder to trust, a login), it's closed unanswered. Nothing pretends to be an official client.
 - **Names and logos** (`local/lib/panels/logos/`) are their owners': shown only to tell the agents apart. agentmux isn't made by,
   endorsed by or connected to Anthropic, OpenAI, Google or opencode.
 

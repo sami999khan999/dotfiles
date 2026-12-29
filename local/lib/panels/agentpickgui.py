@@ -10,8 +10,10 @@
 #                             window with its reset); ↵ puts the thread on it (same conversation),
 #                             Ctrl+D or Make default: new threads start on it. A new name adds one.
 #                             A card is dragged to another place (Shift+↑↓, or its ⋯): their order everywhere.
-#   agentpickgui.py project   Open project: a folder browser. The first time it asks for the projects
+#   agentpickgui.py project [--app]
+#                             Open project: a folder browser. The first time it asks for the projects
 #                             folder (the root, remembered in agentmux's state.json); after that it opens there.
+#                             --app: the app opened it, and is told which one you picked.
 #   agentpickgui.py rename <thread> / note <thread>
 #                             Your own name for a thread / a note on it, shown in Threads.
 #   agentpickgui.py quit [what's running…]
@@ -19,9 +21,10 @@
 #                             Quit (↵) or Cancel (Esc).
 # Type to filter (the shortcut list's fuzzy matching; matched letters in blue), ↑↓ to move, ↵ or a
 # click to choose, Esc to clear the search, then close.
-# Browser: a click or → goes into a folder, ← / Backspace goes up (above the root too, to open a
-# project anywhere), ↵ opens the selected folder, Ctrl+R makes the shown folder the root. A query
-# starting with / or ~ is a path: it lists that folder's matching subfolders.
+# Browser: ↵ or a click opens the folder, whatever it is; → (or its arrow) looks inside, ← / Backspace goes up
+# (above the root too, to open a project anywhere), Ctrl+R makes the shown folder the root. The ones worked in
+# last come first. A query starting with / or ~ is a path: that folder's matching subfolders, and with a / at its
+# end the folder itself first.
 import os, shlex, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -54,7 +57,7 @@ CSS = """
 .pick-find { border: 1px solid #3b4261; padding: 0 10px; } .pick-find:focus-within { border-color: #565f89; }
 .pick-find entry, .pick-find entry:focus-within { border: none; background: none; box-shadow: none; outline: none; padding: 0; min-height: 34px; }
 .pick-slot { min-width: 24px; } .pick-slot .mark { min-width: 22px; min-height: 22px; font-size: 9px; padding: 0; } .pick-folder { color: #a9b1d6; }
-.pick-name { color: #c0caf5; } .pick-end { color: alpha(#a9b1d6, .7); font-size: 12px; } .pick-age { min-width: 34px; } .pick-tag { color: #6b8fe0; font-size: 12px; }
+.pick-name { color: #c0caf5; } .pick-end { color: alpha(#a9b1d6, .7); font-size: 12px; } .pick-age { min-width: 34px; } .pick-list button.pick-into { min-height: 22px; min-width: 22px; padding: 0; margin: -3px 0; } .pick-tag { color: #6b8fe0; font-size: 12px; }
 .crumbs button { padding: 2px 6px; min-height: 0; }
 /* Accounts: a card per account, roomy; the selected one lifted and edged in the accent */
 .pick-list.accounts > row { padding: 0; margin-bottom: 10px; }
@@ -125,15 +128,20 @@ def branch(path):
     return head[16:] if head.startswith("ref: refs/heads/") else head[:7]
 
 
-def touched(path):
-    """How long ago something was last done in a repo (a commit, a switch, a pull): "3d", "" when not known."""
+def worked(path):
+    """When something was last done in a repo (a commit, a switch, a pull), 0 when not known."""
     for f in (".git/logs/HEAD", ".git/HEAD", ".git"):
         try:
-            s = max(0, time.time() - os.stat(os.path.join(path, f)).st_mtime)
+            return os.stat(os.path.join(path, f)).st_mtime
         except OSError:
             continue
-        return "now" if s < 3600 else f"{int(s // 3600)}h" if s < 86400 else f"{int(s // 86400)}d" if s < 60 * 86400 else f"{int(s // (30.4 * 86400))}mo"
-    return ""
+    return 0
+
+
+def touched(at):
+    """How long ago that was: "3d", "" when not known."""
+    s = max(0, time.time() - at)
+    return "" if not at else "now" if s < 3600 else f"{int(s // 3600)}h" if s < 86400 else f"{int(s // 86400)}d" if s < 60 * 86400 else f"{int(s // (30.4 * 86400))}mo"
 
 
 class Picker(View):
@@ -475,6 +483,7 @@ class Account(Picker):
         self.renaming = None   # (harness, account) whose name is being typed
         self.removing = None   # (harness, account) whose Remove was clicked once
         self.fresh = None      # (harness, account) just added: kept only if its login works
+        self.tried = {}        # (harness, account) -> when it was last asked
         self.asking = False    # a round of live asks is running (refresh)
         self.late = False      # something to draw came while a card was being dragged
         self.painted = 0       # when the cards were last drawn: their "in 2h 38m" moves on
@@ -619,7 +628,10 @@ class Account(Picker):
         keys = [(h, a) for h in self.harnesses for a in lib.accounts(h)]
 
         def ask(k):
-            fresh = not force and time.time() - (self.usage.get(k) or {}).get("at", 0) < 60
+            every = lib.CLAUDE_USAGE_EVERY if k[0] == "claude" else 60   # (tried: one that doesn't answer isn't asked each minute)
+            fresh = not force and time.time() - max((self.usage.get(k) or {}).get("at", 0), self.tried.get(k, 0) if k[0] == "claude" else 0) < every
+            if not fresh:
+                self.tried[k] = time.time()
             return lib.account_usage(*k, live=not fresh)
 
         def fetch():
@@ -633,8 +645,9 @@ class Account(Picker):
             self.asking = False
             self.update_btn.set_label("\uf021  Update")
             self.update_btn.set_sensitive(True)
-        # drawn again only when something changed, or a minute on (the reset countdowns), never under a rename
-        if (usage != self.usage or time.time() - self.painted >= 59) and not self.renaming:
+        # drawn again only when something changed, a round is over ("Asking again…" goes) or a minute on (the reset
+        # countdowns), never under a rename
+        if (usage != self.usage or force is not None or time.time() - self.painted >= 59) and not self.renaming:
             self.usage = usage
             self.paint(self.selected())
         if force:
@@ -756,8 +769,9 @@ class Account(Picker):
             row = box(False, 28, *cells, *(Gtk.Box() for _ in range(3 - len(cells))), classes=("usage",))
             row.set_homogeneous(True)   # (lined up from card to card)
             card.append(row)
-        if time.time() - use["at"] > 600:   # what the agent wrote last: it writes again after a turn
-            card.append(label(f"Read {ago(use['at'])}. It updates after a thread's next turn on it.", "setting-sub", ellipsize=True))
+        if time.time() - use["at"] > 600:   # (Codex writes them only after a turn; the others are asked as this opens)
+            card.append(label(f"Read {ago(use['at'])}." + (" It updates after a thread's next turn on it." if h == "codex" else
+                              " Asking again\u2026" if self.asking else " It didn't answer just now: Update asks again."), "setting-sub", ellipsize=True))
         return card
 
     def meter(self, name, pct, reset):
@@ -1049,12 +1063,13 @@ class Project(Picker):
     placeholder = "Search, or type a path"
     find_box = True
 
-    def __init__(self):
+    def __init__(self, app=False):
         super().__init__()
+        self.app = app                            # the agentmux app opened it: it goes to the project picked
         self.root = lib.projects_root()
         self.setup = self.root is None            # first run: choosing the projects folder
         self.cwd = self.root or lib.HOME
-        self.children = subdirs(self.cwd)
+        self.children, self.inside = [], {}       # the shown folder's; a folder that's no repo -> the repos in it
         self.opened = set(lib.projects())
         self.index = {}                           # folder -> every folder below it (for search), built lazily
         if self.setup:
@@ -1063,10 +1078,11 @@ class Project(Picker):
         self.set_hints()
 
     def set_hints(self):
-        self.hints = [("Enter", "open"), ("→", "look inside"), ("←", "back"), ("Ctrl+Enter", "use this folder" if self.setup else "open this folder"),
-                      *([] if self.setup else [("Ctrl+R", "start here")]), ("Esc", "close")]
         if self.setup:
-            self.hints[0:2] = [("Enter / →", "look inside")]
+            self.hints = [("Enter / →", "look inside"), ("←", "back"), ("Ctrl+Enter", "use this folder"), ("Esc", "close")]
+        else:
+            self.hints = [("Enter", "open"), ("→", "look inside"), ("←", "back"),
+                          *([] if self.cwd == self.root else [("Ctrl+Enter", "open this folder"), ("Ctrl+R", "start here")]), ("Esc", "close")]
 
     def above(self):
         self.crumbs = box(False, 2, classes=("crumbs",))
@@ -1078,23 +1094,36 @@ class Project(Picker):
         return [line]
 
     def build(self):
+        self.children = self.sorted(subdirs(self.cwd))
         page = super().build()
-        self.go(self.cwd)
+        self.arrived()
         return page
 
     # ---- moving around ----
     def go(self, path, select=None):
         self.cwd = os.path.abspath(os.path.expanduser(path))
-        self.children = subdirs(self.cwd)
-        self.draw_crumbs()
+        self.children = self.sorted(subdirs(self.cwd))
+        self.arrived()
+        self.host.show_hints()
         if self.search.get_text():
             self.search.set_text("")   # repaints
         else:
             self.paint()
         i = next((n for n, it in enumerate(self.items) if it and it[1] == select), None)
         self.select(i or 0)
+
+    def arrived(self):
+        """What's over and under the list, for the folder shown."""
+        self.draw_crumbs()
+        self.here.set_visible(self.setup or self.cwd != self.root)   # (the folder they're all in is no project itself)
+        self.set_hints()
         repos = sum(is_repo(p) for p in self.children)
         self.set_subtitle(f"{repos} project{'s' * (repos != 1)}" if repos else "")
+
+    def sorted(self, paths):
+        """The one worked in last first (a folder of projects: any of them), then those with no project in them."""
+        self.inside = {p: [r for r in subdirs(p) if is_repo(r)] for p in paths if not is_repo(p)}
+        return sorted(paths, key=lambda p: -max(map(worked, self.inside.get(p, [p])), default=0))   # (else by name, as they were)
 
     def up(self):
         parent = os.path.dirname(self.cwd)
@@ -1130,7 +1159,9 @@ class Project(Picker):
             return
         if q[0] in "/~":   # a path: the typed folder's subfolders that start with what follows the last /
             base, _, prefix = os.path.expanduser(q).rpartition("/")
-            base = base or "/"
+            base = os.path.normpath(base or "/")
+            if not prefix and not self.setup and os.path.isdir(base) and base not in ("/", lib.HOME, self.root):   # typed whole: that one
+                yield ("dir", base), self.folder(base, os.path.basename(base), tilde(os.path.dirname(base))), True
             for p in subdirs(base):
                 name = os.path.basename(p)
                 if name.lower().startswith(prefix.lower()):
@@ -1150,7 +1181,7 @@ class Project(Picker):
 
     def folder(self, path, name, where, nh=(), dh=()):
         """A folder's row. A project (a git repo): its picture, its branch unless that's the usual one, and how long ago
-        something was last done in it. Another folder: what a click goes into."""
+        something was last done in it. Another folder: how many projects are in it, and an arrow that looks inside."""
         repo = is_repo(path)
         slot = Gtk.CenterBox(center_widget=uiframe.mark(os.path.relpath(path, lib.HOME + "/code"), "pick-proj") if repo else icon("\uf07b", "pick-folder", size=18),
                              css_classes=["pick-slot"], valign=Gtk.Align.CENTER)
@@ -1167,11 +1198,19 @@ class Project(Picker):
             b = branch(path)
             if b not in ("", "main", "master"):
                 end.append(box(False, 5, icon("\ue725", "dim", size=12), label(b if len(b) < 28 else b[:27] + "\u2026", "pick-end")))
-            if path in self.opened:
-                end.append(label("Already open", "pick-tag"))
-            end.append(label(touched(path), "pick-end", "pick-age", xalign=1.0))
-        else:
+        elif n := len(self.inside.get(path, ())):
+            end.append(label(f"{n} project{'s' * (n != 1)}", "pick-end"))
+        if path in self.opened:
+            end.append(label("Already open", "pick-tag"))
+        if repo:
+            end.append(label(touched(worked(path)), "pick-end", "pick-age", xalign=1.0))
+        elif self.setup:   # (the row itself goes in)
             end.append(icon("\uf054", "dim", size=11))
+        else:
+            into = button("", lambda: self.go(path), "flat", "pick-into", icon="\uf054", tooltip="Look inside (\u2192)")
+            into.set_focusable(False)   # (the search keeps the keyboard)
+            into.set_valign(Gtk.Align.CENTER)
+            end.append(into)
         return box(False, 12, slot, text, *end)
 
     def paint(self, select=0):
@@ -1207,11 +1246,18 @@ class Project(Picker):
 
     # ---- choosing ----
     def choose(self, item, into=False):
-        path = item[1]
-        if into:
-            return self.go(path)
-        if self.setup or not is_repo(path):   # (choosing where the projects are is done with the button over the list)
-            return self.go(path)
+        if into or self.setup:   # (choosing where the projects are is done with the button over the list)
+            return self.go(item[1])
+        self.open(item[1])
+
+    def open(self, path):
+        if self.app:   # its new thread's page is there for the project at once; what follows is agentmux's part
+            try:
+                Gio.bus_get_sync(Gio.BusType.SESSION).call_sync(
+                    "agentmux.app", "/agentmux/app", "org.gtk.Actions", "Activate",
+                    GLib.Variant("(sava{sv})", ("project", [GLib.Variant("s", path)], {})), None, Gio.DBusCallFlags.NO_AUTO_START, 2000)
+            except GLib.Error:   # closed since: the project opens all the same
+                pass
         self.done("project", path)
 
     def use(self, path):
@@ -1227,11 +1273,9 @@ class Project(Picker):
             self.host.show_hints()
             self.say(f"Projects folder: {tilde(path)}")
             return self.go(path)
-        self.done("project", path)
-
-    def clicked(self, i):   # (a project opens, also one of a path being typed; a folder is gone into)
-        path = self.items[i][1]
-        self.go(path) if self.setup or not is_repo(path) else self.done("project", path)
+        if path == self.root:
+            return self.say("All your projects are in here: pick one", "bad", 4)
+        self.open(path)
 
     def key_early(self, keyval, state):
         text = self.search.get_text()
@@ -1256,6 +1300,8 @@ class Project(Picker):
         if ctrl and keyval in (Gdk.KEY_r, Gdk.KEY_R) and not self.setup:
             lib.set_projects_root(self.cwd)
             self.root = self.cwd
+            self.arrived()
+            self.host.show_hints()
             self.say(f"It starts at {tilde(self.cwd)} from now on")
             return True
         return super().key(keyval, state)
@@ -1461,7 +1507,7 @@ def main():
     elif kind == "note":
         run(Note(sys.argv[2]), "panels.agentnote", (560, 200))
     else:
-        run(Project(), "panels.openproject", (820, 600))
+        run(Project("--app" in sys.argv), "panels.openproject", (820, 600))
 
 
 if __name__ == "__main__":

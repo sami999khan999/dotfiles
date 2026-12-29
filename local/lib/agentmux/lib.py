@@ -1026,13 +1026,15 @@ def account_login(harness, account):
     return {}
 
 
-# Usage is only ever what the agents write themselves: Claude Code's .claude.json, the rate_limits in
-# Codex's session logs, agy's own `agy usage`. agentmux never asks their servers with a login.
+# Usage is only ever what the agents write themselves: Claude Code's status line and .claude.json (its own
+# /usage asked for a new one, claude_asks), the rate_limits in Codex's session logs, agy's own `agy usage`.
+# agentmux never asks their servers with a login.
 # agy's is its own `agy usage --json` (a quota per group of models, each naming the models it covers):
 # the client asks, with the login it renews itself, so agentmux never calls Google for agy. Only for
 # the account agy is on; the others show their last reading. A few seconds' run: after a turn at most
 # every AGY_USAGE_EVERY seconds
 AGY_USAGE_EVERY = 300
+CLAUDE_USAGE_EVERY = 300   # as long as a reading of Claude's is new enough: asking starts a Claude Code (2 s)
 AGY_SPAN = {"5h": "5-hour", "weekly": "weekly", "daily": "daily", "monthly": "monthly"}
 
 
@@ -1058,12 +1060,14 @@ def window_name(seconds):
 
 def account_usage(harness, account, live=False):
     """{"windows": [(name, percent, reset time, what it covers)], "at": when it was read}, {} when not known. live: agy
-    is asked (`agy usage`), Codex's session logs are read. Claude Code's are what it last gave its status line
-    command (limits.py) or keeps in .claude.json, whichever is newer. The last reading is kept (USAGE_CACHE). A window
+    is asked (`agy usage`), Claude Code too (claude_asks), Codex's session logs are read. Claude Code's are what it last
+    gave its status line command (limits.py) or keeps in .claude.json, whichever is newer. The last reading is kept (USAGE_CACHE). A window
     whose reset time has passed is back at 0. "today": {window: [percent, reset, read at, day began]} where
     each stood as its day began (day_start), {} before the first reading of that day."""
     from datetime import datetime
     key = f"{harness}/{account}"
+    if live and harness == "claude":
+        claude_asks(account)
     try:
         cache = json.load(open(USAGE_CACHE))
     except (OSError, ValueError):
@@ -1160,6 +1164,71 @@ def account_usage(harness, account, live=False):
     day = (cache.get(key, {}).get("day") or {}).get("start", {})
     return {"windows": [(n, 0.0, 0, c) if r and r < now else (n, p, r, c) for n, p, r, c in windows], "at": at,
             "today": {n: day[n] for n, _, r, _ in windows if n in day and same_day(day[n], r, now)}}
+
+
+def claude_asks(account):
+    """Claude Code asked for an account's limits: its own /usage, opened in a Claude Code nobody sees, which asks
+    its server with its own login and keeps the answer in .claude.json (cachedUsageUtilization). No model runs, no
+    5-hour window starts, no conversation is kept. True once a new reading is there. It never answers a question: any
+    screen but the empty message box (a folder to trust, a login) and it gives up."""
+    if not account_login("claude", account):
+        return False
+    config = account_config("claude", account)
+
+    def read():
+        try:
+            return json.load(open(config))
+        except (OSError, ValueError):   # (being written)
+            return {}
+
+    def kept():
+        return (read().get("cachedUsageUtilization") or {}).get("fetchedAtMs", 0) / 1000
+    if time.time() - kept() < 60:   # it wouldn't ask again so soon: this is its newest
+        return True
+    trusted = [f for f, p in read().get("projects", {}).items()
+               if isinstance(p, dict) and p.get("hasTrustDialogAccepted") and not f.startswith("/tmp/") and os.path.isdir(f)]
+    if not trusted:
+        return False
+    # a tmux of its own, not the threads': gone with it. --safe-mode: no hooks (it's no thread), servers or skills
+    folder = tempfile.mkdtemp(prefix="agentmux-usage-")   # its socket's
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "AGENTMUX", "TMUX"))}
+    env.update(account_env("claude", account), CLAUDE_CODE_SKIP_PROMPT_HISTORY="1", DISABLE_AUTOUPDATER="1")
+
+    def tmux(*args):
+        try:
+            return subprocess.run(["tmux", "-S", f"{folder}/tmux", "-f", "/dev/null", *args], capture_output=True, text=True, env=env, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    def until(test, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            if test():
+                return True
+            time.sleep(.2)
+        return False
+
+    def box():
+        """What's in its message box; None: no box on its screen."""
+        rows = tmux("capture-pane", "-p", "-t", "usage").splitlines()
+        return next((r[1:].strip() for n, r in enumerate(rows) if n and r.startswith("\u276f") and rows[n - 1].startswith("\u2500\u2500\u2500")), None)
+    began = time.time()
+    try:
+        tmux("new-session", "-d", "-s", "usage", "-x", "110", "-y", "50", "-c", min(trusted, key=len),
+             HARNESSES["claude"][1], "--safe-mode", "--tools", "")
+        if not until(lambda: box() is not None, 15):
+            return False
+        tmux("send-keys", "-t", "usage", "-l", "/usage")
+        if not until(lambda: box() == "/usage", 3):
+            return False
+        tmux("send-keys", "-t", "usage", "Enter")
+        if not until(lambda: kept() >= began, 12):
+            return False
+    finally:
+        tmux("kill-server")
+        shutil.rmtree(folder, ignore_errors=True)
+    limits.asked(account, read().get("cachedUsageUtilization") or {})
+    return True
 
 
 def codex_limits(account):
