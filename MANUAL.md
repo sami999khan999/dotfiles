@@ -1363,6 +1363,7 @@ new one starts after each popup. Started at login; by hand: `panel --spare`. Wit
 | Settings (`settingsgui.py`) | `Super + I`, waybar cog icon, "Settings" in Walker | see Settings panel below |
 | Voice (`voicegui.py`) | `Super + Alt + V` | what agentmux says out loud: the voice, the words, when it is quiet, each project |
 | MCP servers (`mcpgui.py`) | `Super + Ctrl + X` | the tool servers of every agent: add, sign in, switch off, choose their projects ("MCP servers" below) |
+| Browser (`browsergui.py`) | `Super + Ctrl + Shift + B` | the agents' browser tools: who uses your Chrome and what it did, stop one or all, sites, the activity of 30 days, the hidden browsers ("Your own Chrome" below) |
 | Notifications (`notifgui.py`) | `Super + .`, the bell beside the clock | see Notifications below |
 | Power (`powergui.py`) | `Super + Esc`, the power key, waybar power button | Lock, Suspend, Log out, Restart, Shutdown as tiles: a tile's letter (`L S O R P`), `←→` + `Enter` or a click. Before Suspend, Log out, Restart or Shutdown, everything shared with the other PC is pushed without asking (`endsync.py`): the dotfiles (`dotsync`: what changed is committed, the other PC's pulled, pushed), the project list (`projects scan`: a project cloned or made today is listed, so `projects clone` finds it there) and token usage (`tokens sync`) — Suspend waits for it in the popup (`Esc` cancels), the others in the session-end panel; if the dotfiles can't be pushed (offline, or both PCs changed the same lines) it stops there, says why, and offers **Try again** (`T` in the session-end panel) or **… anyway** (the same letter); the other two failing doesn't stop it. A project's own code is never committed for you: work only this PC has — uncommitted changes or commits not pushed, in any project in `~/code` or a worktree of one (`~/code/.wt/…`, an agent's in `/tmp`; there only files whose content no commit has yet), or commits on a `~/dotfiles` branch other than the one `dotsync` pushes — turns the popup into a warning first: each project and what it has, **Commit…** (its Commit popup), **Back**, or the same letter / **… anyway** to go regardless; with nothing pending it goes on as before. Log out, Restart and Shutdown ask once (the tile turns red: the same again within 3 s does it), then a panel shows it happen (`sessionendgui.py`): every app is a row going closing… → closed (each window closed as `Super + W` would, an app with several windows such as Chrome or VS Code told to quit so it reopens all of them), then agentmux's threads end (they come back next time), the dotfiles, the project list and token usage sync with the other PC (each a row, started as the apps close, waited for), and the panel lists what systemd stops after that (your services, Docker's containers) as the system goes down. If an app is still open after 15 s (asking to save?) nothing goes down: it's focused with the panel beside it, Show / Force quit per app, `F` force quits them all, and once the last one closes it carries on. `Esc` cancels |
 | Clipboard (`clipgui.py`) | `Super + V` | the clipboard history by day, with pinning, search and a preview: see Clipboard below |
@@ -2020,10 +2021,11 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   registered for Claude Code (every account), Codex, opencode and agy by `agentmux hooks`. Each
   thread gets its own Chrome, started on its first browser call: headless (nothing on screen),
   1366×768, with a throwaway profile deleted when it closes, so it never sees your own Chrome's logins,
-  tabs or cookies. To watch one click around, start the agent with `BROWSER_MCP_SHOW=1`.
+  tabs or cookies. To watch one click around, switch *Show its window* on in the
+  Browser panel, or start one agent with `BROWSER_MCP_SHOW=1`.
   Until that first call a thread holds only a tiny waiter (under 1 MB: `local/lib/agentmux/browserwait.c`), not the
   ~90 MB server. After 30 minutes without a browser call the server and its Chrome are stopped; the next call opens
-  a new, empty browser (`BROWSER_MCP_IDLE_MIN` in the agent's environment changes the minutes, `0` = never).
+  a new, empty browser (the Browser panel changes the minutes, or `BROWSER_MCP_IDLE_MIN` in one agent's environment, `0` = never).
   It's also made to cost few tokens (`browserslim.py`): a tool list a quarter as long (the rare tools, like
   Lighthouse, traces and dark mode, are asked for with `tool_help`), `batch` to run several steps in one call,
   page snapshots cut at 20,000 characters, with `find` for one part of a long page and link addresses only when asked
@@ -2033,13 +2035,26 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   Codex, opencode, agy) can use the Chrome you have open: ask it to "use my Chrome to …". It works in its own tabs, in a
   purple tab group with its name, without taking the tab in front from you, and never sees your other tabs. To hand it
   the one you're on, ask it to ask for it; drag a tab out of the group to take it back.
-  - **You can watch**: bring its tab to the front and a purple cursor with the agent's name goes to each thing it clicks or
-    types in. Behind another tab there's none, so it loses no time there. On a workspace that isn't on the screen Chrome
-    draws nothing: the agent still reads and clicks, but gets no pictures, and a video doesn't get going.
+  - **You can watch**: a thin purple border is round the page while an agent works in it (until 30 seconds after its last step, or Stop; never in
+    its own pictures). Bring its tab to the front and a purple cursor with the agent's name goes to each thing it clicks or
+    types in. Behind another tab there's none, so it loses no time there. On a workspace that isn't on the screen it
+    works too: the agent reads, clicks and takes pictures, only a video doesn't get going.
   - **It asks first**, in a popup that says which agent, which site and why: *Once* (until it goes to
     another site), *This session*, *Always* (every agent; `my-chrome forget <site>` takes it back), or *No*. No answer in two minutes is No. On a site you allowed it reads and clicks freely, but asks
     again, naming the button, before a step that sends, buys, deletes, publishes, uploads or the like (`rules.py`; in
     doubt it asks).
+  - **The same step for 10 minutes**: the popup offers it beside *Once* where the same button means the same thing (Save, Post,
+    Enter in one field, an upload). It's for that agent, on that site, that button; an upload only for files of the folder you
+    approved. Never offered for paying, deleting, signing out, or a *Yes* / *OK* / *Confirm*. Stop ends it.
+  - **Without asking**: Browser panel → *Permissions* sets for each site what every agent may do there unasked: save changes,
+    upload (pictures, videos, sound), post and send, delete. All off at first; *Always here* in the popup sets one too (not
+    deleting). Always asked: paying, signing out, deleting an account or a whole project, a *Yes* / *OK* / *Confirm*.
+  - **The Browser panel** (`Super + Ctrl + Shift + B`): *At work* (each agent, its tabs, its last step, what it may do without
+    asking; stop it, go to its tab, or switch agents off altogether), *Sites* (always allowed, blocked, until a session
+    ends), *Activity* (the log below, by day, agent and site) and *Hidden browser* (the threads' own Chromes: close one, how
+    long until it stops by itself, show its window).
+  - **Files**: it can upload to a file field or through the button that opens the file window (the window itself stays
+    closed), and asks you each time, naming the files.
   - **Never**: password, card and one-time-code fields (you fill those), incognito, Chrome's own pages, password
     managers, payment sites and banks (a starting list, it can't know them all: `my-chrome block <site>` adds one).
   - **Stop**: Desktop Companion's button in Chrome, `Alt+Shift+Q` (while Chrome has the keyboard), *Cancel* on Chrome's "started debugging" bar, or `my-chrome stop`. It

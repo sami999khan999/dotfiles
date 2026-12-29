@@ -31,10 +31,10 @@ TOOLS = [
     ("read", "The page as it is now. A long one is cut: use find.",
      {"find": {"type": "string", "description": "Only the lines with this text"}, "from": {"type": "integer", "description": "Go on from this line"},
       "links": {**_B, "description": "With addresses"}, "tab": _I}, []),
-    ("act", "Do steps in order, all you know at once; returns what changed. A step: {click:ref} (or [x,y] in the last look; double, right), "
-     "{type:text, ref} (replaces; add:true appends), {key:\"Enter\"}, {select:option, ref}, {scroll:pixels} or {scroll:ref}, {hover:ref}, "
-     "{drag:ref, to:ref}, {wait:text}, {upload:path, ref}, {dialog:\"accept\"|\"dismiss\"}. The user is asked before sending, "
-     "buying, deleting and the like; if they say no, stop.",
+    ("act", "Do steps in order, all you know at once; returns what changed. A ref can be a name (\"Save\"), also one an earlier step brings up. "
+     "Steps: {click:ref} (or [x,y] in the last look; double, right), {type:text, ref} (replaces; add:true appends), {key:\"Enter\"}, "
+     "{select:option, ref}, {scroll:pixels or ref}, {hover:ref}, {drag:ref, to:ref}, {wait:text}, {upload:paths, ref} (file field or its button), "
+     "{dialog:\"accept\"|\"dismiss\"}. The user is asked before sending, buying, deleting etc; if they say no, stop.",
      {"steps": {"type": "array", "items": {"type": "object"}}, "why": _S, "tab": _I}, ["steps"]),
     ("look", "A picture of the page, or of one element. read is cheaper.", {"ref": _S, "tab": _I}, []),
     ("tabs", "Your tabs.", {"close": _I, "ask": {**_B, "description": "Ask the user for the tab they are on"}}, []),

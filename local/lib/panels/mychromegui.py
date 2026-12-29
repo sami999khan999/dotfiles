@@ -3,7 +3,7 @@
 # every panel's; local/lib/mychrome/host.py opens it and reads the answer:
 #   mychromegui.py '{"kind": …, "agent": …, "project": …, "site": …, "url": …, "why": …, "step": …, "reason": …}'
 #     site     a site it hasn't used: once / session / always
-#     step     something others see, that costs money or can't be undone: yes
+#     step     something others see, that costs money or can't be undone: yes, or repeat / free ("repeat": true, "free": [kinds]: may be offered)
 #     tab      the tab you're on, given to it: yes          resume   after you pressed Stop: yes
 # It prints the answer's word; closing it any way (Esc, a click on the backdrop) is no. No has the keyboard when it
 # opens and the buttons wait a moment, so what you were typing can't answer it. When the host hangs up (stdin
@@ -28,6 +28,9 @@ MODERN = True   # one layout in every style
 LONG = [("once", "Once", "Until it goes to another site."),
         ("session", "This session", "Until this agent's session ends."),
         ("always", "Always", "Every agent, from now on, without asking.")]
+# a step again: the same one for a while, or all of its kind on this site from now on; host.py says when each may be offered
+AGAIN, FREE = ("repeat", "For 10 minutes"), ("free", "Always here")
+KINDS = {"save": "save changes", "upload": "upload pictures, videos and sound", "post": "post, send and share"}
 
 
 class Ask(View):
@@ -72,7 +75,7 @@ class Ask(View):
         if q.get("why"):      # the agent's words, shown as such
             page.append(box(True, 2, label(f"{who} says", "caption"), label(q["why"], wrap=True), classes=("ask-said",)))
         answers = {"site": [("Always", "always", "flat"), ("This session", "session", "flat"), ("Once", "once", "primary")],
-                   "step": [("Allow", "yes", "primary")], "tab": [("Give it", "yes", "primary")],
+                   "step": [*([(FREE[1], "free", "flat")] if q.get("free") else []), *([(AGAIN[1], "repeat", "flat")] if q.get("repeat") else []), ("Allow", "yes", "primary")], "tab": [("Give it", "yes", "primary")],
                    "resume": [("Let it go on", "yes", "primary")]}[kind]
         self.no = button("No", self.close, "flat")
         self.buttons = [self.no] + [button(t, lambda a=a: self.answer(a), c) for t, a, c in answers]
@@ -109,6 +112,9 @@ class Ask(View):
         if kind == "step":
             page.append(label(f"This {q['reason']}.".replace("This the page", "The page") + (f" {q['how']}" if q.get("how") else ""),
                               "sub", wrap=True))
+        self.covers = label("", "amber", wrap=True)      # seen before it's allowed, not only in a tooltip
+        self.covers.set_visible(False)
+        page.append(self.covers)
         self.no = button("No", self.close, tooltip="No (Esc)")
         self.word = "yes"
         self.yes = button({"tab": "Give it", "resume": "Let it go on"}.get(kind, "Allow"),
@@ -120,6 +126,9 @@ class Ask(View):
             for b, (_w, _t, means) in zip([w for w in pick if isinstance(w, Gtk.ToggleButton)], LONG):
                 b.set_tooltip_text(means)
             foot.append(pick)
+        elif kind == "step" and (q.get("repeat") or q.get("free")):
+            pick = uikit.segments([("yes", "Once"), *([AGAIN] if q.get("repeat") else []), *([FREE] if q.get("free") else [])], "yes", self.pick)
+            foot.append(pick)
         self.buttons = [self.no, self.yes]
         for w in (Gtk.Box(hexpand=True), *self.buttons):
             foot.append(w)
@@ -128,6 +137,15 @@ class Ask(View):
         area.set_propagate_natural_height(True)
         return stacked(head, box(True, 0, area, foot, classes=("edge",)))
 
+    def again(self):
+        """What allowing it for a while covers."""
+        what = f"uploads with this button, only files in {self.q['folder']}" if self.q.get("folder") else "this same step"
+        return f"{self.q['agent']} may do {what} on {self.q.get('site')} without asking, for 10 minutes. Stop ends it, and so does the Browser panel."
+
+    def always(self):
+        what = " and ".join(KINDS[k] for k in self.q["free"])
+        return f"Every agent may {what} on {self.q.get('site')} without asking, from now on. Change it in the Browser panel, Permissions."
+
     def plain_address(self):
         """Is the address only the site, which the title says already?"""
         q = self.q
@@ -135,6 +153,8 @@ class Ask(View):
 
     def pick(self, word):
         self.word = word
+        self.covers.set_visible(word in ("repeat", "free"))
+        self.covers.set_label(self.again() if word == "repeat" else self.always() if word == "free" else "")
 
     def arm(self):
         """The buttons wait a moment, and the host hanging up closes it."""

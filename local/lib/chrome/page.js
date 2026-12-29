@@ -10,7 +10,7 @@
   const ids = new WeakMap();        // element -> number
   // when anything changed, and when something came or went: a class or a focus ring alone may only be the press itself
   let prefix = "", next = 1, changed = performance.now(), grown = changed;
-  const ours = (r) => [...r.addedNodes, ...r.removedNodes].every((n) => n === cursor?.host);      // the agent's own cursor
+  const ours = (r) => [...r.addedNodes, ...r.removedNodes].every((n) => n === cursor?.host || n === edge?.host);      // the agent's own cursor and border
   new MutationObserver((all) => {
     const content = all.filter((r) => r.type !== "attributes" && !(r.type === "childList" && ours(r)));
     if (content.length) grown = performance.now();
@@ -318,7 +318,7 @@
   // read (aria-hidden). Returns how long it takes to get there
   let cursor = null;
   function show(x, y, label, press) {
-    if (x === null) { cursor?.host.remove(); return 0; }
+    if (x === null) { cursor?.host.remove(); glow(0); return 0; }
     if (!cursor) {
       const host = document.createElement("div"), move = document.createElement("div"), tag = document.createElement("div");
       host.setAttribute("aria-hidden", "true");
@@ -358,6 +358,31 @@
     return ms;
   }
 
+  // a thin border round the page while an agent works in it: `ms` from now it fades, unless there's another step (0: now)
+  let edge = null;
+  function glow(ms) {
+    clearTimeout(edge?.timer);
+    if (!ms) { edge?.host.remove(); return; }
+    if (!edge) {
+      const host = document.createElement("div"), line = document.createElement("div");
+      host.popover = "manual";
+      host.style.cssText = "all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483646!important";
+      line.style.cssText = "position:absolute;inset:0;box-sizing:border-box;border:2px solid #bb9af7;box-shadow:inset 0 0 10px rgba(187,154,247,.45);" +
+        "pointer-events:none;transition:opacity .3s";
+      host.attachShadow({ mode: "closed" }).append(line);
+      edge = { host, line, timer: 0 };
+    }
+    const { host, line } = edge;
+    if (!host.isConnected) document.documentElement.append(host);
+    // again on top: the page may have opened a dialog since. The cursor stays over it
+    for (const h of [host, cursor?.host]) if (h?.isConnected) try { h.hidePopover(); h.showPopover(); } catch (e) { /* as for the cursor */ }
+    line.style.opacity = 1;
+    edge.timer = setTimeout(() => {
+      line.style.opacity = 0;
+      edge.timer = setTimeout(() => host.remove(), 400);
+    }, ms);
+  }
+
   // out of the window for good: a panel some extension or page keeps beside the page until it's opened. Nobody can see
   // it, and nothing scrolls it in
   function aside(el, style) {
@@ -367,7 +392,7 @@
   }
 
   globalThis.__mc = {
-    show,
+    show, glow,
     begin(p) { if (!prefix) prefix = p; return prefix; },
     read: (links) => ({ prefix, url: location.href, title: document.title, w: innerWidth, h: innerHeight, lines: lines(links) }),
     about(r) { const el = find(r); return el ? about(el) : null; },

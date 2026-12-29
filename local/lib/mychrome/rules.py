@@ -116,6 +116,63 @@ def key(combo, about):
     return "may be a shortcut that does something on this site"
 
 
+# what these answer or order is another thing each time, though the button says the same
+ANEW = re.compile(EDGE % (r"yes|ok(?:ay)?|confirm|continue|proceed|agree|accept|approve|allow|authori[sz]e|grant|i understand|order|book|"
+                          r"reserve|rent|bid|discard|trash|install|merge|deploy|release|নিশ্চিত|تأكيد|موافق"), re.I)
+
+
+def repeats(kind, about):
+    """May the user be offered to allow this step again for a while (host.py Session.confirm)? Only where the same words
+    are the same thing: something with a name, that can be seen from here and costs, ends or answers nothing."""
+    name, href = (about or {}).get("name") or "", (about or {}).get("href") or ""
+    if kind not in ("click", "key", "upload") or not name.strip() or about.get("tag") == "iframe" or about.get("role") == "canvas":
+        return False
+    if href and not href.startswith(("http://", "https://", "javascript:")):
+        return False
+    return not STRONG.search(name) and not ANEW.search(name)
+
+
+# what the user may let agents do on a site without being asked (the Browser panel, Permissions): a word decides which
+GROUPS = ("save", "upload", "post", "delete")
+SAVING = re.compile(r"save|حفظ|সেভ", re.I)
+DELETING = re.compile(r"delete|remove|erase|discard|trash|মুছুন|ডিলিট|حذف", re.I)
+POSTING = re.compile(r"send|submit|post|publish|share|reply|comment|tweet|repost|subscribe|archive|invite|apply|join|leave|follow|"
+                     r"connect|finish|complete|পাঠান|প্রকাশ|জমা|إرسال|نشر", re.I)
+WHOLE = re.compile(EDGE % (r"accounts?|profile|projects?|organi[sz]ation|workspace|repositor(?:y|ies)|repo|database|domain|team|channel|everything|all|"
+                           r"permanently|forever"), re.I)
+
+
+def groups(kind, about, reason):
+    """Which of GROUPS a step that would be asked about is in, or None: it's asked about whatever was set. Paying, signing
+    out, an account or a whole project deleted, a Yes / OK, and what can't be seen from here never are in one."""
+    name, href = (about or {}).get("name") or "", (about or {}).get("href") or ""
+    if kind not in ("click", "key", "upload") or not name.strip() or about.get("tag") == "iframe" or about.get("role") == "canvas" \
+            or (href and not href.startswith(("http://", "https://", "javascript:"))) or "shortcut" in reason:
+        return None
+    out = set()
+    if kind == "upload":
+        out.add("upload")
+        reason = click(about) or ""
+        if not reason:
+            return out
+    if kind == "key" and reason == "may send what's written":      # the field's name says nothing of what's done
+        return {"post"}
+    for m in WORDS.finditer(name):
+        word = m[0]
+        group = next((g for g, r in (("delete", DELETING), ("save", SAVING), ("post", POSTING)) if r.fullmatch(word)), None)
+        if not group or group == "delete" and WHOLE.search(name):
+            return None
+        out.add(group)
+    if reason == "sends a form":
+        out.add("post")
+    return out or None
+
+
+def shareable(path, mime):
+    """May this file go out without being asked about, where uploads may? Pictures, videos and sound, nothing hidden."""
+    return (mime or "").split("/")[0] in ("image", "video", "audio") and not any(p.startswith(".") for p in path.split("/"))
+
+
 def look_alike(name):
     """A word for the popup when a site's name may fool the eye."""
     return "its name uses look-alike letters" if "xn--" in name else None

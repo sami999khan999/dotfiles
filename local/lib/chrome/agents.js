@@ -22,6 +22,7 @@ function connect() {
     let reply;
     try {
       if (!Object.hasOwn(OPS, m.op)) throw new Error("no such op");
+      if (WORKING.has(m.op)) working(m.tab);
       reply = { id: m.id, result: (await OPS[m.op](m)) ?? null };
     } catch (e) {
       reply = { id: m.id, error: String(e?.message || e) };
@@ -40,6 +41,28 @@ const tell = (event, more) => port?.postMessage({ event, ...more });
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 connect();
+
+// ---- the border round a page an agent works in --------------------------------------------------------------------
+// From a step until GLOW after the last one, so it stays while the agent thinks about the next. Nothing waits for it, and
+// it's drawn only in a tab that's in front
+const WORKING = new Set(["go", "read", "click", "drag", "type", "key", "select", "scroll", "upload", "dialog"]);      // look() does it itself, after
+const GLOW = 30000;
+function working(tab) {
+  const t = mine.get(tab);
+  if (t) { t.worked = performance.now(); glow(tab); }
+}
+async function glow(tab) {
+  const t = mine.get(tab);
+  const left = t ? t.worked + GLOW - performance.now() : 0;
+  if (left <= 0 || t.looking) return;
+  try {
+    if ((await chrome.tabs.get(tab)).active && mine.has(tab) && !t.looking) await run(tab, 0, "glow", left);
+    if (!mine.has(tab)) unglow(tab);      // stopped meanwhile
+  } catch (e) { /* only for show */ }
+}
+function unglow(tab) {
+  chrome.scripting.executeScript({ target: { tabId: tab }, func: () => { globalThis.__mc?.show(null); } }).catch(() => {});
+}
 
 // ---- its tabs ---------------------------------------------------------------------------------------------------
 const cdp = (tab, method, params, ms = 10000) =>
@@ -81,7 +104,9 @@ function release(session) {
   for (const [id, t] of [...mine]) {
     if (session && t.session !== session) continue;
     detach(id);
+    held.delete(id);
     mine.delete(id);
+    unglow(id);
   }
   for (const m of [groups, names]) if (session) m.delete(session); else m.clear();
   badge();
@@ -108,9 +133,36 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, p) => {
   if (/^Page\.frame(RequestedNavigation|StartedNavigating)$/.test(method) && p.frameId === t.top
       && !/^(sameDocument|historySameDocument)$/.test(p.navigationType || "") && !/^new/.test(p.disposition || "")) t.going = performance.now();
   if ((method === "Page.frameNavigated" && !p.frame.parentId) || (method === "Page.frameStoppedLoading" && p.frameId === t.top)) t.going = 0;
+  if (method === "Page.domContentEventFired") glow(tabId);      // another page
   if (method === "Network.requestWillBeSent" && /^(XHR|Fetch|Document|Script)$/.test(p.type)) t.loading.set(p.requestId, performance.now());
   if (method === "Network.loadingFinished" || method === "Network.loadingFailed") t.loading.delete(p.requestId);
 });
+
+// a picture of the tab: a frame of a screencast, which comes also behind another tab and on a workspace that isn't on the
+// screen. Page.captureScreenshot waits there for the window to be drawn, and the desktop asks a hidden one for nothing
+async function frame(tab, ms) {
+  let last = null, came;
+  const first = new Promise((r) => { came = r; });
+  const on = (from, method, p) => {
+    if (from.tabId !== tab || method !== "Page.screencastFrame") return;
+    last = p.data;
+    came();
+    cdp(tab, "Page.screencastFrameAck", { sessionId: p.sessionId }).catch(() => {});      // or no more come
+  };
+  chrome.debugger.onEvent.addListener(on);
+  try {
+    await cdp(tab, "Page.startScreencast", { format: "jpeg", quality: 92 }, ms);
+    await within(first, ms, "no frame came");
+    // the first can be from before the last step: the one after the page has drawn twice isn't
+    await cdp(tab, "Runtime.evaluate", { awaitPromise: true,
+      expression: "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))" }, 400).catch(() => {});
+    await sleep(60);
+    return last;
+  } finally {
+    chrome.debugger.onEvent.removeListener(on);
+    await cdp(tab, "Page.stopScreencast", {}, ms).catch(() => {});
+  }
+}
 
 const names = new Map();         // session -> the agent's name, on its cursor
 async function join(tab, session, title) {
@@ -128,22 +180,23 @@ async function join(tab, session, title) {
     groups.set(session, id);
     await chrome.tabGroups.update(id, { title, color: "purple" });
   }
-  mine.set(tab, { session, label: title || names.get(session) || "Agent", attached: false, dialog: null, frames: {}, group: id, loading: new Map(), acted: 0, top: "", going: 0 });
+  mine.set(tab, { session, label: title || names.get(session) || "Agent", attached: false, dialog: null, frames: {}, group: id, loading: new Map(), acted: 0, top: "", going: 0, worked: -Infinity, looking: false });
 }
 
-chrome.tabs.onRemoved.addListener((id) => { if (mine.delete(id)) { badge(); tell("closed", { tab: id }); } });
+chrome.tabs.onRemoved.addListener((id) => { held.delete(id); if (mine.delete(id)) { badge(); tell("closed", { tab: id }); } });
 chrome.tabs.onUpdated.addListener((id, change) => {
   const t = mine.get(id);      // dragged out of the group: yours again
   if (t && "groupId" in change && change.groupId !== t.group) {
     detach(id);
     mine.delete(id);
+    unglow(id);
     badge();
     tell("closed", { tab: id });
   }
 });
 // a tab its page opened is the agent's too, and doesn't take over the window
 let front = null;
-chrome.tabs.onActivated.addListener(({ tabId, windowId }) => { if (!mine.has(tabId)) front = { tabId, windowId }; });
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => { if (mine.has(tabId)) glow(tabId); else front = { tabId, windowId }; });
 // sourceTabId, never the tab's openerTabId: that one is whatever tab you had in front
 chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ tabId, sourceTabId }) => {
   const from = mine.get(sourceTabId);
@@ -346,6 +399,80 @@ async function windowFor() {
   return any ? any.id : (await chrome.windows.create({ focused: false })).id;
 }
 
+// The files to upload come from host.py, read there once the user has said yes to them: Chrome lets an extension name a
+// file by its path only if it may read every file here ("Not allowed"), and this one needn't
+const held = new Map();          // tab -> its files: [{ name, type, at, parts: base64 }]
+async function put(tab, frameId, node) {
+  const files = held.get(tab);
+  if (!files?.length) throw new Error("the files didn't arrive");
+  const call = async (objectId, fn, ...args) => {
+    const r = await cdp(tab, "Runtime.callFunctionOn", { objectId, functionDeclaration: String(fn), arguments: args }, 30000);
+    if (r.exceptionDetails) throw new Error(`the file couldn't be handed over: ${r.exceptionDetails.exception?.description?.split("\n")[0] || r.exceptionDetails.text}`);
+    return r.result;
+  };
+  // a world of our own: the page's scripts can't change what these do
+  const { executionContextId } = await cdp(tab, "Page.createIsolatedWorld", { frameId, worldName: "my-chrome" });
+  const { object } = await cdp(tab, "DOM.resolveNode", { ...node, executionContextId });
+  const list = await call(object.objectId, function () { return new DataTransfer(); });
+  try {
+    for (const { name, type, at, parts } of files) {
+      const bytes = await call(object.objectId, function () { return []; });
+      for (const p of parts) await call(bytes.objectId, function (b) { this.push(Uint8Array.fromBase64(b)); }, { value: p });
+      await call(list.objectId, function (b, n, t, lastModified) { this.items.add(new File(b, n, { type: t, lastModified })); },
+        { objectId: bytes.objectId }, { value: name }, { value: type }, { value: at });
+      cdp(tab, "Runtime.releaseObject", { objectId: bytes.objectId }).catch(() => {});
+    }
+    acted(tab);
+    await call(object.objectId, function (d) {
+      this.files = d.files;
+      for (const e of ["input", "change"]) this.dispatchEvent(new Event(e, { bubbles: true, composed: e === "input" }));
+    }, { objectId: list.objectId });
+  } finally {
+    for (const { objectId } of [list, object]) cdp(tab, "Runtime.releaseObject", { objectId }).catch(() => {});
+  }
+}
+
+// upload with a button that opens the file window: Chrome says which field it's for instead of opening it
+async function choose({ tab, site, ref, approved }) {
+  // another site's frame isn't covered: its button would open the real window on the user's screen
+  if (new URL(approved.url).host !== site) throw new Error("can't upload inside another site's frame");
+  let opened;
+  const asked = new Promise((r) => { opened = r; });
+  const on = (from, method, p) => { if (from.tabId === tab && method === "Page.fileChooserOpened") opened(p); };
+  chrome.debugger.onEvent.addListener(on);
+  try {
+    await cdp(tab, "Page.setInterceptFileChooserDialog", { enabled: true });
+    await OPS.click({ tab, site, ref, approved });
+    const { backendNodeId, frameId, mode } = await within(asked, 3000, `${ref} was clicked, but opened no file window: read the page again`);
+    if (!backendNodeId) throw new Error("that file window has no field behind it: only the user can use it");
+    if (held.get(tab)?.length > 1 && mode !== "selectMultiple") throw new Error("it takes one file at a time");
+    await onSite(tab, site);
+    await put(tab, frameId, { backendNodeId });
+  } finally {
+    chrome.debugger.onEvent.removeListener(on);
+    await cdp(tab, "Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
+  }
+}
+
+async function upload({ tab, site, ref, approved }) {
+  await attach(tab);
+  await onSite(tab, site);
+  if (approved.type !== "file") return choose({ tab, site, ref, approved });
+  const frame = frameOf(tab, ref);
+  if (frame) throw new Error("can't upload inside a frame");
+  const now = await run(tab, 0, "about", ref);
+  if (!now || now.type !== "file" || now.name !== approved.name) throw new Error(`${ref} isn't that file field now: read the page again`);
+  const mark = crypto.randomUUID();
+  await run(tab, 0, "mark", ref, mark);
+  try {
+    const { root } = await cdp(tab, "DOM.getDocument", { depth: 0 });
+    const { nodeId } = await cdp(tab, "DOM.querySelector", { nodeId: root.nodeId, selector: `[data-my-chrome="${mark}"]` });
+    if (!nodeId) throw new Error("can't reach that file field");
+    if (held.get(tab)?.length > 1 && !(await cdp(tab, "DOM.getAttributes", { nodeId })).attributes.includes("multiple")) throw new Error("it takes one file at a time");
+    await put(tab, own(tab).top, { nodeId });
+  } finally { await run(tab, 0, "mark", ref, ""); }
+}
+
 // ---- what host.py can ask ---------------------------------------------------------------------------------------
 const OPS = {
   async open({ session, title, url }) {
@@ -458,22 +585,16 @@ const OPS = {
     for (const f of [0, ...Object.values(own(tab).frames)]) if (await run(tab, f, "has", words).catch(() => false)) return true;
     return false;
   },
-  async upload({ tab, site, ref, files, approved }) {
-    await attach(tab);
-    await onSite(tab, site);
-    const frame = frameOf(tab, ref);
-    if (frame) throw new Error("can't upload inside a frame");
-    const now = await run(tab, 0, "about", ref);
-    if (!now || now.type !== "file" || now.name !== approved.name) throw new Error(`${ref} isn't that file field now: read the page again`);
-    const mark = crypto.randomUUID();
-    await run(tab, 0, "mark", ref, mark);
-    try {
-      const { root } = await cdp(tab, "DOM.getDocument", { depth: 0 });
-      const { nodeId } = await cdp(tab, "DOM.querySelector", { nodeId: root.nodeId, selector: `[data-my-chrome="${mark}"]` });
-      if (!nodeId) throw new Error("can't reach that file field");
-      acted(tab);
-      await cdp(tab, "DOM.setFileInputFiles", { files, nodeId });
-    } finally { await run(tab, 0, "mark", ref, ""); }
+  // a piece of a file for upload; the first of the first one starts afresh
+  hold({ tab, n, name, type, at, part }) {
+    own(tab);
+    if (n === 0 && name) held.set(tab, []);
+    const files = held.get(tab);
+    if (name) files.push({ name, type, at, parts: [] });
+    files[n].parts.push(part);
+  },
+  async upload(m) {
+    try { await upload(m); } finally { held.delete(m.tab); }
   },
   async dialog({ tab, accept, text }) {
     if (!own(tab).dialog) throw new Error("no dialog is open");
@@ -488,24 +609,24 @@ const OPS = {
     const x = box ? Math.max(0, box[0] - 8) : 0, y = box ? Math.max(0, box[1] - 8) : 0;
     const area = box ? { x, y, width: Math.min(at.w, box[0] + box[2] + 8) - x, height: Math.min(at.h, box[1] + box[3] + 8) - y }
       : { x: 0, y: 0, width: at.w, height: at.h };
+    const t = own(tab);
+    t.looking = true;
+    await run(tab, 0, "show", null).catch(() => {});      // the cursor and the border: not in the agent's own picture
     // the whole view as it is, cut and made smaller here: given a clip with a scale, Chrome draws the tab itself at that
     // scale for the picture, and whoever watches sees the page shrink into a corner
-    const shot = (ms) => cdp(tab, "Page.captureScreenshot", { format: "jpeg", quality: 92 }, ms);
-    // with the focus emulated, a picture of a tab that isn't in front may never come: off for the moment it takes
-    await cdp(tab, "Emulation.setFocusEmulationEnabled", { enabled: false });
-    await run(tab, 0, "show", null).catch(() => {});      // not in the agent's own picture
-    try {
-      let r = await shot(2500).catch(() => null);
-      if (!r) {      // the last resort: the tab in front of its window, for this picture
-        const { windowId, active } = await chrome.tabs.get(tab);
-        const [was] = await chrome.tabs.query({ active: true, windowId });
-        if (!active) await chrome.tabs.update(tab, { active: true });
-        try { r = await shot(2500).catch(() => { throw new Error("no picture came: the user's Chrome is probably on a workspace that isn't on the screen. Use read, or ask them to bring it up"); }); } finally { if (!active && was) await chrome.tabs.update(was.id, { active: true }).catch(() => {}); }
-      }
-      return { ...(await cut(r.data, area, at.w, width || 1024)), x: area.x, y: area.y };
-    } finally { await cdp(tab, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {}); }
+    const data = await frame(tab, 2500)
+      .catch(async () => (await cdp(tab, "Page.captureScreenshot", { format: "jpeg", quality: 92 }, 2500)).data)
+      .catch(() => { throw new Error("no picture came. Use read"); })
+      .finally(() => { t.looking = false; working(tab); });
+    return { ...(await cut(data, area, at.w, width || 1024)), x: area.x, y: area.y };
   },
   async close({ tab }) { own(tab); await chrome.tabs.remove(tab); },
+  // you want to see it, from the panel
+  async reveal({ tab }) {
+    own(tab);
+    const { windowId } = await chrome.tabs.update(tab, { active: true });
+    await chrome.windows.update(windowId, { focused: true });
+  },
   // the tab you're on, for you to be asked about; adopt() after you said yes, and only if it's still there
   async front() {
     const all = await chrome.tabs.query({ active: true, windowType: "normal" });

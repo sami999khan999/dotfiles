@@ -6,7 +6,8 @@ chrome-devtools-mcp is ~90 MB of Node in every agent thread, and most threads ne
 (~5 MB) speaks MCP to the agent instead: it answers the start-up questions (initialize, tools/list) with
 the server's own answers, kept in ~/.cache/browser-mcp, and starts the server on the first browser call.
 After IDLE_MIN minutes without a call it stops the server and its Chrome; the next call starts a new one
-(a fresh browser: the pages that were open are gone). BROWSER_MCP_IDLE_MIN changes it, 0 = never.
+(a fresh browser: the pages that were open are gone). The Browser panel changes that, and whether its window shows
+(CONFIG, read as a server starts); BROWSER_MCP_IDLE_MIN (0 = never) and BROWSER_MCP_SHOW=1 do for one agent.
 
 While no server runs it isn't this that waits but browserwait.c (a fraction of a MB), each becoming the other
 with exec; without a compiler this does the waiting too.
@@ -36,6 +37,7 @@ UNUSED_S = 10      # a server started only to record its answers goes after this
 SETTLE_S = 2.5     # the longest a snapshot waits for the page's requests (some never end)
 STOP_S = 8         # what it gets to close Chrome and delete the profile, before SIGTERM and then SIGKILL
 HERE = os.path.dirname(os.path.abspath(__file__))
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "browser-mcp", "settings.json")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "browser-mcp")
 
 
@@ -71,9 +73,25 @@ def slim():
     return browserslim
 
 
+def settings():
+    """(seconds without a call until it stops, 0 = never; whether its window shows)."""
+    idle, show = IDLE_MIN, False
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            d = json.load(f)
+        idle, show = float(d.get("idle", IDLE_MIN)), bool(d.get("show"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    try:
+        idle = float(os.environ["BROWSER_MCP_IDLE_MIN"])
+    except (KeyError, ValueError):
+        pass
+    return idle * 60, show
+
+
 class Proxy:
-    def __init__(self, argv, idle):
-        self.argv, self.idle = argv, idle
+    def __init__(self, argv):
+        self.argv, self.idle = argv, IDLE_MIN * 60
         self.stamp = "\0".join([package_stamp(argv[0]), *argv[1:]])
         self.protocol = ""
         self.hello = self.hello_id = None      # the agent's initialize, said again to every server started
@@ -120,8 +138,11 @@ class Proxy:
         slim().reset()
         child_in, self.to = os.pipe()
         self.out, child_out = os.pipe()
+        self.idle, show = settings()
+        # not left out in local/bin/browser-mcp: the arguments are part of the kept answers' name
+        argv = [a for a in self.argv if not (show and a == "--headless")]
         try:
-            self.pid = os.posix_spawn(self.argv[0], self.argv, os.environ,
+            self.pid = os.posix_spawn(argv[0], argv, os.environ,
                                       file_actions=[(os.POSIX_SPAWN_DUP2, child_in, 0),
                                                     (os.POSIX_SPAWN_DUP2, child_out, 1)],
                                       setsigdef=[signal.SIGPIPE])      # Python ignores it, Node shouldn't
@@ -419,14 +440,10 @@ class Proxy:
 
 
 def main():
-    try:
-        idle = float(os.environ.get("BROWSER_MCP_IDLE_MIN", IDLE_MIN)) * 60
-    except ValueError:
-        idle = IDLE_MIN * 60
     argv, waiter = sys.argv[1:], ()
     if argv[0] == "--waiter":
         waiter, argv = (argv[1], int(argv[2])), argv[3:]
-    proxy = Proxy(argv, idle)
+    proxy = Proxy(argv)
     try:
         proxy.run(*waiter)
     except (BrokenPipeError, KeyboardInterrupt):
