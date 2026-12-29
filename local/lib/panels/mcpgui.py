@@ -15,7 +15,7 @@ from gtkkit import Gdk, GLib, Gtk, Stays, View, box, button, clear, dropdown, la
 import uiframe, uikit
 import found, hublib, oauth, upstream
 
-ADD, CHECK, AGAIN, SIGN, REMOVE, SERVER, SITE = "\uf067", "\uf00c", "\uf021", "\uf084", "\uf1f8", "\uf233", "\uf0ac"
+ADD, CHECK, AGAIN, SIGN, SERVER, SITE = "\uf067", "\uf00c", "\uf021", "\uf084", "\uf233", "\uf0ac"
 IDLE = [(5, "5 minutes"), (15, "15 minutes"), (60, "an hour"), (0, "never")]
 
 
@@ -136,11 +136,13 @@ class Mcp(View):
             rows += [setting_row("One for all threads", "One process instead of one for each thread that uses it: less memory, but the threads share what it remembers "
                                  "(a login, an open page)", switch(s["shared"], lambda on: self.change(s, shared=on))),
                      setting_row("Stop it after", "Minutes without a call. It starts again at the next one", dropdown(IDLE, s["idle"], lambda v: self.change(s, idle=v)))]
+        # here, not at the end: that's under all of its tools
+        rows.append(setting_row("Remove this server", Stays("Every agent loses it, and its keys and sign-in go too. The switch at the top only turns it off"),
+                                uikit.confirm("Remove", "Sure?", lambda: self.remove(s), "danger")))
         cards.append(uikit.group("Where and how", *rows))
         cards.append(self.connection(s))
         if tools:
             cards.append(self.tools(s, tools))
-        cards.append(uikit.actions(uikit.confirm("Remove", "Remove it from every agent?", lambda: self.remove(s), "flat", "danger", icon=REMOVE)))
         return uiframe.stage(SITE if s["kind"] == "http" else SERVER, s["name"], [again, switch(s["on"], lambda on: self.change(s, on=on))], *cards, after=[state])
 
     def projects(self, s):
