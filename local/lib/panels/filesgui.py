@@ -9,7 +9,7 @@
 # selected (or the folder) — size (a folder's added up), dates, permissions, owner, an image's size.
 # In the filter ↑ / ↓ move through what matches and Enter opens it. Remembered (~/.local/state/files): the
 # last folder, list or grid, whether hidden files show and whether the details pane does.
-import collections, gc, grp, json, os, pwd, shutil, stat, subprocess, sys, threading, time, unicodedata
+import collections, functools, gc, grp, itertools, json, os, pwd, shutil, stat, subprocess, sys, threading, time, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gtkkit import Stays, Gdk, Gio, GLib, Gtk, Pango, PanelApp, View, box, button, clear, collect, draw_icon, icon, label, scrolled, styled, themelib
@@ -27,6 +27,11 @@ G_INFO, G_MANY, G_NEW = "\uf05a", "\uf0c5", "\uf067"
 G_LIST, G_GRID, G_SORT = "\uf03a", "\U000f0570", "\uf0dc"
 TILE_W, TILE_H = 112, 76   # a grid tile's picture, px
 THUMBS_KEPT = 400
+THUMB_THREADS = 3
+THUMB_SLOW = 0.03          # s: a picture that takes longer is kept in ~/.cache/thumbnails, for the next time
+ICON_BYTES = 64 << 10      # a file over this isn't a picture smaller than its tile
+FIRST, STEP = 60, 40       # a big folder's first files, shown before the rest are in; then so many between two frames…
+READY = 260                # …until GTK has all the rows it keeps ready out of sight: the others cost it next to nothing
 THUMB_MAX = 100 << 20      # a bigger picture file keeps its icon: it isn't worth decoding for a tile
 SORTS = (("name", "Name"), ("size", "Size"), ("mtime", "Modified"), ("type", "Type"))
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()   # English, like the rest (not the locale's)
@@ -113,13 +118,21 @@ def plural(n, word):
     return f"{n:,} {word}{'s' * (n != 1)}"
 
 
+BY_EXT = {ext: (glyph, cls) for exts, glyph, cls in KINDS for ext in exts}
+
+
+@functools.lru_cache(1000)
+def type_name(ctype):
+    return Gio.content_type_get_description(ctype)
+
+
 def kind_of(name, is_dir):
     if is_dir:
         return G_FOLDER, "accent", "Folder"
     ext = name.rsplit(".", 1)[-1].lower() if "." in name[1:] else ""
-    glyph, cls = next(((g, c) for exts, g, c in KINDS if ext in exts), (G_FILE, "dim"))
+    glyph, cls = BY_EXT.get(ext, (G_FILE, "dim"))
     ctype = Gio.content_type_guess(name, None)[0]
-    return glyph, cls, Gio.content_type_get_description(ctype) if ctype else (ext.upper() or "File")
+    return glyph, cls, type_name(ctype) if ctype else (ext.upper() or "File")
 
 
 ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.bz2", ".tbz2",
@@ -173,12 +186,18 @@ class Entry(GObject.Object):
         self.key = self.name.casefold()
 
 
+SORT_KEYS = {"name": lambda e: e.key, "size": lambda e: (e.count if e.is_dir else e.size) or 0,
+             "mtime": lambda e: e.mtime, "type": lambda e: e.type.casefold()}
+
+
 class Thumbs:
-    """The pictures in a grid's tiles, made in a thread, the last one asked for first (what's in view now). The thread
-    ends when there's nothing left to make: a closed file picker leaves none behind."""
+    """The pictures in a grid's tiles, made in a few threads: only those in view and a view's height either way, the nearest
+    first (GTK's grid has hundreds of tiles ready out of sight: a folder of screenshots made them all, the ones in view
+    last). They end when there's nothing left to make: a closed file picker leaves none behind."""
     def __init__(self):
+        self.scroller, self.looking, self.threads = None, 0, 0
         self.lock = threading.Lock()
-        self.want, self.busy = [], False
+        self.want, self.busy = [], set()   # busy: what's being made
         self.made = collections.OrderedDict()   # (path, mtime) → its texture, None: it can't be drawn
         self.tiles = {}   # (path, mtime) → the tiles showing it
 
@@ -193,13 +212,51 @@ class Thumbs:
             tile.picture(self.made[key])
             return
         self.tiles.setdefault(key, set()).add(tile)
+        self.look_soon()
+
+    def follow(self, scroller):
+        """The scroller the tiles are in: another part of it in view wants other pictures."""
+        self.scroller = scroller.weak_ref()   # (weak: its adjustment holds this, a closed picker would never go)
+        scroller.connect("map", lambda *_: self.look_soon())
+        for what in ("value-changed", "changed"):
+            scroller.get_vadjustment().connect(what, lambda *_: self.look_soon())
+
+    def look_soon(self):
+        if self.tiles and not self.looking:   # not put off by each step of a scroll: pictures come while it moves
+            self.looking = GLib.timeout_add(40, self.look)
+
+    def look(self, wait=40):
+        self.looking = 0
+        scroller, near = self.scroller(), []
+        if not scroller or not scroller.get_mapped():   # the list is shown: looked at again once the grid is
+            return False
+        height, unplaced = scroller.get_height(), False
+        for key, tiles in self.tiles.items():
+            for tile in tiles:
+                if not tile.get_mapped():
+                    continue
+                if not tile.get_height():   # not laid out yet: it says it's at the top, as all of them do
+                    unplaced = True
+                    continue
+                ok, at = tile.compute_bounds(scroller)
+                if ok:
+                    top = at.get_y()
+                    away = max(top - height, -top - at.get_height(), 0)   # 0: in view
+                    if away <= height:
+                        near.append((away, top, at.get_x(), key))
+        if unplaced and not near and wait < 10000:   # a busy PC may take a while to lay them out
+            self.looking = GLib.timeout_add(wait, self.look, wait * 2)
+        near.sort(reverse=True)   # the threads take from the end
         with self.lock:
-            self.want.append(key)
-            if self.busy:
-                return
-            self.busy = True
+            self.want = [n[-1] for n in near if n[-1] not in self.busy]
+            more = min(len(self.want), THUMB_THREADS - self.threads)
+            if more <= 0:
+                return False
+            self.threads += more
         import imagegui   # here, not in the thread: it defines widgets
-        threading.Thread(target=self.work, args=(imagegui,), daemon=True).start()
+        for _ in range(more):
+            threading.Thread(target=self.work, args=(imagegui,), daemon=True).start()
+        return False
 
     def drop(self, tile):
         """The tile shows something else, or went out of view: what nobody waits for isn't made."""
@@ -218,19 +275,26 @@ class Thumbs:
         while True:
             with self.lock:
                 if not self.want:
-                    self.busy = False
+                    self.threads -= 1
                     return
                 key = self.want.pop()
+                self.busy.add(key)
             path, mtime = key
             tex = None
             try:
                 pb = images.cached_thumb(path, mtime)   # a video only has the one another app made
                 if not pb and kind_of(path, False)[0] == KINDS[0][1]:
-                    _fmt, w, h = GdkPixbuf.Pixbuf.get_file_info(path)
+                    began = time.monotonic()
+                    w = h = 0
+                    if os.path.getsize(path) < ICON_BYTES:   # asking a photo's size decodes all of it, a second time
+                        _fmt, w, h = GdkPixbuf.Pixbuf.get_file_info(path)
                     if 0 < w <= TILE_W and 0 < h <= TILE_H:   # an icon: its own size, not blown up
                         pb = GdkPixbuf.Pixbuf.new_from_file(path)
                     else:
                         pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, TILE_W * 2, TILE_H * 2, True)
+                        pb = pb.apply_embedded_orientation() or pb
+                        if time.monotonic() - began > THUMB_SLOW:
+                            images.keep_thumb(path, mtime, pb)
                 if pb:
                     tex = images.texture(pb.apply_embedded_orientation() or pb)
             except (GLib.Error, OSError, TypeError):
@@ -238,6 +302,8 @@ class Thumbs:
             GLib.idle_add(self.done, key, tex)
 
     def done(self, key, tex):
+        with self.lock:
+            self.busy.discard(key)
         self.made[key] = tex
         while len(self.made) > THUMBS_KEPT:
             self.made.popitem(last=False)
@@ -295,20 +361,29 @@ class TileName(Gtk.Widget):
     def __init__(self):
         super().__init__()
         self.text = ""
+        self.broken = {}   # width → its lines: GTK asks several times for each picture of the window
 
     def set_text(self, text):
         if text != self.text:
             self.text = text
+            self.broken.clear()
             self.queue_resize()
             self.queue_draw()
 
+    def do_css_changed(self, change):
+        self.broken.clear()   # another font, maybe
+        Gtk.Widget.do_css_changed(self, change)
+
     def lines(self, width):
+        if width in self.broken:
+            return self.broken[width]
         layout = self.create_pango_layout("")
 
         def wide(text):
             layout.set_text(text, -1)
             return layout.get_pixel_size()[0]
-        return name_lines(self.text, width, wide)
+        self.broken[width] = lines = name_lines(self.text, width, wide)
+        return lines
 
     def do_get_request_mode(self):
         return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
@@ -346,6 +421,14 @@ class Tile(Gtk.Box):
         self.pic.set_paintable(tex)
         self.pic.set_visible(tex is not None)
         self.glyph.set_visible(tex is None)
+
+
+def most_columns():
+    """The columns of tiles that fit across the widest screen. GTK keeps 30 rows of as many columns as it may have ready,
+    not of those it shows: with 40 allowed that was 1200 tiles."""
+    # (the grid is given the number that fits it once it has a width: fit_columns)
+    screens = Gdk.Display.get_default().get_monitors()
+    return max([s.get_geometry().width for s in screens] or [1920]) // (TILE_W + 4) + 1
 
 
 class Files(View):
@@ -439,18 +522,20 @@ class Files(View):
         filtered = Gtk.FilterListModel(model=self.store, filter=self.filt)
         self.table = Gtk.ColumnView(reorderable=False, show_row_separators=False, enable_rubberband=True)
         cols = {}
-        for title, kind, sort_key, width in (("Name", "name", lambda e: e.key, 0),
-                                             ("Size", "size", lambda e: e.count if e.is_dir else e.size, 110),
-                                             ("Modified", "mtime", lambda e: e.mtime, 130 if DRAWN else 150),
-                                             ("Type", "type", lambda e: e.type.casefold(), styled(150) or 190)):
+        self.size_cells = set()   # the Size column's cells in use
+        for title, kind, width in (("Name", "name", 0), ("Size", "size", 110), ("Modified", "mtime", 130 if DRAWN else 150),
+                                   ("Type", "type", styled(150) or 190)):
             factory = Gtk.SignalListItemFactory()
             factory.connect("setup", self.cell_setup, kind)
             factory.connect("bind", self.cell_bind, kind)
+            if kind == "size":
+                factory.connect("bind", lambda _f, item: self.size_cells.add(item))
+                factory.connect("unbind", lambda _f, item: self.size_cells.discard(item))
             col = Gtk.ColumnViewColumn(title=title, factory=factory, expand=not width, resizable=True)
             if width:
                 col.set_fixed_width(width)
             col.set_sorter(Gtk.CustomSorter.new(
-                lambda a, b, _u, k=sort_key: (lambda x, y: (x > y) - (x < y))(k(a) or 0, k(b) or 0)))
+                lambda a, b, _u, k=SORT_KEYS[kind]: (lambda x, y: (x > y) - (x < y))(k(a), k(b))))
             self.table.append_column(col)
             cols[kind] = col
         self.cols = cols
@@ -467,15 +552,17 @@ class Files(View):
         tiles.connect("setup", self.tile_setup)
         tiles.connect("bind", self.tile_bind)
         tiles.connect("unbind", lambda _f, item: self.thumbs.drop(item.get_child()))
-        self.grid = Gtk.GridView(factory=tiles, enable_rubberband=True, min_columns=1, max_columns=40)
+        self.grid = Gtk.GridView(factory=tiles, enable_rubberband=True, min_columns=1, max_columns=most_columns())
         self.grid.connect("activate", lambda _g, pos: self.open_entry(self.sorted.get_item(pos)))
-        self.scrolls = {}
+        self.scrolls, self.fitting = {}, 0
         for w in (self.table, self.grid):
             empty = Gtk.GestureClick(button=3)   # right click on the empty part: the folder's menu
             empty.connect("pressed", lambda g, _n, x, y: self.menu(None, g.get_widget(), x, y))
             w.add_controller(empty)
             self.scrolls[w] = scrolled(w)
             self.scrolls[w].add_css_class("files")
+        self.thumbs.follow(self.scrolls[self.grid])
+        self.scrolls[self.grid].get_hadjustment().connect("notify::page-size", lambda *_: self.fit_soon())
         self.empty_note = box(True, 0)   # over the empty list, its middle; a right click goes through to the folder's menu
         self.empty_note.set_can_target(False)
         listing = self.listing = Gtk.Overlay()
@@ -533,6 +620,7 @@ class Files(View):
         self.lister.set_model(self.sel)
         self.list_scroll = self.scrolls[self.lister]
         self.listing.set_child(self.list_scroll)
+        self.fit_soon()
         self.sort_btn.set_visible(self.gridded)
 
     def set_view(self, grid):
@@ -564,6 +652,20 @@ class Files(View):
                 self.scroll_to(0)
         return [(text, lambda kind=kind: pick(kind), ("↑" if up else "↓") if self.cols[kind] is now else "")
                 for kind, text in SORTS]
+
+    def fit_columns(self):
+        """As many columns as fit: fewer tiles for GTK to keep ready out of sight (see most_columns)."""
+        self.fitting = 0
+        tile, width = self.grid.get_first_child(), self.scrolls[self.grid].get_width()
+        if tile and width and self.gridded:
+            n = width // max(tile.measure(Gtk.Orientation.HORIZONTAL, -1)[0], TILE_W)   # (GTK's own sum)
+            if n and n != self.grid.get_max_columns():
+                self.grid.set_max_columns(n)
+        return False
+
+    def fit_soon(self):
+        if not self.fitting:
+            self.fitting = GLib.idle_add(self.fit_columns)
 
     def tile_setup(self, _f, item):
         w = Tile()
@@ -720,12 +822,25 @@ class Files(View):
                     e.count = len(os.listdir(e.path))
                 except OSError:
                     e.count = None
-        GLib.idle_add(self.counted, gen)
+        if any(e.is_dir for e in entries):   # it draws every row again
+            GLib.idle_add(self.counted, gen)
 
     def loaded(self, gen, entries, keep, scroll, problem=None):
         if gen != self.gen:
             return False
         self.problem = problem
+        self.fit_soon()   # it may have got wider with no tile in it to go by
+        if keep is None and len(entries) > FIRST * 3:   # the top of it is drawn, then the rest goes in under it
+            self.in_order(entries)
+            first = list(itertools.islice(filter(self.visible, entries), FIRST))
+            self.store.splice(0, self.store.get_n_items(), first)
+            if first:
+                self.scroll_to(0, Gtk.ListScrollFlags.FOCUS)
+                self.lister.grab_focus()
+                shown = set(first)
+                rest = [e for e in entries if e not in shown]
+                self.once_drawn(lambda: self.load_rest(gen, rest))
+                return False
         self.store.splice(0, self.store.get_n_items(), entries)
         if keep:   # a reload: the same files selected, the list where it was
             for i in range(self.sorted.get_n_items()):
@@ -740,9 +855,50 @@ class Files(View):
             self.lister.grab_focus()
         return False
 
+    def once_drawn(self, fn):
+        """fn, once the window has drawn what it has now (or in 0.3 s: one out of sight draws nothing)."""
+        clock, left = self.host.win.get_frame_clock(), [fn]
+
+        def go():
+            if left:
+                if clock:
+                    clock.disconnect(on)
+                left.pop()()
+            return False
+        if clock:
+            on = clock.connect("after-paint", lambda *_: GLib.idle_add(go) and None)
+            self.lister.queue_draw()
+        GLib.timeout_add(300, go)
+
+    def load_rest(self, gen, rest):
+        if gen != self.gen:
+            return False
+        n = self.store.get_n_items()
+        if n < READY and len(rest) > STEP:
+            self.store.splice(n, 0, rest[:STEP])
+            self.once_drawn(lambda: self.load_rest(gen, rest[STEP:]))
+        else:
+            self.store.splice(n, 0, rest)
+            self.update_info()
+            self.details_soon()
+        return False
+
+    def in_order(self, entries):
+        """Sorted as the list will be: its top is known before GTK has them all, and GTK's sort has little left to do."""
+        by = self.table.get_sorter()
+        kind = next((k for k, col in self.cols.items() if col is by.get_primary_sort_column()), "name")
+        entries.sort(key=SORT_KEYS[kind], reverse=by.get_primary_sort_order() == Gtk.SortType.DESCENDING)
+        entries.sort(key=lambda e: not e.is_dir)
+
     def counted(self, gen):
-        if gen == self.gen:   # the Size column shows the counts now in (a sort by size included)
+        """The folders' item counts are in: the Size column says them (the grid has none), the order by size follows."""
+        if gen != self.gen:
+            return False
+        if self.table.get_sorter().get_primary_sort_column() is self.cols["size"]:
             self.store.items_changed(0, self.store.get_n_items(), self.store.get_n_items())
+        else:
+            for item in self.size_cells:
+                self.cell_bind(None, item, "size")
         return False
 
     def shown_changed(self, shown):

@@ -765,7 +765,8 @@ workspace 7 too).
 - **The folder:** a table (name, size or a folder's item count, modified, type), folders first, sorted
   by a click on a column. The folder is watched: changes made anywhere show by themselves.
 - **List or grid:** the two buttons beside the filter, or `Ctrl+1` / `Ctrl+2`. The grid shows icons, and pictures as
-  themselves (a video too, when another app has made its thumbnail). It has no columns to click: the button left of
+  themselves (a video too, when another app has made its thumbnail; a big photo's small version is kept in
+  `~/.cache/thumbnails`, so it's there at once the next time). It has no columns to click: the button left of
   the two sorts it (the same one again turns the order round). What's selected and the order stay when you switch.
 - **Details** (`Ctrl+I`, the button at the top right, or Details in the right-click menu): a pane on the right
   for what's selected, or the folder you're in when nothing is — type, size (a folder's added up as you

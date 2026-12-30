@@ -113,6 +113,27 @@ def cached_thumb(path, mtime):
     return None
 
 
+def keep_thumb(path, mtime, pb):
+    """Keep a picture's small version where cached_thumb and other apps look (the freedesktop thumbnail rules)."""
+    uri = Gio.File.new_for_path(path).get_uri()
+    folder = (os.environ.get("XDG_CACHE_HOME") or f"{HOME}/.cache") + "/thumbnails"
+    if path.startswith(folder):
+        return
+    folder += "/large"
+    try:
+        os.makedirs(folder, 0o700, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(".png", dir=folder)   # only its owner can read it, as the rules say
+        os.close(fd)
+        try:
+            pb.savev(tmp, "png", ["tEXt::Thumb::URI", "tEXt::Thumb::MTime"], [uri, str(int(mtime))])
+            os.replace(tmp, f"{folder}/{hashlib.md5(uri.encode()).hexdigest()}.png")   # whole, or not there
+        except BaseException:
+            os.unlink(tmp)
+            raise
+    except (OSError, GLib.Error):
+        pass
+
+
 def exif(path):
     """{tag: value} from the picture's EXIF (ImageMagick reads it), or {}."""
     try:
