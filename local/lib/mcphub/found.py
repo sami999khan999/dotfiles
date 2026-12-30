@@ -159,6 +159,38 @@ def agents():
     return list(out.values())
 
 
+def chats():
+    """{Claude account: (when, its servers, those that wait for a sign-in)}, as its newest chat had them besides the hub's: Claude
+    Code notes in its log which tools a chat has. An account's connectors are said nowhere else on this PC (its settings keep
+    every one that ever was). Reads whole logs: for a thread."""
+    import lib, tally
+    newest, out = {}, {}
+    for rec in lib.read_state().get("sessions", {}).values():
+        if rec.get("id") and (rec.get("harness") or "claude") == "claude":
+            path = lib.conversation_file("claude", lib.rec_dir(rec), rec["id"])
+            try:
+                newest.setdefault(rec.get("account") or "main", []).append((os.path.getmtime(path), path))
+            except OSError:
+                pass
+    for account, some in newest.items():
+        for at, path in sorted(some, reverse=True)[:3]:   # (one just begun may not have it yet)
+            offered = set()
+            try:
+                with open(path, "rb") as f:
+                    for line in f:
+                        if b'"deferred_tools_delta"' in line:
+                            a = json.loads(line).get("attachment")
+                            if isinstance(a, dict) and a.get("type") == "deferred_tools_delta":
+                                offered.difference_update(a.get("removedNames") or [])
+                                offered.update(n for n in a.get("addedNames") or [] if n.startswith("mcp__"))
+            except (OSError, ValueError):
+                continue
+            if offered:
+                out[account] = at, tally.has(offered), tally.has(offered, waiting=True)
+                break
+    return out
+
+
 def take_out(places):
     """Once it's here: out of the agents' own settings, or its tools would be there twice. -> where that failed"""
     bad = []

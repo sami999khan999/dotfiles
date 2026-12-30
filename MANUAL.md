@@ -2019,6 +2019,9 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   one agent has, once it works from here. If a server wants a sign-in, its page opens in your browser, once for all agents.
   Each server and each of its tools has a switch, and *Projects* keeps it to the projects that need it (their worktrees too): what's off
   costs no tokens. The page says about how many tokens its tools are.
+  Under them is each agent, with everything it has: from its own settings, with Claude Code and its plugins, not signed in yet, and shared by all.
+  Claude Code's page has a dropdown for its accounts: each has its own connectors, connected and disconnected on claude.ai (*Manage*), shown as that
+  account's newest chat had them.
   How it works (`local/lib/mcphub`): every agent has one server, `hub`, which has no tools of its own. In a thread it's a waiter of
   0.6 MB. A server starts at its first call (one for each thread, or *One for all threads*) and stops after 15 minutes without one, or
   with its thread; the hub (`mcphub.socket`, about 12 MB) runs only while one is in use. Adding a server keeps what the agents have cached:

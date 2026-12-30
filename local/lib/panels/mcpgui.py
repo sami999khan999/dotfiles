@@ -1,5 +1,6 @@
 #!/usr/bin/env panel
-# mcpgui.py — the MCP panel (GTK 4): the tool servers every agent has, in one place (local/lib/mcphub). Super + Ctrl + X;
+# mcpgui.py — the MCP panel (GTK 4): the tool servers every agent has, in one place (local/lib/mcphub), and under them each
+# agent, with what it has besides (Claude Code's for each of its accounts), to look at. Super + Ctrl + X;
 # running it again closes it. What's changed here is in the threads already open too, at their next step.
 #
 #   Add       paste an address, a command, a `claude mcp add …` line or JSON; or take one over that an agent has by itself
@@ -7,15 +8,18 @@
 #   keys      ↑↓ select   n add   Space on / off   r read its tools again   Esc close
 #
 # Nothing here calls a model. A server is started to read its tools when it's added and on "Read again", never by itself.
-import os, sys, threading
+import os, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(HERE, "..", "agentmux"), os.path.join(HERE, "..", "mcphub")]
-from gtkkit import Gdk, GLib, Gtk, Stays, View, box, button, clear, dropdown, label, run, scrolled, setting_row, switch
+from gtkkit import Gdk, GLib, Gtk, Stays, View, WrapLayout, box, button, clear, dropdown, label, run, scrolled, setting_row, switch
 import uiframe, uikit
 import found, hublib, oauth, upstream
+import agentlogos, agentstats, lib
 
 ADD, CHECK, AGAIN, SIGN, SERVER, SITE = "\uf067", "\uf00c", "\uf021", "\uf084", "\uf233", "\uf0ac"
+AGENT = "\U000f06a9"
+CLAUDE_AI = "https://claude.ai/plugins/yours"
 IDLE = [(5, "5 minutes"), (15, "15 minutes"), (60, "an hour"), (0, "never")]
 
 
@@ -55,6 +59,7 @@ class Mcp(View):
     .mcp-dot { font-size: 8pt; color: #565f89; }
     .mcp-dot.on { color: #9ece6a; }
     .mcp-dot.bad { color: #e0af68; }
+    .mcp-from { color: #a9b1d6; }
     .mcp-tools > .setting { padding-top: 6px; padding-bottom: 6px; }
     """
 
@@ -62,7 +67,10 @@ class Mcp(View):
         super().__init__()
         self.sel, self.trouble, self.work, self.stop = None, {}, {}, None   # server -> why it doesn't work; -> what's being done
         self.elsewhere = None   # what the agents have by themselves, once read
+        self.chats = None       # what each Claude account's newest chat had, once read (found.chats)
         self.adding = None      # the form's servers
+        self.unsigned = False   # those not signed in are shown
+        self.who = lib.default_account("claude")   # the Claude account looked at
 
     def build(self):
         self.list = uiframe.nav_list()
@@ -76,18 +84,29 @@ class Mcp(View):
         frame = uiframe.Frame(side, self.page, self.list, width=250)
         first = hublib.servers()
         self.show(first[0]["id"] if first else None)
+        threading.Thread(target=lambda: GLib.idle_add(self.others_read, found.agents(), found.chats()), daemon=True).start()
         return frame
 
     # ---- the list --------------------------------------------------------------------------------------
     def fill(self):
         self.filling = True
         clear(self.list)
+        self.list.append(uiframe.nav_title("Every agent"))
         for s in hublib.servers():
             dot = label("\u25cf", "mcp-dot", *(["bad"] if self.ill(s) else ["on"] if s["on"] else []))
             row = uiframe.nav_row(dot, s["name"], len(hublib.listed(s["id"]).get("tools", [])) - len(s["off"]) if s["on"] else "off")
             row.key = s["id"]
             self.list.append(row)
             if s["id"] == self.sel:
+                self.list.select_row(row)
+        self.list.append(uiframe.nav_title("Each agent"))
+        shared = sum(s["on"] for s in hublib.servers())
+        for h, name in lib.installed_harnesses():
+            has = self.of(h)
+            row = uiframe.nav_row(agentlogos.agent(h, 16) or AGENT, name.partition(" (")[0], None if has is None else shared + sum(len(has[k]) for k in ("connected", "own", "with")))
+            row.key = ("agent", h)
+            self.list.append(row)
+            if row.key == self.sel:
                 self.list.select_row(row)
         if self.sel is None:
             self.list.unselect_all()
@@ -101,7 +120,95 @@ class Mcp(View):
         self.fill()
         s = sid and hublib.server(sid)
         clear(self.page)
-        self.page.append(self.server(s) if s else self.form())
+        self.page.append(self.agent(sid[1]) if isinstance(sid, tuple) else self.server(s) if s else self.form())
+
+    # ---- one agent: what it has besides the servers here ---------------------------------------------------
+    def of(self, h):
+        """{"own": from its settings [(server, places)], "connected": the account's connectors, "with": what comes with Claude Code and
+        its plugins, "waiting": those that want a sign-in, "at": when its chat said so (None: none has)}, or None: not read yet.
+        Claude Code's are the account's that's looked at; the other agents' accounts share one settings file."""
+        if self.elsewhere is None:
+            return None
+        name = lib.HARNESSES[h][0].partition(" (")[0]
+        folder = lib.account_dir("claude", self.who) if h == "claude" and self.who != "main" else None
+        own = [(s, places) for s, places in self.elsewhere if any(where == name and (how[1].get("CLAUDE_CONFIG_DIR") if h == "claude" else None) == folder
+                                                                  for where, how in places)]
+        at, has, waiting = self.chats.get(self.who, (None, [], [])) if h == "claude" else (None, [], [])
+        known = {n.lower().replace("-", " ") for n in [*(s["name"] for s, _p in own), *(s["name"] for s in hublib.servers())]}   # (an older chat had them by itself)
+        return {"own": own, "at": at, "connected": [agentstats.named(n) for n in has if n.startswith("claude_ai_")], "waiting": sorted(map(agentstats.named, waiting)),
+                "with": sorted(n for n in (agentstats.named(n) for n in has if not n.startswith("claude_ai_")) if n.lower().replace("-", " ") not in known)}
+
+    def look_at(self, account):
+        self.who = account
+        self.show(self.sel)
+
+    @staticmethod
+    def source(title, about, what, *right):
+        """A line of an agent's card: where these come from, their names (a widget, or a list of them), what can be done."""
+        name = label(title, "mcp-from")
+        name.set_size_request(104, -1)
+        name.set_tooltip_text(about)
+        if isinstance(what, list):
+            names, what = what, Gtk.Box(layout_manager=WrapLayout(6, 6))
+            for n in names:
+                what.append(uiframe.pill(n, "quiet"))
+        what.set_hexpand(True)
+        for w in (name, what, *right):
+            w.set_valign(Gtk.Align.CENTER)
+        return box(False, 16, name, what, *right, classes=("setting",))
+
+    def agent(self, h):
+        name, has, claude = lib.HARNESSES[h][0].partition(" (")[0], self.of(h), h == "claude"
+        accounts, picks = lib.accounts("claude") if claude else [], []
+        if len(accounts) > 1:
+            picks = [dropdown([(a, "\t".join(filter(None, [lib.account_label("claude", a), lib.account_login("claude", a).get("email")]))) for a in accounts],
+                              self.who, self.look_at)]
+        lines = []
+        if has and claude:
+            site = button("Manage", lambda: subprocess.Popen(["xdg-open", CLAUDE_AI], start_new_session=True), "flat", icon=SITE,
+                          tooltip="Connect or disconnect them on claude.ai. It opens as the account your Chrome is signed in with")
+            if has["at"]:
+                at = time.localtime(has["at"])
+                when = time.strftime("%H:%M", at) if time.time() - has["at"] < 43200 else f"{at.tm_mday} {time.strftime('%b', at)}"
+                lines.append(self.source("claude.ai", f"This account's own, connected on claude.ai. As its newest chat had them, {when}", has["connected"] or label("None", "dim"), site))
+            else:
+                lines.append(self.source("claude.ai", "", label("Not known until its next chat", "dim"), site))
+        if has:
+            if has["with"]:
+                lines.append(self.source("Built in", "They come with Claude Code and its plugins", has["with"]))
+            for s, places in has["own"]:
+                lines.append(self.own(s, places))
+            every = [s["name"] for s in hublib.servers() if s["on"]]
+            if every:
+                lines.append(self.source("Every agent", "The servers at the top of the list", every))
+            if has["waiting"]:
+                def flip():
+                    self.unsigned = not self.unsigned
+                    self.show(self.sel)
+                lines.append(self.source("Not signed in", "They have no tools until you sign in, with /mcp in a chat",
+                                         has["waiting"] if self.unsigned else label(many(len(has["waiting"]), "server"), "dim"),
+                                         button("Hide" if self.unsigned else "Show", flip, "flat")))
+        card = uikit.loading("Reading what it has") if has is None else box(True, 0, *lines, classes=("card", "group")) if lines else \
+            uikit.empty(AGENT, "No servers", Stays("Add one, and every agent has it"))
+        return uiframe.stage(agentlogos.agent(h, 20) or AGENT, name, picks, card)
+
+    def own(self, s, places):
+        """One from the agent's own settings, to take over."""
+        where = os.path.basename(s["projects"][0]) if s["projects"] else ""
+        what = [s["name"] + (f" \u00b7 only in {where}" if where else "")]
+        if self.here(s):
+            twice = uiframe.pill("Twice", "amber")
+            twice.set_tooltip_text("Every agent has it too, so its tools are there twice")
+            return self.source("Own settings", "Added to this agent by itself", what, twice)
+        return self.source("Own settings", "Added to this agent by itself", what, self.mover(s, places))
+
+    @staticmethod
+    def here(s):
+        """The panel has the same one: moved, it would be here twice."""
+        return any((h["url"], h["command"]) == (s["url"], s["command"]) for h in hublib.servers())
+
+    def mover(self, s, places):
+        return button("Move here", lambda: self.move(s, places), "flat", tooltip="Every agent gets it from here, and it's taken out of that agent's own settings")
 
     # ---- one server ------------------------------------------------------------------------------------
     def server(self, s):
@@ -146,7 +253,6 @@ class Mcp(View):
         return uiframe.stage(SITE if s["kind"] == "http" else SERVER, s["name"], [again, switch(s["on"], lambda on: self.change(s, on=on))], *cards, after=[state])
 
     def projects(self, s):
-        import lib
         options = [(p, lib.project_name(p)) for p in lib.projects()]
         options += [(p, os.path.basename(p)) for p in s["projects"] if p not in dict(options)]
 
@@ -268,8 +374,6 @@ class Mcp(View):
         self.others = box(True, 0)
         page = uiframe.stage(ADD, "Add a server", [self.go], uikit.part(self.first), self.asked, self.others)
         self.others_shown()
-        if self.elsewhere is None:
-            threading.Thread(target=lambda: GLib.idle_add(self.others_read, found.agents()), daemon=True).start()
         GLib.idle_add(lambda: self.paste.view.grab_focus() and False)
         return page
 
@@ -313,22 +417,26 @@ class Mcp(View):
         hublib.save(s)
         return s
 
-    def others_read(self, them):
-        self.elsewhere = them
+    def others_read(self, them, chats):
+        self.elsewhere, self.chats = them, chats
+        if isinstance(self.sel, tuple):
+            self.show(self.sel)
+        else:
+            self.fill()
         if self.sel is None:
             self.others_shown()
         return False
 
+    def other(self, s, places):
+        words = " and ".join(sorted({w for w, _how in places})) + (f", in {os.path.basename(s['projects'][0])}" if s["projects"] else "")
+        if self.here(s):
+            return setting_row(s["name"], Stays(f"{words}. Every agent has it too, so its tools are there twice"))
+        return setting_row(s["name"], Stays(words), self.mover(s, places))
+
     def others_shown(self):
         clear(self.others)
         if self.elsewhere:
-            rows = []
-            for s, places in self.elsewhere:
-                who = " and ".join(sorted({w for w, _how in places}))
-                only = f", in {os.path.basename(s['projects'][0])}" if s["projects"] else ""
-                rows.append(setting_row(s["name"], Stays(f"{who}{only}"), button("Move here", lambda s=s, p=places: self.move(s, p), "flat",
-                                                                                   tooltip="Every agent gets it from here, and it's taken out of that agent's own settings")))
-            self.others.append(uikit.group("Only one agent has these", *rows))
+            self.others.append(uikit.group("Only one agent has these", *(self.other(s, places) for s, places in self.elsewhere)))
 
     def move(self, s, places):
         """Here first, and only once it works out of the agents' own settings; if it doesn't, all as it was."""
