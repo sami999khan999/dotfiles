@@ -2032,7 +2032,7 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   registered for Claude Code (every account), Codex, opencode and agy by `agentmux hooks`. Each
   thread gets its own Chrome, started on its first browser call: headless (nothing on screen),
   1366×768, with a throwaway profile deleted when it closes, so it never sees your own Chrome's logins,
-  tabs or cookies. To watch one click around, switch *Show its window* on in the
+  tabs or cookies. To watch one click around, switch *Show the window* on in the
   Browser panel, or start one agent with `BROWSER_MCP_SHOW=1`.
   Until that first call a thread holds only a tiny waiter (under 1 MB: `local/lib/agentmux/browserwait.c`), not the
   ~90 MB server. After 30 minutes without a browser call the server and its Chrome are stopped; the next call opens
@@ -2057,13 +2057,13 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   - **The same step for 10 minutes**: the popup offers it beside *Once* where the same button means the same thing (Save, Post,
     Enter in one field, an upload). It's for that agent, on that site, that button; an upload only for files of the folder you
     approved. Never offered for paying, deleting, signing out, or a *Yes* / *OK* / *Confirm*. Stop ends it.
-  - **Without asking**: Browser panel → *Permissions* sets for each site what every agent may do there unasked: save changes,
+  - **Without asking**: Browser panel → *Sites*, the arrow on a site's row, sets what every agent may do there unasked: save changes,
     upload (pictures, videos, sound), post and send, delete. All off at first; *Always here* in the popup sets one too (not
     deleting). Always asked: paying, signing out, deleting an account or a whole project, a *Yes* / *OK* / *Confirm*.
-  - **The Browser panel** (`Super + Ctrl + Shift + B`): *At work* (each agent, its tabs, its last step, what it may do without
-    asking; stop it, go to its tab, or switch agents off altogether), *Sites* (always allowed, blocked, until a session
-    ends), *Activity* (the log below, by day, agent and site) and *Hidden browser* (the threads' own Chromes: close one, how
-    long until it stops by itself, show its window).
+  - **The Browser panel** (`Super + Ctrl + Shift + B`): *Now* (your Chrome: each agent, its tabs, its last step, what it may do without asking; stop it,
+    go to its tab, or switch agents off altogether; and the threads' hidden browsers: close one, how long until it closes by
+    itself, show its window), *Sites* (one list: each site is asked about first, allowed or blocked) and *Activity* (the log
+    below as it grows, by day, agent and browser; the search finds a site).
   - **Files**: it can upload to a file field or through the button that opens the file window (the window itself stays
     closed), and asks you each time, naming the files.
   - **Never**: password, card and one-time-code fields (you fill those), incognito, Chrome's own pages, password
@@ -2074,8 +2074,8 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
     lets it, and the popup opens again on its next try.
   - **Off** altogether: `my-chrome off`, until `my-chrome on`; downloads and the rest of the extension go on.
   - `my-chrome status` says what's connected and which sites are always allowed; `my-chrome forget <site>` asks about one
-    again. Those are per PC (`~/.config/my-chrome/sites.json`). What was done is logged for 30 days in
-    `~/.local/state/my-chrome/` (typed text only as its length).
+    again. Those are per PC (`~/.config/my-chrome/sites.json`). What was done, there and in the hidden browsers, is logged
+    for 30 days in `~/.local/state/my-chrome/` (typed text only as its length).
   - **Its limit**: this guards against mistakes and pages that try to trick an agent. It's not a wall against a program
     running as you: an agent that may run any shell command could go round it. And what an agent reads goes to its model's
     company, as everything it reads does.

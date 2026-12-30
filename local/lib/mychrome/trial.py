@@ -82,7 +82,7 @@ class Pages(BaseHTTPRequestHandler):
 class Browser:
     """The hidden browser: browsermcp.py over MCP, with the real server."""
     def __init__(self, root, tmp, _port):
-        env = {**os.environ, "XDG_CACHE_HOME": tmp, "PATH": os.path.expanduser("~/.local/share/mise/shims:") + os.environ["PATH"]}
+        env = {**os.environ, "XDG_CACHE_HOME": tmp, "XDG_STATE_HOME": tmp, "PATH": os.path.expanduser("~/.local/share/mise/shims:") + os.environ["PATH"]}
         self.p = subprocess.Popen(
             ["/usr/bin/python3", "-I", "-S", "-B", f"{root}/local/lib/agentmux/browsermcp.py", SERVER, "--isolated", "--headless",
              "--executablePath", "/usr/bin/google-chrome-stable", "--no-usage-statistics", "--viewport", "1366x768"],

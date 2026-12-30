@@ -134,7 +134,7 @@ def used(most=7):
     out = {}
     for day in days()[:most]:
         for e in entries(day):
-            if e.get("site"):
+            if e.get("site") and not e.get("browser"):      # (a hidden browser needs no permission)
                 out.setdefault(e["site"])
     return list(out)
 
@@ -156,6 +156,8 @@ def entries(day):
 
 def words(e):
     """An entry in a few words."""
+    if e.get("did"):      # a hidden browser's (agentmux/browserlog.py)
+        return e["did"]
     step, on = e.get("step"), e.get("on")
     if e.get("stopped"):
         return "You stopped it"
@@ -219,6 +221,8 @@ def hidden():
     out = []
     for p in waits:
         for server, began in kids.get(p, []):
+            if not any(_read(f"/proc/{k}/comm").strip() == "chrome" for k, _ in kids.get(server, [])):
+                continue      # its window was closed: the server waits for the next call, or its time
             size, todo = 0, [server]
             while todo:
                 one = todo.pop()

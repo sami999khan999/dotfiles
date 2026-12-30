@@ -132,7 +132,7 @@ def repeats(kind, about):
     return not STRONG.search(name) and not ANEW.search(name)
 
 
-# what the user may let agents do on a site without being asked (the Browser panel, Permissions): a word decides which
+# what the user may let agents do on a site without being asked (the Browser panel, Sites): a word decides which
 GROUPS = ("save", "upload", "post", "delete")
 SAVING = re.compile(r"save|حفظ|সেভ", re.I)
 DELETING = re.compile(r"delete|remove|erase|discard|trash|মুছুন|ডিলিট|حذف", re.I)

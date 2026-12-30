@@ -144,7 +144,7 @@ class Ask(View):
 
     def always(self):
         what = " and ".join(KINDS[k] for k in self.q["free"])
-        return f"Every agent may {what} on {self.q.get('site')} without asking, from now on. Change it in the Browser panel, Permissions."
+        return f"Every agent may {what} on {self.q.get('site')} without asking, from now on. Change it in the Browser panel, Sites."
 
     def plain_address(self):
         """Is the address only the site, which the title says already?"""

@@ -22,6 +22,8 @@ cut at a length, with `find` and `from` to get at the rest.
 And it waits where the server doesn't: the first look at a page after an action comes once what the action asked the
 network for is there (look()), with the server's own list of requests.
 
+Each step is noted for the Browser panel's Activity (browserlog.py).
+
 Only the few modules needed: each one is memory per thread.
 """
 import binascii
@@ -102,6 +104,8 @@ class Proxy:
         self.ready = False                     # it has answered initialize
         self.queue = []                        # (id, line) waiting for that
         self.pending = {}                      # request id -> (method, tool, its own options), not answered yet
+        self.given = {}                        # request id -> the arguments of that call, for the log
+        self.log = None                        # browserlog's, one per server
         self.batches = {}                      # id of the call that is running -> its batch
         self.waits = {}                        # id of a question of ours -> the look that waits for its answer
         self.later = []                        # (when, look): to ask again then
@@ -150,6 +154,7 @@ class Proxy:
             os.close(child_in)
             os.close(child_out)
         self.ready = self.used = False
+        self.log = None      # a new browser: no page open
         self.last = time.monotonic()
         self.buf.clear()
         if self.hello:
@@ -184,7 +189,7 @@ class Proxy:
         """It ended by itself: say so to whoever waits, and let the next call start a new one."""
         self.stop()
         waiting = [self.batches[i]["id"] if i in self.batches else i for i in self.pending]
-        self.pending, self.batches, self.queue, self.waits, self.later = {}, {}, [], {}, []
+        self.pending, self.given, self.batches, self.queue, self.waits, self.later = {}, {}, {}, [], {}, []
         if self.hello_id is not None and not self.hello_answered:
             waiting.append(self.hello_id)
         for i in waiting:
@@ -225,6 +230,7 @@ class Proxy:
                         m["params"]["requestId"] = gone = i
                         line = pack(m)
                 self.pending.pop(gone, None)
+                self.given.pop(gone, None)
                 self.queue = [q for q in self.queue if q[0] != gone]
             if self.ready:
                 self.write(line)
@@ -263,6 +269,7 @@ class Proxy:
     def call(self, i, name, given, m):
         given, own = slim().own_options(name, given)
         m["params"] = {**m["params"], "arguments": given}
+        self.given[i] = given
         if name in slim().LOOKS and own["page"] in slim().Page.acted and self.ready:
             self.pending[i] = ("tools/call", name, own)
             slim().Page.acted.discard(own["page"])
@@ -358,10 +365,23 @@ class Proxy:
                     line = pack(m)
                 if tool in slim().ACTS:
                     slim().Page.acted.add(slim().Page.used if tool == "new_page" else own["page"])
+                self.note(tool, self.given.pop(m.get("id"), {}), m["result"])
             batch = self.batches.pop(m.get("id"), None)
             if batch:
                 return self.stepped(batch, m)
         send(1, line)
+
+    def note(self, tool, given, result):
+        """For the Browser panel. Whatever goes wrong here, the browser goes on."""
+        try:
+            if self.log is None:
+                slim()
+                import browserlog
+                hello = json.loads(self.hello).get("params") or {}
+                self.log = browserlog.Log(str((hello.get("clientInfo") or {}).get("name", "")))
+            self.log.add(tool, given, result)
+        except Exception:
+            pass
 
     # ---- the loop ------------------------------------------------------------------------------
     def wait_ms(self):

@@ -2,27 +2,26 @@
 # browsergui.py — the Browser panel (GTK 4): the agents' two browser tools, seen and controlled. Super + Ctrl + Shift + B;
 # running it again closes it.
 #
-#   At work          who uses your Chrome now, what it did last, what it may do without asking; stop it, see its tab
-#   Permissions      what agents may do on a site without asking: save, upload, post, delete
-#   Sites            the ones always allowed, the ones blocked, the ones allowed until a session ends
-#   Activity         what was done in your Chrome (30 days: ~/.local/state/my-chrome)
-#   Hidden browser   the Chromes of their own that threads have open; close one, when they stop by themselves
+#   Now              your Chrome: who uses it, what it did last; stop it, see its tab. The hidden browsers that threads have
+#                    open: close one, when they close by themselves
+#   Sites            each site agents used: ask first, allowed or blocked, and (its arrow) what they may do there without asking
+#   Activity         what was done in your Chrome and in the hidden browsers, as it happens (30 days: ~/.local/state/my-chrome)
 #   keys             ↑↓ page   s stop all   / search the activity   Esc close
 #
 # What's allowed here is the user's own list (sites.json); each step is decided in mychrome/host.py with rules.py. It follows
-# host.py's changes over its socket; only the hidden browsers are looked for on a timer, while their page shows.
+# host.py's changes over its socket; only the hidden browsers are looked for on a timer, while Now shows.
 import copy, datetime, json, os, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(HERE, "..", "agentmux"), os.path.join(HERE, "..", "mychrome")]
-from gtkkit import Gdk, GLib, Gtk, Stays, View, box, button, clear, dropdown, hypr_socket, label, run, setting_row, switch
-import uiframe, uikit
+from gtkkit import Gdk, Gio, GLib, Gtk, Stays, View, box, button, clear, dropdown, hypr_socket, label, run, setting_row, switch
+import folds, uiframe, uikit
 import host, rules, state
 
-CHROME, WORK, SITES, LOG, GHOST = "\uf268", "\uf245", "\uf0ac", "\uf1da", "\uf21b"
-MAY = "\uf084"
-PAGES = [("work", WORK, "At work"), ("may", MAY, "Permissions"), ("sites", SITES, "Sites"), ("log", LOG, "Activity"), ("hidden", GHOST, "Hidden browser")]
-IDLE = [(5, "5 minutes"), (15, "15 minutes"), (30, "30 minutes"), (60, "an hour"), (0, "never")]
+CHROME, WORK, SITES, LOG = "\uf268", "\uf245", "\uf0ac", "\uf1da"
+PAGES = [("now", WORK, "Now"), ("sites", SITES, "Sites"), ("log", LOG, "Activity")]
+HOW = [("", "Ask first"), ("always", "Allowed"), ("blocked", "Blocked")]
+IDLE = [(5, "5 minutes"), (15, "15 minutes"), (30, "30 minutes"), (60, "An hour"), (0, "Never")]
 SAID = {"no": ("No", "red"), "yes": ("Allowed", "green"), "once": ("Once", "green"), "session": ("This session", "green"),
         "always": ("Always", "green"), "repeat": ("For 10 minutes", "green")}
 KINDS = [("save", "Save changes", "Buttons that say Save"),
@@ -63,9 +62,9 @@ class Browser(View):
     def __init__(self):
         super().__init__()
         self.now, self.raw, self.known = None, None, False      # host.py's state; whether it's known yet
-        self.sel, self.over, self.timer, self.ending = "work", threading.Event(), 0, 0
-        self.day, self.agent, self.site, self.only, self.find = None, "", "", False, ""
-        self.at = None                          # the site Permissions shows
+        self.sel, self.over, self.timer, self.ending, self.again, self.mon = "now", threading.Event(), 0, 0, 0, None
+        self.day, self.agent, self.only, self.find = None, "", "", ""
+        self.at = None                          # the site whose steps are shown
         self.open, self.turned = None, 0        # the hidden browsers, once read; which reading is the latest
 
     def build(self):
@@ -99,7 +98,7 @@ class Browser(View):
             for g in s.get("grants", []):
                 g["until"] = time.time() + g["left"]
         self.now, self.known = now, True
-        if self.sel in ("work", "sites", "may") and not self.typing():
+        if self.sel in ("now", "sites") and not self.typing():
             self.paint()
         return False
 
@@ -110,13 +109,20 @@ class Browser(View):
     def show(self, key):
         self.rest()
         self.sel = key
-        if key == "hidden":
+        if key == "now":
             self.look()
             self.timer = GLib.timeout_add_seconds(5, self.look)
+        if key == "log":
+            os.makedirs(host.STATE, mode=0o700, exist_ok=True)
+            self.mon = Gio.File.new_for_path(host.STATE).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            self.mon.connect("changed", self.written)
         self.paint()
 
     def rest(self):
-        for t in ("timer", "ending"):
+        if self.mon:
+            self.mon.cancel()
+            self.mon = None
+        for t in ("timer", "ending", "again"):
             if getattr(self, t):
                 GLib.source_remove(getattr(self, t))
                 setattr(self, t, 0)
@@ -125,7 +131,7 @@ class Browser(View):
         old = self.page.get_first_child()
         at = old.scroller.get_vadjustment().get_value() if old and getattr(old, "key", None) == self.sel else 0
         clear(self.page)
-        new = {"work": self.work, "may": self.may, "sites": self.sites, "log": self.log, "hidden": self.hidden}[self.sel]()
+        new = {"now": self.current, "sites": self.sites, "log": self.log}[self.sel]()
         new.key = self.sel
         self.page.append(new)
         if at:      # the same page again: where it was
@@ -152,28 +158,23 @@ class Browser(View):
             return False
         threading.Thread(target=go, daemon=True).start()
 
-    # ---- at work ---------------------------------------------------------------------------------------
-    def work(self):
+    # ---- now -------------------------------------------------------------------------------------------
+    def current(self):
         on, them = state.is_on(), self.sessions()
         pill = uiframe.pill("Off", "quiet") if not on else uiframe.pill("Connected", "green") if self.now \
-            else uiframe.pill("Not connected", "amber") if self.known else uiframe.pill("…", "quiet")
-        stop = button("Stop all", self.stop_all, "danger", tooltip="Stop every agent in your Chrome (s)")
-        stop.set_sensitive(any(not s["stopped"] and s["tabs"] for s in them))
-        cards = [uikit.group("Your Chrome", setting_row("Agents may use it", "Off: no agent can, until you switch it on again, also after a restart. "
-                                                        "They still ask you for each site", switch(on, self.turn)), *self.connection(), *self.refused(them))]
-        for s in them:
-            cards.append(self.one(s))
-        if not them and self.known:
-            cards.append(uikit.empty(CHROME, "No agent is using your Chrome", Stays("Ask one to \u201cuse my Chrome to \u2026\u201d") if on and self.now else None))
+            else uiframe.pill("Not connected", "amber") if self.known else None
+        yours = [setting_row("Agents may use it", Stays("With your logins, and only on sites you say yes to"), *([pill] if pill else []), switch(on, self.turn)),
+                 *self.connection(), *self.refused(them)]
         ends = [g["until"] for s in them for g in s.get("grants", []) if g["until"] > time.time()]
         if self.ending:
             GLib.source_remove(self.ending)
         self.ending = GLib.timeout_add(int((min(ends) - time.time()) * 1000) + 500, self.ended) if ends else 0
-        return uiframe.stage(CHROME, "At work", [stop], *cards, after=[pill])
+        stop = [button("Stop all", self.stop_all, "danger", tooltip="Stop every agent in your Chrome (s)")] if any(not s["stopped"] and s["tabs"] for s in them) else []
+        return uiframe.stage(WORK, "Now", stop, uikit.group("Your Chrome", *yours), *map(self.one, them), self.hidden())
 
     def ended(self):
         self.ending = 0
-        if self.sel == "work":
+        if self.sel == "now":
             self.paint()
         return False
 
@@ -236,50 +237,50 @@ class Browser(View):
             self.close()
         return False
 
-    # ---- permissions -----------------------------------------------------------------------------------
-    def may(self):
+    # ---- sites -----------------------------------------------------------------------------------------
+    def sites(self):
+        """One list: the sites you decided about first, then those agents used lately."""
         free, mine = host.load_free(), host.load_sites()
-        them = dict.fromkeys([*(x for s in self.sessions() for x in s.get("sites", [])), *state.used(), *free, *mine["always"]])
-        them = [s for s in them if not rules.blocked(s, **mine)]
-        if not them:
-            return uiframe.stage(MAY, "Permissions", [], uikit.empty(MAY, "No site yet", Stays("Once an agent has used a site, you choose here what it may do there without asking")))
-        if self.at not in them:
-            self.at = them[0]
-        now, site = free.get(self.at, []), self.at
+        now = {}        # site -> the sessions that have your yes
+        for s in self.sessions():
+            for site in s.get("sites", []):
+                now.setdefault(site, []).append(s)
+        chosen = sorted({*mine["always"], *mine["blocked"], *(s for s, g in free.items() if g)})
+        them = [s for s in dict.fromkeys([*chosen, *now, *state.used()]) if s in mine["blocked"] or not rules.blocked(s, **mine)]
+        rows = [w for s in them for w in self.about(s, mine, free.get(s, []), now.get(s, []))]
+        ever = setting_row("Never allowed", Stays("Banks, password managers and payment sites"))
+        ever.set_tooltip_text("Every site with \u201cbank\u201d in its name, " + ", ".join(sorted(rules.BLOCKED)))
+        return uiframe.stage(SITES, "Sites", [], self.adding(),
+                             uikit.group("Your sites", *(rows or [line("No site yet", "The ones agents use come here by themselves")])),
+                             uikit.group("On every site", ever, setting_row("Always asked", Stays("Paying, signing out, deleting an account or a whole project"))))
 
-        def go(s):
-            self.at = s
-            self.paint()
-        rows = [setting_row(name, Stays(note), switch(k in now, lambda on, k=k: self.allow(site, k, on))) for k, name, note in KINDS]
-        rows.append(setting_row("Always asked", Stays("Paying, signing out, deleting an account or a whole project, Yes / OK / Confirm, "
-                                                      "and what can't be read from the page")))
-        cards = [uikit.group(f"Without asking on {site}", *rows)]
-        others = [(s, g) for s, g in sorted(free.items()) if g and s != site]
-        if others:
-            cards.append(uikit.group("Other sites", *(line(s, ", ".join(n for k, n, _ in KINDS if k in g), button("Change", lambda s=s: go(s))) for s, g in others)))
-        return uiframe.stage(MAY, "Permissions", [dropdown([(s, s) for s in them], self.at, go, search=len(them) > 7)], *cards)
+    def about(self, site, mine, free, now):
+        """A site's row and, while it's open, what may be done there without asking."""
+        how = next((k for k in ("blocked", "always") if site in mine[k]), "")
+        pick = dropdown(HOW, how, lambda v: self.put(site, v or None))
+        if how == "blocked":
+            return [line(site, None, pick)]
+        said = ["Doesn't ask to " + ", ".join(free)] if free else []
+        if now and not how:
+            said.append(f"Allowed for {', '.join(s['agent'] for s in now)} until its session ends")
+        again = [button("Ask again", lambda: self.do(lambda: [state.tell("forget", session=s["id"], site=site) for s in now] and None, f"{site} is asked about again"))] \
+            if now and not how else []
+        on = self.at == site
+        more = Gtk.Button(child=folds.caret(f"site:{site}", on), css_classes=["flat"], tooltip_text="What agents may do there without asking")
+        row = line(site, " \u00b7 ".join(said) or None, *again, pick, more)
+
+        def turn(*_):
+            self.at = None if on else site
+            folds.fold(row, self.paint, f"site:{site}")
+        more.connect("clicked", turn)
+        steps = [setting_row(name, note, switch(k in free, lambda v, k=k: self.allow(site, k, v))) for k, name, note in KINDS] if on else []
+        for w in steps:
+            w.get_first_child().set_margin_start(20)
+        return [row, *steps]
 
     def allow(self, site, kind, on):
         name = next(n for k, n, _ in KINDS if k == kind)
         self.do(lambda: host.set_free(site, [kind], on), f"{name}: {'not asked' if on else 'asked'} on {site}")
-
-    # ---- sites -----------------------------------------------------------------------------------------
-    def sites(self):
-        mine = host.load_sites()
-        cards = [self.adding()]
-
-        for title, where, note, none in (("Always allowed", "always", "Ask about it again", "No site: each is asked about"),
-                                         ("Blocked by you", "blocked", "Not blocked any more", "No site")):
-            cards.append(uikit.group(title, *([line(s, None, button("Remove", lambda s=s: self.put(s, None), tooltip=note)) for s in mine[where]] or [line(none)])))
-        some = [(s, site) for s in self.sessions() for site in s.get("sites", [])]
-        if some:
-            cards.append(uikit.group("Allowed until a session ends", *(
-                line(site, f"{s['agent']} in {s['project']}",
-                     button("Remove", lambda s=s, site=site: self.do(lambda: state.tell("forget", session=s["id"], site=site), f"{site} is asked about again"),
-                            tooltip="Ask about it again")) for s, site in some)))
-        cards.append(uikit.group("Always blocked", setting_row("Every site with \u201cbank\u201d in its name", None),
-                                 setting_row("Password managers and payments", Stays(", ".join(sorted(rules.BLOCKED))))))
-        return uiframe.stage(SITES, "Sites", [], *cards)
 
     def adding(self):
         name = Gtk.Entry(placeholder_text="github.com", hexpand=True)
@@ -288,54 +289,70 @@ class Browser(View):
             if name.get_text().strip():
                 self.put(name.get_text().strip(), where)
         name.connect("activate", lambda *_: self.say("Allow it always, or block it?"))
-        return uikit.group("Add a site", box(False, 8, name, button("Always allow", lambda: put("always"), tooltip="Every agent may use it without asking. Risky steps on it are still asked about"),
+        return uikit.group("Add a site", box(False, 8, name, button("Allow", lambda: put("always"), tooltip="Every agent may use it without asking. Risky steps on it are still asked about"),
                                 button("Block", lambda: put("blocked"), "danger", tooltip="No agent may use it, nor ask"), classes=("setting",)))
 
     def put(self, site, where):
-        self.do(lambda: state.put_site(site, where) and None, {"always": "Allowed for every agent", "blocked": "Blocked", None: "Taken off the list"}[where])
+        self.do(lambda: state.put_site(site, where) and None, {"always": f"{site}: allowed for every agent", "blocked": f"{site}: blocked", None: f"{site}: asked about first"}[where])
+
+    def written(self, *_):
+        """A step was logged: shown with those that come right after it."""
+        if not self.again:
+            self.again = GLib.timeout_add(400, self.newer)
+
+    def newer(self):
+        self.again, days = 0, state.days()
+        if self.seen_days != days or self.whose(state.entries(self.day)) != self.whose(self.all):      # a day, or an agent, to choose
+            if self.day == (self.seen_days or [None])[0]:
+                self.day = None      # (the newest stays the newest)
+            if not self.typing():
+                self.paint()
+                return False
+        self.all = state.entries(self.day or days[0])
+        self.fill()
+        return False
+
+    @staticmethod
+    def whose(entries):
+        return sorted({f"{e.get('agent')} in {e.get('project')}" for e in entries})
 
     # ---- activity --------------------------------------------------------------------------------------
     def log(self):
-        days = state.days()
+        days = self.seen_days = state.days()
         if not days:
-            return uiframe.stage(LOG, "Activity", [], uikit.empty(LOG, "Nothing yet", Stays("What agents do in your Chrome is kept here for 30 days")))
+            return uiframe.stage(LOG, "Activity", [], uikit.empty(LOG, "Nothing yet", Stays("What agents do in your Chrome and in their hidden browsers is kept here for 30 days")))
         if self.day not in days:
             self.day = days[0]
         self.all = state.entries(self.day)
-        who = sorted({f"{e.get('agent')} in {e.get('project')}" for e in self.all})
-        where = sorted({e["site"] for e in self.all if e.get("site")})
+        who = self.whose(self.all)
         self.agent = self.agent if self.agent in who else ""
-        self.site = self.site if self.site in where else ""
 
         def pick(name):
             def go(v):
                 setattr(self, name, v)
                 self.paint() if name == "day" else self.fill()
             return go
-        search = self.searching = uikit.search("Search", lambda t: (setattr(self, "find", t.strip().lower()), self.fill()))
+        search = self.searching = uikit.search("Search, or a site", lambda t: (setattr(self, "find", t.strip().lower()), self.fill()))
         search.set_text(self.find)
         search.set_hexpand(True)
-        asked = Gtk.ToggleButton(label="Only what you were asked", active=self.only)
-        asked.connect("toggled", lambda b: (setattr(self, "only", b.get_active()), self.fill()))
+        which = dropdown([("", "Every browser"), ("yours", "Your Chrome"), ("hidden", "Hidden browsers"), ("asked", "Asked you")], self.only, pick("only"))
         self.table = box(True, 10)
         page = uiframe.stage(LOG, "Activity", [button("Open folder", lambda: subprocess.Popen(["xdg-open", host.STATE], start_new_session=True),
                                                       tooltip="The log's files")],
                              box(False, 8, dropdown([(d, day_name(d)) for d in days], self.day, pick("day")),
-                                 dropdown([("", "Every agent"), *((w, w) for w in who)], self.agent, pick("agent")),
-                                 dropdown([("", "Every site"), *((w, w) for w in where)], self.site, pick("site"))),
-                             box(False, 8, search, asked), self.table)
+                                 *([dropdown([("", "Every agent"), *((w, w) for w in who)], self.agent, pick("agent"))] if len(who) > 1 else []), which, search),
+                             self.table)
         self.fill()
         return page
 
     def fill(self):
-        clear(self.table)
         them = []
         for e in self.all:
-            if (self.agent and f"{e.get('agent')} in {e.get('project')}" != self.agent) or (self.site and e.get("site", e.get("about")) != self.site) \
-                    or (self.only and not e.get("asked")):
+            if (self.agent and f"{e.get('agent')} in {e.get('project')}" != self.agent) \
+                    or (self.only == "asked" and not e.get("asked")) or (self.only in ("yours", "hidden") and self.only != e.get("browser", "yours")):
                 continue
             what = state.words(e)
-            if self.find and self.find not in f"{what} {e.get('site') or ''} {' '.join(e.get('files') or [])}".lower():
+            if self.find and self.find not in f"{what} {e.get('site') or e.get('about') or ''} {' '.join(e.get('files') or [])}".lower():
                 continue
             them.append((e, what))
         rows = []
@@ -345,17 +362,18 @@ class Browser(View):
             answer = SAID.get(e.get("answer")) or ((e["by"].capitalize(), "quiet") if e.get("by") else None)
             place = label(e.get("site") or (e.get("about") if e.get("asked") != "resume" else "") or "", "dim", ellipsize=True)
             # (the pill in a box: a cell is as wide as its column)
-            rows.append((None, [e.get("at", "")[:5], text, place, box(False, 0, uiframe.pill(*answer)) if answer else ""]))
+            rows.append((None, [e.get("at", "")[:5], text, place, label("Hidden" if e.get("browser") else "Yours", "dim"), box(False, 0, uiframe.pill(*answer)) if answer else ""]))
+        clear(self.table)
         if not rows:
             self.table.append(uikit.empty(LOG, "Nothing like that on this day"))
             return
-        self.table.append(uiframe.card(uiframe.table([("At", 46, 0), ("What", None, 0), ("Site", 150, 0), ("You said", 120, 0)], rows)))
+        self.table.append(uiframe.card(uiframe.table([("At", 46, 0), ("What", None, 0), ("Site", 130, 0), ("Browser", 60, 0), ("You said", 104, 0)], rows)))
         if len(them) > MOST:
             self.table.append(label(f"The newest {MOST} of {len(them)}: search or filter for the others", "setting-sub", xalign=0.5))
 
     # ---- hidden browsers -------------------------------------------------------------------------------
     def look(self):
-        """Which are open, off the main thread; again every 5 s while this page shows."""
+        """Which are open, off the main thread; again every 5 s while Now shows."""
         self.turned += 1
         mark = self.turned
 
@@ -370,9 +388,9 @@ class Browser(View):
             GLib.idle_add(read, them)
 
         def read(them):
-            if mark == self.turned and self.sel == "hidden" and not self.over.is_set():
+            if mark == self.turned and self.sel == "now" and not self.over.is_set():
                 # only what's shown: a new picture for the same thing would close an open menu
-                same = self.open is not None and [(b["pid"], round(b["memory"] / 5e6)) for b in them] == [(b["pid"], round(b["memory"] / 5e6)) for b in self.open]
+                same = self.open is not None and [(b["pid"], round(b["memory"] / 2e7)) for b in them] == [(b["pid"], round(b["memory"] / 2e7)) for b in self.open]
                 self.open = them
                 if not same:
                     self.paint()
@@ -383,26 +401,21 @@ class Browser(View):
     def hidden(self):
         now, them = state.hidden_settings(), self.open
         idle = int(now["idle"])
-        rows = [setting_row("Stop it after", "Without a call for this long its Chrome closes; the thread's next call opens a new, empty one. "
-                            "For browsers opened from now on", dropdown(IDLE if idle in dict(IDLE) else [(idle, f"{idle} minutes"), *IDLE], idle, lambda v: state.set_hidden(idle=v))),
-                setting_row("Show its window", "To watch an agent click around. For browsers opened from now on", switch(now["show"], lambda on: state.set_hidden(show=on)))]
-        cards = [uikit.group("A thread's own browser", *rows)]
-        if them is None:
-            cards.append(uikit.loading("Looking"))
-        elif not them:
-            cards.append(uikit.empty(GHOST, "None is open", Stays("An agent opens one when it tests a page. It never sees your logins or tabs")))
-        else:
-            cards.append(uikit.group("Open now", *(
-                line(b["thread"] or os.path.basename(b["project"]) or b["project"],
-                     f"{os.path.basename(b['project']) + ' · ' if b['thread'] else ''}{'since' if b['thread'] else 'Since'} {clock(b['since'])} · {b['memory'] / 1e6:,.0f} MB",
-                     uikit.confirm("Close", "Close it?", lambda b=b: self.shut(b), "danger")) for b in them)))
-        return uiframe.stage(GHOST, "Hidden browser", [], *cards)
+        rows = [line(b["thread"] or os.path.basename(b["project"]) or b["project"],
+                     f"{os.path.basename(b['project']) + ' · ' if b['thread'] else ''}{'open' if b['thread'] else 'Open'} since {clock(b['since'])} · {b['memory'] / 1e6:,.0f} MB",
+                     uikit.confirm("Close", "Close it?", lambda b=b: self.shut(b), "danger")) for b in them or []]
+        if not rows:
+            rows = [line("None open" if them is not None else "Looking\u2026", "Agents test pages in one. It never sees your logins or tabs")]
+        return uikit.group("Hidden browsers", *rows,
+                           setting_row("Close when unused for", "The thread's next call opens a new, empty one. For browsers opened from now on",
+                                       dropdown(IDLE if idle in dict(IDLE) else [(idle, f"{idle} minutes"), *IDLE], idle, lambda v: state.set_hidden(idle=v))),
+                           setting_row("Show the window", "To watch an agent click around. For browsers opened from now on", switch(now["show"], lambda on: state.set_hidden(show=on))))
 
     def shut(self, b):
         def go():
             state.close_hidden(b)
             time.sleep(1)      # its Chrome goes with it
-            GLib.idle_add(lambda: self.sel == "hidden" and self.look() and False)
+            GLib.idle_add(lambda: self.sel == "now" and self.look() and False)
         self.do(go, "Closed. Its next call opens a new one")
 
     # ---- keys ------------------------------------------------------------------------------------------
