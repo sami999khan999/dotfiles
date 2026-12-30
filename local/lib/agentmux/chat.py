@@ -92,6 +92,7 @@ class Reader:
         self.behind = {}                  # the id of an agent or command left running -> the item that started it
         self.context, self.model, self.effort = 0, "", ""   # effort: the level it last thought at, or was set to
         self.base = 0   # its context at its first answer: about what its own instructions and tools take
+        self.offered = set()   # the MCP tools the thread has now, as Claude Code notes them for its agent
         self.waits = []   # your messages it hasn't read yet: sent while it worked, they're in its own queue
         self.queue = []   # that queue, with its own notes in it too
         self.plan_file = ""   # what the file of its plan holds: some versions hand the plan in without its text
@@ -376,6 +377,9 @@ class Reader:
             return [] if self.side else self.queueing(d)
         if kind == "attachment":
             a = d.get("attachment") or {}
+            if a.get("type") == "deferred_tools_delta":
+                self.offered.difference_update(a.get("removedNames") or [])
+                self.offered.update(n for n in a.get("addedNames") or [] if isinstance(n, str) and n.startswith("mcp__"))
             return self.queued(a, _ts(d)) if a.get("type") == "queued_command" else []
         if kind == "pr-link":
             url = str(d.get("prUrl") or "")

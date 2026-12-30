@@ -2232,6 +2232,14 @@ what you send. Codex threads started here run on Codex's own app-server.
   screen, and on a new thread's page without the room for it, it goes by itself, and the button opens it as a menu.
   git is asked when a thread is opened, when its agent finishes a step, and after a commit or a switch made anywhere; never on a timer.
   A project of several repos has a row for each, with its branch (a click switches that repo only), and under it what isn't committed or pushed there, with its own Commit button.
+  Under them, what the thread used and uses (a line with nothing to say isn't there): **Browser**, its calls to the hidden browser and to your Chrome, a green dot and the
+  open pages while one is in use (a click: the Browser panel); **MCP servers**, how many it can use, and has used; a click lists them by who has them: every agent
+  (the MCP panel's), your Claude account, only this agent, and those the panel keeps for other projects. For a Claude Code thread that's what its own log says it has, for the
+  others (and before a thread starts) what their settings say;
+  **Subagents** it started and how many work (shows or folds them in the list); **Context** (its details); **CPU** and **Memory** of the thread and all it started (100% is one
+  whole core). Counted from what agentmux already reads, so 0 tokens; CPU and memory (its hidden browser's too) are read only while the card is
+  in sight: every 3 s while the thread works or has a browser open, else every 10 s.
+  A new thread's page says how many MCP servers the project has.
   The branch button under the box has them all in one menu: a part for each repo with *New branch* and its branches, one search over them.
 - **Its plan** (Claude Code's plan mode, Codex's): when one is ready the thread says *Plan ready*, and a card over the box says what it's about and how it goes on, with *Review*
   (`Alt+1`) and *Start working* (`Alt+Y`). Review opens it beside the chat, to read whole: point at any part and its button writes a

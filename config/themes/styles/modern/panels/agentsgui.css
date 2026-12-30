@@ -347,13 +347,19 @@ row.am-under-row:hover .am-card { background: var(--hover); } row.am-under-row:s
 .am-line .am-thread-title { color: var(--text-2); } .am-is-working .am-thread-title, row:selected .am-line .am-thread-title, row:hover .am-line .am-thread-title { color: var(--text); }
 .am-under .am-line { min-height: 30px; } .am-under .am-line .am-thread-title { font-size: 14px; min-height: 24px; }
 /* the card at the chat's right */
-.am-info { background: var(--card); border: 1px solid var(--hairline); border-radius: 16px; padding: 6px; margin: 14px 14px 0 12px; box-shadow: 0 4px 16px alpha(black, .18); }
+.am-info { background: var(--raised); border: 1px solid var(--hairline); border-radius: 16px; padding: 6px; margin: 14px 14px 0 12px; box-shadow: 0 4px 16px alpha(black, .18); }
 popover.am-info-pop > contents { padding: 0; border-radius: 16px; } .am-info-pop .am-info { box-shadow: none; }
 .am-info-line { background: var(--hairline); margin: 5px 10px; }
 button.am-info-row { min-height: 30px; padding: 2px 10px; border-radius: 10px; color: var(--text); font-size: 13.5px; font-weight: 400; }
 button.am-info-row:hover { background: var(--hover); }
 button.am-info-row .icon, .am-info-quiet { color: var(--text-2); }
 button.am-info-row.quiet .am-info-words { color: var(--text-2); }
+button.am-info-use { min-height: 26px; padding: 0 10px; } .am-info-still { min-height: 28px; padding: 0 11px; } .am-info-gauge { color: var(--text-2); font-size: 13px; }
+.am-info-number.warn { color: var(--warning); } .am-info-number.high { color: var(--danger); }
+.am-info-servers { padding: 2px 0 8px 0; } .am-info-manage { padding: 6px; border-top: 1px solid var(--hairline); }
+.am-info-group { color: var(--quiet); font-size: 12px; padding: 8px 14px 2px 14px; }
+.am-info-server { padding: 0 14px; min-height: 26px; color: var(--text-2); font-size: 13px; } .am-info-server.used { color: var(--text); }
+.am-info-on { min-width: 6px; min-height: 6px; border-radius: 999px; background: var(--success); }
 button.am-info-hide { min-width: 30px; min-height: 30px; border-radius: 10px; } button.am-info-hide .icon { color: var(--text-2); }
 button.am-info-hide:hover .icon { color: var(--text); }
 .am-adds { color: var(--success); } .am-dels { color: var(--danger); }

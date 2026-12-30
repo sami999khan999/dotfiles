@@ -56,6 +56,7 @@ import agentfind
 import agentlogos
 import agentpickgui
 import agentplan
+import agentstats
 import aside
 import gtkkit
 import client
@@ -512,6 +513,12 @@ button.am-info-row { min-height: 26px; padding: 3px 8px; color: #c0caf5; font-we
 button.am-info-row:hover { background: #292e42; }
 button.am-info-row .icon, .am-info-quiet { color: #a9b1d6; } .am-info-quiet { font-size: 12px; }
 button.am-info-row.quiet .am-info-words { color: #a9b1d6; }
+button.am-info-use { min-height: 24px; padding: 0 8px; } .am-info-still { min-height: 26px; padding: 0 9px; } .am-info-gauge { color: #a9b1d6; } .am-info-number { font-feature-settings: "tnum"; }
+.am-info-number.warn { color: #e0af68; } .am-info-number.high { color: #f7768e; }
+.am-info-on { min-width: 6px; min-height: 6px; background: #9ece6a; }
+.am-info-servers { padding: 2px 0 6px 0; } .am-info-manage { padding: 4px; border-top: 1px solid alpha(#3b4261, .7); }
+.am-info-group { color: alpha(#a9b1d6, .7); font-size: 11px; padding: 6px 10px 2px 10px; }
+.am-info-server { padding: 0 10px; min-height: 22px; color: #a9b1d6; font-size: 12px; } .am-info-server.used { color: #c0caf5; }
 button.am-info-hide { min-width: 28px; min-height: 26px; padding: 0; color: #a9b1d6; }
 .am-adds { color: #9ece6a; } .am-dels { color: #f7768e; }
 .am-adds, .am-dels { font-size: 12px; font-feature-settings: "tnum"; }
@@ -1042,6 +1049,9 @@ class Agents(View):
         self.card_on = lib.read_state().get("app_card", True)   # the card at the chat's right, or minimized
         self.facts, self.facts_for, self.card_state, self.look_tick, self.looking, self.look_again = {}, None, None, 0, False, False
         self.git_logs, self.stale, self.small_card = {}, False, None
+        self.tally = {}   # what the thread used, counted by agentmuxd (tally.py)
+        self.stats, self.stats_for, self.stats_last, self.stats_tick = {}, None, None, 0   # its CPU, memory and browsers (follow_stats)
+        self.kids_btns = {}   # thread -> the button on its row that folds its agents
         self.kids_quiet = set() # the threads whose agents are folded away because none worked, not by you
         self.kids_open = {}     # thread -> whether the agents under it show (not said: while one of them works)
         self.folded = set(lib.read_state().get("app_folded") or [])   # the projects folded in the list, kept for next time
@@ -1237,7 +1247,7 @@ class Agents(View):
             if ops is None:
                 self.all_items, self.first = m["items"], m.get("first", 0)
             self.context, self.model, self.ctx_window = m.get("context", 0), m.get("model", ""), m.get("window", 0)
-            self.effort = m.get("effort") or self.effort
+            self.effort, self.tally = m.get("effort") or self.effort, m.get("tally") or {}
             self.waits, self.running = (self.current, m.get("waits") or []), m.get("running") or []
             if ops is None:
                 self.paint_chat()
@@ -1260,7 +1270,7 @@ class Agents(View):
             self.waits, self.running = (self.current, m.get("waits") or []), m.get("running") or []
             self.context, self.model = m.get("context", self.context), m.get("model", self.model)
             self.ctx_window = m.get("window", self.ctx_window)
-            self.effort = m.get("effort") or self.effort
+            self.effort, self.tally = m.get("effort") or self.effort, m.get("tally", self.tally)
             unsaid([item for _, item in m["ops"]])
             self.take(m["ops"])
             self.paint_head()
@@ -2071,6 +2081,8 @@ class Agents(View):
         self.account_pick.fill([(a, lib.account_label(harness, a)) for a in names], self.home_account,
                                self.choose_account)
         self.account_pick.set_visible(not getattr(self, "current", None) and bool(names))
+        if getattr(self, "card", None):   # (an account brings MCP servers of its own)
+            self.paint_activity()
 
     def thread_account(self, anchor):
         """The shown thread's account: the menu of them, a choice puts the thread on it (the same conversation, its agent
@@ -2216,6 +2228,7 @@ class Agents(View):
 
     def choose_account(self, account):
         self.home_account, self.account_chosen = account, (self.home_agent, account)
+        self.paint_activity()
 
     def build_home(self):
         self.home_title = label("", "am-home-title")
@@ -2992,6 +3005,7 @@ class Agents(View):
         b.connect("clicked", lambda *_: self.fold_kids(t["name"], b))
         if self.kids_open.get(t["name"], True):
             b.add_css_class("open")
+        self.kids_btns[t["name"]] = b
         return b
 
     @staticmethod
@@ -3508,7 +3522,7 @@ class Agents(View):
         self.effort, self.efforts, self.effort_unread = "", [], False
         self.model_key = self.effort_for = self.effort_key = None   # (asked anew: it may have been changed on its own screen)
         self.models_unread = self.models_asked = False
-        self.context, self.model, self.ctx_window = 0, "", 0   # the last thread's, until this one's come
+        self.context, self.model, self.ctx_window, self.tally = 0, "", 0, {}   # the last thread's, until this one's come
         self.stop_term()
         self.stack.set_visible_child_name("chat")
         self.enter_chat()
@@ -3770,6 +3784,7 @@ class Agents(View):
             self.head_mark.append(project_mark(self.project))
             self.head_name.set_text(lib.project_name(self.project))
         self.typed()
+        self.paint_activity()   # (first: whether the card fits a new thread's page goes by its height)
         self.fit_card()
         self.paint_mode(t)
         if self.plan.get_visible():   # (not only as the state changes: one repaint that failed left it "answering" for good)
@@ -3807,7 +3822,7 @@ class Agents(View):
         self.about.set_text(STATE_WORD[t["state"]] if wrong else "")
         self.paint_model(t)
         self.paint_effort(t)
-        window = self.ctx_window or (lib.claude_compacts(self.model, self.context) if t["harness"] == "claude" else 0)
+        window = self.window_of(t)
         self.ctx.set_visible(bool(self.context and window))
         self.ctx_cut = False
         if self.context and window:
@@ -4140,7 +4155,7 @@ class Agents(View):
             self.end_soon()
 
     # ---- the chats you left, still made ----
-    ROOM = "chat", "items", "all_items", "first", "made", "open_step", "context", "model", "ctx_window", "effort", "running"
+    ROOM = "chat", "items", "all_items", "first", "made", "open_step", "context", "model", "ctx_window", "effort", "running", "tally"
 
     def leave_chat(self):
         """Another thread is next: this one's chat is hidden, not taken apart. Made anew, a chat took a third of a second."""
@@ -5505,6 +5520,7 @@ class Agents(View):
         self.card.set_visible(shown)
         (self.card_btn.add_css_class if shown else self.card_btn.remove_css_class)("on")
         self.diff_btn.set_visible(bool(self.thread()) and not shown)
+        self.follow_stats()
         self.fit_strip()
         return False
 
@@ -5521,6 +5537,7 @@ class Agents(View):
         card = self.small_card = agentcard.Card(self)
         card.paint(self.facts)
         card.plans(plans.rows(self.plans))
+        card.activity(self.card.now)
         pop = Gtk.Popover(child=card, css_classes=["am-menu", "am-info-pop"], has_arrow=False, position=Gtk.PositionType.BOTTOM, halign=Gtk.Align.END)
         pop.set_parent(self.card_btn)
         pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
@@ -5529,6 +5546,7 @@ class Agents(View):
         card.leave = pop.popdown
         self.card_pop = pop
         pop.popup()
+        self.follow_stats()
 
     def paint_card(self, folder, state):
         """The thread's folder (a new one's: the project) in the card: known at once when it's the last one's, and looked at anew."""
@@ -5593,6 +5611,76 @@ class Agents(View):
         if shown and self.stale:
             self.stale = False
             self.look_soon(1)
+        if shown:
+            self.follow_stats()
+
+    # ---- what the thread used and uses, in the card ----
+    def window_of(self, t):
+        """How many tokens its context may hold (0: not known)."""
+        return self.ctx_window or (lib.claude_compacts(self.model, self.context) if t["harness"] == "claude" else 0)
+
+    def paint_activity(self):
+        t = self.thread()
+        if not t and not self.at_home():
+            return
+        subs = [k for k in self.threads if t and k.get("parent") == t["name"]]
+        own = (t or {}).get("agents") or []   # (only the newest are listed: their n counts them all)
+        folder, harness = (self.folder_of(t), t["harness"]) if t else (self.project, self.home_agent)
+        has = self.tally.get("has") if t else None   # (what a Claude Code thread really has, by its own log)
+        besides = [(s, agentstats.named(s)) for s in has] if has is not None else \
+            agentstats.own(harness, (t["account"] if t else self.home_account) or "main", folder)
+        now = {"tally": self.tally if t else {}, "stats": self.stats if t and self.stats_for == t["name"] else {},
+               "servers": agentstats.servers(folder), "elsewhere": agentstats.elsewhere(folder), "own": besides, "agent": harness_name(harness),
+               "agents": (len(subs) + max((a.get("n", 1) for a in own), default=0),
+                          sum(k["state"] in ("working", "busy") for k in subs) + sum(a["state"] == "working" for a in own)),
+               "context": self.context if t else 0, "window": self.window_of(t) if t and self.context else 0}
+        self.card.activity(now)
+        if self.small_card and self.small_card.get_mapped():
+            self.small_card.activity(now)
+
+    def follow_stats(self):
+        """Its CPU, memory and browsers are read while the card is in sight: every 3 s while it works or has a browser open,
+        every 10 s else. Out of sight nothing runs."""
+        t = self.thread()
+        name = t and t.get("pid") and t["name"]
+        if name != self.stats_for:
+            self.stats_for, self.stats, self.stats_last = name, {}, None
+            if self.stats_tick:
+                GLib.source_remove(self.stats_tick)
+                self.stats_tick = 0
+        if name and not self.stats_tick and self.card_seen():
+            self.stats_tick = GLib.idle_add(self.read_stats)
+
+    def card_seen(self):
+        return getattr(self.host, "shown", True) and (self.card.get_visible() or bool(self.small_card and self.small_card.get_mapped()))
+
+    def read_stats(self):
+        self.stats_tick, t = 0, self.thread()
+        if not t or not t.get("pid") or t["name"] != self.stats_for or not self.card_seen():
+            return False
+        if self.stats_last and time.time() - self.stats_last[1] > 40:   # (it wasn't in sight for a while: what it uses now, not since)
+            self.stats_last = None
+        first = not self.stats_last
+        now, self.stats_last = agentstats.read(t["pid"], self.stats_last)
+        if not now:   # its pane is gone
+            self.stats = {}
+            self.paint_activity()
+            return False
+        # as the card says it: it isn't drawn again for less. (CPU is told from two readings)
+        self.stats = {**now, "cpu": self.stats.get("cpu", 0) if first else round(now["cpu"]), "memory": round(now["memory"], -6)}
+        self.paint_activity()
+        wait = 1 if first else 3 if t["state"] in ("working", "busy") or self.stats["cpu"] >= 3 or now["browser"] or now["chrome"] else 10
+        self.stats_tick = GLib.timeout_add(1000 * wait, self.read_stats)
+        return False
+
+    def panel(self, name):
+        self.launch(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
+
+    def show_kids(self):
+        """The agents it started, under it in the list: shown or folded, as the button on its row does."""
+        b = self.kids_btns.get(self.current)
+        if b and b.get_mapped():
+            b.emit("clicked")
 
     def show_facts(self):
         f = self.facts

@@ -1,5 +1,6 @@
 # agentcard.py — the card at the chat's top right in the agentmux app (agentsgui.py), after T3 Code's: the thread's
-# folder in VS Code, its branch (a click: the others, to switch to or make), Commit, and what isn't committed yet.
+# folder in VS Code, its branch (a click: the others, to switch to or make), Commit, and what isn't committed yet. Then
+# what it used and uses: the browser, MCP servers, agents it started, its context, CPU and memory (activity()).
 #
 #   look(folder)               what git says about it, for the card (a thread: a few git commands)
 #   Card(app)                  the card; paint(facts) fills it. In its place while the chat has the room for both, else
@@ -10,7 +11,7 @@
 import os, re, subprocess, time
 
 from gtkkit import GLib, Gtk, box, button, clear, icon, label, scrolled
-import agentchat, lib, plans, themelib
+import agentchat, agentstats, lib, plans, themelib
 
 WIDE = 264              # the card's width
 ASIDE = WIDE + 14 + 12  # what the chat makes way for: the card, its margin, a gap
@@ -158,6 +159,14 @@ def counts(into, facts):
     into.set_visible(bool(into.get_first_child()))
 
 
+def tokens(n):
+    return f"{n / 1e6:.1f}M".replace(".0M", "M") if n >= 999_500 else f"{n / 1000:.0f}k" if n >= 1000 else str(n)
+
+
+def size(n):
+    return f"{n / 1e9:.1f} GB" if n >= 999.5e6 else f"{n / 1e6:.0f} MB"
+
+
 SAID = {"approved": "Approved", "changes": "Sent back"}   # what became of a plan; else it waits for you
 FEW = 5            # branches a repo shows beside others, until "more" or a search
 PLANS_HIGH = 200   # px of the card its plans take at most, then they scroll
@@ -203,7 +212,19 @@ class Card(Gtk.Box):
         self.append(self.slide)
         self.open = bool(lib.read_state().get("app_plans_open"))
         self.versions = set()   # the plans (by their first version) whose versions are shown
-        self.leaving = code, self.commit, self.changes   # what opens a window of its own
+        self.used, self.now = box(False, 0, classes=("am-info-line",)), None   # the line over what it used; what activity() drew
+        self.web, _, self.web_said = self.row("\U000f059f", "Browser", lambda: app.panel("browsergui.py"), "")
+        self.mcp, _, self.mcp_said = self.row("\U000f0200", "MCP servers", self.server_menu, "The tool servers it can use")
+        self.servers = [], [], {}   # what its menu lists (server_menu)
+        self.kids, _, self.kids_said = self.row("\U000f06a9", "Subagents", app.show_kids, "")
+        self.uses = box(False, 0, classes=("am-info-line",))
+        self.ctx, *self.ctx_bar = self.gauge("Context", app.details)
+        self.cpu, *self.cpu_bar = self.gauge("CPU")
+        self.mem, *self.mem_bar = self.gauge("Memory")
+        for w in (self.used, self.web, self.mcp, self.kids, self.uses, self.ctx, self.cpu, self.mem):
+            w.set_visible(False)
+            self.append(w)
+        self.leaving = code, self.commit, self.changes, self.web   # what opens a window of its own
 
     def high(self):
         """px it takes with its margin, also while it's hidden (GTK says 0 then)."""
@@ -220,6 +241,128 @@ class Card(Gtk.Box):
         b = Gtk.Button(child=box(False, 10, slot(glyph, 16), words, end), css_classes=["flat", "am-info-row"], tooltip_text=tip)
         b.connect("clicked", lambda *_: fn())
         return b, words, end
+
+    @staticmethod
+    def gauge(name, fn=None):
+        """A name, a bar and a number: (the row, its bar, its number)."""
+        what, words = label(name, "am-info-gauge"), label("", "am-info-quiet", "am-info-number", xalign=1.0)
+        bar = Gtk.LevelBar(min_value=0, max_value=1, css_classes=["am-ctx"], valign=Gtk.Align.CENTER, hexpand=True)
+        for offset in ("low", "high", "full"):   # (GTK's own colours for a level: ours are by class)
+            bar.remove_offset_value(offset)
+        what.set_size_request(58, -1)
+        words.set_size_request(82, -1)
+        for w in (what, words):
+            w.set_hexpand(False)
+        inner = box(False, 8, what, bar, words)
+        if not fn:
+            inner.add_css_class("am-info-still")
+            return inner, bar, words
+        b = Gtk.Button(child=inner, css_classes=["flat", "am-info-row", "am-info-use"])
+        b.connect("clicked", lambda *_: fn())
+        return b, bar, words
+
+    @staticmethod
+    def fill(bar, words, part, text):
+        bar.set_value(max(0.0, min(1.0, part)))
+        words.set_text(text)
+
+    def activity(self, a):
+        """What the thread used and uses: {"tally" (agentmux/tally.py), "stats" (agentstats.read), "servers": [(id, name)] its
+        project has, "elsewhere": [(name, projects)] of other projects', "own": [(id, name)] its agent has besides, "agent": its name, "agents": (all, working), "context", "window"}. A row with nothing to say isn't there."""
+        if a == self.now:
+            return
+        self.now = a
+        many = lambda n, what: f"{n} {what}{'s' * (n != 1)}"
+        tally, stats = a["tally"], a["stats"]
+        web, mcp = tally.get("web") or {}, tally.get("mcp") or {}
+        # the browser: the dot while its hidden one is open, or it's at work in yours
+        calls, hidden, yours = sum(web.values()), stats.get("browser"), stats.get("chrome")
+        clear(self.web_said)
+        if hidden or yours:
+            self.web_said.append(box(False, 0, classes=("am-info-on",)))
+            self.web_said.get_last_child().set_valign(Gtk.Align.CENTER)
+            pages = tally.get("pages") or 0
+            now = (many(pages, "page") if pages else "Open") if hidden else "In use"
+        self.web_said.append(label(f"{now} \u00b7 {many(calls, 'call')}" if hidden or yours else many(calls, "call"), "am-info-quiet"))
+        self.web.set_visible(bool(calls or hidden or yours))
+        self.web.set_tooltip_text("\n".join([
+            f"Its hidden browser: {many(web.get('browser', 0), 'call')}, {'open now' if hidden else 'closed'}",
+            f"Your Chrome: {many(web.get('my-chrome', 0), 'call')}{', in use now' if yours else ''}"]))
+        # MCP servers: how many in all; open, each of them, by who has it
+        used = {s for s in mcp if s not in dict(a["servers"])}
+        own = {**dict(a["own"]), **{s: agentstats.named(s) for s in used}}
+        account = {s: n for s, n in own.items() if s.startswith("claude_ai_")}
+        self.servers = [("Every agent", dict(a["servers"])), ("Your Claude account", account),
+                        (f"Only {a['agent']}", {s: n for s, n in own.items() if s not in account})], a["elsewhere"], mcp
+        count = len(a["servers"]) + len(own)
+        clear(self.mcp_said)
+        self.mcp_said.append(label(f"{len(mcp)} of {count} used" if mcp else str(count), "am-info-quiet"))
+        self.mcp_said.append(icon("\uf078", "am-caret", size=11))
+        self.mcp.set_visible(bool(count or a["elsewhere"]))
+        total, on = a["agents"]
+        clear(self.kids_said)
+        self.kids_said.append(label(f"{on} working \u00b7 {total}" if on else str(total), "am-info-quiet"))
+        self.kids.set_visible(bool(total))
+        self.kids.set_tooltip_text(f"{many(total, 'subagent')} it started" + (f", {on} working" if on else "") + ": show or fold them in the list")
+        # what it takes
+        self.ctx.set_visible(bool(a["context"] and a["window"]))
+        if a["context"] and a["window"]:
+            part = a["context"] / a["window"]
+            self.fill(*self.ctx_bar, part, f"{tokens(a['context'])} / {tokens(a['window'])}")
+            for w in self.ctx_bar:
+                for c, is_on in (("warn", .75 <= part < .9), ("high", part >= .9)):
+                    (w.add_css_class if is_on else w.remove_css_class)(c)
+            self.ctx.set_tooltip_text(f"Its context: {a['context']:,} of {a['window']:,} tokens")
+        for w in (self.cpu, self.mem):
+            w.set_visible(bool(stats))
+        if stats:
+            self.fill(*self.cpu_bar, stats["cpu"] / 100 / agentstats.CORES, f"{stats['cpu']}%")
+            self.cpu.set_tooltip_text(f"This thread and what it started. 100% is one whole core; the bar is all {agentstats.CORES}")
+            self.fill(*self.mem_bar, stats["memory"] / agentstats.RAM, size(stats["memory"]))
+            self.mem.set_tooltip_text(f"This thread and what it started, of this PC's {size(agentstats.RAM)}")
+        self.used.set_visible(any(w.get_visible() for w in (self.web, self.mcp, self.kids)))
+        self.uses.set_visible(any(w.get_visible() for w in (self.ctx, self.cpu, self.mem)))
+
+    def server_menu(self):
+        """Each MCP server the thread can use, by who has it, over the card as its branches are."""
+        groups, others, mcp = self.servers
+        rows = box(True, 0, classes=("am-info-servers",))
+        for head, some in groups:
+            if some:
+                rows.append(label(head, "am-info-group"))
+            for s, name in sorted(some.items(), key=lambda x: (-mcp.get(x[0], 0), x[1].lower())):
+                n = mcp.get(s, 0)
+                rows.append(self.server_row(name, f"{n} call{'s' * (n != 1)}" if n else "", bool(n)))
+        if others:
+            rows.append(label("Only in other projects", "am-info-group"))
+            for name, where in others:
+                rows.append(self.server_row(name, where, False))
+        room = scrolled(rows)
+        room.set_propagate_natural_height(True)
+        room.set_max_content_height(340)
+        pop = Gtk.Popover(css_classes=["am-menu", "am-branch-menu"], has_arrow=False, position=Gtk.PositionType.BOTTOM, halign=Gtk.Align.END)
+
+        def manage():
+            pop.popdown()
+            self.app.panel("mcpgui.py")
+            self.leave()
+        more, *_ = self.row("\uf013", "Manage MCP servers", manage, "The MCP panel")
+        pop.set_child(box(True, 0, room, box(True, 0, more, classes=("am-info-manage",))))
+        (ok, edge), (ok2, at) = self.compute_bounds(self), self.mcp.compute_bounds(self)
+        if ok and ok2:   # as wide as the card, edge on edge
+            pop.get_child().set_size_request(round(edge.get_width()) - 2, -1)
+            pop.set_offset(round(edge.get_x() + edge.get_width() - at.get_x() - at.get_width()), 2)
+        pop.set_parent(self.mcp)
+        pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
+        pop.popup()
+        self.server_pop = pop
+
+    @staticmethod
+    def server_row(name, said, used):
+        words, end = label(name, "am-info-words", ellipsize=True), label(said, "am-info-quiet", ellipsize=True, xalign=1.0)
+        words.set_hexpand(True)
+        end.set_hexpand(False)
+        return box(False, 8, words, end, classes=("am-info-server", *(("used",) if used else ())))
 
     def plans(self, rows):
         """How many plans the thread made (each with its versions), and what became of the last one; open, all of them."""

@@ -28,13 +28,13 @@ Protocol: one JSON object per line, both ways.
             <- {"answer": ...} once a window answers (null: show the agent's own dialog)
   daemon -> {"ev": "threads", "threads": [{name, project, harness, kind, title, state, account, created, group
              (0 pinned, 1, 2 settled, 3 snoozed, 4 shelved), note, parent, worktree,
-             shares: [[another thread's number, [files both changed within the hour]]] (across.py)}],
+             pid (its pane's: its cgroup says what it uses), shares: [[another thread's number, [files both changed within the hour]]] (across.py)}],
              "projects": [paths]}   on hello and whenever a thread opens, closes, changes state or name
             {"ev": "reset", "thread", "items" (the newest SHOWN), "first" (the first one's id), "context", "model",
              "waits" (what you sent that Claude Code hasn't read yet; also in "items"),
              "running" (the commands and agents left running in the background; also in "items")}
             {"ev": "running", "thread", "running"}   {"ev": "ended", "thread", "process", "why"} (why: null, or what stopped it)
-            {"ev": "earlier", "thread", "items", "first"}   {"ev": "items", "thread", "ops"}
+            {"ev": "earlier", "thread", "items", "first"}   {"ev": "items", "thread", "ops"}   (it and "reset" with "tally": tally.py)
             {"ev": "asides", "thread", "asides": [{"id", "q", "a", "state": "asking" | "done" | "error", "why"}]}   after "reset" if there are any
             {"ev": "ask", "id", "thread", "kind", "tool", "input"}   {"ev": "asked", "id"} (answered or gone)
             {"ev": "plans", "thread", "plans": [{"id", "text", "state": "waiting" | "approved" | "changes", "ts"}]}
@@ -54,11 +54,12 @@ import effort
 import hint
 import lib
 import plans
+import tally
 
 SOCK = f"{lib.RUN}/app.sock"
 # every thread, one subscription: tmux re-checks it once a second and says so only when it changed (as the
 # sidebars do; nothing polls). The fields are lib.FIELDS', but for the activity ("0"): it changed every second an agent wrote.
-ASKED = [lib.FORMAT.replace("#{session_activity}", "0")]
+ASKED = [lib.FORMAT.replace("#{session_activity}", "0"), "#{pane_pid}"]   # (and the pid, which never changes)
 SUB = lib.each_session(ASKED)
 SENDS = f"{lib.CACHE}/sends.log"   # every message sent: when, to which thread, how long (never its text)
 SHOWN = 100   # items a window gets on opening a thread (a long thread has thousands); more on "earlier"
@@ -138,7 +139,7 @@ class Follow:
 
     def __init__(self, d, thread):
         self.d, self.thread, self.path, self.pos, self.reader, self.mon = d, thread, None, 0, None, None
-        self.watchers, self.due, self.loading = set(), 0, False
+        self.watchers, self.due, self.loading, self.counts = set(), 0, False, tally.Tally()
         self.open()
 
     def open(self):
@@ -217,10 +218,14 @@ class Follow:
                 self.d.tell(self.watchers, self.snapshot())
             elif ops or self.waits() != waited:
                 self.d.tell(self.watchers, {"ev": "items", "thread": self.thread, "ops": ops, "waits": self.waits(),
-                                            "running": self.running(), "context": self.reader.context, "model": self.reader.model, "effort": self.reader.effort})
+                                            "running": self.running(), "context": self.reader.context, "model": self.reader.model, "effort": self.reader.effort,
+                                            "tally": self.tally()})
 
     def waits(self):
         return getattr(self.reader, "waits", [])
+
+    def tally(self):
+        return self.counts.of(self.reader.items, self.reader.web, getattr(self.reader, "offered", None)) if self.reader else {}
 
     def running(self):
         """What goes on in the background, however long ago it was started (a window has only the newest items)."""
@@ -230,7 +235,7 @@ class Follow:
         self.due = 0
         ops = self.read()
         if ops:
-            self.d.tell(self.watchers, {"ev": "items", "thread": self.thread, "ops": ops,
+            self.d.tell(self.watchers, {"ev": "items", "thread": self.thread, "ops": ops, "tally": self.tally(),
                                         "context": self.reader.context, "model": self.reader.model, "effort": self.reader.effort})
         return False
 
@@ -261,7 +266,7 @@ class Follow:
         first = max(0, len(items) - SHOWN)
         return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first, "waits": self.waits(),
                 "running": self.running(), "context": self.reader.context if self.reader else 0, "model": self.reader.model if self.reader else "",
-                "effort": self.reader.effort if self.reader else ""}
+                "effort": self.reader.effort if self.reader else "", "tally": self.tally()}
 
     def stop(self):
         self.loading = False
@@ -353,9 +358,9 @@ class Threads:
         rows = []
         for rec in recs:
             parts = rec.split(lib.FS)
-            if len(parts) != len(lib.FIELDS) or parts[0].startswith("_"):
+            if len(parts) != len(lib.FIELDS) + 1 or parts[0].startswith("_"):
                 continue
-            t = dict(zip(lib.FIELDS, parts))
+            t = dict(zip([*lib.FIELDS, "pid"], parts))
             for k in ("attached", "created", "activity"):
                 t[k] = int(t[k] or 0)
             rows.append(t)
@@ -370,7 +375,7 @@ class AppFollow:
         self.d, self.thread, self.rec, self.watchers = d, thread, rec, set()
         self.server = d.codex_server(rec.get("account") or "main")
         th = self.server.threads.get(rec["sid"])
-        self.due_left = 0
+        self.due_left, self.counts = 0, tally.Tally()
         if th is None or not th.items:
             self.server.read(rec["sid"])
 
@@ -378,13 +383,17 @@ class AppFollow:
         th = self.server.threads.get(self.rec["sid"])
         return th.items if th else []
 
+    def tally(self):
+        th = self.server.threads.get(self.rec["sid"])
+        return self.counts.of(th.items, th.web) if th else {}
+
     def snapshot(self):
         items = self.items()
         first = max(0, len(items) - SHOWN)
         th = self.server.threads.get(self.rec["sid"])
         return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first,
                 "running": self.running(), "context": th.context if th else 0, "model": th.model if th else "",
-                "window": th.window if th else 0, "effort": th.effort if th else ""}
+                "window": th.window if th else 0, "effort": th.effort if th else "", "tally": self.tally()}
 
     def running(self):
         th = self.server.threads.get(self.rec["sid"])
@@ -514,7 +523,7 @@ class Daemon:
                 th = fl.server.threads.get(tid)
                 self.tell(fl.watchers, {"ev": "items", "thread": name, "ops": [[o, chat.slim(i)] for o, i in ops],
                                         "running": fl.running(), "context": th.context if th else 0, "model": th.model if th else "",
-                                        "window": th.window if th else 0, "effort": th.effort if th else ""})
+                                        "window": th.window if th else 0, "effort": th.effort if th else "", "tally": fl.tally()})
         elif kind == "left":
             fl = self.follows.get(self.by_sid(data))
             if fl:
@@ -831,7 +840,7 @@ class Daemon:
                         "title": lib.thread_title(t, st), "state": state, "account": t["account"] or "main",
                         "created": t["created"], "sid": rec.get("id", ""), "group": grp,
                         "note": st.get("notes", {}).get(t["name"], ""), "parent": lib.parent_of(t["name"], st),
-                        "worktree": bool(rec.get("worktree")), "queue": lib.queued(t["name"], st)})
+                        "worktree": bool(rec.get("worktree")), "queue": lib.queued(t["name"], st), "pid": t["pid"]})
             if t["harness"] == "claude" and not out[-1]["parent"]:   # (one level: not those of a subthread)
                 hidden = st.get("hidden_agents", {}).get(t["name"], ())
                 out[-1]["agents"] = [{**a, "said": st.get("names", {}).get(f"{t['name']}@{a['id']}") or a["title"]}

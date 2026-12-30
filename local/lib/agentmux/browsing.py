@@ -114,6 +114,7 @@ class Pages:
     """One conversation's browsers: what's open in each, and the names on the page."""
 
     def __init__(self):
+        self.count = {}   # who -> how many pages its newest list of them had, without empty ones
         self.names, self.open, self.at, self.told = {}, {}, {}, {}   # (who, ref) -> name; (who, page id) -> [title, address];
         # who -> the page it's on; our item's id -> its "web"
 
@@ -311,11 +312,18 @@ class Pages:
                     role, f"{'an' if role[0] in 'aeiou' else 'a'} {role}")
         now = None
         if "## Pages" in text or re.search(r"^\[\d+ \w+\]\s*\d+: ", text, re.M) or re.search(r"^\d+: .*\[selected\]$", text, re.M):
-            for n, title, url, on in LISTED.findall(text):
+            listed = set()
+            for m in LISTED.finditer(text):
+                n, title, url, on = m.groups(default="")
+                if m[0].startswith("["):   # (a batch: each answer that lists them begins anew)
+                    listed.clear()
+                if not title.startswith("about:") and not url.startswith("about:"):   # (the empty one it starts with)
+                    listed.add(n)
                 if not url and "://" in title or title.startswith("about:"):
                     title, url = "", title
                 self.open[who, n] = [title, url]
                 now = [title, url] if on else now
+            self.count[who] = len(listed)
         for title, url in TAB.findall(text) + ROOT.findall(text):
             now = [title, url]
         if now:
