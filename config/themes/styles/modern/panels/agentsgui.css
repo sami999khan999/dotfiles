@@ -156,6 +156,10 @@ button.am-send spinner { color: var(--on-accent); }
 .md-frame { background: none; border: none; }   /* a table: lines under its rows, no box */
 .md-code { padding: 12px 14px; }
 .md-code .mono { font-size: 13px; line-height: 1.25; }
+.md-code .mono-drawn { line-height: 1; }
+button.am-drawn, button.am-drawn:hover { background: #16161e; border: 1px solid var(--hairline); border-radius: 8px; }
+button.am-drawn:hover { border-color: var(--muted); }
+button.am-drawn-ui { overflow: hidden; }
 .md-cell { padding: 7px 24px 7px 0; border-bottom: 1px solid var(--hairline); }
 .md.md-cell { font-size: 14px; }
 .md-cell.md-coded { padding-left: 3px; }

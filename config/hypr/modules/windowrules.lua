@@ -183,6 +183,8 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentdif
 -- Code (codegui.py): a file beside its project's folders
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.code)$" }, size = { "rint(monitor_w*0.90)", "rint(monitor_h*0.90)" } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.commit)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })
+-- Drawing (drawgui.py): a diagram or a web UI an agent wrote
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.drawing)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })
 -- Ask, from the Projects panel (askgui.py) and the Databases window (dbaskgui.py): large, by the screen's size
 -- (1440×886 on 1920×1080, 1024×630 on 1366×768)
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.(ask|dbask))$" }, size = { "rint(monitor_w*0.75)", "rint(monitor_h*0.82)" } })

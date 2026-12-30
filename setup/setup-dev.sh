@@ -51,6 +51,8 @@ elif npm install --silent --no-fund --no-audit --prefix "$bdir" "chrome-devtools
 else
   say "FAILED   chrome-devtools-mcp (network?) - re-run setup/setup-dev.sh"
 fi
+# what the agentmux app draws diagrams and web UI with (local/lib/panels/agentdraw.py)
+"$(dirname "${BASH_SOURCE[0]}")/draw-libs.sh" || say "FAILED   drawing libraries (network?) - re-run setup/setup-dev.sh"
 # Audio Cursor (npm: audio-cursor), reads the selected text aloud: `audio-cursor gui` opens it and sets its keys
 if npm ls -g audio-cursor >/dev/null 2>&1; then
   say "ok       audio-cursor"

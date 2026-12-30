@@ -2226,6 +2226,14 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **Its answers** are set for reading: lists with their marks in a column, tables as tables, quotes, code on a small
   plate. Lines are at most 736 px (T3 Code's column). Point at a table or a block of code for its Copy. Under the last
   answer of a turn, while you point at it, a Copy of the whole of it. The mouse wheel glides, as in every panel (not with Settings → Animations off); *Latest*, over the box, goes to the newest message.
+- **What it draws, drawn**: a diagram in an answer shows as a picture in the theme's colours: Mermaid (flowchart, sequence, class, ER, state, Gantt, mind map…),
+  Graphviz, D2, PlantUML, Vega-Lite charts and SVG. They are in the theme's own colours, its accent only on a decision and on what's going on,
+  and in the style's cut: round corners in Modern, square ones and right angles in Terminal; what the agent coloured itself stays. So does a whole web page (HTML, with Tailwind) or a React component (JSX / TSX); a smaller piece of one has a *Preview*.
+  Point at a picture for its code. A click opens it in a window (`drawgui.py`): a diagram to drag and zoom (the wheel, `+` / `-`, `0` fits it), a page to try out at a
+  phone's, a tablet's or the full width (`1` `2` `3`, `r` restarts it); *Save* puts it in Downloads. One that can't be drawn stays code, and says why when you point at
+  *Couldn't be drawn*. What's drawn with characters (`│ └ ▼`) keeps its lines joined. Agents aren't told of any of it (0 tokens): ask for "a Mermaid diagram", say.
+  All on this PC, by a process that's gone 20 s after the last picture (`agentdraw.py`; the pictures are kept in `~/.cache/agentmux/drawings`). An agent's page has no network and
+  no files: pictures and icon sets from the web are missing in it. The libraries come from `setup/draw-libs.sh`. A file works too: `drawgui.py <file>`. Plans still show the code.
 - **The card** at the top right of the chat, and of a new thread's page (T3 Code's): the thread's (or the project's) folder in VS Code, its branch, *Commit & push* (the Commit window)
   and what isn't committed yet, in lines (a click: the Changes window). It lies over the chat's corner, nothing moves for it. The − on it, the button at the
   top right or `Ctrl+B` minimizes it, and that's remembered; its numbers are in the header then. On the agent's own

@@ -16,6 +16,7 @@ gi.require_version("Gsk", "4.0")
 from gi.repository import GdkPixbuf, Gio, Graphene, Gsk
 
 from gtkkit import CutLines, Gdk, GLib, Gtk, Pango, animations_on, box, button, clear, gliding, icon, label, recolor, show_icon, themelib
+import agentdraw
 import edits
 import plans
 import effort
@@ -143,8 +144,9 @@ HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*$")
 UNDER = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")   # a table's |---|--:| line
 
 
-def markdown(text):
-    """Blocks of Markdown, each a widget with a class that gives it its room (.md-p, .md-list, .md-heading…)."""
+def markdown(text, draws=False):
+    """Blocks of Markdown, each a widget with a class that gives it its room (.md-p, .md-list, .md-heading…). draws: a diagram
+    or a page in it shows as a picture (agentdraw.py)."""
     blocks, para, lines, i = [], [], text.split("\n"), 0
 
     def flush():
@@ -166,7 +168,12 @@ def markdown(text):
         if fence:
             flush()
             i += 1
-            blocks.append(code_block(textwrap.dedent("\n".join(run(lambda x: not x.strip().startswith(fence[1]))))))
+            code = textwrap.dedent("\n".join(run(lambda x: not x.strip().startswith(fence[1]))))
+            lang = line.strip()[len(fence[1]):].strip().split(" ")[0]
+            if draws and i < len(lines):   # (one still being written isn't closed yet)
+                blocks.append(agentdraw.block(lang, code, lambda: code_block(code)))
+            else:
+                blocks.append(code_block(code))
             i += 1
         elif line.lstrip().startswith("|"):
             flush()
@@ -453,10 +460,14 @@ def readable_all(w, click=None):
 
 
 def code_block(text, cls="md-code", whole=None):
-    w = label(text, "mono", wrap=True)
+    # drawn with characters: its lines meet (no room between the rows), and it isn't wrapped, which would tear it apart
+    drawn = len(agentdraw.LINES.findall(text)) > 3
+    w = label(text, "mono", *(["mono-drawn"] if drawn else []), wrap=not drawn)
     w.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
     w.set_attributes(Pango.AttrList.from_string("0 -1 insert-hyphens false"))
     selectable(w)
+    if drawn:
+        w = Gtk.ScrolledWindow(child=w, vscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True)
     return copied(box(True, 0, w, classes=cls.split()), whole or text)
 
 
@@ -1246,7 +1257,7 @@ def item_widget(item):
         copy = button("", lambda: (copy.get_clipboard().set(item["text"]), copy.set_tooltip_text("Copied")), "flat",
                       tooltip="Copy the answer", icon="\uf0c5")
         copy.set_halign(Gtk.Align.START)
-        w = box(True, 0, *markdown(item["text"]), box(False, 0, copy, classes=("chat-acts",)), classes=("chat-row", "chat-answer"))
+        w = box(True, 0, *markdown(item["text"], draws=True), box(False, 0, copy, classes=("chat-acts",)), classes=("chat-row", "chat-answer"))
         w.acts = w.get_last_child()   # (only the last answer of a turn keeps its Copy and the room for it: the window's)
         return w
     if kind == "thinking":

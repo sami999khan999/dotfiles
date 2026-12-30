@@ -462,6 +462,12 @@ button.chat-rail-step:hover, button.chat-rail-step:focus-visible { opacity: 1; }
 .ask-key { color: alpha(#a9b1d6, .6); font-size: 12px; font-weight: normal; }
 button.primary .ask-key { color: inherit; opacity: .7; }
 .ask-why { color: alpha(#a9b1d6, .75); } .ask-long { color: #e0af68; font-size: 12px; }
+/* what an agent drew (agentdraw.py) */
+.md-code .mono-drawn { line-height: 1; }
+button.am-drawn { padding: 14px; background: #16161e; border: 1px solid alpha(#3b4261, .7); }
+button.am-drawn:hover { background: #16161e; border-color: #565f89; } button.am-drawn-ui { padding: 0; }
+.am-draw-note { color: #565f89; font-size: 12px; margin: 4px 0 10px; } .am-draw-back { margin: 2px 0 10px; }
+overlay:hover > .am-draw-acts button.am-copy { opacity: 1; }
 button.am-copy { opacity: 0; min-height: 22px; min-width: 22px; padding: 0 4px; margin: 4px; background: #292e42; }
 .md-code:hover button.am-copy, overlay:hover > button.am-copy, button.am-copy:focus-visible { opacity: 1; }
 button.am-menu-item { padding: 4px 10px; } button.am-menu-item.chosen { background: #292e42; }
