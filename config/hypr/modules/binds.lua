@@ -70,6 +70,7 @@ bind("SUPER + V",                    panels .. "clipgui.py") -- Clipboard: histo
 bind("SUPER + CTRL + V",             "walker -m clipboard") -- Clipboard history, quick list (Ctrl+P pins, Ctrl+D deletes)
 bind("SUPER + CTRL + X",             panels .. "mcpgui.py") -- MCP servers: add one for every agent, also in the threads already open
 bind("SUPER + CTRL + SHIFT + B",     panels .. "browsergui.py") -- Browser: which agents use your Chrome or a hidden one, stop them, sites, what they did
+bind("SUPER + CTRL + SHIFT + A",     panels .. "threadsgui.py") -- Threads: every agent's conversations and plans on this PC, by project; delete them, or let old ones go by themselves
 bind("SUPER + ALT + V",              panels .. "voicegui.py") -- Voice: what agentmux says out loud, in which voice, and when
 bind("SUPER + ESCAPE",               scripts .. "power-menu.sh")
 bind("SUPER + ALT + SPACE",          scripts .. "power-menu.sh")

@@ -19,8 +19,9 @@
 #   group(title, *rows, note=)    gtkkit's setting rows on one topic; off(row, why) turns one off and says why
 #   pages()                       a Gtk.Stack whose pages fade into each other
 #   segments(options, …)          one of 2 to 5, all in view (more: gtkkit's dropdown)
+#   Span(times, current, …)       a stretch of time: ready ones, or a first and a last day clicked in one calendar
 #   Reorder(moved, order, units)  a list whose rows are dragged to another place: the row is lifted, the others make room
-import math, os, subprocess
+import calendar, datetime, math, os, subprocess
 
 from gtkkit import hushed, Gdk, GLib, Graphene, Gsk, Gtk, animations_on, box, button, dropdown, gliding, icon, label, rule_heading, themelib
 
@@ -197,6 +198,108 @@ def segments(options, current, on_change):
         b.connect("toggled", lambda w, v=value: w.get_active() and on_change(v))
         row.append(b)
     return row
+
+
+def _day(d, year=True):
+    return f"{d.day} {d:%b}" + (f" {d.year}" if year else "")
+
+
+class Span(Gtk.MenuButton):
+    """A stretch of time, in one button that says it. times: [(value, text)], the ready ones; current: one of them, or
+    (first, last), two dates. on_change(value or (first, last)). In its calendar the first click is a day, the second
+    makes it a stretch; no day after today."""
+    __gtype_name__ = "DotSpan"
+
+    def __init__(self, times, current, on_change):
+        super().__init__(css_classes=["span"], valign=Gtk.Align.CENTER)
+        self.times, self.value, self.on_change = times, current, on_change
+        self.start = None       # the first day, while the last isn't clicked yet
+        self.words = label("", ellipsize=True)
+        self.words.set_hexpand(True)
+        self.set_child(box(False, 8, icon("\uf073"), self.words, icon("\uf078", "span-arrow")))
+        self.ready = box(True, 2, classes=("span-times",))
+        self.month_name = label("", "bold", xalign=0.5)
+        self.month_name.set_hexpand(True)
+        self.next = button("\u2192", lambda: self.turn(1), "flat", "small", tooltip="Next month")
+        self.days = Gtk.Grid(column_homogeneous=True, row_spacing=2)
+        self.note = label("", "setting-sub", xalign=0.5)
+        month = box(True, 8, box(False, 4, button("\u2190", lambda: self.turn(-1), "flat", "small", tooltip="Previous month"), self.month_name, self.next),
+                    self.days, self.note, classes=("span-month",))
+        self.pop = Gtk.Popover(child=box(False, 0, self.ready, month), css_classes=["span-pop"])
+        self.set_popover(self.pop)
+        import popups
+        self.set_create_popup_func(lambda _b: (self.opened(), popups.fit(self.pop)))
+        self.say()
+
+    def say(self):
+        v = self.value
+        if isinstance(v, tuple):
+            a, b = v
+            self.words.set_text(_day(a) if a == b else f"{_day(a, a.year != b.year)} \u2013 {_day(b)}")
+        else:
+            self.words.set_text(dict(self.times).get(v, ""))
+
+    def opened(self):
+        self.start = None
+        at = self.value[1] if isinstance(self.value, tuple) else datetime.date.today()
+        self.month = at.replace(day=1)
+        self.paint()
+
+    def turn(self, by):
+        n = self.month.year * 12 + self.month.month - 1 + by
+        self.month = datetime.date(n // 12, n % 12 + 1, 1)
+        self.paint()
+
+    def choose(self, value):
+        self.value, self.start = value, None
+        self.say()
+        self.pop.popdown()
+        self.on_change(value)
+
+    def click(self, day):
+        if self.start is None:
+            self.start = day
+            self.paint()
+        else:
+            self.choose((min(self.start, day), max(self.start, day)))
+
+    def paint(self):
+        for old in list(self.ready):
+            self.ready.remove(old)
+        for v, text in self.times:
+            on = v == self.value and self.start is None
+            tick = icon("\uf00c", "span-tick")
+            tick.set_opacity(1 if on else 0)
+            words = label(text)
+            words.set_hexpand(True)
+            b = Gtk.Button(child=box(False, 12, words, tick), css_classes=["flat", *(["on"] if on else [])])
+            b.connect("clicked", lambda _b, v=v: self.choose(v))
+            self.ready.append(b)
+        for old in list(self.days):
+            self.days.remove(old)
+        today = datetime.date.today()
+        self.month_name.set_text(f"{self.month:%B %Y}")
+        self.next.set_sensitive(self.month < today.replace(day=1))
+        a, b = (self.start, self.start) if self.start else self.value if isinstance(self.value, tuple) else (None, None)
+        weeks = calendar.Calendar(calendar.SUNDAY).monthdatescalendar(self.month.year, self.month.month)
+        for x, d in enumerate(weeks[0]):
+            self.days.attach(label(f"{d:%a}"[:2], "chead", xalign=0.5), x, 0, 1, 1)
+        for y in range(6):      # always six: the next month's button stays where it is
+            for x in range(7):
+                d = weeks[y][x] if y < len(weeks) else None
+                if d is None or d.month != self.month.month:
+                    self.days.attach(Gtk.Box(css_classes=["span-none"]), x, y + 1, 1, 1)
+                    continue
+                looks = ["flat", "span-day"]
+                if a and a <= d <= b:
+                    looks += ["in"] + (["first"] if d == a else []) + (["last"] if d == b else [])
+                if d == today:
+                    looks.append("today")
+                cell = Gtk.Button(label=str(d.day), css_classes=looks, sensitive=d <= today)
+                cell.update_property([Gtk.AccessibleProperty.LABEL], [_day(d)])
+                cell.connect("clicked", lambda _b, d=d: self.click(d))
+                self.days.attach(cell, x, y + 1, 1, 1)
+        self.note.set_text(f"From {_day(self.start)} to\u2026" if self.start else "Click the first day, then the last")
 
 
 def choice(options, current, on_change):

@@ -1,0 +1,21 @@
+/* Threads: the filters and the bar stay while the rows scroll; a plan is read as in the agentmux app */
+.th-filters { padding: 0 24px 12px 24px; }
+.th-bar { padding: 10px 24px; border-top: 1px solid var(--hairline); min-height: 32px; }
+.th-plan { margin: 0 8px 16px 8px; }
+.md { font-size: 14px; line-height: 1.26; color: alpha(var(--text), .92); }
+.md-p, .md-list, .md-quote, .md-block { margin-bottom: 10px; }
+.md-lead { margin-bottom: 6px; }
+.md-item { margin-bottom: 4px; }
+.md-mark { color: var(--text-2); }
+.md link { color: var(--accent-text); }
+.md-heading { color: var(--text); font-weight: 600; margin-top: 14px; margin-bottom: 6px; }
+.md-h1 { font-size: 20px; } .md-h2 { font-size: 18px; } .md-h3 { font-size: 16px; }
+.md-quote { border-left: 2px solid var(--field-line); padding-left: 14px; }
+.md-rule { background: var(--hairline); margin: 6px 0 16px 0; min-height: 1px; }
+.md-code { background: var(--field); border: 1px solid var(--hairline); border-radius: 8px; padding: 12px 14px; }
+.md-frame { background: none; border: none; }
+.md-cell { padding: 7px 24px 7px 0; border-bottom: 1px solid var(--hairline); }
+.md-th { color: var(--text); font-weight: 600; }
+.md-first { margin-top: 0; } .md-last { margin-bottom: 0; }
+.mtable checkbutton { padding: 0; margin: 0; min-height: 0; min-width: 0; }
+.mtable .mrow { padding-top: 6px; padding-bottom: 6px; min-height: 26px; }

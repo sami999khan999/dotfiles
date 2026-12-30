@@ -109,6 +109,8 @@
                                begins, at its weekly reset's time of day: where the Accounts panel's
                                daily budget counts from)
   agentmux usage enable        that timer (setup/install.sh enables it)
+  agentmux clean-old [-n]      delete the conversations and plans not used for the time set in the Threads panel
+                               (agentmux-clean.timer, once a day while it's on there); -n: only list them
   agentmux account pick        the Accounts panel (Ctrl+Alt+K): usage, the default, the shown thread's
   agentmux account switch [thread] [name]
                                the thread (the shown one) goes on with its conversation on another
@@ -2656,6 +2658,7 @@ def main(argv):
         "hooks": install_hooks, "apply-keys": apply_keys, "focus-next": focus_next, "settings": settings,
         "speak": lambda: speak(args[0]), "paste": lambda: paste(args[0]), "account": lambda: account(args),
         "usage": lambda: usage(args),
+        "clean-old": lambda: __import__("oldthreads").clean("-n" in args),
         "run": lambda: run_command(args[0], args[1], " ".join(args[2:])),
         "stop-run": lambda: stop_command(args[0], args[1] if len(args) > 1 else None),
         "checkpoint": lambda: lib.checkpoint_folder(args[0], lib.wants_checkpoints(args[0])),

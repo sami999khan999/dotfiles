@@ -12,7 +12,7 @@ from gtkkit import (hushed, GLib, Gtk, Pango, View, box, button, dropdown, icon,
                     slider, spin, switch, themelib, wrap_box)
 import popups
 import uiframe
-from uikit import Reorder, actions, busy, carded_rows, confirm, empty, failed, field, group, item, loading, off, pages, password, readonly, search, segments, text_area
+from uikit import Reorder, Span, actions, busy, carded_rows, confirm, empty, failed, field, group, item, loading, off, pages, password, readonly, search, segments, text_area
 
 LONG = "A very long name that never fits its row, such as a_download_with_no_spaces_in_it-2026-12-23-final.tar.zst"
 CSS = """
@@ -276,6 +276,8 @@ class Gallery(View):
                 example("Number", "Minus and plus repeat while held.", spin(0, 100, 1, 12, nothing), disabled(spin(0, 100, 1, 12, nothing))),
                 example("One of a few", "2 to 5 short choices, all in view.",
                         segments([("day", "Day"), ("week", "Week"), ("month", "Month")], "week", nothing)),
+                example("A stretch of time", "Ready ones, or a first and a last day",
+                        Span([("any", "Any time"), ("week", "Last 7 days")], "any", nothing)),
                 example("One of many", "A dropdown. With more than 7 choices it has a search box. A long name fades out, whole in its tooltip.",
                         dropdown(few, "2", nothing), wide(dropdown(zones, "Asia/Dhaka", nothing, search=True), 260),
                         disabled(dropdown(few, "0", nothing))),

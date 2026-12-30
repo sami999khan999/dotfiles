@@ -467,6 +467,24 @@ window.motion checkbutton check:checked, window.motion checkbutton check:indeter
 .pill { font-size: 12px; font-weight: 500; border-radius: 99px; padding: 2px 9px; background: alpha(currentColor, .14); color: var(--quiet); }
 .pill.green { color: var(--success); } .pill.amber { color: var(--warning); } .pill.red { color: var(--danger); }
 .pill.accent { color: var(--accent-text); }
+/* a stretch of time (uikit.Span): the button looks like a dropdown's, the days chosen are one bar */
+.span > button { min-width: 150px; font-weight: 400; padding: 0 10px 0 12px; }
+.span > button .icon { color: var(--text-2); } .span > button .span-arrow { color: var(--muted); }
+.span > button:checked { background: alpha(var(--text), .08); border-color: alpha(var(--text), .24); box-shadow: none; }
+popover.span-pop > contents { padding: 0; }
+.span-times { padding: 8px; min-width: 156px; border-right: 1px solid var(--hairline); }
+.span-times button { min-height: 30px; padding: 0 8px; font-weight: 400; border-radius: var(--r-small); }
+.span-times button.on { background: var(--selected); }
+.span-tick { color: var(--accent-text); }
+.span-month { padding: 10px 12px; }
+button.span-day { min-width: 34px; min-height: 30px; padding: 0; margin: 0; font-weight: 400; border-radius: var(--r-small); font-feature-settings: "tnum"; }
+.span-none { min-width: 34px; min-height: 30px; }
+button.span-day:disabled { opacity: .35; }
+button.span-day.today { font-weight: 700; color: var(--accent-text); }
+button.span-day.in, button.span-day.in:hover { background: alpha(var(--accent), .22); color: var(--text); border-radius: 0; }
+button.span-day.first, button.span-day.last, button.span-day.first:hover, button.span-day.last:hover { background: var(--accent); color: var(--on-accent); }
+button.span-day.first { border-radius: var(--r-small) 0 0 var(--r-small); } button.span-day.last { border-radius: 0 var(--r-small) var(--r-small) 0; }
+button.span-day.first.last { border-radius: var(--r-small); }
 list.mtable { background: transparent; }
 list.mtable > row { border-radius: var(--r); padding: 0; }
 list.mtable > row.activatable:hover { background: var(--hover); }
