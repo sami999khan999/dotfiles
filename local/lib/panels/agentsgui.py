@@ -1264,7 +1264,9 @@ class Agents(View):
                 self.project = self.projects[0]
             self.paint_side()
             self.terms_follow()
-            if ended:   # closed from elsewhere: not an empty chat, its box writing to nobody
+            if came := self.just_started():
+                self.open_thread(came)
+            elif ended:   # closed from elsewhere: not an empty chat, its box writing to nobody
                 self.say("That thread was closed", "ok", 5)
                 self.show_home()
                 self.paint_side()
@@ -4524,6 +4526,15 @@ class Agents(View):
         self.chat.append(box(False, 10, label(f"Starting {harness_name(self.home_agent)}\u2026", "am-sub")))
         self.stack.set_visible_child_name("chat")
         self.paint_head()
+
+    def just_started(self):
+        """The thread your first message started, once it's listed and while its page still waits for it: agentmuxd only knows
+        the name of a Codex one ("created"); the others are started by a command of their own."""
+        new = self.first_words
+        if not new or self.current or self.page or not self.stand_in:   # (you went elsewhere meanwhile: that stays)
+            return None
+        return next((t["name"] for t in sorted(self.threads, key=lambda t: -t["created"]) if (t["project"], t["harness"]) == new[:2]
+                     and t["kind"] == "agent" and not t.get("parent") and t["created"] >= new[2] - 2), None)
 
     def paint_blank(self, t):
         """Nothing said yet, or all of it cleared: whose thread it is and where, as a new thread's page asks it."""
