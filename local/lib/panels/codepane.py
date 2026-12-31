@@ -38,7 +38,7 @@ CSS = diffview.CSS + """
 .code-tree > row { padding: 0 8px 0 4px; min-height: 22px; border: none; }
 .code-tree > row:hover { background: alpha(#292e42, .5); }
 .code-tree > row:selected { background: #292e42; }
-.code-lists { padding: 4px 6px 0 8px; } .code-strip, .code-side-head { border-bottom: 1px solid alpha(#3b4261, .7); }
+.code-lists { padding: 8px 8px 0 8px; } .code-find { margin-right: -6px; } .code-strip, .code-side-head { border-bottom: 1px solid alpha(#3b4261, .7); }
 .code-name { color: #a9b1d6; }
 .code-name.st-mod { color: #e0af68; font-weight: normal; } .code-name.st-new { color: #9ece6a; font-weight: normal; }
 .code-name.st-del { color: #f7768e; font-weight: normal; text-decoration: line-through; } .code-name.st-ren { color: #7aa2f7; font-weight: normal; }
@@ -56,7 +56,7 @@ button.code-tab-shut { min-width: 20px; min-height: 20px; padding: 0; opacity: 0
 .code-seek { background: #1a1b26; border: 1px solid #3b4261; padding: 4px 6px; margin: 8px 12px 0 8px; } .code-seek entry { min-width: 40px; } .code-seek button { min-width: 24px; padding: 0 2px; }
 paned.code-halves > separator { background: alpha(#3b4261, .7); background-image: none; box-shadow: none; min-width: 1px; padding: 0; margin: 0; border: none; }
 paned.code-halves > separator:hover { background: #6b8fe0; }
-.code-strip, .code-side-head { padding: 0 8px; } .code-tools button { min-width: 28px; min-height: 28px; padding: 0; color: #737aa2; } .code-tools button:hover { background: #292e42; color: #c0caf5; }
+.code-strip, .code-side-head { padding: 0 2px 0 8px; } .code-tools button { min-width: 28px; min-height: 28px; padding: 0; color: #737aa2; } .code-tools button:hover { background: #292e42; color: #c0caf5; }
 .code-tools button.on { color: #c0caf5; } .code-head .segments { padding: 1px; } .code-head .segments button { min-height: 22px; padding: 0 10px; font-size: 12.5px; } .code-page { padding: 0 6px 0 10px; } .code-head { padding: 0 6px 0 2px; }
 .code-status { min-height: 26px; padding: 0 4px 0 2px; } .code-said { color: #737aa2; font-size: 12px; }
 .code-status button { min-width: 22px; min-height: 22px; padding: 0 4px; } button.code-size { font-size: 12px; font-weight: 400; min-width: 42px; color: #a9b1d6; }
@@ -189,7 +189,7 @@ class Code(Gtk.Box):
         self.modes.set_valign(Gtk.Align.CENTER)
         self.picture = Gtk.Image(pixel_size=16, visible=False)
         self.head = box(False, 8, self.picture, self.name, self.counts, gap, self.modes, classes=("code-head",))
-        self.head.set_size_request(-1, 42)   # (as high as the search beside it, with its room)
+        self.head.set_size_request(-1, 50)   # (as high as the search beside it, with its room)
         self.note = box(True, 0)
         self.note.set_vexpand(True)
         self.coded = diffview.framed(self.code)
@@ -265,7 +265,7 @@ class Code(Gtk.Box):
         self.back.set_visible(False)
         self.back.set_valign(Gtk.Align.CENTER)
         self.find.set_hexpand(True)
-        self.find_row = box(False, 4, self.find, self.back, classes=("code-tools",))
+        self.find_row = box(False, 2, self.find, self.back, classes=("code-tools", "code-find"))   # (a button has 6 px round its icon: with them 8 on every side)
         self.found = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["code-found"])
         self.found.connect("row-activated", lambda _l, r: r.go and (self.open_page(), self.show(r.go[0], mode="file", line=r.go[1])))
         self.found_said = label("", "code-said", wrap=True)
