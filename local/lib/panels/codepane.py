@@ -251,9 +251,11 @@ class Code(Gtk.Box):
         self.list.add_controller(keys)
         self.find = uikit.search("Find a file", lambda _t: self.sought(), self.take_keys)
         self.find.connect("activate", lambda *_: self.first())
-        self.kinds = box(False, 0)
         self.shut = button("", self.shut_all, "flat", "am-more", tooltip="Fold every folder", icon="\ueac5")
-        self.shut.set_valign(Gtk.Align.CENTER)
+        self.back = button("", lambda: self.look_in("all"), "flat", "am-more", tooltip="Back to the folders (Ctrl+P)", icon="\uf00d")
+        self.back.set_visible(False)
+        for b in (self.shut, self.back):
+            b.set_valign(Gtk.Align.CENTER)
         self.find.set_hexpand(True)
         self.found = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["code-found"])
         self.found.connect("row-activated", lambda _l, r: r.go and self.show(r.go[0], mode="file", line=r.go[1]))
@@ -261,10 +263,9 @@ class Code(Gtk.Box):
         self.lists = Gtk.Stack(vexpand=True, hhomogeneous=False)
         self.lists.add_named(scrolled(self.list), "files")
         self.lists.add_named(box(True, 6, self.found_said, scrolled(self.found)), "found")
-        self.side = box(True, 8, box(False, 2, self.find, self.shut), self.kinds, self.lists, classes=("code-side",))
+        self.side = box(True, 8, box(False, 2, self.find, self.shut, self.back), self.lists, classes=("code-side",))
         self.side.set_size_request(SIDE_LEAST, -1)
         self.side.set_hexpand(False)
-        self.paint_kinds()
         self.halves = Gtk.Paned(start_child=page, end_child=self.side, resize_start_child=True, resize_end_child=False, shrink_start_child=False,
                                 shrink_end_child=False, hexpand=True, vexpand=True, css_classes=["code-halves"])
         self.side_wide, self.held, self.with_tree = SIDE, False, True   # held: a mouse button is down in it; with_tree: you want the folders shown
@@ -323,7 +324,8 @@ class Code(Gtk.Box):
 
     def show_menu(self):
         items = [("\uf07c", "Open with its own app", self.open_out), ("\uf121", "Open in VS Code\tv", self.vscode), ("\uf0c5", "Copy its path", self.copy_path)] if self.shown else []
-        items += [("\uf002", "Search in all files", lambda: self.look_in("found")), ("\uf021", "Read it all again", self.load)]
+        items += [("\uf002", "Search in all files", lambda: self.look_in("found")),
+                  *([("\uf126", f"Only what's changed ({len(self.state)})", lambda: self.look_in("changed"))] if self.state else []), ("\uf021", "Read it all again", self.load)]
         if self.stack.get_visible_child_name() == "code":
             items.append(("\uf036", "Wrap long lines", self.wrap, self.code.get_wrap_mode() != Gtk.WrapMode.NONE))
         self.menu(self.more, [(g, x.partition("\t")[0], *rest) for g, x, *rest in items])
@@ -601,7 +603,7 @@ class Code(Gtk.Box):
                     self.dirty.add(f + "/")
             if not state and self.only == "changed":
                 self.only = "all"
-            self.paint_kinds()
+                self.told_kind()
         want, self.want = self.want, ""
         mode, self.want_mode = self.want_mode, None
         if self.shown and self.shown not in self.tabs:
@@ -625,11 +627,6 @@ class Code(Gtk.Box):
             self.fill()
         return False
 
-    def paint_kinds(self):
-        clear(self.kinds)
-        self.kinds.append(uikit.segments([("all", "Files"), ("found", "Search"), *([("changed", f"Changed {len(self.state)}")] if self.state else [])],
-                                         self.only, lambda w: w != self.only and self.look_in(w)))
-
     def look_in(self, which):
         """The list: every file, what's changed, or what the words are found in."""
         if not self.side.get_visible():
@@ -638,13 +635,17 @@ class Code(Gtk.Box):
             self.other_words, words = self.find.get_text(), self.other_words
             self.find.set_text(words)
         self.only = which
-        self.paint_kinds()
-        self.shut.set_visible(which == "all")
-        self.find.set_placeholder_text("Search in all files" if which == "found" else "Find a file")
+        self.told_kind()
         self.lists.set_visible_child_name("found" if which == "found" else "files")
         self.sought()
         if which == "found":
             self.find.grab_focus()
+
+    def told_kind(self):
+        """What the list has, said by the search box and the button beside it."""
+        self.shut.set_visible(self.only == "all")
+        self.back.set_visible(self.only != "all")
+        self.find.set_placeholder_text({"found": "Search in all files", "changed": "Find a changed file"}.get(self.only, "Find a file"))
 
     def sought(self):
         self.search_all() if self.only == "found" else self.fill()
@@ -851,6 +852,7 @@ class Code(Gtk.Box):
             self.folder, self.against = folder, against
             self.tabs, self.glance, shown, self.open_dirs = self.left.pop(folder, ([], None, None, set()))
             self.shown, self.last, self.only = None, None, "all" if self.only == "changed" else self.only
+            self.told_kind()
             self.root, self.files, self.state = folder, [], {}
             self.want, self.fresh = shown or "", True   # (fresh: its README opens when nothing was)
             self.find.set_text("")
@@ -1040,7 +1042,7 @@ class Code(Gtk.Box):
         if ctrl and low == Gdk.KEY_f and shift:
             self.look_in("found")
         elif ctrl and low == Gdk.KEY_p or keyval == Gdk.KEY_slash and not self.typing():
-            self.look_in("all") if self.only == "found" or not self.side.get_visible() else None
+            self.look_in("all") if self.only != "all" or not self.side.get_visible() else None
             self.find.grab_focus()
         elif ctrl and low == Gdk.KEY_f:
             self.seek_open()

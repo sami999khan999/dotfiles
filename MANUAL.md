@@ -2243,8 +2243,8 @@ what you send. Codex threads started here run on Codex's own app-server.
   beside it the folders. It has the terminals' place, so opening one closes the other, each project its own. The line between is dragged
   to any width, over the chat too: past half of the narrowest chat it takes the whole width (`⛶` does the same), and dragging from the left
   edge brings the chat back. The folders' own line is dragged as well; under 400 px they step aside, their button makes room for both. It shows the thread's own folder (its worktree) and only reads: `v` opens the file in VS Code, `⋯` in its own app.
-  - *Files* finds one by its path (`/` or `Ctrl+P`), *Search* looks for words in all of them (`Ctrl+Shift+F`; a capital in it makes capitals
-    count), *Changed* lists what isn't committed. Icons are VS Code's; a changed file has its letter and colour. What `.gitignore` names stays out.
+  - *Find a file* finds one by its path (`/` or `Ctrl+P`), *Search in all files* looks for words in them (`Ctrl+Shift+F`, or `⋯`; a capital in it makes capitals
+    count), *Only what's changed* (`⋯`) lists what isn't committed; `×` or `Ctrl+P` goes back to the folders. Icons are VS Code's; a changed file has its letter and colour. What `.gitignore` names stays out.
   - A file only looked at (its name slanted) gives its tab to the next, `Enter` or a double click keeps it; `Ctrl+Tab`, `Ctrl+W` and a middle click as in VS Code.
   - *Code* has the changed lines marked, *Changes* the diff (`n` / `p` the next / previous one), *Preview* draws it (`fileviews.py`): Markdown with its
     pictures and links, PDF, pictures, CSV and Excel tables, Word and PowerPoint (their words, not their look), notebooks, archives, video and sound.
