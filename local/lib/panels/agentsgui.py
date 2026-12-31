@@ -305,7 +305,7 @@ button.chat-browse-at label { color: #737aa2; font-size: 12px; } button.chat-bro
 .chat-note { padding: 10px 12px; } .chat-note-text { color: #a9b1d6; }
 button.chat-plan { padding: 8px 12px; border: 1px solid alpha(#3b4261, .7); background: #1a1b26; font-weight: normal; }
 button.chat-plan:hover { background: #292e42; } .chat-plan-kind { color: #a9b1d6; font-size: 12px; } .chat-plan-name { color: #c0caf5; }
-.ask-preview { margin: 0 6px 6px 28px; } .ask-foot { padding: 4px 12px 4px 12px; } .ask-screen-options { padding: 2px 6px 6px 6px; } .ask-screen-options > .ask-long { padding: 0 6px 4px 6px; }
+.ask-preview { margin: 0 6px 6px 28px; } .ask-foot { padding: 4px 12px 4px 12px; } .ask-screen-options { padding: 2px 6px 6px 6px; } .ask-screen-options > .ask-long { padding: 0 6px 4px 6px; } .ask-screen-options > .ask-foot { padding: 4px 6px 4px 6px; }
 .composer { margin: 0 24px 0 24px; border: 1px solid #3b4261; background: #1a1b26; padding: 12px 10px 10px 12px; }
 .composer textview { min-height: 44px; }
 .composer.focused { border-color: #565f89; }
@@ -5524,6 +5524,9 @@ class Agents(View):
         if self.current and self.screen_asks():
             return self.say("Answer its question first: this stays here", "bad", 5)
         if self.current:
+            word = text[1:].split(None, 1)[0] if text[0] == "/" and text[1:].strip() else ""
+            if (self.thread() or {}).get("app") and word in {n for n, _ in agentcomplete.BUILTIN["codex"]}:   # (it has no screen: Codex would read it as words)
+                return self.say(f"/{word} works on Codex's own screen, which this thread doesn't have: this stays here", "bad", 6)
             self.sent_last = (self.current, text)
             self.send({"op": "send", "thread": self.current, "text": text})
             self.sent_now(text)

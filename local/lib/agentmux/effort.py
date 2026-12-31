@@ -3,7 +3,7 @@ you would in its own window (models: agy's, opencode's and a terminal Codex's ow
 message (a thread of the app's, codexapp.py), or its /model menu (one in a terminal). Nothing is sent to a model.
 
 Every function here waits for a screen: agentmuxd runs them off its main loop."""
-import json, os, re, subprocess, time
+import functools, json, os, re, subprocess, time
 
 import client
 import lib
@@ -16,6 +16,15 @@ CODEX_ROWS = {"minimal": "Minimal", "low": "Low", "medium": "Medium", "high": "H
 
 def ordered(levels):
     return sorted(dict.fromkeys(levels), key=lambda l: ORDER.index(l) if l in ORDER else len(ORDER))
+
+
+def unseen(fn):
+    """The lists fn opens in the thread, to press something in them, aren't shown to you as a question."""
+    @functools.wraps(fn)
+    def run(name, *args, **more):
+        with lib.pressing(name):
+            return fn(name, *args, **more)
+    return run
 
 
 class Screen:
@@ -182,6 +191,7 @@ def opencode_menu(scr):
 MODEL_MENU = {"agy": ("/model", agy_menu), "opencode": ("/models", opencode_menu)}
 
 
+@unseen
 def models(name, harness):
     """(the models, why not) from the agent's own list, which is closed again."""
     scr, (command, menu) = Screen(name), MODEL_MENU[harness]
@@ -197,6 +207,7 @@ def models(name, harness):
     return found, None
 
 
+@unseen
 def set_model(name, harness, model):
     """That model picked in agy's or opencode's own list; None, or what stopped it."""
     scr, (command, menu) = Screen(name), MODEL_MENU[harness]
@@ -261,6 +272,7 @@ def opencode_open(scr):
     return got, None
 
 
+@unseen
 def opencode_levels(name):
     """(levels, the one in use, why not), read from its own list, which is closed again."""
     scr = Screen(name)
@@ -321,6 +333,7 @@ def codex_now(name):
     return "", ""
 
 
+@unseen
 def set_codex(name, level, model=""):
     """Codex in a terminal: /model, the model (model: another one, by the name it lists), then the level, for this session
     only (its s). Another model that lacks the level: its own default."""
@@ -375,6 +388,7 @@ def set_typed(name, harness, level):
     return answer()[:160] or f"{'Claude Code' if harness == 'claude' else 'agy'} didn't answer"
 
 
+@unseen
 def change(name, harness, level):
     """The thread's agent set to that level; None, or what stopped it."""
     if level not in ORDER:   # (typed into a terminal: never anything else)
@@ -455,7 +469,71 @@ def asked(name):
     """What its screen asks: {"title", "why", "options"…}, or None. A permission ("shown": what it would do, as much as the
     screen has of it, "cut": there's more above); any other list to choose from (listed); its usage limit (limited)."""
     rows = [r.rstrip() for r in Screen(name).rows()]
-    return claude_question(name, rows) or limited(rows) or permission(rows) or opencode_permission(rows) or opencode_question(name, rows) or (listed(rows) or (None,))[0]
+    return claude_question(name, rows) or limited(rows) or permission(rows) or opencode_permission(rows) or opencode_question(name, rows) or \
+        (choices(rows) or (None,))[0]
+
+
+def choices(rows):
+    """(the question, the option the pointer is on) of what can be chosen from there: earlier conversations, any other list, or a panel
+    of its own that only its screen can work ("options" empty)."""
+    edge = max((i for i, r in enumerate(rows) if r.startswith("\u2594" * 8)), default=0) if lib.shows_panel(rows) else 0
+    return conversations(rows) or (None if closes(rows) else listed(rows[edge:])) or panel(rows)   # (over a panel stand your commands, "\u276f /model")
+
+
+# ---- a panel you opened with a command: /resume, /status, /mcp… ---------------------------------------
+def closes(rows):
+    """One that only shows or sets things: its Esc closes it, nothing waits for an answer."""
+    return bool(re.search(r"\besc to (close|go back)$", lib.foot(rows))) and lib.shows_panel(rows)
+
+
+def panel(rows):
+    if not lib.shows_panel(rows):
+        return None
+    edge = max((i for i, r in enumerate(rows) if r.startswith("\u2594" * 8)), default=None)
+    said = [r.strip() for r in rows[edge + 1:] if r.strip()] if edge is not None else []
+    head = next((m[1] for r in rows if (m := lib.PANEL_HEAD.match(r))), "") or next(
+        (r.strip().removeprefix(">_ ").split("  ")[0] for r in reversed(rows) if re.match(r"\s*(Resume a previous session|>_ (?!OpenAI)\S)", r)), "")
+    title = re.split(r"\s{2,}", said[0])[0] if said else head
+    return {"title": title or "A panel of its own is open", "why": "", "shown": "", "facts": {}, "options": [], "about": [], "own": [], "panel": True}, None
+
+
+def conversations(rows):
+    """Claude Code's /resume: each one's name, and under it when, where and how long; those in view (its screen has the rest). agy's: on one line."""
+    agy = [m for r in rows if (m := re.match(r"([> ]) (\S.*?)\s{2,}(\S+)\s+(\d+ steps?)\s+(\S.*)$", r))]
+    if any(r.strip() == "Conversations" for r in rows) and lib.shows_panel(rows) and any(m[1] == ">" for m in agy):
+        return {"title": "Resume a conversation", "why": "", "shown": "", "facts": {}, "options": [m[2] for m in agy],
+                "about": [f"{m[5]} \u00b7 {m[3]} \u00b7 {m[4]}" for m in agy], "own": [False] * len(agy), "panel": True}, next(i for i, m in enumerate(agy) if m[1] == ">")
+    edge = max((i for i, r in enumerate(rows) if r.startswith("\u2594" * 8)), default=None)
+    if edge is None or not closes(rows) or not any(r.strip().startswith("Resume session") for r in rows[edge + 1:edge + 4]):
+        return None
+    options, about, on, more = [], [], None, 0
+    for r, under in zip(rows[edge + 1:], rows[edge + 2:]):
+        m = re.match(r"  ([\u276f ]) (\S.*)$", r)
+        if n := re.match(r"\s*[\u2191\u2193] (\d+) more\s*$", r):
+            more += int(n[1])
+        elif m and re.match(r"    (?:.*\bago|just now|now|yesterday) \u00b7 ", under):
+            if m[1] != " ":
+                on = len(options)
+            options.append(m[2])
+            about.append(re.sub(r"^\d+ seconds? ago", "just now", under.strip()))   # (it counts on: the same list a second later)
+    if on is None:
+        return None
+    return {"title": "Resume a conversation", "why": f"{more} more are on its screen, with a search." if more else "", "shown": "", "facts": {},
+            "options": options, "about": about, "own": [False] * len(options), "panel": True}, on
+
+
+def close_panel(name):
+    """Its own Esc, as often as it takes (a panel in a panel): looked at before each, one more would stop the agent."""
+    scr = Screen(name)
+    up = lambda: lib.shows_panel(scr.rows())
+    for _ in range(4):
+        if not up():
+            return None
+        was = scr.rows()
+        scr.press("Escape")
+        scr.until(lambda: not up() or scr.rows() != was, 1.5)
+        time.sleep(0.15)
+    return "It didn't close: open its screen (Ctrl+T)" if up() else None
 
 
 def settled(name, shown=None):
@@ -904,7 +982,9 @@ def permission(rows):
 
 
 def stop_waiting(name):
-    """Claude Code doesn't go on by itself when its usage limit resets: its own Esc for that. None, or why not."""
+    """Claude Code doesn't go on by itself when its usage limit resets, or a panel of an agent's closed: its own Esc for that. None, or why not."""
+    if (asked(name) or {}).get("panel"):
+        return close_panel(name)
     scr = Screen(name)
     waits = lambda: (limited([r.rstrip() for r in scr.rows()]) or {}).get("limit")
     if not waits():
@@ -974,7 +1054,7 @@ def choose(name, question, n):
         return "It asks something else now"
     scr = Screen(name)
     if "about" in question:   # a list: the pointer onto it, looked at after every key, then Enter
-        now = lambda: listed([r.rstrip() for r in scr.rows()]) or (None, None)
+        now = lambda: choices([r.rstrip() for r in scr.rows()]) or (None, None)
         for _ in range(3 * len(question["options"])):
             q, on = now()
             if q != question:

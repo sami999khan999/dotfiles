@@ -291,6 +291,18 @@ def anywhere(pattern):
     return f"#{{?#{{C/i:{pattern}}},1,0}}"
 
 
+def row(regex):
+    return f"#{{?#{{C/r:{regex}}},1,0}}"
+
+
+# A panel you opened with a command (/resume, /status, /mcp…) takes the keys like a dialog. Claude Code's begins under a line of ▔
+# and ends in its keys (wrapped in a narrow pane, "esc to" / "close"), wherever on the screen that is; its side question's card does too, and is not one. Not while agentmux
+# itself has one open, to press something in it (typing).
+CLAUDE_PANEL = "#{&&:#{&&:" + row("^▔▔▔▔▔▔▔▔") + "," + row("^([^│]*[^│a-z])?esc( to( (close|go( back)?|cancel|exit))?)? *$") + "},#{&&:#{!:" + row("to (scroll|copy) .*esc to close") + "},#{!:#{@pressing}}}}"
+CODEX_PANEL = "#{&&:" + row("· esc close *$|enter resume +esc exit") + ",#{!:#{@pressing}}}"
+OPENCODE_PANEL = "#{&&:" + row("[^ ]          +esc *$") + ",#{!:#{@pressing}}}"   # (its list's name, "esc" at the other end)
+
+
 # agy draws only as tall as its content (blank rows below), so its footer is found anywhere on screen
 BUSY = per_harness([("agy", "#{?#{&&:" + anywhere("esc to cancel") + ",#{!:" + anywhere("↑/↓ navigate") + "}},1,0}"),
                     ("claude", "#{||:" + near("esc*interrupt", 6) + "," + near("◯ ", 10) + "}"),
@@ -300,9 +312,9 @@ BUSY = per_harness([("agy", "#{?#{&&:" + anywhere("esc to cancel") + ",#{!:" + a
 ASKS = per_harness([("codex", "#{||:#{||:#{||:" + near("esc to cancel", 4) + "," + near("press a number to choose", 10) + "}," + near("implement this plan", 16) + "},#{||:"
                      # as it starts: its folder's trust, hooks that changed
                      + "#{&&:" + anywhere("hooks need review") + "," + anywhere("enter confirm") + "},"
-                     + "#{&&:" + anywhere("trust this folder") + "," + anywhere("enter continue") + "}}}"),
+                     + "#{||:" + CODEX_PANEL + ",#{&&:" + anywhere("trust this folder") + "," + anywhere("enter continue") + "}}}}"),
                     # (its question: the last line; a permission's stands under a file's changes, however long)
-                    ("opencode", "#{||:" + near("enter * esc dismiss", 5) + ",#{||:" + near("allow once*always allow", 5) + "," + near("esc close", 5) + "}}"),
+                    ("opencode", "#{||:" + near("enter * esc dismiss", 5) + ",#{||:" + near("allow once*always allow", 5) + ",#{||:" + near("esc close", 5) + "," + OPENCODE_PANEL + "}}}"),
                     # "3": at its prompt. No hook of its tells of a turn you stopped: it would be "working" for ever
                     ("agy", "#{?" + anywhere("↑/↓ navigate") + ",1,#{?#{&&:" + anywhere("? for shortcuts") + ",#{!:" + anywhere("esc to cancel")
                      + "}},3,}}"),
@@ -314,16 +326,16 @@ ASKS = per_harness([("codex", "#{||:#{||:#{||:" + near("esc to cancel", 4) + ","
                      # "Resume this conversation?", of a long one left for days: high up too, when little is over it
                      + "#{?#{&&:" + anywhere("resume this conversation?") + "," + anywhere("enter to confirm*esc to resume") + "},1,"
                      + "#{?#{||:" + near("continuing automatically*esc to cancel", 7) + "," + near("usage limit reached*limit resets", 7) + "},2,"
-                     + "#{||:#{||:" + near("esc to cancel", 6) + "," + near("esc to exit", 6) + "}," + "#{&&:" + anywhere("yes, i trust this") + ","
+                     + "#{||:#{||:" + CLAUDE_PANEL + "," + near("esc to cancel", 6) + "," + near("esc to exit", 6) + "}," + "#{&&:" + anywhere("yes, i trust this") + ","
                      + anywhere("enter to confirm") + "}}}}}")],
                    near("esc to cancel", 6))
 # Both of them in one, a tab between. Every thread is asked once a second, by each sidebar and agentmuxd, and tmux does nothing
 # else meanwhile (keys and screens wait): each word BUSY and ASKS look for is a search of the whole screen, up to ten of them,
 # 30 ms for 37 threads. So first one search for any of their words, and theirs only where it finds some (5 ms). A word new in
 # them needs its part here too: a regex, minding the case (without, it takes twice as long), of the letters that don't vary.
-MARKS = per_harness([("claude", "errupt|◯ |sc to |xit [Cc]laude|o back|imit resets|nter to confirm"),
-                     ("codex", "errupt|sc to cancel|number to choose|mplement this|need review|nter continue"),
-                     ("opencode", "errupt|sc dismiss|lways allow|sc close"),
+MARKS = per_harness([("claude", "errupt|◯ |sc to |xit [Cc]laude|o back|imit resets|nter to confirm|▔▔▔▔"),
+                     ("codex", "errupt|sc to cancel|number to choose|mplement this|need review|nter continue|sc close|sc exit"),
+                     ("opencode", "errupt|sc dismiss|lways allow|sc close|   esc"),
                      ("agy", "sc to cancel|avigate|for shortcuts")],
                     "errupt|sc to cancel")
 SCREEN = "#{?#{C/r:" + MARKS + "}," + BUSY + "\t" + ASKS + ",0\t0}"
@@ -2952,18 +2964,55 @@ def notice_over(name, most=90):
         time.sleep(0.5)
 
 
+# the last row of a panel of the agent's own (CLAUDE_PANEL…), and over opencode's its name
+PANEL_FOOT = re.compile(r"^(?!.*(?:\u2502|to copy|tab to browse|to scroll)).*\besc to (?:close|go back|cancel|exit)\s*$|\u00b7 esc close\s*$|enter resume\s+esc exit")
+PANEL_HEAD = re.compile(r"^\s*(\S.*?\S) {10,}esc\s*$")
+
+
+def foot(rows):
+    """The rows right above the end of what's drawn, as one: a panel's keys, on as many rows as the pane is narrow."""
+    out = []
+    for r in reversed(rows):
+        if r.strip():
+            out.insert(0, r.strip())
+        elif out:
+            break
+    return " ".join(" ".join(out[-4:]).split())
+
+
+def shows_panel(rows):
+    """It has a panel of its own open: what's typed goes into that (its search, its keys)."""
+    keys_row = foot(rows)
+    rows = [r for r in rows if r.strip()]
+    keys = next((i for i in range(len(rows) - 1, max(-1, len(rows) - 5), -1) if rows[i].startswith("Keyboard: ")), None)   # (agy's)
+    if keys is not None and re.search(r"\besc (close|go back)\b", " ".join(rows[keys:]), re.I):
+        return True
+    return bool(rows) and (bool(PANEL_FOOT.search(keys_row)) or any(re.search(r"enter resume\s+esc exit", r) for r in rows[-3:])
+                           or any(PANEL_HEAD.match(r) for r in rows))
+
+
 def shows_dialog(name):
     """True if the thread's screen shows a dialog (or can't be read): nothing is typed into it then, as
     its Enter would answer the dialog."""
     rc, screen = agents("capture-pane", "-p", "-t", f"={name}:")
     rows = [r for r in screen.splitlines() if r.strip() and not LIMIT_WAIT.search(r) and not AGY_WORKS.match(r)][-10:]   # a dialog is the last thing drawn
-    return rc != 0 or bool(DIALOG.search("\n".join(rows)))
+    return rc != 0 or bool(DIALOG.search("\n".join(rows))) or shows_panel(screen.splitlines())
 
 
 def plain(text):
     """text without control characters (new lines and tabs stay). An "end of paste" code hidden in something you copied
     would end the bracketed paste early, and what follows it would be pressed as keys, Enter too."""
     return re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", re.sub(r"\r\n?", "\n", text))
+
+
+@contextlib.contextmanager
+def pressing(name):
+    """A panel agentmux opens in the thread meanwhile isn't a question to you (CLAUDE_PANEL)."""
+    agents("set-option", "-t", f"={name}:", "@pressing", "1")
+    try:
+        yield
+    finally:
+        agents("set-option", "-u", "-t", f"={name}:", "@pressing")
 
 
 @contextlib.contextmanager
@@ -2980,7 +3029,8 @@ def typing(name, most=25):
                 if time.time() > end:   # (whoever holds it is stuck: better typed than lost)
                     break
                 time.sleep(0.05)
-        yield
+        with pressing(name):
+            yield
 
 
 def type_message(name, text):

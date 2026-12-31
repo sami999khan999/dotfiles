@@ -2683,7 +2683,7 @@ class AskCard(Gtk.Box):
         if long:
             opts.append(label(long, "ask-long"))
         for n, says in enumerate(self.ask["on"]["options"], 1):
-            words, key = label(reveal(says), "ask-option-label", wrap=True), label(f"Alt+{n}", "ask-key")
+            words, key = label(reveal(says), "ask-option-label", wrap=True), label(f"Alt+{n}" if n < 10 else "", *(("ask-key",) if n < 10 else ()))
             words.set_hexpand(True)
             words.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
             key.set_valign(Gtk.Align.CENTER)
@@ -2697,6 +2697,17 @@ class AskCard(Gtk.Box):
             self.keys[str(n)] = lambda n=n: pick(n)
             self.choices.append((None, b))
             opts.append(b)
+        if on.get("panel"):   # one you opened yourself (/resume, /status…): nothing waits, so it can also just go
+            def shut():   # (once)
+                if self.picked or self.unread():
+                    return
+                self.keys = {}
+                self.picked = quiet
+                quiet.set_sensitive(False)
+                self.on_answer(0)
+            quiet = keyed("Close it", "Alt+N", shut, "ask-deny")
+            self.keys["n"] = shut
+            opts.append(box(False, 8, quiet, keyed("Open its screen", "Ctrl+T", lambda: self.on_answer(None), "primary"), classes=("ask-foot",)))
         return opts
 
     def more(self, n):
