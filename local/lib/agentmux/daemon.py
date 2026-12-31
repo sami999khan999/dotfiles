@@ -41,7 +41,7 @@ Protocol: one JSON object per line, both ways.
             {"ev": "ask", "id", "thread", "kind", "tool", "input"}   {"ev": "asked", "id"} (answered or gone)
             {"ev": "plans", "thread", "plans": [{"id", "text", "state": "waiting" | "approved" | "changes", "ts"}]}
             {"ev": "plan_mode", "thread", "on", "why"}   {"ev": "sent", "thread", "ok"}   {"ev": "edited", "thread", "id", "why"} (why: null, or what stopped it)"""
-import json, os, signal, subprocess, sys, threading, time
+import json, os, re, signal, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gi
@@ -112,6 +112,8 @@ class Conn:
                 self.d.handle(self, msg)
             except Exception:   # let through, the next line was never asked for: all this window sent after it was lost, until it froze
                 log_error(msg.get("op"))
+                if msg.get("op") == "new":   # (your words are given back: the window waited for a thread that never came)
+                    self.send({"ev": "created", "error": "agentmux had an error (errors.log says which)"})
         if not self.closed:
             self.next_line()
 
