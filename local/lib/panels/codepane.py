@@ -12,7 +12,7 @@ import os, subprocess, threading
 import gi
 gi.require_version("GtkSource", "5")
 from gi.repository import GObject, GtkSource
-from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, box, button, clear, label, recolor, scrolled, themelib)
+from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, box, button, clear, icon, label, recolor, scrolled, themelib)
 import agentchat
 import diffview
 import fileicons
@@ -39,7 +39,7 @@ CSS = diffview.CSS + """
 .code-name { color: #a9b1d6; }
 .code-name.st-mod { color: #e0af68; font-weight: normal; } .code-name.st-new { color: #9ece6a; font-weight: normal; }
 .code-name.st-del { color: #f7768e; font-weight: normal; text-decoration: line-through; } .code-name.st-ren { color: #7aa2f7; font-weight: normal; }
-.code-where { color: #565f89; font-size: 9pt; } .code-caret { color: #a9b1d6; font-size: 12px; min-width: 16px; } .code-caret.open { transform: rotate(90deg); } .code-caret.turning { transition: transform 200ms ease-out; }
+.code-where { color: #565f89; font-size: 9pt; } .code-caret { color: #a9b1d6; min-width: 16px; transition: none; } .code-caret.turning { transition: transform 200ms ease-out; }
 .code-guide { min-width: 7px; margin-left: 8px; border-left: 1px solid alpha(#3b4261, .9); }
 .code-dot { color: #e0af68; font-size: 7pt; }
 .code-head { min-height: 30px; }
@@ -535,7 +535,7 @@ class Code(Gtk.Box):
         self.fill()
 
     def row_made(self, _f, item):
-        caret, name, where, dot, st = label("", "code-caret"), label("", "code-name", ellipsize=True), label("", "code-where", ellipsize=True), \
+        caret, name, where, dot, st = icon("\uf054", "fold-caret", "code-caret", size=11), label("", "code-name", ellipsize=True), label("", "code-where", ellipsize=True), \
             label("\u25cf", "code-dot"), label("", "st", xalign=.5)
         where.set_ellipsize(Pango.EllipsizeMode.START)
         where.set_hexpand(True)
@@ -555,7 +555,7 @@ class Code(Gtk.Box):
         for _ in range(node.deep):   # a line down from each folder it's in
             guides.append(Gtk.Box(css_classes=["code-guide"]))
         self.pictured(picture, node.path)
-        caret.set_text("\ueab6" if node.folder else " ")
+        caret.set_opacity(1 if node.folder else 0)
         (caret.add_css_class if node.folder and node.path in self.open_dirs else caret.remove_css_class)("open")
         caret.set_visible(not node.flat)
         letter, cls = diffview.kind(self.state[node.path]) if node.path in self.state else ("", "")
@@ -787,7 +787,7 @@ class Code(Gtk.Box):
             self.painting = False
             if item := self.bound.get(node.path):   # its arrow, its picture, its dot
                 caret = item.get_child().parts[1]
-                caret.add_css_class("turning")   # (only now: a line made again while scrolling has its arrow as it is)
+                caret.add_css_class("turning")   # (it turns only now: a line made again while scrolling has its arrow as it is)
                 GLib.timeout_add(folds.FOLD_MS + 30, lambda: caret.remove_css_class("turning"))
                 self.row_filled(None, item)
             self.list.scroll_to(i, Gtk.ListScrollFlags.FOCUS, None)
@@ -817,8 +817,20 @@ class Code(Gtk.Box):
         while w is not None and w is not self.list:   # (the line under the mouse, whatever is selected)
             row = w if hasattr(w, "parts") else w.get_first_child()
             if hasattr(row, "parts"):
-                return self.fold(row.node)
+                return row.node.folder and self.fold_soon(row.node)
             w = w.get_parent()
+
+    def fold_soon(self, node):
+        """Once the highlight is drawn on the folder: what slides is the picture from before, and the line highlighted until
+        now slid down with its highlight on, which then went out."""
+        frames = []
+        def tick(*_):
+            frames.append(1)
+            if len(frames) < 2:
+                return True
+            self.fold(node)
+            return False
+        self.list.add_tick_callback(tick)
 
     def tree_key(self, _c, key, *_):
         node = self.pick.get_selected_item()

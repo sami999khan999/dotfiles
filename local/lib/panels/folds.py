@@ -63,7 +63,12 @@ class Slide:
         self.back = before if before and before.key == key and before.full else None   # turned round halfway
         ok, b = self.what.compute_bounds(self.what)
         self.at, self.size = (b.get_x(), b.get_y()), (b.get_width(), b.get_height())
-        self.old = Gtk.WidgetPaintable.new(self.what).get_current_image()
+        if self.listed:   # drawn here: what GTK keeps of it is gone once a click changed a line, and the slide showed nothing under the folder
+            picture = Gtk.Snapshot()
+            Gtk.ListView.do_snapshot(view, picture)
+            self.old = picture.to_node()
+        else:
+            self.old = Gtk.WidgetPaintable.new(self.what).get_current_image()
         self.arrows, self.part, self.then, self.gone, self.full, self.tick = [], 0.0, None, 0, 0, 0
 
     def height(self):
@@ -145,6 +150,8 @@ class Slide:
                 snap.pop()
 
         def old(s):
+            if self.listed:
+                return s.append_node(self.old)
             s.translate(Graphene.Point().init(self.inset[0] + self.at[0], self.at[1]))
             self.old.snapshot(s, *self.size)
         was = top + (self.v if self.listed else 0)   # the picture before: a FoldList's is of the view, not of the whole list
