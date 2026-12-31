@@ -1787,9 +1787,9 @@ def edited_cmd(args):
 
 
 def prompts_cmd(args):
-    """agentmux prompts <folder>: which thread's which prompt changed each file last, for the app's files column."""
+    """agentmux prompts <folder>: which thread's which prompt changed what isn't committed in each file, for the app's files column."""
     import prompts
-    print(json.dumps(prompts.last(os.path.abspath(args[0]))) if args else "usage: agentmux prompts <folder>")
+    print(json.dumps(prompts.uncommitted(os.path.abspath(args[0]))) if args else "usage: agentmux prompts <folder>")
 
 
 def reported(parent):

@@ -131,7 +131,7 @@ class Code(Gtk.Box):
         self.folder, self.against, self.want, self.want_mode = "", "", "", None
         self.left = {}      # folder -> what was open there: (tabs, the glanced at, the shown, the open folders)
         self.root, self.files, self.state, self.was = "", [], {}, {}
-        self.who = {}   # {file: [thread, prompt, when]}: who changed it last (agentmux/prompts.py)
+        self.who = {}   # {file: [thread, prompt, when]}: whose lines in it aren't committed (agentmux/prompts.py)
         self.tree, self.open_dirs, self.dirty = {}, set(), set()
         self.shown, self.modes_picked, self.only = None, {}, "all"   # modes_picked: {a kind of file: "view" / "file" / "diff"}
         self.mode = "file"
@@ -802,12 +802,12 @@ class Code(Gtk.Box):
         if words or self.only == "changed":
             some = [f for f in (sorted(self.state) if self.only == "changed" else self.files) if all(w in f.lower() for w in words)]
             some.sort(key=lambda f: words and words[-1] not in f.rsplit("/", 1)[-1].lower())   # in its name before its folder
-            if self.only == "changed" and self.who:   # under the prompt that changed each last, the newest first
+            if self.only == "changed" and self.who:   # under the prompt that changed each, the newest first
                 by = {}
                 for f in some[:500]:
                     by.setdefault(tuple(self.who.get(f, ())), []).append(f)
-                for (no, n, _at), its in sorted(((k, v) for k, v in by.items() if k), key=lambda x: -x[0][2]):
-                    nodes += [Node(f"\0{no} {n}", 0, name=prompts.of_file((no, n)), head=True), *(Node(f, 0, flat=True) for f in its)]
+                for (no, n, at), its in sorted(((k, v) for k, v in by.items() if k), key=lambda x: -x[0][2]):
+                    nodes += [Node(f"\0{no} {n} {at}", 0, name=prompts.of_file((no, n)), head=True), *(Node(f, 0, flat=True) for f in its)]
                 if () in by:
                     nodes += [Node("\0", 0, name=prompts.of_file(None), head=True), *(Node(f, 0, flat=True) for f in by[()])]
             else:

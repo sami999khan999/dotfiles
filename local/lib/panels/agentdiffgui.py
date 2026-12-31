@@ -2,9 +2,9 @@
 # agentdiffgui.py — agentmux's Changes panel (Ctrl+Alt+G in agentmux: `agentmux diff`): which prompt of which thread
 # changed what, a popup like every other panel (the screen blurred behind it; Esc or a click outside closes it).
 #   agentdiffgui.py <thread> [prompts | prompt:<n> | uncommitted | commit | branch] [repo]
-#   left   Prompts: every prompt of the project's threads that changed files, the newest first ("Thread #2 · Prompt 21", its
+#   left   Prompts: every prompt of the project's threads (closed ones of the last days too) that changed files, the newest first ("Thread #2 · Prompt 21", its
 #          time and words); one opens onto the files it changed, only its own (agentmux/prompts.py, from the agents' logs).
-#          Not committed (against HEAD), each file under the prompt that changed it last; Last commit; Branch (against
+#          Not committed (against HEAD), each file under the prompt that changed it; Last commit; Branch (against
 #          where it left the base branch)
 #          A project of several repos side by side has them in a dropdown over these three: one is shown and
 #          committed at a time (it opens on the first with changes)
@@ -244,6 +244,7 @@ class AgentDiff(View):
         def go():
             first = None
             made = prompts.of_project(self.project) if wanted in ("prompts", "uncommitted") else []
+            who = prompts.uncommitted(self.folder, made) if wanted == "uncommitted" else {}
             for path in paths:
                 got = read(path)
                 first = first or got
@@ -251,7 +252,7 @@ class AgentDiff(View):
                     break
             else:
                 got = first
-            GLib.idle_add(lambda: this == self.reading and self.loaded(*got, made) and False)   # (not when another was picked meanwhile)
+            GLib.idle_add(lambda: this == self.reading and self.loaded(*got, made, who) and False)   # (not when another was picked meanwhile)
         threading.Thread(target=go, daemon=True).start()
 
     @staticmethod
@@ -294,8 +295,8 @@ class AgentDiff(View):
             rows.append((st, path, old, a, d))
         return rows
 
-    def loaded(self, path, cps, source, base, now, around, rows, made):
-        self.path, self.chosen, self.prompts, self.prompt = path, True, made, None
+    def loaded(self, path, cps, source, base, now, around, rows, made, who):
+        self.path, self.chosen, self.prompts, self.prompt, self.who = path, True, made, None, who
         self.cps, self.source, self.base, self.now = cps, source, base, now
         self.last, dirty, on_branch, left_out = around
         self.on_branch, self.left_out, self.dirty = on_branch, left_out, dirty or bool(left_out)
@@ -348,21 +349,17 @@ class AgentDiff(View):
         return row
 
     def by_prompt(self, rows):
-        """What isn't committed, under the prompt that changed each file last: [(who, its files)], the newest first."""
+        """What isn't committed, under the prompt that changed it: [(who, its files)], the newest first."""
         if self.source != "uncommitted" or not self.prompts:
             return [(None, rows)]
-        who = {}
-        for p in self.prompts:
-            for f in p["files"]:
-                who.setdefault(os.path.normpath(os.path.join(self.root_of(p), f["place"])), (p["no"], p["n"], p["ts"]))
-        by = {}
+        who, by = self.who, {}
         for r in rows:
-            by.setdefault(who.get(os.path.join(self.path, r[1]), ()), []).append(r)
+            by.setdefault(tuple(who.get(os.path.relpath(os.path.join(self.path, r[1]), self.folder), ())), []).append(r)
         return sorted(by.items(), key=lambda x: -x[0][2] if x[0] else 0)
 
     def root_of(self, p):
         """The folder a prompt's files are in: the project's, or this thread's own worktree."""
-        return self.folder if p["thread"] == self.name else self.project
+        return self.folder if p["of"] == self.name else self.project
 
     # ---- by prompt ------------------------------------------------------------------------------------
     def show_prompts(self):
@@ -374,7 +371,7 @@ class AgentDiff(View):
             return self.blank_page("No prompt has changed a file yet", None, *ways)
         clear(self.total)
         self.summary.set_text(f"{len(self.prompts)} prompt{'s' * (len(self.prompts) != 1)} changed files")
-        self.summary.set_tooltip_text("Of this project's open threads, the newest first")
+        self.summary.set_tooltip_text("Of this project's threads, the newest first")
         self.show_blank(False)
         self.open = {(first["thread"], first["n"])} if first else set()
         self.paint_prompts()
@@ -433,7 +430,7 @@ class AgentDiff(View):
 
     def around_of(self, p):
         """The checkpoints either side of a prompt: (the one as it was sent, the next one's commit or now)."""
-        cps = lib.checkpoints(p["thread"], self.path)
+        cps = lib.checkpoints(p["of"], self.path) if p["of"] else []
         before = [c for c in cps if c[2] <= p["ts"] + SLACK]
         after = [c for c in cps if c[2] > p["ts"] + SLACK]
         return before[-1] if before else None, after[0][1] if after else self.now
@@ -453,7 +450,7 @@ class AgentDiff(View):
         if self.prompt is not row.prompt:
             self.disarm()
         self.shown, self.prompt = row.path, row.prompt
-        self.back = self.around_of(row.prompt)[0] if row.prompt and row.prompt["thread"] == self.name else None
+        self.back = self.around_of(row.prompt)[0] if row.prompt and row.prompt["of"] == self.name else None
         self.rewind_btn.set_visible(bool(self.back))
         self.rewind_btn.set_sensitive(bool(self.back))
         clear(self.diff_title)

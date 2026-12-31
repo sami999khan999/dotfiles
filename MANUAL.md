@@ -2016,13 +2016,14 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   thread removes the worktree and branch only when nothing would be lost (no uncommitted change, the branch
   merged); otherwise both stay, and the status bar says where.
 - **Changes (`Ctrl+Alt+G`):** which prompt of which thread changed what, a popup like every panel (`agentdiffgui.py`).
-  **Prompts** lists every prompt that changed files, the newest first, of all the project's open threads: *Thread #2 · Prompt 21*, its
+  **Prompts** lists every prompt that changed files, the newest first, of all the project's threads (closed ones, and
+  a thread's own from before a `/clear`, for 3 days): *Thread #2 · Prompt 21*, its
   time and your words. One opens onto the files it changed, with only its own changes: two threads in one folder are told apart, and a
   commit takes nothing away. It's read from the agents' own logs (`agentmux/prompts.py`, `edits.py`; 0 tokens), so what a script of an
   agent's changed outside the project isn't in it, and a file its agent only noted the name of is shown from the checkpoints. A prompt's
   number is its place in its thread: point at a message of yours in the app and it's under it (*Prompt 21*); a click opens Changes on it.
-  **Not committed** is all of git's uncommitted work, each file under the prompt that changed it last (*You, or a closed thread*: no open
-  thread did); the app's files column has the same list (`⋯`, *Not committed yet*). **Last commit** is what it changed, **Branch** what
+  **Not committed** is all of git's uncommitted work, each file under the prompt whose lines these are, the newest (*Not by a thread*: no
+  thread's, so yours or a script's); the app's files column has the same list (`⋯`, *Not committed yet*). **Last commit** is what it changed, **Branch** what
   differs from the base branch (the remote's default, else main / master). The selected file's diff is at the right (`diffview.py`,
   shared with Commit), the words that changed within a line marked. **Rewind** (on a prompt of this thread; press twice, it turns red
   first) puts all the folder's files back to how they were before that prompt, so what came after it goes too, other threads' work as

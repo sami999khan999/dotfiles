@@ -2,19 +2,24 @@
 
 Read from the agents' own logs (across.conversation; edits.py: what each of their steps noted that it changed), so two threads
 in one folder are told apart, and a commit takes nothing away: git only knows what the folder looks like. A prompt's number is
-its place in its conversation, 1 for the first, as the chat shows it. All threads of a project take 0.1 to 0.3 s: nothing is kept.
+its place in its conversation, 1 for the first, as the chat shows it. A project's threads take 0.1 to 0.5 s: nothing is kept. Its
+conversations of the last days that are no longer open are in it too: a thread's own from before a /clear, and closed ones.
 
-  of_project(folder)   [{"thread", "no", "title", "n", "ts", "text", "files"}], the newest first; the prompts that changed something
+  of_project(folder)   [{"thread", "no", "title", "n", "ts", "text", "files", "of"}], the newest first; the prompts that
+                       changed something. thread: the open thread's name, else the conversation's id; of: the thread it was, or ""
   diff(rows)           a file's lines as a diff's text
-  last(folder)         {file: [thread's number, prompt's number, when]}: who changed it last (`agentmux prompts <folder>`, for the app)"""
-import os, re
+  uncommitted(folder)  {file: [thread's number, prompt's number, when]}: whose lines in it aren't committed yet (`agentmux prompts <folder>`,
+                       for the app)"""
+import os, re, time
 import across
 import edits
 import lib
+import oldthreads
 
 # whole files that git put there, from a commit made elsewhere: nobody's work here (a merge or a patch of the thread's own is)
 BROUGHT = re.compile(r"\bgit\b[^\n;|&]*\s(?:pull|checkout|switch|stash|clone|restore|rebase)\b")
 MOST = 80   # prompts
+DAYS, CLOSED = 3, 10   # how far back conversations no longer open are read, and how many
 PICTURE = re.compile(r"\S*/agentmux/pasted/\S+\s*|\[Image #\d+\]\s*")   # a picture sent with it: its path says nothing
 
 
@@ -25,7 +30,7 @@ def said(text):
 
 def of_file(who):
     """What stands over the files a prompt changed: who = [thread's number, prompt's number, …], or nothing."""
-    return f"Thread #{who[0]} \u00b7 Prompt {who[1]}" if who else "You, or a closed thread"
+    return f"{f'Thread #{who[0]}' if who[0] else 'Closed thread'} \u00b7 Prompt {who[1]}" if who else "Not by a thread"
 
 
 def number(items):
@@ -39,6 +44,24 @@ def threads(folder):
     open_ = {t["name"] for t in lib.threads()}
     some = {n: r for n, r in st.get("sessions", {}).items() if n in open_ and folder in (r.get("project"), lib.rec_dir(r))}
     return {**some, **{n: r for n, r in st.get("app_threads", {}).items() if folder in (r.get("project"), lib.rec_dir(r))}}
+
+
+def conversations(folder, open_):
+    """[(its key, the thread it is or was, that one's number, title, record)]: the open threads', then those no longer open."""
+    titles = {t["name"]: lib.thread_title(t) for t in lib.threads()}
+    number_of = lambda name: name.rsplit(lib.SEP, 1)[-1]
+    out = [(n, n, number_of(n), titles.get(n) or r.get("title", ""), r) for n, r in open_.items()]
+    was = {sid: n for n, r in open_.items() for sid in r.get("was", ())}
+    now, since, few = {r.get("id") or r.get("sid") for r in open_.values()}, time.time() - DAYS * 86400, 0
+    for t in oldthreads.look()[0]:   # (the newest first)
+        if t["used"] < since or few == CLOSED:
+            break
+        if t["id"] in now or t["open"] or folder not in (t["project"], t["cwd"]) or not t["asked"]:
+            continue
+        few += 1
+        name = was.get(t["id"], "")
+        out.append((t["id"], name, f"{number_of(name)} (earlier)" if name else "", t["title"], {"harness": t["harness"], "id": t["id"], "project": t["cwd"] or folder}))
+    return out
 
 
 def _steps(items):
@@ -91,11 +114,14 @@ def of_project(folder, most=MOST):
     for repo in lib.nested_repos(folder) or [folder]:
         rc, out = lib.git(repo, "ls-files", "-z")
         tracked |= {os.path.relpath(os.path.join(repo, f), folder) for f in out.split("\0") if f} if rc == 0 else set()
-    found, titles = [], {t["name"]: lib.thread_title(t) for t in lib.threads()}
-    for name, rec in threads(folder).items():
+    found, told = [], set()
+    for key, name, no, title, rec in conversations(folder, threads(folder)):
         root = lib.rec_dir(rec) or folder   # (a worktree thread's own folder)
         items, _pos = across.conversation(rec, 0)
         for n, (mine, rest) in enumerate((t for t in across.turns(items) if t[0]), 1):
+            if mine.get("ts") and (mine["ts"], mine["text"]) in told:   # (a conversation branched off another has its prompts too)
+                continue
+            told.add((mine.get("ts"), mine["text"]))
             files, more, _lost = edits.merged(_steps(rest))
             files += [{"path": p, "state": "changed", "rows": [], "adds": 0, "dels": 0, "cut": 0} for p in more]
             places = _places([f["path"] for f in files], root.rstrip("/"), tracked)
@@ -105,16 +131,32 @@ def of_project(folder, most=MOST):
                 if at and (at not in seen or len(f["rows"]) > len(seen[at]["rows"])):
                     seen[at] = {**f, "place": at}
             if seen:
-                found.append({"thread": name, "no": name.rsplit(lib.SEP, 1)[-1], "title": titles.get(name) or rec.get("title", ""), "n": n,
+                found.append({"thread": key, "of": name, "no": no, "title": title, "n": n,
                               "ts": mine.get("ts") or 0, "text": said(mine["text"]), "files": sorted(seen.values(), key=lambda f: f["place"])})
     return sorted(found, key=lambda p: -p["ts"])[:most]
 
 
-def last(folder):
-    out = {}
-    for p in of_project(folder):
-        for f in p["files"]:
-            out.setdefault(f["place"], [p["no"], p["n"], p["ts"]])
+def _lines(rows):
+    return {(s, t.strip()) for s, t in rows if s in "+-" and t.strip(" \t{}()[];,")}   # (a lone bracket is anybody's)
+
+
+def uncommitted(folder, made=None):
+    """The newest prompt whose lines are among what git says isn't committed: another thread may have changed the same file since,
+    and committed that. A file with no lines to go by (new to git, a picture, only its name noted): who changed it last."""
+    folder, out, waiting = folder.rstrip("/"), {}, {}
+    for repo in lib.nested_repos(folder) or [folder]:
+        rc, text = lib.git(repo, "diff", "HEAD", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--relative", "--src-prefix=a/", "--dst-prefix=b/")
+        for part in re.split(r"^diff --git ", text, flags=re.M)[1:] if rc == 0 else ():
+            head, _, body = part.partition("\n@@")
+            name = re.search(r"^\+\+\+ b/(.*)$", head, re.M) or re.search(r"^--- a/(.*)$", head, re.M)
+            if name:
+                waiting[os.path.relpath(os.path.join(repo, name[1].rstrip("\t")), folder)] = _lines((l[:1], l[1:]) for l in body.split("\n") if l[:1] in ("+", "-"))
+    made = of_project(folder) if made is None else made
+    for sure in (True, False):
+        for p in made:
+            for f in p["files"]:
+                if f["place"] not in out and (not sure or waiting.get(f["place"], set()) & _lines((r[1], r[2]) for r in f["rows"])):
+                    out[f["place"]] = [p["no"], p["n"], p["ts"]]
     return out
 
 

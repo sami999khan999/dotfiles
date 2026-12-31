@@ -2188,6 +2188,8 @@ def remember_session(name, project, harness, sid, account="", **extra):
     s = load_state()
     old = s.get("sessions", {}).get(name) or {}
     keep = old if old.get("project") == project and old.get("harness") == harness else {}
+    if keep.get("id") and keep["id"] != sid:   # (/clear, /resume: Changes still says which thread's prompts those were)
+        keep = {**keep, "was": [i for i in keep.get("was", []) if i not in (keep["id"], sid)][-9:] + [keep["id"]]}
     want = {**keep, "project": project, "harness": harness, "id": sid, "account": account or "main", **extra}
     if old != want:
         s.setdefault("sessions", {})[name] = want
