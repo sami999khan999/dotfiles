@@ -71,6 +71,17 @@ HELD = 8   # s a plan's question outlives the last window: one that starts again
 LONG = 4 << 20   # a transcript this long (bytes) is read beside the main loop: 200 MB take a second
 
 
+def log_error(what):
+    """The exception being handled, into errors.log (what: the message that brought it, never its words)."""
+    import traceback
+    try:
+        os.makedirs(lib.CACHE, exist_ok=True)
+        with open(f"{lib.CACHE}/errors.log", "a") as f:
+            f.write(f"--- {time.strftime('%F %T')} agentmuxd {what}\n{traceback.format_exc()}")
+    except OSError:
+        pass
+
+
 class Conn:
     """One client: a window or a hook."""
 
@@ -97,7 +108,10 @@ class Conn:
         except ValueError:
             msg = None
         if isinstance(msg, dict):
-            self.d.handle(self, msg)
+            try:
+                self.d.handle(self, msg)
+            except Exception:   # let through, the next line was never asked for: all this window sent after it was lost, until it froze
+                log_error(msg.get("op"))
         if not self.closed:
             self.next_line()
 

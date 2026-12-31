@@ -135,11 +135,15 @@ class Conn:
 
     def __init__(self):
         self.sock = connect()
-        self.sock.settimeout(None)
+        self.sock.settimeout(5)   # (agentmuxd stuck: the window froze with it, waiting for it to read)
         self.buf = b""
 
     def send(self, obj):
-        self.sock.sendall((json.dumps(obj) + "\n").encode())
+        try:
+            self.sock.sendall((json.dumps(obj) + "\n").encode())
+        except TimeoutError:   # part of it may have gone: this connection is over, lines() says so and the window makes another
+            self.sock.shutdown(socket.SHUT_RDWR)
+            raise
 
     def lines(self):
         """The whole lines that have come in (call when the socket is readable); None once it's closed."""
