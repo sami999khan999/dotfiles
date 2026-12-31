@@ -79,12 +79,19 @@ def installed_harnesses():
 def log_error(where, what, error=None):
     """An exception (the one being handled) into errors.log: what agentmuxd and the window print goes nowhere."""
     import traceback
+    said = f"{where} {what}\n{''.join(traceback.format_exception(error or sys.exception()))}"
+    if said == log_error.last:   # (one at each move of the mouse: 500 of them in a moment)
+        return
+    log_error.last = said
     try:
         os.makedirs(CACHE, exist_ok=True)
         with open(f"{CACHE}/errors.log", "a") as f:
-            f.write(f"--- {time.strftime('%F %T')} {where} {what}\n{''.join(traceback.format_exception(error or sys.exception()))}")
+            f.write(f"--- {time.strftime('%F %T')} {said}")
     except OSError:
         pass
+
+
+log_error.last = ""
 
 
 def log_uncaught(where):

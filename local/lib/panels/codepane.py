@@ -342,8 +342,9 @@ class Code(Gtk.Box):
         if self.held and self.side.get_visible():   # (dragged, not the column's own width changing)
             self.side_wide = max(SIDE_LEAST, self.halves.get_width() - self.halves.get_position() - LINE)
 
-    def moused(self, _c, event):
-        kind = event.get_event_type()
+    def moused(self, c, _event):
+        event = c.get_current_event()   # (PyGObject hands the signal's own over as None)
+        kind = event and event.get_event_type()
         if kind in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.BUTTON_RELEASE):
             self.held = kind == Gdk.EventType.BUTTON_PRESS
         return False
