@@ -20,8 +20,10 @@ import fileviews
 import folds
 import uikit
 
-LEAST = 440             # px the column needs
-SIDE, SIDE_LEAST = 210, 150   # the folders' width, and their narrowest
+LEAST = 300             # px the column needs
+ROOM = 400              # and with the folders beside the file: in less they step aside
+LINE = 7                # px of the line between the two, to hold
+SIDE, SIDE_LEAST = 210, 120   # the folders' width, and their narrowest
 ZOOMS = (.6, .7, .8, .9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2, 2.5, 3, 4)
 SIZES = ("code", "read", "page", "image")   # what each has a size of its own for
 FOUND = 400             # lines found shown at most
@@ -37,7 +39,7 @@ CSS = diffview.CSS + """
 .code-name { color: #a9b1d6; }
 .code-name.st-mod { color: #e0af68; font-weight: normal; } .code-name.st-new { color: #9ece6a; font-weight: normal; }
 .code-name.st-del { color: #f7768e; font-weight: normal; text-decoration: line-through; } .code-name.st-ren { color: #7aa2f7; font-weight: normal; }
-.code-where { color: #565f89; font-size: 9pt; } .code-caret { color: #a9b1d6; font-size: 12px; min-width: 16px; }
+.code-where { color: #565f89; font-size: 9pt; } .code-caret { color: #a9b1d6; font-size: 12px; min-width: 16px; } .code-caret.open { transform: rotate(90deg); } .code-caret.turning { transition: transform 200ms ease-out; }
 .code-guide { min-width: 7px; margin-left: 8px; border-left: 1px solid alpha(#3b4261, .9); }
 .code-dot { color: #e0af68; font-size: 7pt; }
 .code-head { min-height: 30px; }
@@ -49,8 +51,9 @@ CSS = diffview.CSS + """
 .code-tab-name.st-mod { color: #e0af68; } .code-tab-name.st-new { color: #9ece6a; } .code-tab-name.st-del { color: #f7768e; } .code-tab-name.st-ren { color: #7aa2f7; }
 button.code-tab-shut { min-width: 20px; min-height: 20px; padding: 0; opacity: 0; } .code-tab:hover button.code-tab-shut, .code-tab.on button.code-tab-shut { opacity: 1; }
 .code-seek { background: #1a1b26; border: 1px solid #3b4261; padding: 4px 6px; margin: 8px 12px 0 8px; } .code-seek entry { min-width: 40px; } .code-seek button { min-width: 24px; padding: 0 2px; }
-paned.code-halves > separator { background: transparent; background-image: none; box-shadow: none; min-width: 5px; border: none; }
-.code-strip { padding: 0 8px; } .code-page { padding: 0 0 0 10px; } .code-head { padding: 0 6px 0 2px; }
+paned.code-halves > separator { background: transparent; background-image: none; box-shadow: none; min-width: 7px; border: none; }
+.code-strip { padding: 0 8px; } .code-tools button { min-width: 28px; min-height: 28px; padding: 0; color: #737aa2; } .code-tools button:hover { background: #292e42; color: #c0caf5; }
+.code-tools button.on { color: #6b8fe0; } .code-head .segments { padding: 1px; } .code-head .segments button { min-height: 22px; padding: 0 10px; font-size: 12.5px; } .code-page { padding: 0 0 0 10px; } .code-head { padding: 0 6px 0 2px; }
 .code-status { min-height: 26px; padding: 0 4px 0 2px; } .code-said { color: #737aa2; font-size: 12px; }
 .code-status button { min-width: 22px; min-height: 22px; padding: 0 4px; } button.code-size { font-size: 12px; font-weight: 400; min-width: 42px; color: #a9b1d6; }
 .code-found { background: transparent; } .code-found > row { padding: 1px 8px 1px 6px; min-height: 22px; }
@@ -129,6 +132,7 @@ class Code(Gtk.Box):
         self.painting = self.filled = self.fresh = False
         self.tabs, self.glance = [], None   # the open files; the one only looked at
         self.at_line, self.viewer, self.last, self.watch, self.late, self.asked = None, None, None, None, 0, 0
+        self.pointed = 0   # when the mouse was last pressed on the folders
         self.other_words = ""   # what's typed in the other of the two searches
         self.searching, self.looked = None, 0   # git grep, running; which search
         css = Gtk.CssProvider()
@@ -203,12 +207,17 @@ class Code(Gtk.Box):
         wheel.connect("scroll", lambda _c, dx, dy: self.tab_room.get_hadjustment().set_value(self.tab_room.get_hadjustment().get_value() + (dx or dy) * 60) or True)
         self.tab_room.add_controller(wheel)
         self.more = button("", self.show_menu, "flat", "am-more", tooltip="More", icon="\uf141")
-        self.tree_btn = button("", self.toggle_tree, "flat", "am-more", tooltip="The folders, shown or away", icon="\uf07b")
+        self.tree_btn = button("", self.toggle_tree, "flat", "am-more", tooltip="The folders, shown or away", icon="\uebf4")
+        self.tree_btn.add_css_class("on")
         self.fill_btn = button("", lambda: self.fill_width(not self.filled), "flat", "am-more", tooltip="The whole width", icon="\U000f0293")
         shut = button("", self.closed, "flat", "am-more", tooltip="Close the files (Ctrl+E)", icon="\uf00d")
-        for b in (self.more, self.tree_btn, self.fill_btn, shut):
+        tools = box(False, 2, self.more, self.tree_btn, self.fill_btn, shut, classes=("code-tools",))
+        for b in agentchat.children_of(tools):
             b.set_valign(Gtk.Align.CENTER)
-        self.strip = box(False, 4, self.tab_room, self.more, self.tree_btn, self.fill_btn, shut, classes=("code-strip",))
+            b.remove_css_class("am-more")
+            if isinstance(b.get_child(), Gtk.Image):
+                b.get_child().set_pixel_size(16)
+        self.strip = box(False, 8, self.tab_room, tools, classes=("code-strip",))
         page = box(True, 0, self.head, over, self.status, classes=("code-page",))
         page.set_hexpand(True)
         wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL, propagation_phase=Gtk.PropagationPhase.CAPTURE)
@@ -234,7 +243,8 @@ class Code(Gtk.Box):
         self.pick.connect("notify::selected", self.selected)
         self.list.connect("activate", lambda _l, i: self.activated(self.store.get_item(i)))   # Enter, a double click
         click = Gtk.GestureClick()   # a folder opens and folds on one click, too
-        click.connect("released", lambda g, n, x, y: n == 1 and self.clicked(x, y))
+        click.connect("pressed", lambda *_: setattr(self, "pointed", GLib.get_monotonic_time()))
+        click.connect("released", lambda g, n, x, y: self.clicked(x, y))   # (each click of several quick ones, too)
         self.list.add_controller(click)
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.tree_key)
@@ -257,8 +267,13 @@ class Code(Gtk.Box):
         self.paint_kinds()
         self.halves = Gtk.Paned(start_child=page, end_child=self.side, resize_start_child=True, resize_end_child=False, shrink_start_child=False,
                                 shrink_end_child=False, hexpand=True, vexpand=True, css_classes=["code-halves"])
-        self.side_wide, self.placing = SIDE, False
+        self.side_wide, self.held, self.with_tree = SIDE, False, True   # held: a mouse button is down in it; with_tree: you want the folders shown
+        mouse = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        mouse.connect("event", self.moused)
+        self.halves.add_controller(mouse)
         self.halves.connect("notify::max-position", lambda *_: GLib.idle_add(self.place_side, priority=GLib.PRIORITY_HIGH))
+        # (the tabs' room: with the folders away the paned says nothing of a new width)
+        self.tab_room.get_hadjustment().connect("notify::page-size", lambda *_: GLib.idle_add(self.place_side, priority=GLib.PRIORITY_HIGH))
         self.halves.connect("notify::position", self.side_moved)
         self.halves.connect("notify::position", lambda *_: self.fit())
         self.append(box(False, 0, classes=("am-terms-line",)))
@@ -267,31 +282,42 @@ class Code(Gtk.Box):
 
     def place_side(self):
         wide = self.halves.get_width()
-        if wide > 0 and self.side.get_visible():
-            self.placing = True
-            self.halves.set_position(wide - self.side_wide - 5)
-            self.placing = False
+        if wide <= 0:
+            return False
+        self.side.set_visible(self.with_tree and wide >= ROOM)
+        (self.tree_btn.add_css_class if self.side.get_visible() else self.tree_btn.remove_css_class)("on")
+        if self.side.get_visible():
+            self.halves.set_position(wide - min(self.side_wide, wide // 2) - LINE)
+        self.fit()
         return False
 
     def fit(self):
         """In a narrow column the file's name and the search's words come before the rest."""
-        room = self.halves.get_position() > 330 or not self.side.get_visible()
-        self.counts.set_visible(room)
-        self.seek_steps.set_visible(room)
+        room = (self.halves.get_position() if self.side.get_visible() else self.halves.get_width()) > 330
+        for w in (self.counts, self.seek_steps, self.name, self.picture):   # (the tab has the name)
+            w.set_visible(room)
 
     def side_moved(self, *_):
-        if not self.placing and self.halves.get_width() > 0 and self.side.get_visible() and self.side.get_width() > 0 \
-                and self.halves.get_position() < self.halves.props.max_position + 1 and self.halves.get_state_flags() & Gtk.StateFlags.PRELIGHT:
-            self.side_wide = max(SIDE_LEAST, self.halves.get_width() - self.halves.get_position() - 5)   # (dragged)
+        if self.held and self.side.get_visible():   # (dragged, not the column's own width changing)
+            self.side_wide = max(SIDE_LEAST, self.halves.get_width() - self.halves.get_position() - LINE)
+
+    def moused(self, _c, event):
+        kind = event.get_event_type()
+        if kind in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.BUTTON_RELEASE):
+            self.held = kind == Gdk.EventType.BUTTON_PRESS
+        return False
 
     def toggle_tree(self):
-        self.side.set_visible(not self.side.get_visible())
-        (self.tree_btn.remove_css_class if self.side.get_visible() else self.tree_btn.add_css_class)("off")
-        GLib.idle_add(self.place_side)
-        self.fit()
+        self.with_tree = not self.side.get_visible()
+        if self.with_tree and self.halves.get_width() < ROOM:   # (no room for both: the column gets it)
+            self.widen(ROOM + 40)
+        self.place_side()
+
+    widen = staticmethod(lambda px: None)   # the window's: at least so wide
 
     def fill_width(self, on):
         self.filled = on
+        (self.fill_btn.add_css_class if on else self.fill_btn.remove_css_class)("on")
         self.fill_btn.set_tooltip_text("Beside the chat again" if on else "The whole width")
         self.on_fill(on)
 
@@ -497,7 +523,10 @@ class Code(Gtk.Box):
         self.fill()
 
     def activated(self, node):
-        self.fold(node) if node.folder else self.show(node.path, keep=True)
+        if not node.folder:
+            self.show(node.path, keep=True)
+        elif GLib.get_monotonic_time() - self.pointed > 300_000:   # (Enter; a double click's are clicks: clicked)
+            self.fold(node)
 
     def shut_all(self):
         self.open_dirs.clear()
@@ -517,13 +546,15 @@ class Code(Gtk.Box):
 
     def row_filled(self, _f, item):
         node, row = item.get_item(), item.get_child()
+        row.node = node
         self.bound[node.path] = item
         guides, caret, picture, name, where, dot, st = row.parts
         clear(guides)
         for _ in range(node.deep):   # a line down from each folder it's in
             guides.append(Gtk.Box(css_classes=["code-guide"]))
         self.pictured(picture, node.path)
-        caret.set_text(("\ueab4" if node.path in self.open_dirs else "\ueab6") if node.folder else " ")
+        caret.set_text("\ueab6" if node.folder else " ")
+        (caret.add_css_class if node.folder and node.path in self.open_dirs else caret.remove_css_class)("open")
         caret.set_visible(not node.flat)
         letter, cls = diffview.kind(self.state[node.path]) if node.path in self.state else ("", "")
         name.set_css_classes(["code-name", *([cls] if cls else [])])
@@ -744,8 +775,9 @@ class Code(Gtk.Box):
             nodes, had = self.lines(), self.store.get_n_items()
             more = len(nodes) - had
             self.painting = True
+            self.hold(i)
             new = nodes[i + 1:i + 1 + max(0, more)]
-            fit = self.list.get_height() // 20 + 2   # (a view's worth at most, the rest once it has slid open: a long folder's lines took 0.1 s to make)
+            fit = (self.list.get_height() or 1200) // 20 + 2   # (a view's worth at most, the rest once it has slid open: a long folder's lines took 0.1 s to make)
             self.store.splice(i + 1, max(0, -more), new[:fit])
             if new[fit:]:
                 self.rest = i + 1 + fit, new[fit:]
@@ -753,15 +785,27 @@ class Code(Gtk.Box):
             self.pick.set_selected(i)
             self.painting = False
             if item := self.bound.get(node.path):   # its arrow, its picture, its dot
+                caret = item.get_child().parts[1]
+                caret.add_css_class("turning")   # (only now: a line made again while scrolling has its arrow as it is)
+                GLib.timeout_add(folds.FOLD_MS + 30, lambda: caret.remove_css_class("turning"))
                 self.row_filled(None, item)
             self.list.scroll_to(i, Gtk.ListScrollFlags.FOCUS, None)
         self.list.fold(i, change, node.path)
+
+    def hold(self, most):
+        """What's at the top of the view stays there through the next change (most: the last line that itself stays). GTK keeps the
+        line in the middle where it is, so a long folder's lines, as they came, pushed the folder you opened out of sight."""
+        tall = next((r.get_height() for r in self.list if r.get_mapped() and r.get_height()), 0)
+        if tall and self.store.get_n_items():
+            top = -int(-self.list.get_vadjustment().get_value() // tall)   # (the first one whole in view)
+            self.list.scroll_to(max(0, min(top, most, self.store.get_n_items() - 1)), Gtk.ListScrollFlags.NONE, None)
 
     def add_rest(self, all=False):
         """What's below the view of a long folder just opened, a few lines at a time."""
         if self.rest:
             (at, nodes), n = self.rest, len(self.rest[1]) if all else 12
             self.rest = (at + n, nodes[n:]) if nodes[n:] else None
+            self.hold(at - 1)
             self.store.splice(at, 0, nodes[:n])
             if self.rest:
                 GLib.timeout_add(16, self.add_rest)
@@ -769,9 +813,11 @@ class Code(Gtk.Box):
 
     def clicked(self, x, y):
         w = self.list.pick(x, y, Gtk.PickFlags.DEFAULT)
-        node = self.pick.get_selected_item()
-        if w is not None and w is not self.list and node:
-            self.fold(node)
+        while w is not None and w is not self.list:   # (the line under the mouse, whatever is selected)
+            row = w if hasattr(w, "parts") else w.get_first_child()
+            if hasattr(row, "parts"):
+                return self.fold(row.node)
+            w = w.get_parent()
 
     def tree_key(self, _c, key, *_):
         node = self.pick.get_selected_item()

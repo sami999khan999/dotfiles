@@ -1600,6 +1600,7 @@ class Agents(View):
         # its files, in the same place (Ctrl+E)
         self.code = codepane.Code(self.say, self.menu, lambda: self.show_code(False), lambda on: self.stage.set_visible(not on),
                                   lib.read_state().get("app_code_sizes") or {}, lambda sizes: lib.update_state(app_code_sizes=sizes))
+        self.code.widen = lambda px: self.body.get_width() and self.set_share(min(self.shares["app_code_share"], 1 - px / self.body.get_width()))
         self.code.set_visible(False)
         self.beside = box(False, 0, self.terms, self.code, self.plan)   # one of them at a time
         self.beside.set_visible(False)
@@ -6026,11 +6027,13 @@ class Agents(View):
 
     def place_grip(self, *_):
         """The strip stays over the line, wherever that goes."""
-        self.grip.set_margin_start(max(0, self.body.get_position() - GRIP // 2))
+        self.grip.set_margin_start(0 if self.code.filled else max(0, self.body.get_position() - GRIP // 2))
 
     def grip_held(self, drag, x, _y):
         at = self.body.get_position()
-        if not self.grip.get_visible() or abs(x - at) > GRIP / 2:
+        if self.code.filled:   # (at the window's left edge: the chat is drawn back from there)
+            at = 0
+        if not self.grip.get_visible() or abs(x - at) > (GRIP if self.code.filled else GRIP / 2):
             drag.set_state(Gtk.EventSequenceState.DENIED)   # a press anywhere else
             return
         self.dragging, self.drag_at = True, at
@@ -6040,13 +6043,29 @@ class Agents(View):
     def grip_moved(self, drag, dx, _dy):
         if self.dragging and dx:
             drag.set_state(Gtk.EventSequenceState.CLAIMED)
-            self.body.set_position(int(max(self.drag_least, min(self.drag_at + dx, self.body.get_width() - self.beside_what()[1]))))
+            least = self.drag_least
+            if self.code.get_visible():   # the files may cover the chat, to the window's edge; let go there, they have it all
+                least = 0
+                self.body.set_shrink_start_child(True)
+                if self.code.filled and dx > 0:
+                    self.code.fill_width(False)
+                    self.drag_least = self.stage.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
+            self.body.set_position(int(max(least, min(self.drag_at + dx, self.body.get_width() - self.beside_what()[1]))))
 
     def grip_left(self, *_):
         if not self.dragging:
             return
         self.dragging = False
         self.grip.remove_css_class("held")
+        if self.code.get_visible() and not self.code.filled:
+            at = self.body.get_position()
+            if at < self.drag_least / 2:
+                self.code.fill_width(True)
+            elif at < self.drag_least:   # (no half chat)
+                self.body.set_position(self.drag_least)
+            self.body.set_shrink_start_child(False)
+        if self.code.filled:
+            return self.place_grip()
         if self.body.get_position() != self.drag_at:
             self.set_share(self.body.get_position() / self.body.get_width())
         else:   # a click: a double one chose the usual width while it was held
@@ -6063,7 +6082,8 @@ class Agents(View):
         self.beside.set_visible(self.terms.get_visible() or self.code.get_visible() or self.plan.get_visible())
         on = self.beside.get_visible() and self.stage.get_visible()
         (self.head.add_css_class if on else self.head.remove_css_class)("beside")
-        self.grip.set_visible(on)
+        self.grip.set_visible(on or self.code.filled)
+        self.place_grip()
         GLib.idle_add(self.fit_terms, priority=GLib.PRIORITY_HIGH)
 
     def toggle_terms(self):

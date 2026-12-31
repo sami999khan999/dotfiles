@@ -2240,8 +2240,9 @@ what you send. Codex threads started here run on Codex's own app-server.
   a picture in the box, with a × to take it out, and as a small *Image 1* plate in the words where it was put, with the same number on the picture: the
   agent gets it at that place, so "*Image 1* is right, *Image 2* isn't" works. Deleting the mark takes the picture out. It's in the message once it's sent; a click opens it.
 - **The project's files** (`Ctrl+E`, or the code button at the top; `codepane.py`): a small VS Code at the right of the chat, the open file and
-  beside it the folders. It has the terminals' place, so opening one closes the other, each project its own; the line between is dragged, `⛶`
-  gives it the whole width. It shows the thread's own folder (its worktree) and only reads: `v` opens the file in VS Code, `⋯` in its own app.
+  beside it the folders. It has the terminals' place, so opening one closes the other, each project its own. The line between is dragged
+  to any width, over the chat too: past half of the narrowest chat it takes the whole width (`⛶` does the same), and dragging from the left
+  edge brings the chat back. The folders' own line is dragged as well; under 400 px they step aside, their button makes room for both. It shows the thread's own folder (its worktree) and only reads: `v` opens the file in VS Code, `⋯` in its own app.
   - *Files* finds one by its path (`/` or `Ctrl+P`), *Search* looks for words in all of them (`Ctrl+Shift+F`; a capital in it makes capitals
     count), *Changed* lists what isn't committed. Icons are VS Code's; a changed file has its letter and colour. What `.gitignore` names stays out.
   - A file only looked at (its name slanted) gives its tab to the next, `Enter` or a double click keeps it; `Ctrl+Tab`, `Ctrl+W` and a middle click as in VS Code.
