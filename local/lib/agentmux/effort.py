@@ -133,6 +133,16 @@ def agy_models(account):
     return list(dict.fromkeys(re.sub(r" \(\w+\)$", "", n) for n in agy_names(account)))
 
 
+def agy_starts(account):
+    """[(its id, its name)] of what agy can be started on, each model at each level; [] if it doesn't say."""
+    try:
+        out = subprocess.run(["agy", "models"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL,
+                             env={**os.environ, **lib.account_env("agy", account)}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return re.findall(r"^([\w.-]+)\t(\S.*?)\s*$", out, re.M)
+
+
 def agy_levels(model, account):
     """The levels that model has."""
     return ordered(m[2].lower() for n in agy_names(account) if (m := re.fullmatch(r"(.+) \((\w+)\)", n)) and m[1] == model)
@@ -853,6 +863,10 @@ def listed(rows):
     if agy is not None and head[-1].endswith("?"):   # "Run this command?", what it is over it
         return {"title": head[-1], "why": "", "shown": "\n".join(h for h in head[agy + 1:-1] if h), "facts": {}, "options": options,
                 "about": about, "own": [False] * len(options)}, sum(i == at or mine(rows[i]) for i in range(first, at))
+    for i, o in enumerate(options):   # (what's said about one, beside it: "Start a new conversation  Claude can look …")
+        said = re.split(r"\s{2,}", o, maxsplit=1)
+        if len(said) > 1:
+            options[i], about[i] = said[0], f"{said[1]} {about[i]}".strip()
     head = [h.strip() for h in unbarred(head)] if any(ASK_HEAD.match(h) for h in head) else head
     if len(head) > 1 and ASK_HEAD.match(head[0]):   # (Claude Code's tabs, over its question)
         head.pop(0)

@@ -282,16 +282,14 @@
   },
   "mpris": {
     "format": "{status_icon}",
-    "tooltip-format": "{title}\n{artist}\n\n{player} · {status}\nclick: play/pause · scroll: next/prev",
+    "tooltip-format": "{title}\n{artist}\n\n{player} · {status}\nclick: play/pause",
     "format-stopped": "",
     "status-icons": {
       "playing": "󰏤",
       "paused": "󰐊"
     },
     "max-length": 40,
-    "on-click": "playerctl play-pause",
-    "on-scroll-up": "playerctl next",
-    "on-scroll-down": "playerctl previous"
+    "on-click": "playerctl play-pause"
   },
   // the stats keep one width (the number takes 3 places, the space after the icon included): at
   // 100 % a "{usage:>2}" grew the right side by a character, and the gap's contents, sized to the

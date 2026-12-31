@@ -224,8 +224,18 @@ class Screen(Gtk.DrawingArea):
                 c.fill()
         return True
 
+    def fit(self):
+        """Tells the VM how big the screen this window is on is, so full screen is pixel for pixel: it's what the VM's own
+        screen then says it is, and its desktop takes that as it starts (system/vm/hypr/vm.lua)."""
+        top, display = self.get_toplevel().get_window(), self.get_display()
+        monitor = top and display.get_monitor_at_window(top) or display.get_monitor(0)   # on none while it's minimized
+        if monitor:
+            size = monitor.get_geometry()
+            self.tell("Console", "SetUIInfo", "qqiiuu", 0, 0, 0, 0, size.width, size.height)
+
     # ---- the pointer -------------------------------------------------------------------------------
     def placed(self, _w):
+        self.fit()
         window = self.get_window()
         window.set_cursor(Gdk.Cursor.new_for_display(self.get_display(), Gdk.CursorType.BLANK_CURSOR))   # the VM draws its own
         # GTK's own thinning of pointer moves stops reading the desktop's messages until the next drawing: moved() thins them instead

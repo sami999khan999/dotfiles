@@ -27,7 +27,7 @@ A style (config/themes/styles/<id>/, any style with any colours) adds its own fi
 the generated one (waybar.css, hypr.lua…), after that app's colours in current/. Terminal has no files.
 Run from another checkout (a git worktree), this makes that checkout's files and reloads nothing.
 """
-import hashlib, json, os, re, subprocess, sys, time
+import hashlib, json, os, re, signal, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib", "theme"))
 import themelib as T
@@ -202,6 +202,22 @@ def pids(name):
     return [int(p) for p in r.stdout.split()]
 
 
+def end(which, wait):
+    """Those processes asked to stop, and made to after `wait` seconds: one started by Hyprland can't hear it (SIGTERM is
+    blocked in Hyprland, and in what it starts), and stayed as it was, in the old theme."""
+    left = set(which)
+    for sig, wait in ((signal.SIGTERM, wait), (signal.SIGKILL, 1)):
+        for pid in left:
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+        until = time.time() + wait
+        while left and time.time() < until:
+            time.sleep(0.05)
+            left = {pid for pid in left if os.path.exists(f"/proc/{pid}")}
+
+
 def reload_running(from_hyprland=False):
     """Make everything that's up use the new files. Each step on its own: one failing leaves the rest.
     from_hyprland: Hyprland is loading its config (restore, below), so not reloaded again, and waybar is only
@@ -214,13 +230,11 @@ def reload_running(from_hyprland=False):
             os.kill(pid, 10)
         except OSError:
             pass
-    # these read their stylesheet once, at start: both stopped, one pause, both started
+    # these read their stylesheet once, at start: both stopped, waited for, both started
     again = [cmd for name, cmd in (("swayosd-server", ["swayosd-server"]),
                                    ("walker", ["walker", "--gapplication-service"])) if pids(name)]
-    for cmd in again:
-        sh("pkill", "-x", cmd[0])
-    if again:
-        time.sleep(0.3)
+    end([pid for cmd in again for pid in pids(cmd[0])], 0.5)   # a second swayosd-server beside the old one took its name on the
+    # bus and quit: the volume, brightness and media keys did nothing until the next login
     for cmd in again:
         sh("uwsm", "app", "--", *cmd, detach=True)
     if not from_hyprland or sh("systemctl", "--user", "--quiet", "is-active", "waybar") == 0:
@@ -307,7 +321,6 @@ def restart_panels():
         return
     apps = {**starting_apps(), **{c["pid"]: str(c["workspace"]["id"]) for c in clients
                                   if str(c.get("class", "")).startswith("sami.") and c.get("pid")}}
-    stopped = {}   # pid -> its workspace: all asked to stop at once, then one wait for all of them
     busy = {pid: ws for pid, ws in apps.items() if busy_with_git(pid)}
     if busy and os.fork() == 0:   # Projects mid-fetch was left in the old theme for good
         os.setsid()
@@ -317,26 +330,12 @@ def restart_panels():
             time.sleep(1)
         else:
             os._exit(0)
-        for pid in busy:
-            try:
-                os.kill(pid, 15)
-            except OSError:
-                pass
-        time.sleep(1.5)
+        end(busy, 1.5)
         for ws in dict.fromkeys(busy.values()):
             sh(os.path.expanduser("~/.local/bin/wsgroups"), "launch", ws, "--background", "-f", detach=True)
         os._exit(0)
-    for pid, ws in apps.items():
-        if pid not in busy:
-            try:
-                os.kill(pid, 15)
-                stopped[pid] = ws
-            except OSError:
-                pass
-    for _ in range(30):   # gone first, or wsgroups would find the old windows and launch nothing
-        if not any(os.path.exists(f"/proc/{pid}") for pid in stopped):
-            break
-        time.sleep(0.1)
+    stopped = {pid: ws for pid, ws in apps.items() if pid not in busy}
+    end(stopped, 2)   # gone first, or wsgroups would find the old windows and launch nothing
     for ws in dict.fromkeys(stopped.values()):   # -f: another app of the group (Dolphin beside Files) isn't it
         sh(os.path.expanduser("~/.local/bin/wsgroups"), "launch", ws, "--background", "-f", detach=True)
 
@@ -390,4 +389,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})   # (see end(): what's started from here is to hear it)
     main(sys.argv)

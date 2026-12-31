@@ -10,4 +10,9 @@ hl.config({
     misc = { vrr = 0 },
 })
 hl.window_rule({ match = { class = ".*" }, opacity = "1.0 override 1.0 override", opaque = true })
-hl.monitor({ output = "", mode = "1366x768@60", position = "auto", scale = 1 })   -- it offers 75: more work, not smoother
+-- As big as the PC's screen: the window says how big that is (vmscreen.py fit()), and it comes first in the list of sizes.
+-- Not "preferred", which is that at 75 Hz: more work, not smoother
+local sizes = io.popen("cat /sys/class/drm/card*-Virtual-1/modes 2>/dev/null")
+local size = sizes and sizes:read("*l") or ""
+if sizes then sizes:close() end
+hl.monitor({ output = "", mode = (size:match("^%d+x%d+") or "1366x768") .. "@60", position = "auto", scale = 1 })

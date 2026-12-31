@@ -92,7 +92,8 @@ def make(family, codes, data, kind, shaded):
         font.setupCOLR(colour, version=1)
         font.setupCPAL([[(0, 0, 0, 1)]])
     out = os.path.join(OUT, family.replace(" ", "") + ".ttf")
-    font.save(out)
+    font.save(f"{out}.new")
+    os.replace(f"{out}.new", out)   # never written over: the bar reads it while it runs, and its icons became empty boxes
     print(f"{os.path.basename(out)}: {len(codes)} glyphs, {os.path.getsize(out) / 1024:.0f} KB")
 
 

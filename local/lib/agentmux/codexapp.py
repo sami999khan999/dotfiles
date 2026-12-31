@@ -273,8 +273,8 @@ class Server:
     def thread(self, tid):
         return self.threads.setdefault(tid, Thread(tid))
 
-    def start(self, cwd, text, on_started, plan=False, on_untrusted=None):
-        """A new conversation in cwd, its first message what you wrote (plan: it plans first). on_untrusted(tid): Codex may only
+    def start(self, cwd, text, on_started, plan=False, on_untrusted=None, model=""):
+        """A new conversation in cwd, its first message what you wrote (plan: it plans first; model: on that one, not its usual). on_untrusted(tid): Codex may only
         read there, as you never said it can trust that folder (its terminal asks as it starts): the message isn't sent yet."""
         def started(r):
             tid = ((r or {}).get("thread") or {}).get("id")
@@ -285,6 +285,7 @@ class Server:
                 return on_started(None, (r or {}).get("error"))
             self.thread(tid).joined = True
             self.thread(tid).plan = True if plan else None
+            self.thread(tid).next_model = model or None
             on_started(tid, None)
             if on_untrusted and (r.get("sandbox") or {}).get("type") == "readOnly":
                 self.request("config/read", {"cwd": cwd}, lambda c: self.send(tid, text) if ((c or {}).get("config") or {}).get("sandbox_mode")

@@ -311,9 +311,11 @@ ASKS = per_harness([("codex", "#{||:#{||:#{||:" + near("esc to cancel", 4) + ","
                     # "2": nothing to answer, it waits for its usage limit to reset (its line there says "esc to cancel" too)
                     ("claude", "#{?#{||:#{&&:" + anywhere("session belongs to another") + "," + anywhere("exit claude code")
                      + "},#{&&:" + anywhere("copy this session to") + "," + anywhere("go back") + "}},1,"
+                     # "Resume this conversation?", of a long one left for days: high up too, when little is over it
+                     + "#{?#{&&:" + anywhere("resume this conversation?") + "," + anywhere("enter to confirm*esc to resume") + "},1,"
                      + "#{?#{||:" + near("continuing automatically*esc to cancel", 7) + "," + near("usage limit reached*limit resets", 7) + "},2,"
                      + "#{||:#{||:" + near("esc to cancel", 6) + "," + near("esc to exit", 6) + "}," + "#{&&:" + anywhere("yes, i trust this") + ","
-                     + anywhere("enter to confirm") + "}}}}")],
+                     + anywhere("enter to confirm") + "}}}}}")],
                    near("esc to cancel", 6))
 # Both of them in one, a tab between. Every thread is asked once a second, by each sidebar and agentmuxd, and tmux does nothing
 # else meanwhile (keys and screens wait): each word BUSY and ASKS look for is a search of the whole screen, up to ten of them,
@@ -2246,7 +2248,7 @@ def sandbox_hooks():
     return path
 
 
-def agent_script(harness, account, prompt_file=None, resume=False, session=None, mode=""):
+def agent_script(harness, account, prompt_file=None, resume=False, session=None, mode="", model=""):
     """The thread's sh -c script: the agent on that account (its config folder exported, so an agent
     started again by hand in the shell after it quits is on the same one), then a shell."""
     cmd = HARNESSES.get(harness, ("", harness))[1]
@@ -2259,6 +2261,8 @@ def agent_script(harness, account, prompt_file=None, resume=False, session=None,
         cmd += f" --settings {shlex.quote(sandbox_hooks())}"
     if mode and harness in ("claude", "agy"):   # (effort.STARTS)
         cmd += f" {'--permission-mode' if harness == 'claude' else '--mode'} {shlex.quote(mode)}"
+    if model and harness in ("claude", "agy"):   # (for this thread: neither keeps it as its default)
+        cmd += f" --model {shlex.quote(model)}"
     script = 'exec "${SHELL:-/bin/sh}"'
     if cmd:
         if prompt_file and how:
@@ -2402,14 +2406,14 @@ def last_title(harness, rec):
 
 
 def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None, cwd=None, branch="", mode="",
-               asleep=False, yours=False):
+               asleep=False, yours=False, model=""):
     """A new agent thread in path running the harness: a fresh session, (resume) the latest one of
     that agent in path, or (session) that exact conversation. prompt_file's text, if given, is its
     first message (the file is removed). Quitting the agent leaves a shell in the thread. Any number
     of threads, of any agent, per project: each is its own session named <project>·<n> (name: that
     one, if it's free). account: the one it runs on (by default the harness's default account). cwd: the
     folder it runs in when that isn't the project (a worktree thread's own, its branch named). mode: the one Claude Code or agy
-    starts in ("": its usual one). asleep: its agent only starts once it's needed (wake).
+    starts in, model: the one it starts on ("": its usual one). asleep: its agent only starts once it's needed (wake).
     yours: the first message is your own words (not a task from another thread), so a thread it names may be read."""
     if not name or agents("has-session", "-t", f"={name}")[0] == 0:
         name = next_name(path)
@@ -2436,7 +2440,7 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
     if not session and not resume and harness == "opencode":   # no hooks to tell its id: name it now
         session = opencode_id()
     cmd = HARNESSES.get(harness, ("", harness))[1]
-    script = agent_script(harness, account, prompt_file, resume, session, mode)
+    script = agent_script(harness, account, prompt_file, resume, session, mode, model)
     new_session(name, cwd or path, "agent", harness, ["sh", "-c", doze(name, script) if asleep else script, "agentmux", prompt_file or ""],
                 project=path, account=account)
     if asleep:

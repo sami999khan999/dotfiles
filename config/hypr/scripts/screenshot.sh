@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# screenshot.sh region | output — saves to ~/Pictures/Screenshots, copies, offers satty to annotate
+# screenshot.sh region | output | saved <file> — saves to ~/Pictures/Screenshots, copies, offers satty to annotate
+# (saved: a picture that's already a file, from Screenshot & draw, local/lib/panels/shotgui.py: copied and announced)
 dir="$(xdg-user-dir PICTURES)/Screenshots"
 mkdir -p "$dir"
 file="$dir/screenshot-$(date +%Y-%m-%d_%H-%M-%S).png"
@@ -44,6 +45,7 @@ from themelib import recolor;print(recolor('#6b8fe0')[1:])" 2>/dev/null || echo 
       'BEGIN { printf "%dx%d+%d+%d", w*s+0.5, h*s+0.5, (x-ox)*s+0.5, (y-oy)*s+0.5 }')
     magick "$full" -crop "$crop" +repage "$file" ;;
   output) grim -o "$(hyprctl activeworkspace -j | jq -r .monitor)" "$file" ;;
+  saved) file=$2 ;;
 esac
 
 wl-copy < "$file"

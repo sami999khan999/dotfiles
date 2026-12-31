@@ -943,7 +943,7 @@ static void rebuild(void) {
     GtkRequisition nat;
     gtk_widget_get_preferred_size(card, NULL, &nat);
     keep_w = live ? MAX(keep_w, nat.width) : nat.width;
-    keep_h = live ? MAX(keep_h, nat.height) : nat.height;
+    keep_h = live && kind != MEDIA ? MAX(keep_h, nat.height) : nat.height;   /* (the player's: without its video it's half as high) */
     g_set_weak_pointer(&kept_for, anchor);
     gtk_widget_set_size_request(card, keep_w, keep_h);
     place();
@@ -1083,11 +1083,6 @@ static gboolean on_release(GSignalInvocationHint *h, guint n, const GValue *v, g
 static gboolean on_scroll(GSignalInvocationHint *h, guint n, const GValue *v, gpointer d) {
     GtkWidget *w = g_value_get_object(&v[0]);
     GdkEventScroll *e = g_value_get_boxed(&v[1]);
-    if (w == popup && kind == MEDIA) {   /* the player's card: the icon's own scroll is waybar's */
-        int step = scroll_step(e);
-        if (step) media_scroll(step);
-        return TRUE;
-    }
     if ((w != anchor && w != popup) || kind != CLOCK) return TRUE;   /* over the clock or its card */
     int step = scroll_step(e);
     if (step) {

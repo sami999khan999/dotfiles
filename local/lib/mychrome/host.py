@@ -633,8 +633,8 @@ class Host:
             one.stop()
             log(one, stopped=True)
             self.ext("release", session=one.id, wait=5)
-        elif op == "ask-again":      # the next try asks
-            for s in sessions:
+        elif op == "ask-again":      # one session, or all: the next try asks
+            for s in [one] if one else sessions:
                 s.no.clear()
         elif op == "end" and one:
             for k, g in list(one.grants.items()):

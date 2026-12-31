@@ -206,13 +206,14 @@ The pointer can move onto a card and it stays; it fades out once the pointer
 is off both the card and its module. The clock's card is a month calendar: ISO weeks, today in a blue square, the
 days around the month dimmed; scroll over the clock or its card for the previous / next month (it starts at this
 month every time). The player's card (the play / pause icon, shown while something plays) is a remote: the
-cover, the title and artist, a seek bar (a knob under the pointer: click or drag it to seek) with the time, and
+video itself for one that plays in a Chrome tab or in Watch Console's background player (`~/code/watch-console`, which sends its pictures itself: Chrome lets no other extension into its page) (behind another tab or on another workspace too; pictures are taken only while
+the card is open and never saved: `local/lib/chrome/video.js` → `local/lib/cardvideo/host.py` → `config/waybar/bartips/video.c`), else
+the cover (music, a protected video), the title and artist, a seek bar (a knob under the pointer: click or drag it to seek) with the time, and
 previous / play-pause / next buttons. Previous goes back to the start once past 3 s, or when the player has no
 previous track; next is dimmed when there is none. On YouTube, next / previous are YouTube's own next video
 (the playlist's, or Up next) and the playlist's previous, else the video before: Chrome offers them to the desktop
 because the Desktop Companion extension sets them in the page (`local/lib/chrome/youtube.js`), so the media keys
-work there too. Scroll over the card (or the icon) for
-the next / previous track; it reads the position once a second only while it's open (`bartips/media.c`, over
+work there too. Scrolling does nothing on it or its icon; with nothing loaded it's one line, *Nothing playing*. It reads the position once a second only while it's open (`bartips/media.c`, over
 MPRIS). It's a small plugin inside waybar (`config/waybar/bartips/bartips.c`, a `cffi`
 module), compiled by `scripts/waybars.py` when its source changes (`systemctl --user restart waybar`);
 its colours are in waybar's `style.css` (`.bartip-*`), so the colour themes reach it.
@@ -814,6 +815,24 @@ AppChooser backend): the apps the portal offers for the file's type with their i
 amber (two apps of one name show their ids). Type to filter, `↑` / `↓`, `Enter` or a double click opens it
 with that app; `Esc`, Cancel or a click outside it doesn't.
 
+## Screenshot & draw
+
+`Super + Shift + D` (or `Ctrl + PrtSc`; `local/lib/panels/shotgui.py`) freezes every screen, you pick a part, and draw on it
+right there. The quick screenshot stays on `Super + Shift + S` / `PrtSc`. The same shortcut again cancels.
+
+- **Pick:** drag an area, click a window, or `F` for the whole screen. `T` starts it again in 3 seconds, to open a menu
+  first. Afterwards its handles resize it, and a drag outside it picks another part; what's drawn stays.
+- **Draw:** `P` pen, `M` marker, `L` line, `A` arrow, `R` box, `O` circle, `T` text (`Enter` ends it, `Shift+Enter` a new
+  line, a click on a text goes on with it; the usual editing keys work: `Ctrl+Backspace`, `Ctrl+←/→`, `Shift` to select…), `N` step numbers (1, 2, 3…), `H` hides a part in large squares. `Shift` held:
+  straight, square, round. `F` fills boxes and circles, the wheel changes the thickness.
+- **Change:** `V`, then drag a drawing to move it, or click it and pick a colour, turn the wheel, or press `Delete`.
+  `Ctrl+Z` / `Ctrl+Shift+Z` undo and redo. For a password use a filled box: squares can sometimes be guessed back.
+- **Then:** `Enter` saves it to `~/Pictures/Screenshots` and copies it, `Ctrl+C` only copies, `Ctrl+P` pins it (it stays on top
+  on every workspace: drag it, also to another screen, the wheel resizes it, a double click or its pen goes back to drawing on it, with everything still there to change, and a right click closes it), the phone button saves it and opens
+  LocalSend with it. `Esc` closes; with drawings, twice.
+
+The tool, colour and thickness are remembered (`~/.local/state/screenshot`).
+
 ## Images
 
 Images (`local/lib/panels/imagegui.py`) is the image viewer, the default for pictures (`sami-images.desktop`
@@ -1023,7 +1042,7 @@ pasted (`Ctrl+V`) or typed at the top is downloaded too (`downloads add <url>…
   restore, a saved tab group, Chrome's own restore, a link opened in a new tab) as soon as its address is known:
   no page runs until you go to it, then Chrome loads it. Until then it shows its address, not its title or icon.
 - **YouTube's next / previous for the desktop:** it also gives YouTube pages the Media Session's next / previous
-  (`youtube.js`, where YouTube leaves them empty), so the bar's player card, its scroll and the media keys go to
+  (`youtube.js`, where YouTube leaves them empty), so the bar's player card and the media keys go to
   the next video or the one before.
 - **Setup:** `downloads enable` (run by `setup/install.sh`) starts `downloads.service`, packs the extension
   with this PC's own key (`~/.local/share/downloads/chrome`, never in the repo) and registers its
@@ -1962,8 +1981,9 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
     (you see it in opencode's own screen, not in the app), and only for messages sent from the app or the queue: typed in
     opencode's own screen, nothing sees them. Codex and opencode get a pass in the line (`--pass …`): it says which thread asks,
     as Codex's sandbox can't reach tmux.
-- **Two threads on the same file** (the app): when both changed it within the hour, each one's row says *Same file as thread 2: lib.py*,
-  in amber; point at it for all of them. Looked up as a turn ends, only in a project with more than one thread awake, from what the
+- **Two threads on the same file** (the app): when both changed it within the hour, each one's row says *Shares 3 files with #2*
+  beside an amber sign; point at it for their names. *Shared files…* in the thread's menu (right-click) lists them under
+  the other thread, with their folders: a file opens in the Code window, the thread's row goes there. Files since deleted don't count. Looked up as a turn ends, only in a project with more than one thread awake, from what the
   agents noted down; threads in worktrees of their own never clash. Only you see it: 0 tokens.
 - **Git numbers in Projects** (`~3 ↑1`) are asked again at most once a minute, and only while agentmux can be
   seen (its window on a shown workspace, or attached in another terminal). Coming back to it refreshes them.
@@ -2063,7 +2083,7 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   - **Without asking**: Browser panel → *Sites*, the arrow on a site's row, sets what every agent may do there unasked: save changes,
     upload (pictures, videos, sound), post and send, delete. All off at first; *Always here* in the popup sets one too (not
     deleting). Always asked: paying, signing out, deleting an account or a whole project, a *Yes* / *OK* / *Confirm*.
-  - **The Browser panel** (`Super + Ctrl + Shift + B`): *Now* (your Chrome: each agent, its tabs, its last step, what it may do without asking; stop it,
+  - **The Browser panel** (`Super + Ctrl + Shift + B`): *Now* (your Chrome: each agent, its last step, its tabs, what you said No to, what it may do without asking; stop it,
     go to its tab, or switch agents off altogether; and the threads' hidden browsers: close one, how long until it closes by
     itself, show its window), *Sites* (one list: each site is asked about first, allowed or blocked) and *Activity* (the log
     below as it grows, by day, agent and browser; the search finds a site).
@@ -2183,6 +2203,12 @@ what you send. Codex threads started here run on Codex's own app-server.
 | `Ctrl+B` | the card at the right: shown or minimized |
 | `Esc` | stop the agent (in the box, while it works; or the red **Stop**, in Send's place until you write) |
 
+- **A new thread's page** asks what to build: beside Send are the agent and the model it starts on (its usual one until you pick another,
+  for that thread only; Codex's and Antigravity's lists are read when you first open them; opencode's is picked in its thread), under the box the project,
+  where it works, the mode and the account.
+- **What Claude says comes as its terminal has it.** Its log, which the chat is drawn from, gets a message only once the tool call after it is
+  written too (up to a minute, for a long file). So while a thread you look at is thinking, its screen is read once a second for the words that
+  aren't in the log yet (`saying.py`); the message from the log then takes their place.
 - **Text can be selected** with the mouse and copied (`Ctrl+C`, `Ctrl+Insert`): messages, steps, questions and their choices, plans, titles. In the chat,
   on a question's or a permission's card and in a plan a drag goes on across paragraphs, choices, lists, tables and messages, and scrolls at the edges. On what a click
   opens or chooses, a drag or a double click selects and a click still does its job. A thread's name in the list: *Copy its name* in its ⋯.
@@ -2239,7 +2265,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   top right or `Ctrl+B` minimizes it, and that's remembered; its numbers are in the header then. On the agent's own
   screen, and on a new thread's page without the room for it, it goes by itself, and the button opens it as a menu.
   git is asked when a thread is opened, when its agent finishes a step, and after a commit or a switch made anywhere; never on a timer.
-  A project of several repos has a row for each, with its branch (a click switches that repo only), and under it what isn't committed or pushed there, with its own Commit button.
+  A project of several repos has a row for each, with its branch (a click opens the branches of all of them, that repo's first), and under it what isn't committed or pushed there, with its own Commit button.
   Under them, what the thread used and uses (a line with nothing to say isn't there): **Browser**, its calls to the hidden browser and to your Chrome, a green dot and the
   open pages while one is in use (a click: the Browser panel); **MCP servers**, how many it can use, and has used; a click lists them by who has them: every agent
   (the MCP panel's), your Claude account, only this agent, and those the panel keeps for other projects. For a Claude Code thread that's what its own log says it has, for the
@@ -2248,7 +2274,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   whole core). Counted from what agentmux already reads, so 0 tokens; CPU and memory (its hidden browser's too) are read only while the card is
   in sight: every 3 s while the thread works or has a browser open, else every 10 s.
   A new thread's page says how many MCP servers the project has.
-  The branch button under the box has them all in one menu: a part for each repo with *New branch* and its branches, one search over them.
+  The branch button under the box has them all in one menu: a part for each repo with *New branch* and its branches, one search over them; what's picked switches that repo only.
 - **Its plan** (Claude Code's plan mode, Codex's): when one is ready the thread says *Plan ready*, and a card over the box says what it's about and how it goes on, with *Review*
   (`Alt+1`) and *Start working* (`Alt+Y`). Review opens it beside the chat, to read whole: point at any part and its button writes a
   comment under it (`Ctrl+Enter` keeps it), and the box at the bottom is for the rest: a question about the plan, or what to change. *Send* (`Enter`) sends them all as your message, and the
@@ -2265,7 +2291,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   one opens its versions, each with its own name and time. A plan that waits for no answer, also an **approved** one, can be
   changed and commented on the same way: the arrow in the box (`Enter`) sends a message with only those parts, also while the agent works, and your changes stay in the plan you see.
   A permission nobody answers for 10 minutes goes to Claude Code's own screen: the card then has that screen's choices (`Alt+1` …), and answers there.
-  So do the other lists an agent shows on its own screen (*This session belongs to another account*, *Trust this folder?*, a question of its own): the
+  So do the other lists an agent shows on its own screen (*This session belongs to another account*, *Resume this conversation?* after days away, *Trust this folder?*, a question of its own): the
   card shows what it says and its choices, and picks the one you click, or go to with `↑` `↓` and take with `Enter`. One it can't read for sure (several ticks, words to type) has *Open its screen* only.
   opencode's permissions (*Allow once*, *Always allow*, *Reject*) are answered there too, and its questions get the same card as Claude Code's, with several questions,
   ticks and your own words. While any of them waits, no message is typed into it.
@@ -2348,10 +2374,9 @@ what you send. Codex threads started here run on Codex's own app-server.
   words its `/btw` sends; Codex gets a fork of the conversation that isn't saved and can only read (its `/side`, which works as a name for it
   too), and there the next question knows the ones before it, until you close the card. Each costs what a question costs. A message
   you send while Claude Code answers one goes in right after it.
-- **Queued messages** (sent while it works) wait at the end of the chat in dashed bubbles; each says when it goes, and the × takes a queued
-  one back. *Edit* puts it in the box again, before what you had begun to write, to change and send again; it isn't sent meanwhile. What Claude
+- **Queued messages** (sent while it works) wait at the end of the chat in dashed bubbles; each says when it goes. *Edit* puts it in the box again, before what you had begun to write, to change and send again; it isn't sent meanwhile. What Claude
   Code already has but hasn't read comes back out of its own queue (`agentmux queue back <thread>`: its `↑`), all of it at once, and its work
-  goes on. *Send now* doesn't wait: Claude Code reads it right away (its own `Ctrl+X Ctrl+S`: a command that runs goes on in the background, an
+  goes on. *Delete* takes it back the same way and drops it (*Delete all*, when Claude Code holds several). *Send now* doesn't wait: Claude Code reads it right away (its own `Ctrl+X Ctrl+S`: a command that runs goes on in the background, an
   answer it's writing is cut short), a Codex thread of the app is stopped and given it, and the others get it typed in while they work. It
   isn't sent while the agent has a question open.
 - **Your messages** show Copy and Edit under them while you point at them. Edit makes the message a box to write in (`Enter` sends,
@@ -2572,7 +2597,7 @@ It can reach the internet and nothing of this PC or the home network; nothing ca
   to install by hand), then `sudo system/vm/install.sh`. No BIOS change if virtualization is already on (`/dev/kvm`
   exists).
 - **Open it:** Super + Space → *Isolated VM*, or `isolated-vm`; it asks for your password and starts it. Its window
-  (`panels/vmwindow.py`) has a bar with *Start fresh* (deletes everything in it and starts a new one), minimize,
+  (`panels/vmwindow.py`) opens a VM with a screen as big as the one it's on, and has a bar with *Start fresh* (deletes everything in it and starts a new one), minimize,
   *Full screen* and ×. In full screen the bar comes back with the pointer at the top edge. Floating (Super + T), the
   bar moves it. `F12` (or `Ctrl + Alt + M`), also from inside the VM, or the − in the bar minimizes it into the dock at the bottom of
   the screen. The keys are handled by Hyprland itself (`hypr/modules/vm.lua`), not by the window, so it's out of sight at once

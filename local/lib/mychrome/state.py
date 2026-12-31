@@ -154,6 +154,21 @@ def entries(day):
     return out[::-1]
 
 
+def refusals(s):
+    """What the user said No to that session s can't ask for again yet: [{about, until}]. host.py only counts them; which
+    they are is in the log."""
+    out, now = {}, time.time()
+    for day in days()[:2] if s.get("refused") else []:      # (just after midnight: yesterday's too)
+        for e in entries(day):
+            if e.get("answer") != "no" or e.get("asked") in (None, "step") or (e.get("agent"), e.get("project")) != (s["agent"], s["project"]):
+                continue
+            until = time.mktime(time.strptime(f"{day} {e['at']}", "%Y-%m-%d %H:%M:%S")) + host.QUIET_S
+            if until > now and len(out) < s["refused"]:
+                about = {"tab": "the tab you were on", "resume": "going on after you stopped it"}.get(e["asked"], e.get("about"))
+                out.setdefault(about, until)
+    return [{"about": a, "until": u} for a, u in out.items()]
+
+
 def words(e):
     """An entry in a few words."""
     if e.get("did"):      # a hidden browser's (agentmux/browserlog.py)

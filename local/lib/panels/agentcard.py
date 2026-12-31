@@ -6,7 +6,7 @@
 #   Card(app)                  the card; paint(facts) fills it. In its place while the chat has the room for both, else
 #                              in a menu under the header's button
 #   branch_menu(app, anchor)   the branches; app.switch(name, how) does it. In a folder of several repos: a part
-#                              for each; (…, repo): that one's only
+#                              for each; (…, repo): that one's first
 #   switch(root, name, how)    git switch, which refuses rather than lose a change. (ok, what to say, files in the way)
 import os, re, subprocess, time
 
@@ -487,28 +487,31 @@ class Card(Gtk.Box):
 def branch_menu(app, anchor, repo=""):
     """What can be switched to, under a heading each: here, only on GitHub. Those open in another worktree can't be (git
     allows a branch in one folder at a time): one line at the end, which shows them, as finding one does. A folder of several
-    repos: the same for each under its name, and what's picked is done in that one only."""
+    repos: the same for each under its name, the one clicked (repo) first, and what's picked is done in that one only."""
     on = {r["root"]: r["branch"] for r in app.facts.get("repos") or [app.facts] if r.get("root")}
-    roots = [repo] if repo else list(on)
+    roots = [repo] * bool(repo) + [r for r in on if r != repo]
     if not roots:
         return
     many = len(roots) > 1
     held = {root: app.sharing(root) for root in roots}   # (who is at work there, how many others are in it)
-    busy, others = next((b for b, _ in held.values() if b), ""), max(n for _, n in held.values())
+    at_work = {root: b for root, (b, _) in held.items() if b}
+    busy, others = next(iter(at_work.values()), ""), max(n for _, n in held.values())
+    shut = len(at_work) == len(roots)   # (one repo still free: its branches can be found and switched to)
+    where = "this folder" if shut else " and ".join(os.path.basename(r) for r in at_work)
     find = Gtk.SearchEntry(placeholder_text="Find or create a branch", css_classes=["am-branch-find"])
     rows = Gtk.ListBox(css_classes=["am-branches"], selection_mode=Gtk.SelectionMode.BROWSE)
     room = scrolled(rows)
     room.set_propagate_natural_height(True)
     room.set_max_content_height(340)
-    note = f"\u201c{busy}\u201d is working in this folder. You can switch once it's done." if busy else \
+    note = f"\u201c{busy}\u201d is working in {where}. You can switch {'' if shut else 'there '}once it's done." if busy else \
         f"{others} other thread{'s' * (others != 1)} in this folder will switch too" if others else ""
-    said = box(False, 8, slot("\uf071" if busy else "\uea74", 14), label(note, "am-branch-says", wrap=True), classes=("am-branch-note", *(("warn",) if busy else ())))
+    said = box(False, 8, slot("\uf071" if busy else "\uea74", 14), label(note, "am-branch-says", wrap=True), classes=("am-branch-note", *(("warn",) if shut else ())))
     said.set_visible(bool(note))
     said.get_last_child().set_max_width_chars(28)
     in_card = anchor.has_css_class("am-info-row")
     pop = Gtk.Popover(css_classes=["am-menu", "am-branch-menu"], has_arrow=False, position=Gtk.PositionType.BOTTOM,
                       halign=Gtk.Align.END if in_card else Gtk.Align.FILL)
-    pop.set_child(box(True, 0, *((said, find) if busy else (find,)), room, *(() if busy else (said,))))
+    pop.set_child(box(True, 0, *((said, find) if shut else (find,)), room, *(() if shut else (said,))))
     pop.get_child().set_size_request(WIDE - 2, -1)
     if in_card:
         card = anchor.get_ancestor(Card)

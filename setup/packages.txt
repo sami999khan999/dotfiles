@@ -91,6 +91,7 @@ gst-plugins-ugly
 gtk4
 gtk-layer-shell
 json-glib
+libjpeg-turbo
 gtk4-layer-shell
 gtksourceview5
 hdparm

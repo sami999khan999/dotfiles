@@ -9,7 +9,10 @@
 # amber keys / classes, green-amber-red levels, key hints) on translucent #16161e. That is the Terminal style,
 # CSS below; another style (config/themes/styles/<id>/, `theme style`) has its own gtk.css in its place, a
 # panels/<module>.css for a panel that needs more, and a view's build_modern() for one laid out differently.
-import functools, gc, math, os, subprocess
+import functools, gc, math, os, signal, subprocess
+# Hyprland blocks SIGTERM, and what it starts has that from it: a panel opened by a key couldn't be asked to quit, and kept the old
+# look at a theme change
+signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
 # GTK's default Vulkan renderer runs on Mesa's hasvk here (Haswell iGPU), which drew flickering white
 # dots over re-filled text (the shortcut search). The GL renderer draws it cleanly. Must be set
 # before GTK starts; an explicit GSK_RENDERER in the environment still wins.

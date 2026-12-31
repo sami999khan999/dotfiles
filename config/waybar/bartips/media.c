@@ -3,15 +3,16 @@
  * Instead of the tooltip's text: the player's name and state, the cover, the title and artist, a seek
  * bar (a knob under the pointer: click or drag), the time, and previous / play-pause / next buttons
  * (previous restarts the track when it's past 3 s, or the player has none). YouTube's next / previous
- * video come through Chrome's MPRIS thanks to the Desktop Companion extension (local/lib/chrome/youtube.js); scrolling the card skips
- * tracks, as scrolling the icon does. It talks to the player straight
+ * video come through Chrome's MPRIS thanks to the Desktop Companion extension (local/lib/chrome/youtube.js). Scrolling does nothing, here
+ * and on the icon: it changed the video by accident. It talks to the player straight
  * over MPRIS (D-Bus): the one the module shows (its tooltip's "{player} · {status}" line), a playing one
- * first. While the card is shown it reads the position once a second; nothing runs once it hides.
+ * first. A Chrome tab's video plays in it, in place of the cover (video.c). While the card is shown it reads the position once a second; nothing runs once it hides.
  */
 
 #define MPRIS_PATH "/org/mpris/MediaPlayer2"
 #define MPRIS_PLAYER "org.mpris.MediaPlayer2.Player"
 #define COVER 56   /* px: the cover's square */
+#define BLANK_WAIT (4 * G_USEC_PER_SEC)
 
 static struct {
     GDBusConnection *bus;
@@ -26,7 +27,11 @@ static struct {
     double drag;                /* where it's being dragged to, 0-1 */
     GtkWidget *seek, *at, *play, *icon, *state;   /* weak: gone when the card is rebuilt */
     guint tick;
+    gboolean idle;              /* the card says "Nothing playing" */
+    gint64 blank;               /* since when the player names nothing, while the card still shows what played; 0: it does */
 } media;
+
+#include "video.c"   /* a Chrome tab's video in place of the cover */
 
 static GVariant *mpris_props(const char *name, const char *iface) {
     GVariant *r = g_dbus_connection_call_sync(media.bus, name, MPRIS_PATH, "org.freedesktop.DBus.Properties",
@@ -145,7 +150,7 @@ static gboolean media_read(const char *markup) {
 }
 
 static gchar *media_key(void) {
-    return g_strdup_printf("%s\n%s\n%s\n%s", media.name, media.track ? media.track : "",
+    return g_strdup_printf("%d\n%s\n%s\n%s\n%s", media.len > 0, media.name, media.track ? media.track : "",
                            media.title ? media.title : "", media.artist ? media.artist : "");
 }
 
@@ -159,8 +164,8 @@ static gchar *clock_text(gint64 us) {
 static void media_show_state(void) {
     if (media.seek) slider_set(media.seek, media.len > 0 ? CLAMP((double)media.pos / media.len, 0, 1) : 0);
     if (media.at) {   /* while dragging: where the knob would go */
-        gchar *a = clock_text(media.dragging ? (gint64)(media.drag * media.len) : media.pos), *b = media.len > 0 ? clock_text(media.len) : g_strdup("–:––");
-        gchar *s = g_strdup_printf("%s / %s", a, b);
+        gchar *a = clock_text(media.dragging ? (gint64)(media.drag * media.len) : media.pos), *b = clock_text(media.len);
+        gchar *s = media.len > 0 ? g_strdup_printf("%s / %s", a, b) : g_strdup(a);
         gtk_label_set_text(GTK_LABEL(media.at), s);
         g_free(a); g_free(b); g_free(s);
     }
@@ -174,12 +179,23 @@ static void media_show_state(void) {
     if (media.state) gtk_label_set_text(GTK_LABEL(media.state), media.playing ? "playing" : "paused");
 }
 
+static gboolean media_blank(void) {
+    return !(media.title && *media.title) && media.len <= 0;
+}
+
 /* the tooltip changed, or a second went by: the same track updates in place, another rebuilds the card */
 static void media_update(void) {
     gchar *m = source ? tip_markup(source) : NULL;
     gboolean ok = media_read(m);
     g_free(m);
     if (!ok) { rebuild(); return; }
+    /* between two videos a browser names nothing for a moment: what's shown stays, instead of an empty card in between */
+    if (media_blank() && !media.idle) {
+        gint64 now = g_get_monotonic_time();
+        if (!media.blank) media.blank = now;
+        if (now - media.blank < BLANK_WAIT) return;
+    }
+    media.blank = 0;
     gchar *key = media_key();
     gboolean same = !g_strcmp0(key, media.shown);
     g_free(key);
@@ -187,9 +203,14 @@ static void media_update(void) {
     else rebuild();
 }
 
+static gboolean is_chrome(void) {
+    return media.name && g_str_has_prefix(media.name, "org.mpris.MediaPlayer2.chrom");
+}
+
 static gboolean media_tick(gpointer d) {
     if (!popup || !gtk_widget_get_visible(popup) || kind != MEDIA) { media.tick = 0; return G_SOURCE_REMOVE; }
     media_update();
+    if (media.playing && is_chrome() && !video.watch && video_join() && !video.area) rebuild();   /* it plays again, or has begun to */
     return G_SOURCE_CONTINUE;
 }
 
@@ -237,12 +258,6 @@ static void media_previous(void) {
     }
 }
 
-/* scrolling the card: next / previous, as on the icon (config.jsonc: up is next) */
-static void media_scroll(int step) {
-    if (step > 0) media_previous();
-    else if (media.can_next) media_call("Next", NULL);
-}
-
 static GtkWidget *media_btn(const char *icon, const char *method, gboolean can, gboolean main) {
     GtkWidget *eb = gtk_event_box_new(), *tile = glyph(icon, "bartip-tile", TILE);
     add_class(eb, "bartip-btn");
@@ -260,11 +275,17 @@ static GtkWidget *media_btn(const char *icon, const char *method, gboolean can, 
     return eb;
 }
 
-/* the cover, cropped to a square (a video's thumbnail is wide); only a local file: nothing downloads */
-static GtkWidget *media_cover(void) {
+/* the cover as it is; only a local file: nothing downloads */
+static GdkPixbuf *cover_file(void) {
     gchar *path = media.art && g_str_has_prefix(media.art, "file://") ? g_filename_from_uri(media.art, NULL, NULL) : NULL;
     GdkPixbuf *pb = path ? gdk_pixbuf_new_from_file(path, NULL) : NULL;
     g_free(path);
+    return pb;
+}
+
+/* cropped to a square (a video's thumbnail is wide) */
+static GtkWidget *media_cover(void) {
+    GdkPixbuf *pb = cover_file();
     if (!pb) return NULL;
     int w = gdk_pixbuf_get_width(pb), h = gdk_pixbuf_get_height(pb), side = MIN(w, h);
     GdkPixbuf *sq = gdk_pixbuf_new_subpixbuf(pb, (w - side) / 2, (h - side) / 2, side, side);
@@ -290,8 +311,10 @@ static GtkWidget *media_cover(void) {
 static gboolean build_media(const char *markup) {
     if (!media_read(markup)) return FALSE;
     add_class(card, "bartip-media");
-    g_free(media.shown);
+    gchar *was = media.shown;
     media.shown = media_key();
+    gboolean again = !g_strcmp0(was, media.shown);
+    g_free(was);
 
     GtkWidget *h = hbox(7), *icon = glyph("\U000F03E4", "bartip-icon", 0), *state = text("", "bartip-detail");
     GtkWidget *who = text("", "bartip-title");
@@ -307,7 +330,13 @@ static gboolean build_media(const char *markup) {
     if (media.artist && g_str_has_prefix(title, media.artist) && g_str_has_prefix(title + strlen(media.artist), " - ")
         && title[strlen(media.artist) + 3])
         title += strlen(media.artist) + 3;
-    GtkWidget *top = hbox(11), *words = vbox(2), *cover = media_cover();
+    media.idle = media_blank();
+    media.blank = 0;
+    /* once a video was in the card it keeps its place while the card is open: the next one's line comes a moment later */
+    gboolean moves = !media.idle && is_chrome() && (video_join() || (video.had && gtk_widget_get_visible(popup)));
+    video.had = moves;
+    GtkWidget *top = hbox(11), *words = vbox(2), *cover = moves || media.idle ? NULL : media_cover();
+    if (moves) gtk_box_pack_start(GTK_BOX(card), video_new(cover_file(), again), FALSE, FALSE, 0);
     if (cover) gtk_box_pack_start(GTK_BOX(top), cover, FALSE, FALSE, 0);
     GtkWidget *t = text(title, "bartip-title");
     gtk_label_set_use_markup(GTK_LABEL(t), FALSE);
@@ -323,14 +352,18 @@ static gboolean build_media(const char *markup) {
     }
     gtk_widget_set_valign(words, GTK_ALIGN_CENTER);
     gtk_box_pack_start(GTK_BOX(top), words, TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(card), top, FALSE, FALSE, 0);
+    if (media.idle) { g_object_ref_sink(top); gtk_widget_destroy(top); g_object_unref(top); }
+    else gtk_box_pack_start(GTK_BOX(card), top, FALSE, FALSE, 0);
 
-    GtkWidget *bar = slider(0, media.can_seek && media.len > 0, seek_moved);
-    add_class(bar, "bartip-seek");
     media.dragging = FALSE;
-    gtk_box_pack_start(GTK_BOX(card), bar, FALSE, FALSE, 0);
+    if (media.len > 0) {   /* a live stream has no length: nothing to seek in */
+        GtkWidget *bar = slider(0, media.can_seek, seek_moved);
+        add_class(bar, "bartip-seek");
+        gtk_box_pack_start(GTK_BOX(card), bar, FALSE, FALSE, 0);
+        g_set_weak_pointer(&media.seek, bar);
+    }
 
-    GtkWidget *controls = hbox(6), *at = text("", "bartip-time");
+    GtkWidget *controls = hbox(6), *at = text(media.idle ? "Nothing playing" : "", "bartip-time");
     add_class(controls, "bartip-controls");
     gtk_box_pack_start(GTK_BOX(controls), at, FALSE, FALSE, 0);
     GtkWidget *play = media_btn(media.playing ? "\U000F03E4" : "\U000F040A", "PlayPause", TRUE, TRUE);
@@ -340,13 +373,11 @@ static gboolean build_media(const char *markup) {
     gtk_widget_set_valign(at, GTK_ALIGN_CENTER);
     gtk_box_pack_start(GTK_BOX(card), controls, FALSE, FALSE, 0);
 
-    g_set_weak_pointer(&media.seek, bar);
-    g_set_weak_pointer(&media.at, at);
+    if (!media.idle) g_set_weak_pointer(&media.at, at);
     g_set_weak_pointer(&media.icon, icon);
     g_set_weak_pointer(&media.state, state);
     g_set_weak_pointer(&media.play, gtk_bin_get_child(GTK_BIN(play)));
     media_show_state();
-    add_footer(card, "Scroll: next / previous");
     if (!media.tick) media.tick = g_timeout_add(1000, media_tick, NULL);
     return TRUE;
 }

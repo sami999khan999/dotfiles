@@ -58,7 +58,7 @@
     </graphics>
     <video>
       <model type='virtio' heads='1'>
-        <resolution x='1366' y='768'/>
+        <resolution x='1366' y='768'/>   <!-- until its window says how big the PC's screen is: vmscreen.py -->
       </model>
     </video>
     <sound model='ich9'>

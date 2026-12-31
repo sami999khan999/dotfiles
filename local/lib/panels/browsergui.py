@@ -163,9 +163,12 @@ class Browser(View):
         on, them = state.is_on(), self.sessions()
         pill = uiframe.pill("Off", "quiet") if not on else uiframe.pill("Connected", "green") if self.now \
             else uiframe.pill("Not connected", "amber") if self.known else None
-        yours = [setting_row("Agents may use it", Stays("With your logins, and only on sites you say yes to"), *([pill] if pill else []), switch(on, self.turn)),
-                 *self.connection(), *self.refused(them)]
+        yours = [setting_row("Agents can use your Chrome", Stays("With your logins. They ask you before using a new site"), *([pill] if pill else []), switch(on, self.turn)),
+                 *self.connection()]
+        if on and self.now and not them:
+            yours.append(line("No agent is using it", "One that does shows here, with its tabs"))
         ends = [g["until"] for s in them for g in s.get("grants", []) if g["until"] > time.time()]
+        ends += [r["until"] for s in them for r in state.refusals(s)]
         if self.ending:
             GLib.source_remove(self.ending)
         self.ending = GLib.timeout_add(int((min(ends) - time.time()) * 1000) + 500, self.ended) if ends else 0
@@ -187,28 +190,38 @@ class Browser(View):
                                 "It comes by itself, or press Update in chrome://extensions"))]
         return []
 
-    def refused(self, them):
-        if not any(s.get("refused") for s in them):
+    def refused(self, s):
+        """What you said No to, and until when this agent can't ask for it again."""
+        if not s.get("refused"):
             return []
-        return [setting_row("You said No", Stays("An agent can't ask for the same thing again for 10 minutes"),
-                            button("Let them ask", lambda: self.do(lambda: state.tell("ask-again"), "They can ask again")))]
+        them = state.refusals(s)
+        about = ", ".join(r["about"] for r in them)
+        until = f"until {clock(max(r['until'] for r in them))}" if them else "for 10 minutes"
+        return [line(f"You said No to {about}" if about else "You said No", f"{s['agent']} can't ask again {until}",
+                     button("Let it ask", lambda: self.do(lambda: state.tell("ask-again", session=s.get("id")), f"{s['agent']} can ask again")))]
 
     def one(self, s):
-        sid, last = s.get("id"), s.get("last")
+        """An agent: what it has open and did last, then (set in) its tabs, what you refused it and what it needn't ask."""
+        sid, last, pages = s.get("id"), s.get("last"), sorted(s.get("pages", []), key=lambda p: p["tab"] != s.get("current"))
         end = button("Stop", lambda: self.do(lambda: state.tell("stop", session=sid), f"{s['agent']} stopped"), "danger",
                      tooltip="It lets go of its tabs, and has to ask you before it goes on")
-        end.set_sensitive(bool(sid) and not s["stopped"])
-        rows = [line(state.words(last) if last else "Nothing done yet", f"Last step, at {clock(last['time'])}" if last else None,
-                     *([uiframe.pill("Stopped", "red")] if s["stopped"] else []), end)]
-        pages = sorted(s.get("pages", []), key=lambda p: p["tab"] != s.get("current"))
+        what = "You stopped it" if s["stopped"] else f"Using {len(pages)} tab{'s' * (len(pages) > 1)}" if pages else "No tab open"
+        head = line(what, f"Last step at {clock(last['time'])}: {state.words(last)}" if last else "Nothing done yet",
+                    *([end] if sid and not s["stopped"] else []))
+        rows = []
         for p in pages:
-            now = [uiframe.pill("Working here", "quiet")] if len(pages) > 1 and p["tab"] == s.get("current") else []
-            rows.append(line(p["title"] or "A page", p["url"], *now, button("Go to tab", lambda t=p["tab"]: self.reveal(t))))
+            now = [uiframe.pill("Current tab", "quiet")] if len(pages) > 1 and p["tab"] == s.get("current") else []
+            row = line(p["title"] or "A page", rules.site(p["url"]) or p["url"], *now, button("Go to tab", lambda t=p["tab"]: self.reveal(t)))
+            row.set_tooltip_text(p["url"] or None)
+            rows.append(row)
+        rows += self.refused(s)
         for g in s.get("grants", []):
             if g["until"] > time.time():
-                rows.append(line(g["what"], f"Without asking on {g['site']} until {clock(g['until'])}",
-                                 button("Ask again", lambda g=g: self.do(lambda: state.tell("end", session=sid, grant=g["id"])))))
-        return uikit.group(f"{s['agent']}{' in ' + s['project'] if s['project'] else ''}", *rows)
+                rows.append(line(f"Doesn't ask for: {g['what']}", f"On {g['site']}, until {clock(g['until'])}",
+                                 button("Ask me again", lambda g=g: self.do(lambda: state.tell("end", session=sid, grant=g["id"])))))
+        for w in rows:
+            w.get_first_child().set_margin_start(20)
+        return uikit.group(f"{s['agent']}{' in ' + s['project'] if s['project'] else ''}", head, *rows)
 
     def turn(self, on):
         self.do(lambda: state.turn(on), "Agents can ask to use your Chrome" if on else "Off: no agent can use your Chrome")
@@ -405,7 +418,7 @@ class Browser(View):
                      f"{os.path.basename(b['project']) + ' · ' if b['thread'] else ''}{'open' if b['thread'] else 'Open'} since {clock(b['since'])} · {b['memory'] / 1e6:,.0f} MB",
                      uikit.confirm("Close", "Close it?", lambda b=b: self.shut(b), "danger")) for b in them or []]
         if not rows:
-            rows = [line("None open" if them is not None else "Looking\u2026", "Agents test pages in one. It never sees your logins or tabs")]
+            rows = [line("No hidden browser open" if them is not None else "Looking\u2026", "Agents test pages in one. It never sees your logins or tabs")]
         return uikit.group("Hidden browsers", *rows,
                            setting_row("Close when unused for", "The thread's next call opens a new, empty one. For browsers opened from now on",
                                        dropdown(IDLE if idle in dict(IDLE) else [(idle, f"{idle} minutes"), *IDLE], idle, lambda v: state.set_hidden(idle=v))),

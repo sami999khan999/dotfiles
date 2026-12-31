@@ -4,7 +4,7 @@
 # for: panels keep naming icons by their glyph. Two shades of the text's own colour: the lighter part is half see-through,
 # so an icon is grey, white or red with the text beside it. In the files each shape says which shade it is by a class GTK
 # colours on its own (-gtk-icon-palette, gtk.css): "warning" the body, "success" what's drawn on it. The bar's own choices are in icons/bar.json.
-# The carets, the magnifier, the empty square, the terminal, the i and agentmux's Stop stay Phosphor's ("caret-down-bold"): a line reads better there; their
+# The carets, the magnifier, the empty square, the i and agentmux's Stop stay Phosphor's ("caret-down-bold"): a line reads better there; their
 # files are kept.
 # In a panel an icon has a colour of its own by what it is: hues.json (none for what does something, an arrow, a cross).
 # To add one: name it there, run this, then .claude/skills/waybar/barfont.py (the same icons as fonts, for the bar and
@@ -16,6 +16,12 @@ STYLE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".
 PHOSPHOR = ("-bold", "-fill")   # how a kept Phosphor icon's name ends
 FAINT = ".64"   # the lighter shade: Solar's .5 is dim at 16 px on a dark window
 LINES = {"minus", "add", "close", "check", "arrow-up", "arrow-down", "arrow-left", "arrow-right"}   # one shade: half of a cross looks broken
+# drawn here, as Solar has none: a terminal, its code-square with >_ in it (its "command" stood for one: that's the \u2318 key)
+SQUARE = "M2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12Z"
+PROMPT = ("M6.4 7.4A1 1 0 0 1 7.8 7.4L11.7 11.3A1 1 0 0 1 11.7 12.7L7.8 16.6A1 1 0 0 1 6.4 15.2L9.6 12L6.4 8.8A1 1 0 0 1 6.4 7.4Z",
+          "M13 14.9H17A1 1 0 0 1 17 16.9H13A1 1 0 0 1 13 14.9Z")
+OWN = {"terminal-square": {"bold-duotone": f'<path fill="#000" opacity="{FAINT}" d="{SQUARE}"/>' + "".join(f'<path fill="#000" d="{d}"/>' for d in PROMPT),
+                           "bold": f'<path fill="#000" fill-rule="evenodd" d="{SQUARE}{"".join(PROMPT)}"/>'}}   # (one shade: the words cut out)
 ARCS = {"wifi-none": 0, "wifi-low": 1, "wifi-medium": 2, "wifi-high": 3}   # Solar draws a weak signal as a lone dot
 
 
@@ -26,6 +32,8 @@ def solar():
 
 def body(data, name, kind="bold-duotone"):
     """An icon's shapes, in a 24 x 24 box; None: Solar has no such icon."""
+    if name in OWN:
+        return OWN[name][kind]
     if name in ARCS:
         return wifi(body(data, "wi-fi"), ARCS[name])
     name = f"{name}-{kind}"

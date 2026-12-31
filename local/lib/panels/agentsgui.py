@@ -58,6 +58,7 @@ import agentpickgui
 import agentplan
 import agentstats
 import aside
+import fileicons
 import gtkkit
 import client
 import hyprsock
@@ -345,8 +346,10 @@ button.am-terms-tab.active { color: #c0caf5; border-bottom-color: #6b8fe0; }
 .am-queue-row { padding: 6px 10px; border: 1px dashed #565f89; margin-left: 60px; }
 .am-queue-glyph { color: #565f89; font-size: 12px; }
 .am-queue-text { color: #a9b1d6; }
-.am-queue-dot { margin-left: 4px; }
-button.am-queue-now { min-height: 20px; padding: 0 6px; font-size: 12px; font-weight: normal; color: #6b8fe0; }
+button.am-queue-now { min-height: 20px; padding: 0 6px; font-size: 12px; font-weight: normal; color: #a9b1d6; }
+button.am-queue-now .icon { color: inherit; font-size: 12px; -gtk-icon-size: 14px; margin-right: -3px; }
+button.am-queue-now:hover { color: #c0caf5; background: #292e42; }
+button.am-queue-now.am-queue-off:hover { color: #f7768e; background: alpha(#f7768e, .12); }
 .am-closed { margin: 18px 24px 0 24px; }
 .am-closed-top { padding: 0 8px; min-height: 26px; } .am-closed-head { color: alpha(#a9b1d6, .7); font-size: 12px; }
 button.am-closed-more { min-height: 22px; padding: 0 6px; margin-right: -6px; font-size: 12px; font-weight: normal; color: #a9b1d6; }
@@ -413,6 +416,9 @@ button.am-kids { color: #565f89; font-size: 12px; padding: 0 4px; min-height: 18
 button.am-kids:hover { color: #c0caf5; } button.am-kids.on { color: #6b8fe0; }
 .am-kids-caret { min-width: 12px; } button.am-kids.open .am-kids-caret { transform: rotate(90deg); }
 .am-note { color: #e0af68; font-size: 12px; }
+popover.am-shared > contents { min-width: 320px; } .am-shared-title { color: #c0caf5; font-weight: bold; } .am-shared-go { color: #565f89; }
+.am-shared-thread:hover .am-shared-go { color: #c0caf5; }
+.am-shares { color: #565f89; font-size: 12px; } .am-card .am-shares .am-shares-icon { color: #e0af68; }
 button.am-more { min-height: 22px; min-width: 22px; padding: 0; }
 .am-list button.am-more:hover { background: alpha(#3b4261, .8); }
 .am-tick { color: #6b8fe0; }
@@ -824,6 +830,17 @@ class Keys:
         return [(self.text(a), what) for a, what, _ in self.ACTIONS] + self.FIXED
 
 
+def side_button(on_click, *classes, tooltip, icon):
+    """A button of the sidebar, its icon as on the bar: the style's own, all of them in the theme's one grey (in the panels'
+    colours, hues.json, each was another)."""
+    b = side_icon(button("", on_click, "flat", *classes, tooltip=tooltip, icon=icon))
+    image = b.get_child()
+    for c in [c for c in image.get_css_classes() if c.startswith("hue-")]:
+        image.remove_css_class(c)
+    image.add_css_class("am-side-icon")
+    return b
+
+
 def side_icon(b):
     """A button of the threads list: its icon as much larger as the words there."""
     if isinstance(b.get_child(), Gtk.Image):   # (a glyph is text: the stylesheet's)
@@ -1027,6 +1044,7 @@ class Agents(View):
         self.project = lib.read_state().get("project") or ""
         self.terms_open = set(lib.read_state().get("app_terms") or [])   # the projects whose terminals show (terms_follow)
         self.home_agent = "claude"
+        self.home_model, self.start_models = None, {}   # a new thread's: (agent, account, model) you picked, else its usual one; (agent, account) -> what it can start on
         view = lib.read_state().get("app_view") or {}
         self.filter, self.sort = view.get("filter", "all"), view.get("sort", "manual")
         self.shown_draft = f"new {self.project}"   # whose text is in the box
@@ -1037,6 +1055,7 @@ class Agents(View):
         self.counted = None    # what the counts over the list say (paint_counts)
         self.rooms = {}   # thread -> its chat as you left it (leave_chat), the oldest first
         self.going = {}   # thread -> [what you sent that neither its chat nor its queue has yet: {"text", "at", "row"}]
+        self.saying = "", None   # what the agent says that its log hasn't yet (the daemon's "saying"); its row
         self.unanswered, self.first_words = {}, None   # thread -> what was sent and isn't in its chat yet; a new one's
         self.cleared = set()   # the threads whose conversation was cleared (/clear) and not begun again
         self.plans, self.plan_said, self.plan_seen = [], None, None   # the thread's plans; an answer on its way
@@ -1262,6 +1281,7 @@ class Agents(View):
                 self.rail.changed()
                 self.paint_head()
                 self.let_go()
+            self.says(m.get("saying") or "")
             self.finder.again()
             self.paint_queue()
             self.ask_plans()
@@ -1279,6 +1299,7 @@ class Agents(View):
             self.effort, self.tally = m.get("effort") or self.effort, m.get("tally", self.tally)
             unsaid([item for _, item in m["ops"]])
             self.take(m["ops"])
+            self.says(m.get("saying") or "")
             self.paint_head()
             if any(i["kind"] == "tool" and i.get("result") is not None for _op, i in m["ops"]):   # a step done: it may have changed files
                 self.look_soon()
@@ -1293,6 +1314,8 @@ class Agents(View):
             if near_end:
                 self.stick = True
             self.let_go()
+        elif ev == "saying" and m.get("thread") == self.current:
+            self.says(m["text"])
         elif ev == "asides" and m.get("thread") == self.current:
             self.asides.paint(m["asides"])
         elif ev == "sent" and m.get("aside"):   # (its card says the rest)
@@ -1331,6 +1354,8 @@ class Agents(View):
             self.moded(self.current, self.mode_turn, "plan" if m["on"] else "default", m.get("why"))
         elif ev == "models":
             self.got_models(m)
+        elif ev == "start_models":
+            self.got_start_models(m)
         elif ev == "efforts" and m.get("thread") == self.current:
             self.efforts, self.effort, self.effort_unread = m["levels"], m.get("now") or self.effort, bool(m.get("unread"))
             self.paint_effort(self.thread())
@@ -1408,14 +1433,13 @@ class Agents(View):
         top.set_size_request(-1, 36)   # (the same with and without those buttons: the list doesn't move)
         top.get_first_child().set_hexpand(True)
         top.get_first_child().set_ellipsize(Pango.EllipsizeMode.END)   # (two buttons with two digits: the name gives way)
-        new = self.new_btn = button("", self.new_thread, "flat", "am-view", tooltip="New thread (Ctrl+N)", icon="\uf14b" if MODERN else "\uf067")
+        new = self.new_btn = side_button(self.new_thread, "am-view", tooltip="New thread (Ctrl+N)", icon="\uf14b")
         self.search.set_hexpand(True)
         self.search.connect("activate", lambda *_: self.open_found())
         self.search.connect("stop-search", lambda *_: (self.search.set_text(""), self.text.grab_focus()))   # Esc
         # the filter and the order behind one button: they're set once in a while, the list is read all day
-        self.view_btn = button("", self.view_menu, "flat", "am-view", tooltip="Filter and sort", icon="\uf0b0")
-        opens = self.open_btn = button("", self.open_project, "flat", "am-view", tooltip="Open a folder as a project (Ctrl+O)",
-                       icon="\U000f0257" if MODERN else "\uf07c")
+        self.view_btn = side_button(self.view_menu, "am-view", tooltip="Filter and sort", icon="\uf0b0")
+        opens = self.open_btn = side_button(self.open_project, "am-view", tooltip="Open a folder as a project (Ctrl+O)", icon="\U000f0257")
         if MODERN:
             find = box(False, 2, self.search, self.view_btn, opens, new, classes=("am-find",))
         else:
@@ -1424,13 +1448,11 @@ class Agents(View):
             find = box(False, 4, self.search, self.view_btn)
         self.chip = button("", lambda: self.set_view(filter="all", project=""), "flat", "am-chip", tooltip="Show all threads")
         self.chip.set_halign(Gtk.Align.START)
-        self.keys_btn = button("", self.show_keys, "flat", "am-foot", tooltip="Keys (F1)", icon="\uf11c")
-        foot = box(False, 4, button("", self.settings, "flat", "am-foot", tooltip="agentmux's settings", icon="\uf013"),
-                   button("", self.accounts, "flat", "am-foot", tooltip="Accounts and their limits", icon="\uf2bd"),
-                   self.keys_btn, button("", self.reload, "flat", "am-foot", tooltip="Reload this window: your threads and what you're writing stay", icon="\uf021"),
+        self.keys_btn = side_button(self.show_keys, "am-foot", tooltip="Keys (F1)", icon="\uf11c")
+        foot = box(False, 4, side_button(self.settings, "am-foot", tooltip="agentmux's settings", icon="\uf013"),
+                   side_button(self.accounts, "am-foot", tooltip="Accounts and their limits", icon="\uf2bd"),
+                   self.keys_btn, side_button(self.reload, "am-foot", tooltip="Reload this window: your threads and what you're writing stay", icon="\uf021"),
                    classes=("am-side-foot",))
-        for b in (self.view_btn, opens, new, *agentchat.children_of(foot)):
-            side_icon(b)
         side = box(True, 9, top, find, self.chip, scrolled(self.side_list), foot, classes=("am-side",))
         self.side_scroll = foot.get_prev_sibling()
         for edge in ("start", "end", "top"):
@@ -1451,7 +1473,7 @@ class Agents(View):
         self.head_slash = label("/", "am-slash")
         self.term_btn = button("", self.toggle_term, "flat", tooltip="The agent's own screen (Ctrl+T)", icon="\uea7a")
         self.terms_btn = button("", self.toggle_terms, "flat", tooltip="The project's terminals (Ctrl+`)", icon="\uea85")
-        self.info_btn = button("", self.details, "flat", tooltip="Details (Ctrl+I)", icon="\uea74")
+        self.info_btn = button("", self.details, "flat", tooltip="Details (Ctrl+I)", icon="\uf15c")
         # what isn't committed yet, here while the card that says it isn't shown
         self.diff_nums = box(False, 6)
         self.diff_btn = Gtk.Button(child=box(False, 7, gtkkit.icon("\uf440"), self.diff_nums), css_classes=["flat", "am-diff"])
@@ -2087,6 +2109,8 @@ class Agents(View):
         self.account_pick.fill([(a, lib.account_label(harness, a)) for a in names], self.home_account,
                                self.choose_account)
         self.account_pick.set_visible(not getattr(self, "current", None) and bool(names))
+        if not getattr(self, "current", None):
+            self.paint_start_model()
         if getattr(self, "card", None):   # (an account brings MCP servers of its own)
             self.paint_activity()
 
@@ -2234,6 +2258,7 @@ class Agents(View):
 
     def choose_account(self, account):
         self.home_account, self.account_chosen = account, (self.home_agent, account)
+        self.paint_start_model()
         self.paint_activity()
 
     def build_home(self):
@@ -2421,7 +2446,7 @@ class Agents(View):
                    ("\uf04d", "Stop the agent", "Esc"), ("\U000f0498", "Allow \u00b7 deny", "Alt+Y", "Alt+N"),
                    ("\U000f0369", "Answer a question", "Alt+1\u20269")],
                   [("\uea85", "Terminals", k("terminals")), ("\uf2d0", "The agent\u2019s screen", k("screen")), ("\uf440", "Changes", k("changes")),
-                   ("\uf05a", "Details", k("details")), ("\ue725", "Branch card", k("card"))]]
+                   ("\uf15c", "Details", k("details")), ("\ue725", "Branch card", k("card"))]]
 
         def line(glyph, what, *after):
             slot = Gtk.CenterBox(center_widget=gtkkit.icon(glyph, "am-view-icon", size=15))
@@ -3014,6 +3039,57 @@ class Agents(View):
         self.kids_btns[t["name"]] = b
         return b
 
+    def shares_line(self, t, shares, under):
+        """On a thread's row: how many of its files other threads changed too, within the hour. Only words, so that a click there opens
+        the thread as anywhere on the row; its menu lists them (shares_menu)."""
+        files = list(dict.fromkeys(p for _n, paths in shares for p in paths))
+        said = f"Shares {len(files)} file{'s' * (len(files) != 1)} with " + ", ".join(f"#{n}" for n, _ in shares)   # (names pushed the number out of sight)
+        line = box(False, 6, gtkkit.icon("\uf071", "am-shares-icon", size=13), label(said, ellipsize=True), classes=("am-shares", *(["am-line-more"] if under else [])))
+        names = [os.path.basename(p) for p in files]
+        line.set_tooltip_text("Both threads changed these within the hour, so one may undo the other's work:\n" + ", ".join(names[:8])
+                              + (f" and {len(names) - 8} more" if len(names) > 8 else "") + "\nTo open them: right-click, Shared files")
+        return line
+
+    def shares_menu(self, t, anchor):
+        """Those files, under the thread that changed them too (its row goes there): each opens in the Code window."""
+        pop = Gtk.Popover(css_classes=["am-menu", "am-shared"], has_arrow=False)
+        def row(fn, tip, *line, classes=()):
+            b = Gtk.Button(child=box(False, 9, *line), css_classes=["flat", "am-menu-item", *classes], tooltip_text=tip)
+            b.connect("clicked", lambda *_: (pop.popdown(), fn()))
+            return b
+        rows = box(True, 0, label("Changed in both threads", "am-menu-head"))
+        for i, (n, paths) in enumerate(self.shared(t)):
+            if i:
+                rows.append(box(False, 0, classes=("am-menu-line",)))
+            name = f"{t['name'].rsplit(lib.SEP, 1)[0]}{lib.SEP}{n}"
+            other = self.find(name)
+            if other:
+                title = label(said_title(other) or harness_name(other["harness"]), "am-shared-title", ellipsize=True)
+                title.set_hexpand(True)
+                title.set_max_width_chars(30)
+                rows.append(row(lambda name=name: self.open_thread(name), f"Go to thread {n}", agent_mark(other["harness"], 16), title,
+                                label(f"#{n}", "am-num"), gtkkit.icon("\uf061", "am-shared-go", size=13), classes=("am-shared-thread",)))
+            for p in paths:
+                g = fileicons.gicon(p)
+                mark = Gtk.Image(gicon=g, pixel_size=16) if g else gtkkit.icon("\uf15c", size=14)
+                mark.set_size_request(16, -1)
+                folder = label(os.path.dirname(os.path.relpath(p, t["project"])), "am-count", xalign=1.0)
+                folder.set_ellipsize(Pango.EllipsizeMode.START)   # (its last folder says the most)
+                folder.set_hexpand(True)
+                rows.append(row(lambda p=p: self.open_file(p), p.replace(lib.HOME, "~", 1), mark, label(os.path.basename(p)), folder))
+        long = sum(len(paths) + 1 for _n, paths in self.shared(t)) > 14   # (only then: one that can scroll is made small where there's little room)
+        pop.set_child(Gtk.ScrolledWindow(child=rows, hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=420) if long else rows)
+        pop.set_parent(anchor)
+        pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
+        pop.popup()
+        return pop
+
+    @staticmethod
+    def shared(t):
+        """[[another thread's number, [files both changed]]], without those that are gone: nothing to undo there."""
+        there = [[n, [p for p in paths if os.path.isfile(p)]] for n, paths in t.get("shares") or ()]
+        return [[n, paths] for n, paths in there if paths]
+
     @staticmethod
     def under(inner, last):
         """What hangs under a thread: on a branch of the line that runs down from it (T3 Code's)."""
@@ -3135,16 +3211,13 @@ class Agents(View):
                                  label(" \u00b7 ".join([w for w in [branch, *extra] if w]), "am-thread-sub", ellipsize=True), classes=("am-line-more",)))
             if t.get("note"):
                 lines.append(label("\u270e " + t["note"], "am-note", "am-line-more", ellipsize=True))
-        same = [(n, [os.path.basename(p) for p in paths]) for n, paths in t.get("shares") or ()]
-        if same:   # another thread changed the same file within the hour (agentmux/across.py)
-            words = label("Same file as thread " + ", ".join(n for n, _ in same) + ": " + ", ".join(dict.fromkeys(f for _, fs in same for f in fs)),
-                          "am-note", *(["am-line-more"] if headed or under else []), ellipsize=True)
-            lines.append(words)
+        shares = self.shared(t)
+        if shares:   # another thread changed the same file within the hour (agentmux/across.py)
+            lines.append(self.shares_line(t, shares, headed or under))
         inner = box(True, 0, *lines, classes=("am-card",))
         r = Gtk.ListBoxRow(child=self.under(inner, last) if under else inner, css_classes=["am-card-row", *(["am-under-row"] if under else []), *(["am-headed"] if headed else [])],
                            tooltip_text=f"{title}\n{harness_name(t['harness'])} \u00b7 {STATE_WORD.get(state, 'needs you')} \u00b7 {ago(t['created'])}"
                            + (" \u00b7 pinned" if t.get("group") == 0 else "")
-                           + "".join(f"\nThread {n} changed the same files within the hour: {', '.join(fs[:8])}" for n, fs in same)
                            + (f"\nSay \u201cthread {number}\u201d in another thread of this project and its agent can read this one" if number else ""))
         click = Gtk.GestureClick(button=3)
         r.menu = lambda: self.thread_menu(t, more)   # (touch_up gives the row a new one)
@@ -3397,7 +3470,7 @@ class Agents(View):
                   if t["state"] == "working" else []),
                 ("", None, None),
                 ("\uf062", "Go to its thread", lambda: self.open_thread(of)),
-                ("\uea74", "Its thread's details", lambda: self.details_of(of)),
+                ("\uf15c", "Its thread's details", lambda: self.details_of(of)),
                 ("\uea7a", "Its thread's screen", lambda: (self.open_thread(of), self.show_term())),
                 ("", None, None),
                 ("\uf00d", "Remove from the list", lambda: self.hide_agent(of, aid))])
@@ -3423,7 +3496,8 @@ class Agents(View):
                  *([("\uf062", "Move up", lambda: self.move_thread(name, -1, near))] if i > 0 else []),
                  *([("\uf063", "Move down", lambda: self.move_thread(name, 1, near))] if i < len(near) - 1 else []),
                  ("", None, None),
-                 ("\uea74", "Details", lambda: self.details_of(name)),
+                 ("\uf15c", "Details", lambda: self.details_of(name)),
+                 *([("\uf071", ("Shared files\u2026", "What another thread changed too, within the hour"), lambda: self.shares_menu(t, anchor))] if self.shared(t) else []),
                  *([("\uf0e2", f"Show {t['hidden']} removed agent{'s' * (t['hidden'] != 1)}", lambda: lib.hide_side_agent(name, None))]
                    if t.get("hidden") else []),
                  *([] if t.get("app") else [("\uea7a", ("Show its screen", "The agent\u2019s own terminal, in this window"), lambda: (self.open_thread(name), self.show_term())),
@@ -3618,14 +3692,18 @@ class Agents(View):
                 foot = box(False, 6, label("Taking it back\u2026" if len(waits) == 1 else "Taking them back\u2026", "am-queue-glyph"))
             else:
                 it = "it" if n is not None or len(waits) == 1 else "them"
-                foot = box(False, 4, label(f"{who} reads {it} after its current step" if n is None else f"Sends when {who} finishes", "am-queue-glyph"),
-                           label("\u00b7", "am-queue-glyph", "am-queue-dot"),
-                           button("Edit", lambda i=(text, n): self.edit_waiting(i), "flat", "am-queue-now",
+                says = label("Read after this step" if n is None else "Sent when it finishes", "am-queue-glyph")
+                says.set_tooltip_text(f"{who} reads {it} after its current step" if n is None else f"Sent when {who} finishes")
+                says.set_margin_end(8)
+                dot = lambda: label("\u00b7", "am-queue-glyph")
+                foot = box(False, 2, says, dot(),
+                           button("Edit", lambda i=(text, n): self.edit_waiting(i), "flat", "am-queue-now", icon="\uf044",
                                   tooltip="Back in the box below, to change and send again. It isn't sent meanwhile." if it == "it" else
                                   f"{who} gives back all it hasn't read: together in the box below, to change and send again"),
-                           button("Send now", lambda i=(text, n): self.send_now(i), "flat", "am-queue-now", tooltip=self.now_means(t, it)))
-                if n is not None:
-                    foot.append(button("", lambda n=n: self.unqueue(n), "flat", "am-more", tooltip="Don't send it", icon="\uf00d"))
+                           dot(), button("Send now", lambda i=(text, n): self.send_now(i), "flat", "am-queue-now", icon="\U000f048a", tooltip=self.now_means(t, it)),
+                           dot(), button("Delete" if it == "it" else "Delete all", lambda i=(text, n): self.delete_waiting(i), "flat", "am-queue-now", "am-queue-off", icon="\uf014",
+                                  tooltip=f"{who} never reads {it}; its work goes on" if it == "it" else
+                                  f"{who} gives back all it hasn't read, and never reads them; its work goes on. To keep some of them: Edit"))
             foot.set_halign(Gtk.Align.END)
             foot.set_size_request(-1, 24)   # (the same with its button gone)
             row.append(foot)
@@ -3678,6 +3756,22 @@ class Agents(View):
                 t["queue"] = lib.queued(name)
             self.paint_queue()
             return self.back_in_box(name, text)
+        self.take_back(name, lambda said: self.back_in_box(name, "\n\n".join(said)))
+
+    def delete_waiting(self, item):
+        """A message that waits, never sent (all of them, of Claude Code's own queue: take_back)."""
+        name, (text, n) = self.current, item
+        if n is None:
+            return self.take_back(name, lambda said: self.say("Deleted" if len(said) == 1 else f"{len(said)} messages deleted", "ok", 4))
+        if not lib.unqueue(name, n, text):
+            return self.say("It has just been sent", "bad", 4)
+        t = self.thread()
+        if t:
+            t["queue"] = lib.queued(name)
+        self.paint_queue()
+
+    def take_back(self, name, then):
+        """What Claude Code has but hasn't read, out of its own queue: then(the messages), or it's said why not."""
         if name in self.taking:
             return
         self.taking.add(name)
@@ -3687,7 +3781,7 @@ class Agents(View):
             if said:
                 if self.waits[0] == name:   # (agentmuxd says so a moment later)
                     self.waits = name, []
-                self.back_in_box(name, "\n\n".join(said))
+                then(said)
             else:
                 self.say(why, "bad", 6)
             self.paint_queue()
@@ -3713,18 +3807,6 @@ class Agents(View):
             return self.say("It's in the box again once you've answered", "ok", 5)
         self.write(after(self.written()))
         self.text.grab_focus()
-
-    def unqueue(self, n):
-        """A queued message taken back (agentmux's queue: sent when the thread's turn ends)."""
-        name = self.current
-        items = lib.queued(name)
-        if 0 <= n < len(items):
-            del items[n]
-            lib.set_queue(name, items)
-            t = self.thread()
-            if t:
-                t["queue"] = items
-            self.paint_queue()
 
     def paint_tree(self):
         """Where a new thread works: the project's folder, said by its branch (each repo's, of several), or a new
@@ -3809,7 +3891,7 @@ class Agents(View):
                 self.card_btn.set_visible(True)
                 self.paint_card(self.project, None)
             self.head_title.set_text("")
-            self.model_pick.set_visible(False)
+            self.paint_start_model()
             self.effort_pick.set_visible(False)
             self.working.set_opacity(0)
             self.spin.turn(False)
@@ -3866,6 +3948,7 @@ class Agents(View):
         self.model_key = key
         shown = lib.pretty_model(self.model) if self.model else ""
         self.model_pick.lead = lambda _v, h=t["harness"]: agent_mark(h)
+        self.model_pick.slot.set_visible(True)
         self.model_pick.set_visible(True)
         self.model_pick.set_sensitive(not t.get("side"))
         if t.get("side"):   # its thread chose it
@@ -3889,17 +3972,68 @@ class Agents(View):
             if t["harness"] in ("codex", "agy", "opencode"):
                 self.send({"op": "models", "thread": t["name"]})
 
-    def model_menu(self, pick):
-        """The models: the popular ones with what each is for, the others on a page beside them."""
-        t = self.thread()
-        if not t:
+    def paint_start_model(self):
+        """The model a new thread starts on, beside its agent: its usual one until you pick another, for that thread."""
+        harness, pick = self.home_agent, self.model_pick
+        account = "" if harness == "claude" else self.home_account or "main"   # (the others' lists are each plan's)
+        self.model_key = None   # (a thread's own, drawn again when one is shown)
+        pick.set_visible(harness in self.STARTS_ON)
+        if harness not in self.STARTS_ON:
             return
-        if self.models_unread:   # agy, opencode: read from their own list first
+        pick.lead = None   # (the agent's logo is beside it)
+        pick.slot.set_visible(False)
+        usual, shown = "", lib.configured_model(harness)
+        if harness == "claude":
+            opts = self.claude_models(shown)
+            usual = next((a for a, name in opts if name == shown or a == shown.lower()), "")
+            self.popular = len(opts)
+            opts += [m for m in self.OLDER_MODELS if m[1] not in dict(opts).values()]
+            usual = usual or next((a for a, name in opts if name == shown), "")
+        else:
+            opts = [tuple(m) for m in self.start_models.get((harness, account), [])]
+            self.popular = len(opts) if len(opts) <= 6 else 5
+        if not usual:
+            opts.insert(0, ("", shown or "Usual model"))
+            self.popular += 1
+        chosen = self.home_model[2] if self.home_model and self.home_model[:2] == (harness, account) else usual
+        def picked(v):
+            self.home_model = (harness, account, v) if v != usual else None
+        pick.fill(opts, chosen if chosen in dict(opts) else usual, picked)
+        pick.caret.set_visible(True)
+
+    STARTS_ON = ("claude", "codex", "agy")   # opencode takes no model as it starts: picked in its thread
+
+    def got_start_models(self, m):
+        key = m["harness"], m["account"]
+        asked, self.start_asked = self.start_asked, None
+        if m["models"]:
+            self.start_models[key] = m["models"]
+        if self.current or key != (self.home_agent, self.home_account or "main"):
+            return
+        self.paint_start_model()
+        if not m["models"]:
+            self.say(f"{harness_name(key[0])} didn't say which models it has: try again in a moment", "bad", 6)
+        elif asked == key:
+            self.model_menu(self.model_pick)
+
+    start_asked = None   # (agent, account): its list opens once it's there
+
+    def model_menu(self, pick):
+        """The models: the popular ones with what each is for, the others on a page beside them. A new thread's: what it starts on."""
+        t = self.thread() if self.current else None
+        harness = t["harness"] if t else self.home_agent
+        key = harness, self.home_account or "main"
+        if not t and harness != "claude" and key not in self.start_models:   # read once, when you ask
+            self.start_asked = key
+            pick.set_sensitive(False)
+            self.send({"op": "start_models", "harness": harness, "account": key[1]})
+            return
+        if t and self.models_unread:   # agy, opencode: read from their own list first
             self.models_asked = True
             pick.set_sensitive(False)
             self.send({"op": "models", "thread": self.current, "ask": True})
             return
-        claude = t["harness"] == "claude"
+        claude = harness == "claude"
         pop = Gtk.Popover(css_classes=["am-menu", "am-models"], has_arrow=False, position=Gtk.PositionType.TOP)
         def row(value, name, big):
             fam = name.split(" ")[0].lower()
@@ -3916,9 +4050,9 @@ class Agents(View):
             b = Gtk.Button(child=box(False, 10, *([lead] if lead else []), words), css_classes=["flat", "am-menu-item", "am-model"])
             if value == pick.value:
                 b.add_css_class("chosen")
-            b.connect("clicked", lambda *_: (pop.popdown(), value and value != pick.value and pick.choose(value)))
+            b.connect("clicked", lambda *_: (pop.popdown(), (value or not t) and value != pick.value and pick.choose(value)))
             return b
-        head = box(False, 8, agent_mark(t["harness"]), label(harness_name(t["harness"]), "am-models-head"), classes=("am-models-top",))
+        head = box(False, 8, agent_mark(harness), label(harness_name(harness), "am-models-head"), classes=("am-models-top",))
         rows = box(True, 3, head)
         pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=180)
         pages.add_named(rows, "popular")
@@ -3940,7 +4074,9 @@ class Agents(View):
             rows.append(line("", "More models", "older", label(str(len(rest)), "am-count"), gtkkit.icon("\uf054", "am-caret", size=11)))
             # a page beside it, of the same size: a popup that grew while open could lose its place and close
             pages.add_named(box(True, 3, line("\uf060", "More models", "popular"), scroll), "older")
-        if t["harness"] != "codex":
+        if not t:
+            rows.append(label("For this thread only", "am-models-note"))
+        elif harness != "codex":
             rows.append(label("Also becomes the default for new threads", "am-models-note"))
         if pick.value in dict(rest):
             pages.set_visible_child_name("older")
@@ -4066,6 +4202,8 @@ class Agents(View):
         secs = int(now - since)
         words, at = agentchat.doing(self.all_items, sum(a["state"] == "working" for a in t.get("agents") or []))
         held = int(now - at) if at else 0
+        if words == "Thinking" and t["harness"] == "claude" and not t.get("side") and getattr(self.host, "shown", True):   # it may be saying something
+            self.send({"op": "saying", "thread": t["name"]})
         self.working_label.set_text(f"Working for {agentchat.lasted(secs)}" if secs > 0 else "Working")
         self.working_at.set_text(words + (f", {agentchat.lasted(held)}" if held >= 10 else ""))   # (a step that takes its time)
         return again
@@ -4167,6 +4305,7 @@ class Agents(View):
         """Another thread is next: this one's chat is hidden, not taken apart. Made anew, a chat took a third of a second."""
         self.finder.close(False)
         self.lift_going()
+        self.saying = "", None
         if not self.current or not self.all_items or self.stand_in:
             return self.clear_chat()
         if self.make_tick:
@@ -4272,6 +4411,11 @@ class Agents(View):
 
     def show_going(self):
         """At the chat's end; the row made once, it comes in only then."""
+        if self.saying[0] and not self.saying[1]:
+            w = agentchat.item_widget({"kind": "text", "text": self.saying[0], "draft": True, "id": -2})
+            w.acts.set_visible(False)
+            self.saying = self.saying[0], w
+            self.chat.append(w)
         for it in self.going.get(self.current, ()):
             if it["row"] and not (it["shown"] and it["shown"].get_parent()):
                 if not it["shown"]:
@@ -4283,10 +4427,28 @@ class Agents(View):
 
     def lift_going(self):
         """Out of the chat, for what comes before them."""
+        text, w = self.saying
+        if w:
+            self.saying = text, None
+            if w.get_parent():
+                self.chat.pop(w)
+            agentchat.free(w)
         rows = [it["shown"] for it in self.going.get(self.current, ()) if it["shown"] and it["shown"].get_parent()]
         for w in rows:
             self.chat.pop(w)
-        return bool(rows)
+        return bool(rows or w)
+
+    def says(self, text):
+        """What it says now, before its log has it: shown until that does (drawn anew with each few lines)."""
+        if text == self.saying[0]:
+            return
+        near_end = self.at_end()
+        self.lift_going()
+        self.saying = text, None
+        if self.all_items and not self.stand_in:
+            self.show_going()
+        if near_end:
+            self.stick = True
 
     def arrived(self, name, text, ts=0, new=False):
         """The agent has it, in its own words' form (new: a message of yours came just now, so the oldest one if none is the same)."""
@@ -5388,7 +5550,10 @@ class Agents(View):
         self.send({"op": "new", "harness": self.home_agent, "project": self.project, "text": text,
                    "account": self.home_account, "worktree": self.in_tree,
                    "plan": self.mode_pick.get_visible() and self.mode == "plan",
-                   "mode": self.mode if self.home_agent in modes.STARTS and self.mode != self.first_mode() else ""})
+                   "mode": self.mode if self.home_agent in modes.STARTS and self.mode != self.first_mode() else "",
+                   "model": self.home_model[2] if self.home_model and self.home_model[0] == self.home_agent
+                   and self.home_model[1] in ("", self.home_account or "main") else ""})
+        self.home_model = None
         self.tree_picked(False)
         self.show_mode(self.first_mode())
         self.account_chosen = None   # (for that thread)

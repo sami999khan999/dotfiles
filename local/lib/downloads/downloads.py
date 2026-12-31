@@ -39,6 +39,7 @@ HOST_DIR = f"{HOME}/.config/google-chrome/NativeMessagingHosts"
 HOSTS = {                                      # the programs the extension may talk to, in ~/.local/lib
     "sami.downloads": ("Hands Chrome's downloads to the download manager", "downloads/native-host.py"),
     "sami.my_chrome": ("Lets the coding agents use this Chrome, with permission", "mychrome/host.py"),
+    "sami.card_video": ("Shows a playing tab's video in the bar's player card", "cardvideo/host.py"),
 }
 BAR_SIGNAL = 12
 TICK = 1.0                                     # seconds between progress reads while something downloads

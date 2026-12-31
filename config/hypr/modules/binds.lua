@@ -426,6 +426,8 @@ bind("SUPER + CTRL + L",             "loginctl lock-session")
 bind("PRINT",                        scripts .. "screenshot.sh region")
 bind("SUPER + SHIFT + S",            scripts .. "screenshot.sh region")
 bind("SHIFT + PRINT",                scripts .. "screenshot.sh output")
+bind("SUPER + SHIFT + D",            panels .. "shotgui.py") -- Screenshot & draw: pick a part, then pen, arrows, boxes, text, numbers, hide; save, copy, pin, phone
+bind("CTRL + PRINT",                 panels .. "shotgui.py") -- Screenshot & draw
 bind("SUPER + PRINT",                "pkill hyprpicker || hyprpicker -a")
 
 -- Zoom

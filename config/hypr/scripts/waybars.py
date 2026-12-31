@@ -57,7 +57,7 @@ def build_tips():
         newest = max(os.path.getmtime(os.path.join(folder, f)) for f in os.listdir(folder) if f.endswith(".c"))
         if os.path.exists(lib) and os.path.getmtime(lib) >= newest:
             return
-        flags = subprocess.run(["pkg-config", "--cflags", "--libs", "gtk+-3.0", "gtk-layer-shell-0", "json-glib-1.0"],
+        flags = subprocess.run(["pkg-config", "--cflags", "--libs", "gtk+-3.0", "gtk-layer-shell-0", "json-glib-1.0", "libturbojpeg"],
                                capture_output=True, text=True, check=True).stdout.split()
         subprocess.run(["gcc", "-shared", "-fPIC", "-O2", "-o", lib, src, *flags, "-lm"], check=True)
     except (OSError, subprocess.CalledProcessError) as e:

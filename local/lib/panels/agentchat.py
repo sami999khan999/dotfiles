@@ -1257,7 +1257,7 @@ def item_widget(item):
         copy = button("", lambda: (copy.get_clipboard().set(item["text"]), copy.set_tooltip_text("Copied")), "flat",
                       tooltip="Copy the answer", icon="\uf0c5")
         copy.set_halign(Gtk.Align.START)
-        w = box(True, 0, *markdown(item["text"], draws=True), box(False, 0, copy, classes=("chat-acts",)), classes=("chat-row", "chat-answer"))
+        w = box(True, 0, *markdown(item["text"], draws=not item.get("draft")), box(False, 0, copy, classes=("chat-acts",)), classes=("chat-row", "chat-answer"))
         w.acts = w.get_last_child()   # (only the last answer of a turn keeps its Copy and the room for it: the window's)
         return w
     if kind == "thinking":

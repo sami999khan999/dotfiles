@@ -245,6 +245,7 @@ hl.layer_rule({
   ignore_alpha = 0.5,
 })
 hl.layer_rule({ name = "dock-noanim", match = { namespace = "^panels-dock$" }, no_anim = true })   -- it's dragged: at the mouse, not after it
+hl.layer_rule({ name = "screenshot-noanim", match = { namespace = "^screenshot-(draw|pin)$" }, no_anim = true })   -- the frozen screen must look like the screen, and a pin is dragged
 hl.layer_rule({ name = "walker-noanim", match = { namespace = "^walker$" }, no_anim = true })
 -- the bar's tooltip cards (config/waybar/bartips): frosted like the bar, fading in and out
 hl.layer_rule({

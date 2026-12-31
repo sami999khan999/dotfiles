@@ -17,7 +17,9 @@ Protocol: one JSON object per line, both ways.
             {"op": "aside_close", "thread"}      its side questions forgotten ("send" with "/btw …" asks one: aside.py)
             {"op": "end", "thread", "process"}   one command an app thread (Codex) left running
             {"op": "edit", "thread", "id", "text"}   Claude Code goes back to before that message of yours and gets this
-            {"op": "new", "harness", "project", "text", "account"?, "plan"?, "mode"?}   a thread, its first message yours (plan: Codex plans first; mode: Claude Code's, agy's)
+            {"op": "new", "harness", "project", "text", "account"?, "plan"?, "mode"?, "model"?}   a thread, its first message yours (plan: Codex plans first; mode: Claude Code's, agy's)
+            {"op": "saying", "thread"}   -> {"ev": "saying", "thread", "text"} when it changed: what Claude Code says that its log hasn't yet (saying.py)
+            {"op": "start_models", "harness", "account"}   what a new thread can start on -> {"ev": "start_models", "harness", "account", "models": [[id, name]]}
             {"op": "plans", "thread"}           every plan of that conversation
             {"op": "plan_answer", "thread", "id"?, "allow", "mode"?, "text"?, "plan"?}   a plan's review: go (plan: as you changed it), or what to change
             {"op": "plan_mode", "thread", "on"?}   a Codex thread's plan mode on or off (without "on": which it is; the others' modes: effort.set_mode, called by the window)
@@ -54,6 +56,7 @@ import effort
 import hint
 import lib
 import plans
+import saying
 import tally
 
 SOCK = f"{lib.RUN}/app.sock"
@@ -140,6 +143,7 @@ class Follow:
     def __init__(self, d, thread):
         self.d, self.thread, self.path, self.pos, self.reader, self.mon = d, thread, None, 0, None, None
         self.watchers, self.due, self.loading, self.counts = set(), 0, False, tally.Tally()
+        self.says = ""   # what Claude Code says that its log hasn't yet (saying.py)
         self.open()
 
     def open(self):
@@ -212,6 +216,7 @@ class Follow:
                 return
             waited = list(self.waits())
             ops = self.read()
+            self.logged(ops)
             self.tell_side(ops)
             if getattr(self.reader, "branched", False):   # gone back to an earlier message: the chat anew
                 self.reader.branched = False
@@ -219,7 +224,26 @@ class Follow:
             elif ops or self.waits() != waited:
                 self.d.tell(self.watchers, {"ev": "items", "thread": self.thread, "ops": ops, "waits": self.waits(),
                                             "running": self.running(), "context": self.reader.context, "model": self.reader.model, "effort": self.reader.effort,
-                                            "tally": self.tally()})
+                                            "tally": self.tally(), "saying": self.says})
+
+    def look(self):
+        """Its screen read for that, as the window asks: told when it changed."""
+        if not isinstance(self.reader, chat.Reader) or self.loading:
+            return
+        text = saying.now(self.thread, self.texts())
+        if text != self.says:
+            self.says = text
+            self.d.tell(self.watchers, {"ev": "saying", "thread": self.thread, "text": text})
+
+    def texts(self):
+        return [i["text"] for i in self.reader.items[-600:] if i["kind"] == "text"][-40:]
+
+    def logged(self, ops):
+        """The log goes on: it has the words now, or they were cut short."""
+        if self.says and any(op == "add" and i["kind"] in ("user", "divider") for op, i in ops):
+            self.says = ""
+        elif self.says and any(i["kind"] == "text" for _op, i in ops):
+            self.says = "\n\n".join(saying.unlogged([self.says], self.texts()))
 
     def waits(self):
         return getattr(self.reader, "waits", [])
@@ -266,7 +290,7 @@ class Follow:
         first = max(0, len(items) - SHOWN)
         return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first, "waits": self.waits(),
                 "running": self.running(), "context": self.reader.context if self.reader else 0, "model": self.reader.model if self.reader else "",
-                "effort": self.reader.effort if self.reader else "", "tally": self.tally()}
+                "effort": self.reader.effort if self.reader else "", "tally": self.tally(), "saying": self.says}
 
     def stop(self):
         self.loading = False
@@ -274,6 +298,7 @@ class Follow:
 
     def rest(self):
         """Nobody watches: what was read is kept (Daemon.kept), and nothing is read till someone does."""
+        self.says = ""
         if self.mon:
             self.mon.cancel()
             self.mon = None
@@ -581,6 +606,7 @@ class Daemon:
         if not (harness and project and text and os.path.isdir(project)):
             return c.send({"ev": "created", "error": "nothing to start"})
         account = m.get("account") or lib.default_account(harness) or "main"
+        model = m.get("model") if re.fullmatch(r"\w[\w.:/\[\]-]*", str(m.get("model") or "")) else ""
         self.log_send(f"new {harness} thread in {lib.project_name(project)}", text)
         if harness == "codex":
             cwd, branch = project, ""
@@ -600,14 +626,14 @@ class Daemon:
                            **({"worktree": cwd, "branch": branch} if branch else {})}))
                 self.list_threads()
                 c.send({"ev": "created", "thread": name})
-            server.start(cwd, text, started, bool(m.get("plan")), lambda tid: self.ask_trust(server, tid, cwd, text, bool(m.get("plan"))))
+            server.start(cwd, text, started, bool(m.get("plan")), lambda tid: self.ask_trust(server, tid, cwd, text, bool(m.get("plan"))), model)
             return
         import tempfile
         fd, path = tempfile.mkstemp(prefix="prompt-", suffix=".txt", dir=lib.RUN)
         with os.fdopen(fd, "w") as f:
             f.write(text)
         opts = (["--account", account] if account and account != "main" else []) + (["--worktree"] if m.get("worktree") else []) + \
-            (["--mode", m["mode"]] if m.get("mode") in effort.STARTS.get(harness, ("", []))[1] else [])
+            (["--mode", m["mode"]] if m.get("mode") in effort.STARTS.get(harness, ("", []))[1] else []) + (["--model", model] if model else [])
         run = subprocess.Popen(["sh", "-c", '"$0" project "$1" && shift && exec "$0" new-thread "$@"',
                                 lib.BIN, project, harness, "--prompt-file", path, *opts], start_new_session=True, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
@@ -978,6 +1004,8 @@ class Daemon:
                 {"ev": "ended", "thread": t, "process": process, "why": why}))
         elif op == "new":
             self.new_thread(c, m)
+        elif op == "start_models":
+            self.start_models(c, m.get("harness"), m.get("account") or "main")
         elif op == "models" and m.get("thread") in self.app_threads():   # a Codex app thread's choices
             rec = self.app_threads()[m["thread"]]
             server = self.codex_server(rec.get("account") or "main")
@@ -1010,6 +1038,8 @@ class Daemon:
             self.answer_plan(c, m)
         elif op == "plan_mode" and m.get("thread"):
             self.plan_mode(c, m["thread"], m.get("on"))
+        elif op == "saying" and type(self.follows.get(m.get("thread"))) is Follow:
+            self.follows[m["thread"]].look()
         elif op == "ask":
             self.ask(c, m)
         elif op == "answer":
@@ -1226,6 +1256,13 @@ class Daemon:
             else:
                 said([])
         threading.Thread(target=run, daemon=True).start()
+
+    def start_models(self, c, harness, account):
+        """What a new thread of that agent can start on (Claude Code's the window knows; opencode can't be told as it starts)."""
+        said = lambda models: c.send({"ev": "start_models", "harness": harness, "account": account, "models": models}) and False
+        if harness == "codex":
+            return self.codex_server(account).models(said)
+        threading.Thread(target=lambda: GLib.idle_add(said, effort.agy_starts(account) if harness == "agy" else []), daemon=True).start()
 
     def models(self, c, name, ask, why=None, changed=False):
         """The models the thread's agent can use, and the one it's on. opencode: only its own list has them, opened

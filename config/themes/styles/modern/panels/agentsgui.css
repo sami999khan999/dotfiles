@@ -98,6 +98,7 @@ button.am-view.on { color: var(--accent); }
 button.am-stop .icon { color: #fff; }
 button.am-send:not(:disabled):not(.am-stop) .icon { color: var(--on-accent); }
 .am-head button.am-tool:hover .icon { color: var(--text); }
+.am-head button image.icon { -gtk-icon-palette: success currentColor, warning alpha(currentColor, .5); }   /* shaded as on the bar: what's drawn on an icon stands out */
 .am-head button.on { background: var(--raised); } .am-head button.on .icon { color: var(--accent); }
 .am-find-bar { background: var(--raised); border: 1px solid var(--field-line); border-radius: 10px; }
 .am-find-count { color: var(--text-2); font-size: 13px; }
@@ -249,6 +250,9 @@ button.am-home-btn:hover .am-home-project { color: var(--text-2); }
 .am-picks dropdown > button { min-height: 28px; font-size: 13px; border-radius: var(--r); }
 .am-pin { color: var(--muted); }
 .am-note { color: var(--warning); font-size: 13px; }
+popover.am-shared > contents { min-width: 310px; } .am-shared-title { color: var(--text); font-weight: 500; } .am-shared-go { color: var(--quiet); }
+.am-shared-thread:hover .am-shared-go { color: var(--text); }
+.am-shares { color: var(--text-2); font-size: 13px; } .am-card .am-shares .am-shares-icon { color: var(--warning); }
 popover.am-menu > contents { border-radius: 10px; padding: 4px; }
 button.am-menu-item { border-radius: 6px; padding: 2px 8px; min-height: 24px; font-size: 14px; font-weight: 400; }
 button.am-menu-item.chosen, .am-view-menu button.am-menu-item.chosen { background: var(--selected); }
@@ -288,9 +292,11 @@ button.am-bg-stop:not(.armed):hover { color: var(--text); background: alpha(var(
 .am-bg-body { padding: 2px 10px 8px 36px; } .am-bg-command { color: var(--text-2); font-size: 12.5px; }
 .am-bg-out { color: var(--quiet); font-size: 12.5px; }
 .am-queue-row { padding: 8px 12px; border: 1px dashed alpha(var(--text-2), .45); border-radius: 16px; background: none; margin-left: 147px; }
-.am-queue-glyph { color: var(--text-2); font-size: 12px; }
+.am-queue-glyph { color: var(--quiet); font-size: 12px; }
 .am-queue-text { color: var(--text-2); font-size: 14px; }
-button.am-queue-now { min-height: 22px; padding: 0 8px; margin-right: -4px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--accent-text); }
+button.am-queue-now { min-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+button.am-queue-now:hover { color: var(--text); background: alpha(var(--text), .1); }
+button.am-queue-now.am-queue-off:hover { color: var(--danger); background: alpha(var(--danger), .12); }
 .am-head.beside { margin-right: 0; }
 .am-page-head { padding-left: 20px; }
 .am-page-name { font-size: 17px; margin-left: 0; }
@@ -393,6 +399,8 @@ levelbar.am-ctx trough { min-height: 5px; padding: 0; border: none; background: 
 .am-side-foot { border: none; padding: 6px 0 9px; }
 button.am-foot { color: var(--text-2); min-width: 34px; min-height: 34px; padding: 0; border-radius: var(--r); }
 button.am-foot:hover { background: var(--hover); }
+button.am-foot .am-side-icon, button.am-view .am-side-icon { color: var(--text-2); }   /* the theme's grey, its accent under the pointer and while a filter is on */
+button.am-foot:hover .am-side-icon, button.am-view:hover .am-side-icon, button.am-view.on .am-side-icon { color: var(--accent); }
 .am-thread-age { color: var(--quiet); font-size: 13px; }
 /* a thread's number, beside its age: there to look up, not to read each time */
 .am-num { color: var(--text-2); opacity: .5; font-size: 12px; font-feature-settings: "tnum"; } row:hover .am-num, row:selected .am-num { opacity: .85; }

@@ -542,8 +542,8 @@ def new_from_desktop():
     subprocess.run(["busctl", "--user", "call", *APP, "Activate", "sava{sv}", "new", "0", "0"], capture_output=True)
 
 
-def new_thread(harness=None, prompt_file=None, account=None, worktree=False, mode=""):
-    """A new thread in the shown project (worktree: in a worktree of its own, on a new branch; mode: Claude Code's or agy's, effort.STARTS)."""
+def new_thread(harness=None, prompt_file=None, account=None, worktree=False, mode="", model=""):
+    """A new thread in the shown project (worktree: in a worktree of its own, on a new branch; mode: Claude Code's or agy's, effort.STARTS; model: the one it starts on, Claude Code's or agy's own name for it)."""
     project = lib.load_state().get("project")
     if not project:   # nothing to start it in: pick a project first
         return popup("project")
@@ -559,7 +559,7 @@ def new_thread(harness=None, prompt_file=None, account=None, worktree=False, mod
         if err:
             return msg(f"No worktree: {err}")
     name = lib.new_thread(project, harness, prompt_file, account=account,
-                          cwd=folder or None, branch=branch, mode=mode, yours=True)
+                          cwd=folder or None, branch=branch, mode=mode, yours=True, model=model)
     lib.wait_started(name, harness)   # show it running, not half-started
     show(name)
     if folder:   # not in the VS Code kitty: that's the project's own folder
@@ -2640,7 +2640,8 @@ def main(argv):
         "project": lambda: switch_project(args[0]), "show": lambda: show(args[0]),
         "new-thread": lambda: new_thread(next((a for a in args if not a.startswith("--") and a not in pfile + acct), None),
                                          pfile[0] if pfile else None, acct[0] if acct else None, "--worktree" in args,
-                                         "plan" if "--plan" in args else (args[args.index("--mode") + 1:] or [""])[0] if "--mode" in args else ""),
+                                         "plan" if "--plan" in args else (args[args.index("--mode") + 1:] or [""])[0] if "--mode" in args else "",
+                                         (args[args.index("--model") + 1:] or [""])[0] if "--model" in args else ""),
         "worktree-tidy": lambda: msg(lib.tidy_worktree(args[0]) or "worktree left as it is"),
         "open": lambda: popup("project"), "first-run": first_run, "new": new_from_desktop,
         "next-thread": lambda: next_thread(int(args[0]) if args else 1), "thread": lambda: nth_thread(int(args[0])),
