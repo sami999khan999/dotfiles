@@ -85,6 +85,9 @@ def unsaid(items):
             i.update(kind="thinking", text="")
 
 
+STARTS = 8   # s: within these an agent begins on what you wrote
+
+
 MODES = {   # each agent's own (effort.MODES): its name for it, an icon, what it means
     "claude": {"auto": ("Auto", "\uf0e7", "Works by itself, a safety check stops what's risky"),
                "manual": ("Manual", "\U000f0498", "Asks before each edit and command"),
@@ -1062,7 +1065,11 @@ class Agents(View):
         self.rooms = {}   # thread -> its chat as you left it (leave_chat), the oldest first
         self.going = {}   # thread -> [what you sent that neither its chat nor its queue has yet: {"text", "at", "row"}]
         self.saying = "", None   # what the agent says that its log hasn't yet (the daemon's "saying"); its row
+        self.doing_now, self.said_at, self.say_tick = "", 0, 0   # the step it's at, by its screen; when either was new; asking for them
+        self.sent_at = {}   # thread -> when you wrote to it, till it's known to work on that
+        self.wait_row = None   # an empty chat's last line: (row, its words, the button to the agent's screen, since when)
         self.unanswered, self.first_words = {}, None   # thread -> what was sent and isn't in its chat yet; a new one's
+        self.came = None   # the thread it started, by name, till it's opened
         self.cleared = set()   # the threads whose conversation was cleared (/clear) and not begun again
         self.plans, self.plan_said, self.plan_seen = [], None, None   # the thread's plans; an answer on its way
         self.asked_usage = {}   # (agent, account) -> when its limits were last read anew
@@ -1264,8 +1271,8 @@ class Agents(View):
                 self.project = self.projects[0]
             self.paint_side()
             self.terms_follow()
-            if came := self.just_started():
-                self.open_thread(came)
+            if self.came and not self.current and not self.page and self.stand_in and self.find(self.came):   # what you just started
+                self.open_thread(self.came)
             elif ended:   # closed from elsewhere: not an empty chat, its box writing to nobody
                 self.say("That thread was closed", "ok", 5)
                 self.show_home()
@@ -1286,6 +1293,7 @@ class Agents(View):
             self.context, self.model, self.ctx_window = m.get("context", 0), m.get("model", ""), m.get("window", 0)
             self.effort, self.tally = m.get("effort") or self.effort, m.get("tally") or {}
             self.waits, self.running = (self.current, m.get("waits") or []), m.get("running") or []
+            self.doing_now = m.get("step", "")
             if ops is None:
                 self.paint_chat()
             else:   # the chat as you left it, and what was said since
@@ -1310,6 +1318,8 @@ class Agents(View):
             self.ctx_window = m.get("window", self.ctx_window)
             self.effort, self.tally = m.get("effort") or self.effort, m.get("tally", self.tally)
             unsaid([item for _, item in m["ops"]])
+            if any(op == "add" and item.get("turn") for op, item in m["ops"]):   # (over before it was seen working)
+                self.sent_at.pop(self.current, None)
             self.take(m["ops"])
             self.says(m.get("saying") or "")
             self.paint_head()
@@ -1324,10 +1334,12 @@ class Agents(View):
             if any(op == "add" and item["kind"] == "user" for op, item in m["ops"]):
                 self.rail.changed()
             if near_end:
-                self.stick = True
+                self.stick = self.glides = True
             self.let_go()
         elif ev == "saying" and m.get("thread") == self.current:
+            self.said_at, self.doing_now = time.time(), m.get("step", "")
             self.says(m["text"])
+            self.tick_working(again=False)
         elif ev == "asides" and m.get("thread") == self.current:
             self.asides.paint(m["asides"])
         elif ev == "sent" and m.get("aside"):   # (its card says the rest)
@@ -1394,7 +1406,10 @@ class Agents(View):
                         self.write(text)   # yours again
             elif m.get("thread"):
                 self.drop_draft(m["thread"])   # (one closed elsewhere had that name)
-                self.open_thread(m["thread"])
+                if self.first_words and self.stand_in and not self.current and not self.page:   # (you went elsewhere meanwhile: that stays)
+                    self.came = m["thread"]
+                    if self.find(self.came):
+                        self.open_thread(self.came)   # (else once it's listed)
         elif ev == "edited" and m.get("thread") == self.current:
             mine = self.items.get(m.get("id"))
             if m.get("why") and isinstance(mine, agentchat.Mine) and mine.box:   # (went: the chat comes anew by itself)
@@ -1415,6 +1430,9 @@ class Agents(View):
             if m.get("text") and m["thread"] == self.current and not self.written().strip():
                 self.write(m["text"])   # yours again, to send another way
         elif ev == "sent" and m.get("thread") == self.current and not m.get("ok"):
+            self.sent_at.pop(self.current, None)
+            if self.thread():
+                self.paint_working(self.thread())
             self.say("Not sent: it asks you something. Answer that first", "bad", 6)
             self.arrived(self.current, self.sent_last[1])
             if self.sent_last[0] == self.current and not self.written().strip():
@@ -4202,7 +4220,13 @@ class Agents(View):
     def paint_working(self, t):
         """Its line keeps its room while nothing works: coming and going, it pushed the whole chat up and down."""
         chat = self.stack.get_visible_child_name() == "chat"
-        on = t["state"] == "working" and chat
+        if t["state"] == "working":
+            self.sent_at.pop(t["name"], None)
+        begins = time.time() - self.sent_at.get(t["name"], 0) < STARTS and t["state"] not in ("needs", "shell")   # you wrote just now: it's about to
+        last = self.all_items[-1] if self.all_items else {}
+        over_now = last.get("turn") and not any(it["row"] for it in self.going.get(t["name"], ()))   # ("Worked for 7s" is there: its state follows)
+        on = chat and (t["state"] == "working" and not over_now or begins)
+        self.paint_wait(t, on)
         # (what an agent started before this one left running ended with it, unsaid)
         # (nor one of its agents that has finished, or was stopped in its own screen)
         over = {a["id"] for a in t.get("agents") or [] if a["state"] != "working"}
@@ -4216,22 +4240,42 @@ class Agents(View):
         self.spin.turn(on and not self.latest_btn.get_visible())
         if on and not self.work_tick:
             self.work_tick = GLib.timeout_add_seconds(1, self.tick_working)
+        if on and not self.say_tick:
+            self.said_at = time.time()
+            self.say_tick = GLib.timeout_add(200, self.look_says)
         self.tick_working(again=False)
+
+    def look_says(self):
+        """What it says and does now, asked for while it works: five times a second as the words come, else twice."""
+        self.say_tick = 0
+        t = self.thread()
+        if not t or t["harness"] != "claude" or t.get("side") or not self.working.get_opacity():
+            return False
+        if getattr(self.host, "shown", True):
+            self.send({"op": "saying", "thread": t["name"]})
+        self.say_tick = GLib.timeout_add(200 if time.time() - self.said_at < 3 else 500, self.look_says)
+        return False
 
     def tick_working(self, again=True):
         t = self.thread()
         if not t or not self.working.get_opacity():
             self.work_tick = 0
             return False
+        starts = t["name"] in self.sent_at
+        if again and starts and time.time() - self.sent_at[t["name"]] > STARTS:   # nothing came of it
+            del self.sent_at[t["name"]]
+            self.work_tick = 0
+            self.paint_working(t)
+            return False
         now = time.time()
         # since this window saw it start, or since what you sent, when that was before (the window opened in the middle)
         last = next((i for i in reversed(self.all_items) if i.get("turn") or i["kind"] == "user" and i.get("ts")), {})
-        since = min(self.work_since.get(t["name"], now), last.get("ts") or now)
+        since = now if starts else min(self.work_since.get(t["name"], now), last.get("ts") or now)
         secs = int(now - since)
         words, at = agentchat.doing(self.all_items, sum(a["state"] == "working" for a in t.get("agents") or []))
         held = int(now - at) if at else 0
-        if words == "Thinking" and t["harness"] == "claude" and not t.get("side") and getattr(self.host, "shown", True):   # it may be saying something
-            self.send({"op": "saying", "thread": t["name"]})
+        if words == "Thinking" and (self.doing_now or self.saying[0]):   # (its screen knows before its log)
+            words = self.doing_now or "Writing"
         self.working_label.set_text(f"Working for {agentchat.lasted(secs)}" if secs > 0 else "Working")
         self.working_at.set_text(words + (f", {agentchat.lasted(held)}" if held >= 10 else ""))   # (a step that takes its time)
         return again
@@ -4333,7 +4377,7 @@ class Agents(View):
         """Another thread is next: this one's chat is hidden, not taken apart. Made anew, a chat took a third of a second."""
         self.finder.close(False)
         self.lift_going()
-        self.saying = "", None
+        self.saying, self.doing_now = ("", None), ""
         if not self.current or not self.all_items or self.stand_in:
             return self.clear_chat()
         if self.make_tick:
@@ -4429,6 +4473,9 @@ class Agents(View):
         name = self.current
         it = {"text": text, "at": time.time(), "row": t["state"] not in ("working", "busy", "needs"), "shown": None}
         self.going.setdefault(name, []).append(it)
+        if it["row"]:
+            self.sent_at[name] = time.time()
+            self.paint_working(t)
         GLib.timeout_add_seconds(90, lambda: self.gone(name, it) and False)   # (never said: not left there for good)
         if it["row"]:
             self.show_going()
@@ -4440,8 +4487,7 @@ class Agents(View):
     def show_going(self):
         """At the chat's end; the row made once, it comes in only then."""
         if self.saying[0] and not self.saying[1]:
-            w = agentchat.item_widget({"kind": "text", "text": self.saying[0], "draft": True, "id": -2})
-            w.acts.set_visible(False)
+            w = agentchat.Growing(self.saying[0])
             self.saying = self.saying[0], w
             self.chat.append(w)
         for it in self.going.get(self.current, ()):
@@ -4467,16 +4513,22 @@ class Agents(View):
         return bool(rows or w)
 
     def says(self, text):
-        """What it says now, before its log has it: shown until that does (drawn anew with each few lines)."""
+        """What it says now, before its log has it: shown until that does, growing with each line."""
         if text == self.saying[0]:
             return
         near_end = self.at_end()
+        w = self.saying[1]
+        if text and w and w.get_parent():
+            self.saying = text, w
+            w.set(text)
+            self.glides = self.glides or self.stick   # (the chat moves up with it, it doesn't jump)
+            return
         self.lift_going()
         self.saying = text, None
         if self.all_items and not self.stand_in:
             self.show_going()
         if near_end:
-            self.stick = True
+            self.stick = self.glides = True
 
     def arrived(self, name, text, ts=0, new=False):
         """The agent has it, in its own words' form (new: a message of yours came just now, so the oldest one if none is the same)."""
@@ -4500,7 +4552,7 @@ class Agents(View):
     def paint_unanswered(self):
         """A thread without a conversation yet: what you sent, and where to look if nothing comes."""
         t, new = self.thread(), self.first_words
-        if t and new and new[:2] == (t["project"], t["harness"]) and t["created"] >= new[2] - 2:
+        if t and new and t["name"] == self.came:
             self.unanswered[t["name"]], self.first_words = new[3], None
         text = self.unanswered.get(self.current)
         if not text:
@@ -4510,8 +4562,25 @@ class Agents(View):
         who = harness_name(t["harness"]) if t else "The agent"
         look = button("Open its own screen", self.toggle_term, "flat")
         look.set_valign(Gtk.Align.CENTER)
-        self.chat.append(box(False, 10, label(f"Waiting for {who}. A question or an error may be on its own screen.", "am-sub"),
-                             *([look] if t and not t.get("app") else [])))
+        look.set_visible(False)
+        words = label(f"Starting {who}\u2026", "am-sub")
+        row = box(False, 10, words, look)
+        row.set_size_request(-1, 32)   # (the button's height: nothing moves as it comes)
+        self.chat.append(row)
+        self.wait_row = row, words, look, time.time()
+        if t:
+            self.paint_working(t)
+        GLib.timeout_add_seconds(STARTS, lambda: self.paint_wait(self.thread(), self.working.get_opacity() > 0) and False)
+
+    def paint_wait(self, t, works):
+        """The last line of a chat with only your first message in it: it starts; if that takes long, where to look."""
+        if not self.wait_row or not self.wait_row[0].get_parent() or not t:
+            return
+        row, words, look, since = self.wait_row
+        row.set_visible(not works)   # ("Working" is in its place)
+        if t["state"] == "needs" or time.time() - since >= STARTS - 1:
+            words.set_text(f"Waiting for {harness_name(t['harness'])}. A question or an error may be on its own screen.")
+            look.set_visible(not t.get("app"))
 
     def show_starting(self, text):
         """A new thread's first message, before there is a thread (a second or two): in the chat, as it will be there."""
@@ -4523,18 +4592,11 @@ class Agents(View):
         w.acts.set_sensitive(False)
         w.add_css_class("sent")
         self.chat.append(w)
-        self.chat.append(box(False, 10, label(f"Starting {harness_name(self.home_agent)}\u2026", "am-sub")))
+        row = box(False, 10, label(f"Starting {harness_name(self.home_agent)}\u2026", "am-sub"))
+        row.set_size_request(-1, 32)
+        self.chat.append(row)
         self.stack.set_visible_child_name("chat")
         self.paint_head()
-
-    def just_started(self):
-        """The thread your first message started, once it's listed and while its page still waits for it: agentmuxd only knows
-        the name of a Codex one ("created"); the others are started by a command of their own."""
-        new = self.first_words
-        if not new or self.current or self.page or not self.stand_in:   # (you went elsewhere meanwhile: that stays)
-            return None
-        return next((t["name"] for t in sorted(self.threads, key=lambda t: -t["created"]) if (t["project"], t["harness"]) == new[:2]
-                     and t["kind"] == "agent" and not t.get("parent") and t["created"] >= new[2] - 2), None)
 
     def paint_blank(self, t):
         """Nothing said yet, or all of it cleared: whose thread it is and where, as a new thread's page asks it."""
@@ -5578,7 +5640,7 @@ class Agents(View):
             if self.side():   # typed in through its thread's screen, which takes a few seconds
                 self.say("Sending it to the agent\u2026", "ok", 8)
             if not self.all_items and not text.startswith("/"):
-                self.unanswered[self.current] = text
+                self.unanswered[self.current], self.sent_at[self.current] = text, time.time()
                 self.paint_chat()
         elif self.project:
             self.start_thread(text)
@@ -5594,7 +5656,7 @@ class Agents(View):
     def start_thread(self, text):
         """A new thread in the project, its first message what you wrote (agentmuxd starts it: Codex through
         its app-server, the others as their own program in tmux)."""
-        self.first_words = (self.project, self.home_agent, time.time(), text)
+        self.first_words, self.came = (self.project, self.home_agent, time.time(), text), None
         self.send({"op": "new", "harness": self.home_agent, "project": self.project, "text": text,
                    "account": self.home_account, "worktree": self.in_tree,
                    "plan": self.mode_pick.get_visible() and self.mode == "plan",
@@ -5605,7 +5667,6 @@ class Agents(View):
         self.tree_picked(False)
         self.show_mode(self.first_mode())
         self.account_chosen = None   # (for that thread)
-        self.say(f"Starting {harness_name(self.home_agent)}…", "ok", 4)
 
     def stop(self):
         if self.current:

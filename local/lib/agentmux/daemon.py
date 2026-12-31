@@ -148,7 +148,7 @@ class Follow:
     def __init__(self, d, thread):
         self.d, self.thread, self.path, self.pos, self.reader, self.mon = d, thread, None, 0, None, None
         self.watchers, self.due, self.loading, self.counts = set(), 0, False, tally.Tally()
-        self.says = ""   # what Claude Code says that its log hasn't yet (saying.py)
+        self.says, self.step, self.screen = "", "", saying.Screen()   # what Claude Code says and does that its log hasn't yet (saying.py)
         self.open()
 
     def open(self):
@@ -235,20 +235,28 @@ class Follow:
         """Its screen read for that, as the window asks: told when it changed."""
         if not isinstance(self.reader, chat.Reader) or self.loading:
             return
-        text = saying.now(self.thread, self.texts())
-        if text != self.says:
-            self.says = text
-            self.d.tell(self.watchers, {"ev": "saying", "thread": self.thread, "text": text})
+        self.screen.feed(saying.screen(self.thread), sum(i["kind"] == "user" for i in self.reader.items))
+        now = self.screen.said(self.texts()), self.screen.step()
+        if now != (self.says, self.step):
+            self.says, self.step = now
+            self.d.tell(self.watchers, {"ev": "saying", "thread": self.thread, "text": self.says, "step": self.step})
 
     def texts(self):
-        return [i["text"] for i in self.reader.items[-600:] if i["kind"] == "text"][-40:]
+        """What the log has it saying since your last message."""
+        out = []
+        for i in reversed(self.reader.items):
+            if i["kind"] == "user":
+                break
+            if i["kind"] == "text":
+                out.append(i["text"])
+        return out[::-1]
 
     def logged(self, ops):
         """The log goes on: it has the words now, or they were cut short."""
         if self.says and any(op == "add" and i["kind"] in ("user", "divider") for op, i in ops):
             self.says = ""
         elif self.says and any(i["kind"] == "text" for _op, i in ops):
-            self.says = "\n\n".join(saying.unlogged([self.says], self.texts()))
+            self.says = self.screen.said(self.texts())
 
     def waits(self):
         return getattr(self.reader, "waits", [])
@@ -295,7 +303,7 @@ class Follow:
         first = max(0, len(items) - SHOWN)
         return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first, "waits": self.waits(),
                 "running": self.running(), "context": self.reader.context if self.reader else 0, "model": self.reader.model if self.reader else "",
-                "effort": self.reader.effort if self.reader else "", "tally": self.tally(), "saying": self.says}
+                "effort": self.reader.effort if self.reader else "", "tally": self.tally(), "saying": self.says, "step": self.step}
 
     def stop(self):
         self.loading = False
@@ -303,7 +311,7 @@ class Follow:
 
     def rest(self):
         """Nobody watches: what was read is kept (Daemon.kept), and nothing is read till someone does."""
-        self.says = ""
+        self.says, self.step = "", ""   # (its screen's lines stay: you may be back before that answer ends)
         if self.mon:
             self.mon.cancel()
             self.mon = None
@@ -644,9 +652,11 @@ class Daemon:
             (["--mode", m["mode"]] if m.get("mode") in effort.STARTS.get(harness, ("", []))[1] else []) + (["--model", model] if model else [])
         run = subprocess.Popen(["sh", "-c", '"$0" project "$1" && shift && exec "$0" new-thread "$@"',
                                 lib.BIN, project, harness, "--prompt-file", path, *opts], start_new_session=True, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
-        c.send({"ev": "created", "thread": None})
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
         def watch():   # it didn't start: the window says why and gives your words back, instead of an empty page
+            name = run.stdout.readline().strip()
+            if name:
+                GLib.idle_add(lambda: c.send({"ev": "created", "thread": name}) and False)
             said = run.communicate()[1].strip().splitlines()
             if run.returncode and os.path.exists(path):   # (the agent takes the file as it starts)
                 self.log_send(f"new {harness} thread in {lib.project_name(project)} FAILED: {(said or ['?'])[-1]}", text)

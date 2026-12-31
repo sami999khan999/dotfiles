@@ -2203,8 +2203,10 @@ what you send. Codex threads started here run on Codex's own app-server.
   for that thread only; Codex's and Antigravity's lists are read when you first open them; opencode's is picked in its thread), under the box the project,
   where it works, the mode and the account.
 - **What Claude says comes as its terminal has it.** Its log, which the chat is drawn from, gets a message only once the tool call after it is
-  written too (up to a minute, for a long file). So while a thread you look at is thinking, its screen is read once a second for the words that
-  aren't in the log yet (`saying.py`); the message from the log then takes their place.
+  written too (up to a minute, for a long file). So while a thread you look at works, its
+  screen is read a few times a second (4 ms each, no tokens) and the answer grows in the chat line by line, tables and code included, also once
+  its beginning has gone off that screen, and when you leave and come back; its log's own text takes its place at the end. *Working* shows
+  as soon as you send, with the step from the screen (*Running a command*), as the log has that only once it's done.
 - **Text can be selected** with the mouse and copied (`Ctrl+C`, `Ctrl+Insert`): messages, steps, questions and their choices, plans, titles. In the chat,
   on a question's or a permission's card and in a plan a drag goes on across paragraphs, choices, lists, tables and messages, and scrolls at the edges. On what a click
   opens or chooses, a drag or a double click selects and a click still does its job. A thread's name in the list: *Copy its name* in its ⋯.

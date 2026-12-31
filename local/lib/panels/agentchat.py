@@ -1235,6 +1235,50 @@ class Mine(Gtk.Box):
 
 
 # ---- items ------------------------------------------------------------------------------------------
+class Growing(Gtk.Box):
+    """An answer as it's being written: what is new is made, the paragraphs over it stay as they are."""
+
+    def __init__(self, text):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["chat-row", "chat-answer"])
+        self.parts = []   # [(a paragraph's Markdown, its widgets)]
+        self.set(text)
+
+    @staticmethod
+    def pieces(text):
+        """Its paragraphs; a code block is one, whatever empty lines it has."""
+        out, on, code = [], [], False
+        for l in text.split("\n"):
+            code ^= l.startswith("```")
+            if l.strip() or code:
+                on.append(l)
+            elif on:
+                out.append("\n".join(on))
+                on = []
+        return out + (["\n".join(on)] if on else [])
+
+    def set(self, text):
+        now = self.pieces(text)
+        same = next((n for n, (p, w) in enumerate(zip(now, self.parts)) if p != w[0]), min(len(now), len(self.parts)))
+        for _p, widgets in self.parts[same:]:
+            for w in widgets:
+                self.remove(w)
+                free(w)
+        del self.parts[same:]
+        if same:
+            self.parts[-1][1][-1].remove_css_class("md-last")
+        for p in now[same:]:
+            widgets = markdown(p)
+            for w in widgets:
+                self.append(w)
+                w.remove_css_class("md-last")
+                if self.parts:
+                    w.remove_css_class("md-first")
+            if widgets:
+                self.parts.append((p, widgets))
+        if self.parts:
+            self.parts[-1][1][-1].add_css_class("md-last")
+
+
 def item_widget(item):
     kind = item["kind"]
     if kind == "user":
@@ -1257,7 +1301,7 @@ def item_widget(item):
         copy = button("", lambda: (copy.get_clipboard().set(item["text"]), copy.set_tooltip_text("Copied")), "flat",
                       tooltip="Copy the answer", icon="\uf0c5")
         copy.set_halign(Gtk.Align.START)
-        w = box(True, 0, *markdown(item["text"], draws=not item.get("draft")), box(False, 0, copy, classes=("chat-acts",)), classes=("chat-row", "chat-answer"))
+        w = box(True, 0, *markdown(item["text"], draws=True), box(False, 0, copy, classes=("chat-acts",)), classes=("chat-row", "chat-answer"))
         w.acts = w.get_last_child()   # (only the last answer of a turn keeps its Copy and the room for it: the window's)
         return w
     if kind == "thinking":

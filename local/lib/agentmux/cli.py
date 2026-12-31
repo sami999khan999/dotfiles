@@ -560,6 +560,8 @@ def new_thread(harness=None, prompt_file=None, account=None, worktree=False, mod
             return msg(f"No worktree: {err}")
     name = lib.new_thread(project, harness, prompt_file, account=account,
                           cwd=folder or None, branch=branch, mode=mode, yours=True, model=model)
+    if prompt_file:   # (agentmuxd tells the app's window which one it is)
+        print(name, flush=True)
     lib.wait_started(name, harness)   # show it running, not half-started
     show(name)
     if folder:   # not in the VS Code kitty: that's the project's own folder
