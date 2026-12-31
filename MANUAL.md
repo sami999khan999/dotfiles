@@ -2023,7 +2023,8 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   agent's changed outside the project isn't in it, and a file its agent only noted the name of is shown from the checkpoints. A prompt's
   number is its place in its thread: point at a message of yours in the app and it's under it (*Prompt 21*); a click opens Changes on it.
   **Not committed** is all of git's uncommitted work, each file under the prompt whose lines these are, the newest (*Not by a thread*: no
-  thread's, so yours or a script's); the app's files column has the same list (`⋯`, *Not committed yet*). **Last commit** is what it changed, **Branch** what
+  thread's, so yours or a script's); the app's files column has the same list (`⋯`, *Not committed yet*). **Commits** lists the branch's commits, the newest first (100 at a time, *Older commits* at the end; the line over
+  them says how many aren't pushed); one opens onto the files it changed. **Branch** what
   differs from the base branch (the remote's default, else main / master). The selected file's diff is at the right (`diffview.py`,
   shared with Commit), the words that changed within a line marked. **Rewind** (on a prompt of this thread; press twice, it turns red
   first) puts all the folder's files back to how they were before that prompt, so what came after it goes too, other threads' work as

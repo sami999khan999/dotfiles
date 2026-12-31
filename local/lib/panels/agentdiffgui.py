@@ -4,7 +4,7 @@
 #   agentdiffgui.py <thread> [prompts | prompt:<n> | uncommitted | commit | branch] [repo]
 #   left   Prompts: every prompt of the project's threads (closed ones of the last days too) that changed files, the newest first ("Thread #2 · Prompt 21", its
 #          time and words); one opens onto the files it changed, only its own (agentmux/prompts.py, from the agents' logs).
-#          Not committed (against HEAD), each file under the prompt that changed it; Last commit; Branch (against
+#          Not committed (against HEAD), its files under the prompts that changed them; Commits, each opening onto its files; Branch (against
 #          where it left the base branch)
 #          A project of several repos side by side has them in a dropdown over these three: one is shown and
 #          committed at a time (it opens on the first with changes)
@@ -18,11 +18,11 @@
 # Checkpoints (lib.checkpoint) are made by agentmux as each turn starts, once on for the project: the button
 # under the files turns them on when there are none. Everything here is git on local files: the agent hears
 # nothing of it.
-import os, sys, threading, time
+import os, sys, threading, time, types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
-from gtkkit import Gdk, GLib, Gtk, Pango, Stays, View, box, button, clear, dropdown, label, run, scrolled
+from gtkkit import FadeViewport, Gdk, GLib, Gtk, Pango, Stays, View, box, button, clear, dropdown, label, run, scrolled
 from gtkkit import themelib
 import diffview
 import folds
@@ -57,6 +57,7 @@ KINDS = {"new": "A", "gone": "D", "moved": "R"}   # a prompt's file: git's lette
 SLACK = 10   # seconds between a prompt's own time and its checkpoint's
 
 
+PAGE = 100   # commits listed at a time
 MANY = 3000   # new files: past this they're counted, not read (a project with 46,700, its build folders not in
               # .gitignore, was copied into git, 4.7 GB, before anything showed)
 
@@ -79,6 +80,16 @@ def base_branch(path):
     return ""
 
 
+def group(key, name, when, text, title, rows, prompt=None, base="", upto=""):
+    """A prompt or a commit in the list. rows: its files, (letter, path, old path, adds, dels[, the lines, how many cut]), None: not
+    asked yet; no name: its files alone, with no heading. prompt: prompts.py's; base, upto: the commits its files' diffs are between."""
+    return types.SimpleNamespace(key=key, name=name, when=when, text=text, title=title, rows=rows, prompt=prompt, base=base, upto=upto)
+
+
+def _number(n):
+    return int(n) if n.isdigit() else 0
+
+
 class AgentDiff(View):
     framed = False        # Modern: the files are on the window, the diff on its page (uiframe.split)
     icon = "\U000f08aa"   # file-compare
@@ -98,7 +109,9 @@ class AgentDiff(View):
         self.subtitle = f"{lib.project_name(self.folder)} · thread #{name.rsplit(lib.SEP, 1)[-1]}" if self.path else name
         self.want = int(source[7:]) if source.startswith("prompt:") else None   # the prompt it opens on (the chat's)
         self.source = source if source in ("uncommitted", "commit", "branch") else "prompts"   # ("uncommitted": the app's card)
-        self.prompts, self.open, self.prompt = [], set(), None   # those that changed files; {(thread, n)} open; whose file is shown
+        self.prompts, self.prompt = [], None   # those that changed files; whose file is shown
+        self.groups, self.open, self.at = [], set(), None   # what's listed; the open ones' keys; (group, file) shown
+        self.log = (0, 0, [])   # commits: how many, how many not pushed, those listed
         self.cps = []          # the thread's checkpoints, oldest first
         self.base = ""         # the commit compared against, and the snapshot of now
         self.now = ""
@@ -117,7 +130,7 @@ class AgentDiff(View):
         self.files = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.files.add_css_class("diff-files")
         self.files.connect("row-selected", lambda _l, row: row is not None and self.show_diff(row))
-        self.files.connect("row-activated", lambda _l, row: getattr(row, "prompt", None) and not row.get_selectable() and self.toggle(row))
+        self.files.connect("row-activated", lambda _l, row: self.activated(row))
         self.summary = label("", "dim", ellipsize=True)
         self.summary.set_hexpand(True)
         self.total = box(False, 8)
@@ -185,7 +198,7 @@ class AgentDiff(View):
         if self.now:
             opts.append(("uncommitted", "Not committed"))
         if self.last:
-            opts.append(("commit", "Last commit"))
+            opts.append(("commit", "Commits"))
         if self.on_branch or self.source == "branch":
             opts.append(("branch", "Branch"))
         self.sources.append(uikit.segments(opts, self.source, self.pick_source))
@@ -252,8 +265,17 @@ class AgentDiff(View):
                     break
             else:
                 got = first
-            GLib.idle_add(lambda: this == self.reading and self.loaded(*got, made, who) and False)   # (not when another was picked meanwhile)
+            log = self.commits(got[0]) if wanted == "commit" else (0, 0, [])
+            GLib.idle_add(lambda: this == self.reading and self.loaded(*got, made, who, log) and False)   # (not when another was picked meanwhile)
         threading.Thread(target=go, daemon=True).start()
+
+    @staticmethod
+    def commits(path, skip=0):
+        """(how many the branch has, how many of them aren't pushed, the next PAGE: [(sha, short, when, by, parents, subject)])."""
+        count = lambda *what: _number(lib.git(path, "rev-list", "--count", *what)[1])
+        rc, out = lib.git(path, "log", f"--skip={skip}", f"-{PAGE}", "--format=%H%x1f%h%x1f%ct%x1f%an%x1f%P%x1f%s")
+        log = [(s, short, int(at), who, up, said) for s, short, at, who, up, said in (l.split("\x1f", 5) for l in out.splitlines())] if rc == 0 and out else []
+        return count("HEAD"), count("@{upstream}..HEAD"), log
 
     @staticmethod
     def around(path, now):
@@ -295,8 +317,9 @@ class AgentDiff(View):
             rows.append((st, path, old, a, d))
         return rows
 
-    def loaded(self, path, cps, source, base, now, around, rows, made, who):
+    def loaded(self, path, cps, source, base, now, around, rows, made, who, log):
         self.path, self.chosen, self.prompts, self.prompt, self.who = path, True, made, None, who
+        self.log, self.at, self.groups = log, None, []
         self.cps, self.source, self.base, self.now = cps, source, base, now
         self.last, dirty, on_branch, left_out = around
         self.on_branch, self.left_out, self.dirty = on_branch, left_out, dirty or bool(left_out)
@@ -309,30 +332,23 @@ class AgentDiff(View):
         self.rewind_btn.set_visible(False)
         if source == "prompts":
             return self.show_prompts()
-        number = lambda n: int(n) if n.isdigit() else 0
-        wide = tuple(max([len(r[i]) + 1 for r in rows if number(r[i])], default=0) for i in (3, 4))
-        for who, some in self.by_prompt(rows):
-            if who is not None:
-                self.files.append(Gtk.ListBoxRow(child=label(prompts.of_file(who), "diff-by", ellipsize=True), selectable=False, activatable=False,
-                                                 focusable=False))
-            for st, path, old, adds, dels in some:
-                self.files.append(self.file_row(st, path, old, adds, dels, wide))
-        clear(self.total)
-        for w in self.counts(sum(number(r[3]) for r in rows), sum(number(r[4]) for r in rows)):
-            self.total.append(w)
-        what = {"uncommitted": "not committed", "commit": "in the last commit", "branch": f"changed since {base_branch(self.path)}"}[source]
+        if source == "commit" and log[2]:
+            return self.show_commits()
+        what = {"uncommitted": "not committed", "commit": "", "branch": f"changed since {base_branch(self.path)}"}[source]
         self.summary.set_text(f"{len(rows)} file{'s' * (len(rows) != 1)} {what}" + (f" · {left_out:,} new ones left out" if left_out else ""))
         self.summary.set_tooltip_text("Too many new files to read them all: a build folder git should ignore, as a rule" if left_out else None)
-        first = next((r for r in self.rows() if r.get_selectable()), None)
-        if first:
-            self.show_blank(False)
-            self.files.select_row(first)
-            self.files.grab_focus()
+        if rows:
+            self.groups = self.by_prompt(rows) if source == "uncommitted" and made else [group("", "", "", "", "", rows)]
+            for g in self.groups:
+                g.base, g.upto = base, now
+            self.show_groups(self.groups[0])
+            for w in self.counts(sum(_number(r[3]) for r in rows), sum(_number(r[4]) for r in rows)):
+                self.total.append(w)
         elif not base:
             self.blank_page("Nothing to compare against" if now else "Not a git repository",
                             "Its first commit isn't made yet" if now and not self.last else None)
         else:
-            title = {"uncommitted": "Everything is committed", "commit": "The last commit changed no files",
+            title = {"uncommitted": "Everything is committed", "commit": "No commits yet",
                      "branch": f"No changes against {base_branch(path)}"}[source]
             if left_out and source == "uncommitted":
                 title = f"Only new files: {left_out:,}, too many to show"
@@ -345,87 +361,145 @@ class AgentDiff(View):
         letter, cls = diffview.kind(" " + st)
         row = Gtk.ListBoxRow(child=box(False, 8, label(letter, "st", cls), *self.named(path), *self.counts(adds, dels, wide)),
                              tooltip_text=f"{old} \u2192 {path}" if old else path)
-        row.path, row.old, row.adds, row.dels, row.prompt, row.rows = path, old, adds, dels, None, None
+        row.path, row.old, row.adds, row.dels = path, old, adds, dels
         return row
 
     def by_prompt(self, rows):
-        """What isn't committed, under the prompt that changed it: [(who, its files)], the newest first."""
-        if self.source != "uncommitted" or not self.prompts:
-            return [(None, rows)]
-        who, by = self.who, {}
+        """What isn't committed, under the prompt that changed it, the newest first."""
+        by, made = {}, {(p["no"], p["n"], p["ts"]): p for p in self.prompts}
         for r in rows:
-            by.setdefault(tuple(who.get(os.path.relpath(os.path.join(self.path, r[1]), self.folder), ())), []).append(r)
-        return sorted(by.items(), key=lambda x: -x[0][2] if x[0] else 0)
+            by.setdefault(tuple(self.who.get(os.path.relpath(os.path.join(self.path, r[1]), self.folder), ())), []).append(r)
+        out = []
+        for who, some in sorted(by.items(), key=lambda x: -x[0][2] if x[0] else 0):
+            p = made.get(who, {})
+            out.append(group(who, prompts.of_file(who), f"{len(some)} file{'s' * (len(some) != 1)}", p.get("text", ""), p.get("title", ""), some))
+        return out
 
     def root_of(self, p):
         """The folder a prompt's files are in: the project's, or this thread's own worktree."""
         return self.folder if p["of"] == self.name else self.project
 
-    # ---- by prompt ------------------------------------------------------------------------------------
+    # ---- the list: prompts or commits, each opening onto its files ------------------------------------
     def show_prompts(self):
-        mine = [p for p in self.prompts if p["thread"] == self.name]
-        first = next((p for p in mine if p["n"] == self.want), None) if self.want else (mine or self.prompts or [None])[0]
+        self.groups = [group((p["thread"], p["n"]), prompts.of_file((p["no"], p["n"])), _when(p["ts"]), p["text"], p["title"],
+                             [(KINDS.get(f["state"], "M"), f["place"], None, str(f["adds"]), str(f["dels"]), f["rows"], f["cut"]) for f in p["files"]], prompt=p)
+                       for p in self.prompts]
+        mine = [g for g in self.groups if g.key[0] == self.name]
+        first = next((g for g in mine if g.key[1] == self.want), None) if self.want else (mine or self.groups or [None])[0]
         want, self.want = self.want, None
         if not self.prompts:
             ways = [button("See what's not committed", lambda: self.pick_source("uncommitted"))] if self.dirty else []
             return self.blank_page("No prompt has changed a file yet", None, *ways)
-        clear(self.total)
         self.summary.set_text(f"{len(self.prompts)} prompt{'s' * (len(self.prompts) != 1)} changed files")
         self.summary.set_tooltip_text("Of this project's threads, the newest first")
-        self.show_blank(False)
-        self.open = {(first["thread"], first["n"])} if first else set()
-        self.paint_prompts()
-        if first:
-            self.select_in(first)
-        else:   # (the list stays: another one is a click away)
+        self.show_groups(first)
+        if not first:   # (the list stays: another one is a click away)
             self.blank_page(f"Prompt {want} changed no files")
             self.listed.set_visible(True)
             self.unlisted.set_visible(False)
 
-    def paint_prompts(self):
-        chosen = self.prompt and (self.prompt["thread"], self.prompt["n"], self.shown)
+    def show_commits(self):
+        """Every commit of the branch, the newest first, PAGE at a time; one's files are asked of git as it opens."""
+        many, ahead, _log = self.log
+        self.groups = self.commit_groups()
+        self.summary.set_text(f"{many:,} commit{'s' * (many != 1)}" + (f" \u00b7 {ahead} not pushed" if ahead else ""))
+        self.summary.set_tooltip_text("Of the branch this folder is on, the newest first")
+        self.show_groups(self.groups[0])
+
+    def commit_groups(self):
+        _many, ahead, log = self.log
+        return [group(sha, said, _when(at), f"{who} \u00b7 {short}" + (" \u00b7 not pushed" if i < ahead else ""), said,
+                      None, base=f"{sha}^" if parents else EMPTY_TREE, upto=sha) for i, (sha, short, at, who, parents, said) in enumerate(log)]
+
+    def show_groups(self, first):
+        clear(self.total)
+        self.show_blank(False)
+        self.open = {first.key} if first else set()
+        self.paint_groups()
+        if first:
+            self.select_in(first)
+
+    def files_in(self, g):
+        if g.rows is None:
+            g.rows = self.changed(self.path, g.base, g.upto)
+        return g.rows
+
+    def paint_groups(self):
+        chosen = self.at
         clear(self.files)
-        for p in self.prompts:
-            key = p["thread"], p["n"]
-            when = label(_when(p["ts"]), "diff-when")
-            name = label(prompts.of_file((p["no"], p["n"])), "diff-by", ellipsize=True)
-            name.set_hexpand(True)
-            head = Gtk.ListBoxRow(child=box(False, 8, folds.caret(key, key in self.open), box(True, 1, box(False, 8, name, when),
-                                  label(p["text"], "diff-dir", ellipsize=True))), selectable=False,
-                                  tooltip_text="\n".join(filter(None, (p["title"], p["text"][:400]))))
-            head.get_child().get_last_child().set_hexpand(True)
-            head.prompt = p
-            self.files.append(head)
-            if key not in self.open:
-                continue
-            wide = tuple(max([len(str(f[k])) + 1 for f in p["files"] if f[k]], default=0) for k in ("adds", "dels"))
-            for f in p["files"]:
-                row = self.file_row(KINDS.get(f["state"], "M"), f["place"], None, str(f["adds"]), str(f["dels"]), wide)
-                row.add_css_class("under")
-                row.prompt, row.rows, row.cut = p, f["rows"], f["cut"]
+        for g in self.groups:
+            if g.name:
+                name = label(g.name, "diff-by", ellipsize=True)
+                name.set_hexpand(True)
+                words = box(True, 1, box(False, 8, name, label(g.when, "diff-when")), *([label(g.text, "diff-dir", ellipsize=True)] if g.text else []))
+                words.set_hexpand(True)
+                head = Gtk.ListBoxRow(child=box(False, 8, folds.caret(g.key, g.key in self.open), words), selectable=False,
+                                      tooltip_text="\n".join(filter(None, (g.title, g.text[:400]))))
+                head.group, head.more = g, False
+                self.files.append(head)
+                if g.key not in self.open:
+                    continue
+            rows = self.files_in(g)
+            wide = tuple(max([len(r[i]) + 1 for r in rows if _number(r[i])], default=0) for i in (3, 4))
+            for r in rows:
+                row = self.file_row(*r[:5], wide)
+                row.group, (row.rows, row.cut) = g, r[5:] or (None, 0)
+                if g.name:
+                    row.add_css_class("under")
                 self.files.append(row)
-                if (*key, f["place"]) == chosen:
+                if (g.key, row.path) == chosen:
                     self.files.select_row(row)
+            if not rows:
+                self.files.append(none := Gtk.ListBoxRow(child=label("No files", "diff-dir"), selectable=False, activatable=False, css_classes=["under"]))
+                none.group, none.more = None, False
+        if self.source == "commit" and len(self.groups) < self.log[0]:
+            older = Gtk.ListBoxRow(child=label("Older commits", "diff-when", xalign=.5), selectable=False)
+            older.group, older.more = None, True
+            self.files.append(older)
 
-    def head_of(self, p):
-        return next((r for r in self.rows() if r.prompt is p and not r.get_selectable()), None)
+    def older(self):
+        """The next commits, under those there are."""
+        path, had, this = self.path, len(self.groups), self.reading
 
-    def select_in(self, p):
-        """A prompt just opened: its first file."""
-        row = next((r for r in self.rows() if r.prompt is p and r.get_selectable()), None)
+        def go():
+            log = self.commits(path, had)
+            GLib.idle_add(lambda: this == self.reading and had == len(self.groups) and came(log) and False)
+
+        def came(log):
+            view = self.files.get_ancestor(FadeViewport)
+            opened, at = self.open, view and view.get_vadjustment()
+            self.log = (log[0], log[1], self.log[2] + log[2])
+            known = {g.key: g for g in self.groups}
+            self.groups += [g for g in self.commit_groups() if g.key not in known]
+            self.open = opened
+            top = at.get_value() if at else 0
+            self.paint_groups()
+            if at:
+                GLib.idle_add(lambda: at.set_value(top) and False)
+        threading.Thread(target=go, daemon=True).start()
+
+    def head_of(self, g):
+        return next((r for r in self.rows() if r.group is g and not r.get_selectable()), None)
+
+    def select_in(self, g):
+        """One just opened: its first file."""
+        row = next((r for r in self.rows() if r.group is g and r.get_selectable()), None)
         if row:
             self.show_blank(False)
             self.files.select_row(row)
             row.grab_focus()
 
-    def toggle(self, head):
-        p = head.prompt
-        key = p["thread"], p["n"]
-        self.open ^= {key}
-        folds.fold(head, self.paint_prompts, key)
-        if key in self.open:
-            self.select_in(p)
-        elif (again := self.head_of(p)):   # (the keys go on from there)
+    def activated(self, row):
+        if row.get_selectable():
+            return
+        if row.more:
+            return self.older()
+        g = row.group
+        self.open ^= {g.key}
+        folds.fold(row, self.paint_groups, g.key)
+        if g.key in self.open:
+            self.select_in(g)
+        elif (again := self.head_of(g)):   # (the keys go on from there)
             again.grab_focus()
 
     def around_of(self, p):
@@ -445,12 +519,14 @@ class AgentDiff(View):
         self.show_blank(True)
 
     def show_diff(self, row):
-        if self.shown == row.path and self.prompt is row.prompt:
+        g, prompt = row.group, row.group.prompt
+        if self.at == (g.key, row.path):
             return
-        if self.prompt is not row.prompt:
+        if self.prompt is not prompt:
             self.disarm()
-        self.shown, self.prompt = row.path, row.prompt
-        self.back = self.around_of(row.prompt)[0] if row.prompt and row.prompt["of"] == self.name else None
+        self.at, self.shown, self.prompt = (g.key, row.path), row.path, prompt
+        self.base = g.base
+        self.back = self.around_of(prompt)[0] if prompt and prompt["of"] == self.name else None
         self.rewind_btn.set_visible(bool(self.back))
         self.rewind_btn.set_sensitive(bool(self.back))
         clear(self.diff_title)
@@ -463,22 +539,22 @@ class AgentDiff(View):
             folder.set_text(f"was {row.old}")
         for w in (name, folder, *self.counts(row.adds, row.dels), copy, whole):
             self.diff_title.append(w)
-        base, now = self.base, self.now
+        base, now, at = g.base, g.upto, self.at
         if row.rows:
             text = prompts.diff(row.rows) + (f"\n\u2026 {row.cut:,} more lines" if row.cut else "")
-            GLib.idle_add(lambda: row.path == self.shown and diffview.paint(self.diff, text, path=row.path) and False)
+            GLib.idle_add(lambda: at == self.at and diffview.paint(self.diff, text, path=row.path) and False)
             return
-        if row.prompt:   # its agent noted only the name: what became of it until the next prompt
-            cp, now = self.around_of(row.prompt)
+        if prompt:   # its agent noted only the name: what became of it until the next prompt
+            cp, now = self.around_of(prompt)
             base = cp and cp[1]
-            if not base or not now or self.root_of(row.prompt) != self.path:
+            if not base or not now or self.root_of(prompt) != self.path:
                 diffview.paint(self.diff, "", empty="Its agent noted that it changed this file, not what", path=row.path)
                 return
 
         def go():
             rc, text = lib.git(self.path, "diff", diffview.context(os.path.join(self.path, row.path)), "-M", "--no-color", "--no-ext-diff", base, now, "--",
                                *([row.old] if row.old else []), row.path)
-            if row.path == self.shown:
+            if at == self.at:
                 GLib.idle_add(lambda: diffview.paint(self.diff, text if rc == 0 else "git diff failed", path=row.path) and False,
                               priority=GLib.PRIORITY_DEFAULT)   # (before a long file's layout is done)
         threading.Thread(target=go, daemon=True).start()

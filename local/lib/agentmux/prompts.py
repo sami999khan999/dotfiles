@@ -16,8 +16,9 @@ import edits
 import lib
 import oldthreads
 
-# whole files that git put there, from a commit made elsewhere: nobody's work here (a merge or a patch of the thread's own is)
-BROUGHT = re.compile(r"\bgit\b[^\n;|&]*\s(?:pull|checkout|switch|stash|clone|restore|rebase)\b")
+# whole files that git put there, from a commit made elsewhere: nobody's work here (a merge or a patch of the thread's own is,
+# and a file put back with checkout -- is one step among its others)
+BROUGHT = re.compile(r"\bgit\b[^\n;|&]*\s(?:pull|switch|stash|clone|rebase|checkout(?![^\n;|&]*(?:\s--\s|\.\w)))\b")
 MOST = 80   # prompts
 DAYS, CLOSED = 3, 10   # how far back conversations no longer open are read, and how many
 PICTURE = re.compile(r"\S*/agentmux/pasted/\S+\s*|\[Image #\d+\]\s*")   # a picture sent with it: its path says nothing
@@ -65,10 +66,12 @@ def conversations(folder, open_):
 
 
 def _steps(items):
-    """What the steps changed, those that are done and went well."""
+    """What the steps changed, those that are done."""
     out = []
     for i in items:
-        if i.get("kind") != "tool" or i.get("error") or i.get("result") is None:
+        if i.get("kind") != "tool" or i.get("result") is None:
+            continue
+        if i.get("error") and not i.get("edits"):   # (a command that failed may have changed files first: then its agent noted them)
             continue
         if i.get("name") == "Bash" and BROUGHT.search(str((i.get("input") or {}).get("command") or "")):
             continue
@@ -142,7 +145,9 @@ def _lines(rows):
 
 def uncommitted(folder, made=None):
     """The newest prompt whose lines are among what git says isn't committed: another thread may have changed the same file since,
-    and committed that. A file with no lines to go by (new to git, a picture, only its name noted): who changed it last."""
+    and committed that. One most of whose lines there are committed gives way to one whose aren't: a shell command that ran while
+    another thread wrote is noted with that one's lines too. Then who changed it last without a line to go by (a
+    picture, only its name noted). A file new to git has all its lines waiting."""
     folder, out, waiting = folder.rstrip("/"), {}, {}
     for repo in lib.nested_repos(folder) or [folder]:
         rc, text = lib.git(repo, "diff", "HEAD", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--relative", "--src-prefix=a/", "--dst-prefix=b/")
@@ -151,11 +156,22 @@ def uncommitted(folder, made=None):
             name = re.search(r"^\+\+\+ b/(.*)$", head, re.M) or re.search(r"^--- a/(.*)$", head, re.M)
             if name:
                 waiting[os.path.relpath(os.path.join(repo, name[1].rstrip("\t")), folder)] = _lines((l[:1], l[1:]) for l in body.split("\n") if l[:1] in ("+", "-"))
+        rc, new = lib.git(repo, "ls-files", "-o", "--exclude-standard", "-z")
+        for name in [n for n in new.split("\0") if n][:200] if rc == 0 else ():
+            try:
+                with open(os.path.join(repo, name), errors="replace") as f:
+                    waiting[os.path.relpath(os.path.join(repo, name), folder)] = _lines(("+", l) for l in f.read(1 << 20).split("\n"))
+            except OSError:
+                pass
     made = of_project(folder) if made is None else made
-    for sure in (True, False):
+    for least in (.5, 0, None):   # the part of its lines that must be among them (None: it has none to go by)
         for p in made:
             for f in p["files"]:
-                if f["place"] not in out and (not sure or waiting.get(f["place"], set()) & _lines((r[1], r[2]) for r in f["rows"])):
+                if f["place"] in out:
+                    continue
+                own = _lines((r[1], r[2]) for r in f["rows"])
+                same = waiting.get(f["place"], set()) & own
+                if not own if least is None else same and len(same) >= least * len(own):
                     out[f["place"]] = [p["no"], p["n"], p["ts"]]
     return out
 
