@@ -2293,8 +2293,9 @@ what you send. Codex threads started here run on Codex's own app-server.
   A permission nobody answers for 10 minutes goes to Claude Code's own screen: the card then has that screen's choices (`Alt+1` …), and answers there.
   So do the other lists an agent shows on its own screen (*This session belongs to another account*, *Resume this conversation?* after days away, *Trust this folder?*, a question of its own): the
   card shows what it says and its choices, and picks the one you click, or go to with `↑` `↓` and take with `Enter`. One it can't read for sure (several ticks, words to type) has *Open its screen* only.
-  A panel you open with a command is in the card too: `/resume` lists your earlier conversations (those in view; the rest, with a search, on its
-  screen), a click goes on in that one. The others (`/status`, `/mcp`, `/memory`, `/usage`, Codex's and opencode's own lists…) say which is open,
+  A panel you open with a command is in the card too: Claude Code's `/resume` lists every earlier conversation of the thread's folder, by day, with
+  its name, your last message, when and how big (`agentresume.py`, from its files). Type to search, `↑` `↓` and `Enter` or a click goes on in that one, `Esc` closes.
+  One open in another thread takes you there; those nothing was said in are left out. The others (`/status`, `/mcp`, `/memory`, `/usage`, Codex's and opencode's own lists…) say which is open,
   with *Close it* (`Alt+N`) and *Open its screen*. No message is typed into one. A Codex thread of the app has no screen, so Codex's own commands aren't sent there.
   opencode's permissions (*Allow once*, *Always allow*, *Reject*) are answered there too, and its questions get the same card as Claude Code's, with several questions,
   ticks and your own words. While any of them waits, no message is typed into it.

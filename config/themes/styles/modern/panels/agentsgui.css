@@ -207,6 +207,7 @@ button.ask-write .ask-option-label { color: var(--quiet); } button.ask-write.on 
 button.ask-option .ask-check .icon.ask-tick { color: var(--on-accent); min-width: 14px; min-height: 14px; }
 .ask-preview { margin: 0 8px 6px 32px; }
 .ask-bar.ask-wants { padding: 8px 8px 0 16px; } .ask-body.ask-given { padding: 4px 16px 4px 16px; } .ask-foot { padding: 6px 16px 6px 16px; } .ask-screen-options { padding: 2px 8px 8px 8px; } .ask-screen-options > .ask-long { padding: 0 8px 4px 8px; } .ask-screen-options > .ask-foot { padding: 6px 8px 6px 8px; }
+.ask-resume { padding: 4px 0 0 0; } .ask-resume > box:first-child { margin: 0 8px; } .ask-resume-day { color: var(--quiet); font-size: 12px; font-weight: 500; padding: 10px 8px 4px 8px; }
 .ask-frame .md-block { margin: 0; }
 .ask-frame { background: alpha(black, .22); border: 1px solid var(--hairline); border-radius: 10px; }
 .ask-code { padding: 9px 12px; font-size: 13px; }

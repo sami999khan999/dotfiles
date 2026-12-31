@@ -306,6 +306,8 @@ button.chat-browse-at label { color: #737aa2; font-size: 12px; } button.chat-bro
 button.chat-plan { padding: 8px 12px; border: 1px solid alpha(#3b4261, .7); background: #1a1b26; font-weight: normal; }
 button.chat-plan:hover { background: #292e42; } .chat-plan-kind { color: #a9b1d6; font-size: 12px; } .chat-plan-name { color: #c0caf5; }
 .ask-preview { margin: 0 6px 6px 28px; } .ask-foot { padding: 4px 12px 4px 12px; } .ask-screen-options { padding: 2px 6px 6px 6px; } .ask-screen-options > .ask-long { padding: 0 6px 4px 6px; } .ask-screen-options > .ask-foot { padding: 4px 6px 4px 6px; }
+.ask-resume { padding: 4px 6px 0 6px; } .ask-resume-day { color: #565f89; font-size: 12px; padding: 8px 8px 3px 8px; }
+.ask-resume-open { color: #9ece6a; font-size: 12px; }
 .composer { margin: 0 24px 0 24px; border: 1px solid #3b4261; background: #1a1b26; padding: 12px 10px 10px 12px; }
 .composer textview { min-height: 44px; }
 .composer.focused { border-color: #565f89; }
@@ -4900,6 +4902,8 @@ class Agents(View):
         else:
             self.on_screen = agentchat.AskCard(ask, answer)
             self.paint_asks()
+        if self.on_screen.resumes and not self.written() and not self.term_on:   # (what you type is what you look for)
+            self.on_screen.resumes.entry.grab_focus()
         return False
 
     def drop_screen(self):
@@ -4945,6 +4949,8 @@ class Agents(View):
             finally:
                 GLib.idle_add(done, why, then)
         def press():
+            if isinstance(n, dict) and "resume" in n:
+                return modes.close_panel(name) if n["open"] else modes.resume(name, n["resume"])
             return modes.answer_question(name, on, n) if isinstance(n, dict) else modes.choose(name, on, n) if n else modes.stop_waiting(name)
         def done(why, then):
             if self.turning == name:
@@ -4954,6 +4960,10 @@ class Agents(View):
                 self.show_term()
             elif why:
                 self.say(why, "bad", 6)
+            elif isinstance(n, dict) and "resume" in n:
+                if n["open"] and name == self.current and self.find(n["open"]):
+                    self.drop_screen()
+                    return self.open_thread(n["open"])
             elif isinstance(n, dict):
                 self.answered(card, name)
             if name == self.current:

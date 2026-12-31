@@ -164,9 +164,9 @@ def _said(d):
 
 
 def _read_claude(path, size):
-    """{cwd, title, asked, slug} from the file's two ends: some are over 100 MB."""
+    """{cwd, title, asked, last, slug} from the file's two ends: some are over 100 MB."""
     folder = os.path.basename(os.path.dirname(path))
-    out = {"cwd": "", "title": "", "asked": "", "slug": []}
+    out = {"cwd": "", "title": "", "asked": "", "last": "", "slug": []}
     with open(path, "rb") as f:
         head = f.read(1 << 20)
         f.seek(max(len(head), size - (1 << 20)))
@@ -184,6 +184,8 @@ def _read_claude(path, size):
             named = d.get("aiTitle") or named
         elif d.get("type") == "custom-title":
             given = d.get("customTitle") or given
+        elif d.get("type") == "last-prompt":
+            out["last"] = _words(d.get("lastPrompt")) or out["last"]
         elif not out["asked"]:
             out["asked"] = _said(d)
     out["title"] = _title(given) or _title(named)
@@ -199,11 +201,11 @@ def _claude(known):
             st = os.stat(path)
             stamp = [st.st_size, st.st_mtime_ns]
             was = known["old"].get(path)
-            info = was[1] if was and was[0] == stamp else _read_claude(path, st.st_size)
+            info = was[1] if was and was[0] == stamp and "last" in was[1] else _read_claude(path, st.st_size)
         except OSError:
             continue
         known["new"][path] = [stamp, info]
-        yield {"harness": "claude", "id": sid, "cwd": info["cwd"], "title": info["title"], "asked": info["asked"], "slug": info["slug"],
+        yield {"harness": "claude", "id": sid, "cwd": info["cwd"], "title": info["title"], "asked": info["asked"], "last": info["last"], "slug": info["slug"],
                "used": st.st_mtime, "size": st.st_size + _tree(path[:-6]) + _tree(f"{CLAUDE}/file-history/{sid}"), "path": path}
 
 
@@ -323,6 +325,19 @@ def look():
         os.replace(f"{KNOWN}.{os.getpid()}", KNOWN)
     threads.sort(key=lambda t: -t["used"])
     return threads, sorted(_plans(threads), key=lambda p: -p["used"])
+
+
+def resumable(name):
+    """The conversations Claude Code can go back to in that thread (those of its folder), newest first, as look() has them, with
+    "words": what a search looks in. Not the one it's in, nor those nothing was said in (each /clear leaves one)."""
+    now = (lib.read_state().get("sessions", {}).get(name) or {}).get("id")
+    threads = [t for t in look()[0] if t["harness"] == "claude"]
+    folder = next((os.path.dirname(t["path"]) for t in threads if t["id"] == now), None)
+    if not folder:   # (nothing said in it yet: by where it runs)
+        cwd = lib.agents("display-message", "-p", "-t", f"={name}:", "#{pane_current_path}")[1].strip()
+        folder = f"{CLAUDE}/projects/" + re.sub(r"[^A-Za-z0-9]", "-", cwd)
+    return [{**t, "words": f"{t['title']} {t['asked']} {t['last']}".lower()} for t in threads
+            if os.path.dirname(t["path"]) == folder and t["id"] != now and (t["asked"] or t["last"])]
 
 
 # ---- deleting --------------------------------------------------------------------------------------

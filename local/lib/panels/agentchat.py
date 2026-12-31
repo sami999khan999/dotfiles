@@ -2478,6 +2478,8 @@ class AskCard(Gtk.Box):
 
     ring = Gtk.Spinner   # what goes round while an answer is pressed in (agentsgui gives its own)
 
+    resumes = None        # /resume's list (agentresume.Conversations)
+
     def __init__(self, ask, on_answer):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10,
                          css_classes=["ask-card", "ask-question" if ask["kind"] == "question" else "ask-allow"])
@@ -2697,6 +2699,13 @@ class AskCard(Gtk.Box):
             self.keys[str(n)] = lambda n=n: pick(n)
             self.choices.append((None, b))
             opts.append(b)
+        if on.get("resume"):
+            import agentresume
+            def go(c):   # (one that's open in another thread: that thread is shown)
+                self.keys, self.picked = {}, c
+                self.on_answer({"resume": c["id"], "open": c["open"]})
+            self.resumes = agentresume.Conversations(self.ask["thread"], go, lambda: self.keys.get("n", lambda: None)())
+            opts.append(self.resumes)
         if on.get("panel"):   # one you opened yourself (/resume, /status…): nothing waits, so it can also just go
             def shut():   # (once)
                 if self.picked or self.unread():

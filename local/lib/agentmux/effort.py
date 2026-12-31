@@ -498,28 +498,27 @@ def panel(rows):
 
 
 def conversations(rows):
-    """Claude Code's /resume: each one's name, and under it when, where and how long; those in view (its screen has the rest). agy's: on one line."""
+    """/resume. Claude Code's says only that it's open: the app lists them from its files (panels/agentresume.py), all of them and
+    by their names. agy's: those in view, each on one line."""
+    edge = max((i for i, r in enumerate(rows) if r.startswith("\u2594" * 8)), default=None)
+    if edge is not None and closes(rows) and any(r.strip().startswith("Resume session") for r in rows[edge + 1:edge + 4]):
+        return {"title": "Resume a conversation", "why": "", "shown": "", "facts": {}, "options": [], "about": [], "own": [], "panel": True, "resume": True}, None
     agy = [m for r in rows if (m := re.match(r"([> ]) (\S.*?)\s{2,}(\S+)\s+(\d+ steps?)\s+(\S.*)$", r))]
     if any(r.strip() == "Conversations" for r in rows) and lib.shows_panel(rows) and any(m[1] == ">" for m in agy):
         return {"title": "Resume a conversation", "why": "", "shown": "", "facts": {}, "options": [m[2] for m in agy],
                 "about": [f"{m[5]} \u00b7 {m[3]} \u00b7 {m[4]}" for m in agy], "own": [False] * len(agy), "panel": True}, next(i for i, m in enumerate(agy) if m[1] == ">")
-    edge = max((i for i, r in enumerate(rows) if r.startswith("\u2594" * 8)), default=None)
-    if edge is None or not closes(rows) or not any(r.strip().startswith("Resume session") for r in rows[edge + 1:edge + 4]):
-        return None
-    options, about, on, more = [], [], None, 0
-    for r, under in zip(rows[edge + 1:], rows[edge + 2:]):
-        m = re.match(r"  ([\u276f ]) (\S.*)$", r)
-        if n := re.match(r"\s*[\u2191\u2193] (\d+) more\s*$", r):
-            more += int(n[1])
-        elif m and re.match(r"    (?:.*\bago|just now|now|yesterday) \u00b7 ", under):
-            if m[1] != " ":
-                on = len(options)
-            options.append(m[2])
-            about.append(re.sub(r"^\d+ seconds? ago", "just now", under.strip()))   # (it counts on: the same list a second later)
-    if on is None:
-        return None
-    return {"title": "Resume a conversation", "why": f"{more} more are on its screen, with a search." if more else "", "shown": "", "facts": {},
-            "options": options, "about": about, "own": [False] * len(options), "panel": True}, on
+    return None
+
+
+def resume(name, sid):
+    """Claude Code back in that conversation: its list closed, then /resume with its id. None, or why not."""
+    why = close_panel(name) or Screen(name).command(f"/resume {sid}")
+    if why:
+        return why
+    gone = lambda: any("was not found" in r for r in Screen(name).rows()[-12:])
+    there = lambda: (lib.read_state().get("sessions", {}).get(name) or {}).get("id") == sid or lib.shows_dialog(name)
+    Screen(name).until(lambda: there() or gone(), 8)
+    return None if there() else "Claude Code didn't find that conversation" if gone() else "It hasn't opened it yet: look at its screen (Ctrl+T)"
 
 
 def close_panel(name):
