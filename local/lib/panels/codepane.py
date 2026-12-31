@@ -25,7 +25,8 @@ import uikit
 LEAST = 300             # px the column needs
 ROOM = 400              # and with the folders beside the file: in less they step aside
 LINE = 1                # px of the line between the two
-SIDE, SIDE_LEAST = 210, 150   # the folders' width, and their narrowest
+SIDE, SIDE_LEAST = 210, 170   # the folders' width, and their narrowest
+ALONE = 260             # and with no file beside them
 ZOOMS = (.6, .7, .8, .9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2, 2.5, 3, 4)
 SIZES = ("code", "read", "page", "image")   # what each has a size of its own for
 FOUND = 400             # lines found shown at most
@@ -37,7 +38,7 @@ CSS = diffview.CSS + """
 .code-tree > row { padding: 0 8px 0 4px; min-height: 22px; border: none; }
 .code-tree > row:hover { background: alpha(#292e42, .5); }
 .code-tree > row:selected { background: #292e42; }
-.code-lists { padding: 8px 4px 0 8px; } .code-strip, .code-side-head { border-bottom: 1px solid alpha(#3b4261, .7); }
+.code-lists { padding: 4px 6px 0 8px; } .code-strip, .code-side-head { border-bottom: 1px solid alpha(#3b4261, .7); }
 .code-name { color: #a9b1d6; }
 .code-name.st-mod { color: #e0af68; font-weight: normal; } .code-name.st-new { color: #9ece6a; font-weight: normal; }
 .code-name.st-del { color: #f7768e; font-weight: normal; text-decoration: line-through; } .code-name.st-ren { color: #7aa2f7; font-weight: normal; }
@@ -56,7 +57,7 @@ button.code-tab-shut { min-width: 20px; min-height: 20px; padding: 0; opacity: 0
 paned.code-halves > separator { background: alpha(#3b4261, .7); background-image: none; box-shadow: none; min-width: 1px; padding: 0; margin: 0; border: none; }
 paned.code-halves > separator:hover { background: #6b8fe0; }
 .code-strip, .code-side-head { padding: 0 8px; } .code-tools button { min-width: 28px; min-height: 28px; padding: 0; color: #737aa2; } .code-tools button:hover { background: #292e42; color: #c0caf5; }
-.code-tools button.on { color: #6b8fe0; } .code-head .segments { padding: 1px; } .code-head .segments button { min-height: 22px; padding: 0 10px; font-size: 12.5px; } .code-page { padding: 0 6px 0 10px; } .code-head { padding: 0 6px 0 2px; }
+.code-tools button.on { color: #c0caf5; } .code-head .segments { padding: 1px; } .code-head .segments button { min-height: 22px; padding: 0 10px; font-size: 12.5px; } .code-page { padding: 0 6px 0 10px; } .code-head { padding: 0 6px 0 2px; }
 .code-status { min-height: 26px; padding: 0 4px 0 2px; } .code-said { color: #737aa2; font-size: 12px; }
 .code-status button { min-width: 22px; min-height: 22px; padding: 0 4px; } button.code-size { font-size: 12px; font-weight: 400; min-width: 42px; color: #a9b1d6; }
 .code-found { background: transparent; } .code-found > row { padding: 1px 8px 1px 6px; min-height: 22px; }
@@ -121,13 +122,15 @@ class Node(GObject.Object):
 class Code(Gtk.Box):
     """The column. say(words, …) and menu(anchor, items) are the window's; closed() puts it away, on_fill(on) gives it the
     whole width (the chat hidden) or gives that back; sizes: {what: its zoom}, keep_sizes(them) when one changed; kept: the
-    folder list, {"open": it stays open, "dirs": {a folder: those open in it}}, keep(it) when that changed."""
+    folder list, {"open": it stays open, "dirs": {a folder: those open in it}, "page": the file is shown beside it, "alone": its width
+    without}, keep(it) when that changed."""
 
     def __init__(self, say, menu, closed, on_fill, sizes, keep_sizes, kept, keep):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, css_classes=["code-pane"])
         self.say, self.menu, self.closed, self.on_fill, self.keep_sizes = say, menu, closed, on_fill, keep_sizes
         self.sizes = {k: sizes.get(k) if sizes.get(k) in ZOOMS else 1 for k in SIZES}
-        self.kept, self.keep = {"open": kept.get("open", True), "dirs": kept.get("dirs") or {}}, keep
+        self.kept = {"open": kept.get("open", True), "dirs": kept.get("dirs") or {}, "page": kept.get("page", True), "alone": kept.get("alone") or ALONE}
+        self.keep = keep
         self.folder, self.against, self.want, self.want_mode = "", "", "", None
         self.left = {}      # folder -> what was open there: (tabs, the glanced at, the shown, the open folders)
         self.root, self.files, self.state, self.was = "", [], {}, {}
@@ -180,13 +183,13 @@ class Code(Gtk.Box):
         self.code = diffview.make()
         self.name = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.START, single_line_mode=True, css_classes=["code-file"])   # (cut at its start: the file's own name is its end)
         self.counts = box(False, 6)
-        gap = box(False, 0)
+        self.gap = gap = box(False, 0)
         gap.set_hexpand(True)
         self.modes = box(False, 0)
         self.modes.set_valign(Gtk.Align.CENTER)
         self.picture = Gtk.Image(pixel_size=16, visible=False)
         self.head = box(False, 8, self.picture, self.name, self.counts, gap, self.modes, classes=("code-head",))
-        self.head.set_size_request(-1, 38)
+        self.head.set_size_request(-1, 42)   # (as high as the search beside it, with its room)
         self.note = box(True, 0)
         self.note.set_vexpand(True)
         self.coded = diffview.framed(self.code)
@@ -213,11 +216,11 @@ class Code(Gtk.Box):
         wheel.connect("scroll", lambda _c, dx, dy: self.tab_room.get_hadjustment().set_value(self.tab_room.get_hadjustment().get_value() + (dx or dy) * 60) or True)
         self.tab_room.add_controller(wheel)
         self.more = button("", self.show_menu, "flat", "am-more", tooltip="More", icon="\uf141")
+        self.page_btn = button("", self.toggle_page, "flat", "am-more", tooltip="The open file, shown or away", icon="\uebf3")
         self.tree_btn = button("", self.toggle_tree, "flat", "am-more", tooltip="The folders, shown or away", icon="\uebf4")
-        self.tree_btn.add_css_class("on")
         self.fill_btn = button("", lambda: self.fill_width(not self.filled), "flat", "am-more", tooltip="The whole width", icon="\U000f0293")
         shut = button("", self.closed, "flat", "am-more", tooltip="Close the files (Ctrl+E)", icon="\uf00d")
-        self.tools = tools = box(False, 2, self.more, self.tree_btn, self.fill_btn, shut, classes=("code-tools",))
+        self.tools = tools = box(False, 2, self.more, self.page_btn, self.tree_btn, self.fill_btn, shut, classes=("code-tools",))
         for b in agentchat.children_of(tools):
             b.set_valign(Gtk.Align.CENTER)
             b.remove_css_class("am-more")
@@ -225,7 +228,7 @@ class Code(Gtk.Box):
                 b.get_child().set_pixel_size(16)
         self.strip = box(False, 8, self.tab_room, classes=("code-strip",))   # the buttons at its end, or over the folders: place_tools
         self.side_head = box(False, 0, classes=("code-side-head",))
-        page = box(True, 0, self.strip, box(True, 0, self.head, over, self.status, classes=("code-page",)))
+        self.page = page = box(True, 0, self.strip, box(True, 0, self.head, over, self.status, classes=("code-page",)))
         page.set_hexpand(True)
         wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL, propagation_phase=Gtk.PropagationPhase.CAPTURE)
 
@@ -258,19 +261,18 @@ class Code(Gtk.Box):
         self.list.add_controller(keys)
         self.find = uikit.search("Find a file", lambda _t: self.sought(), self.take_keys)
         self.find.connect("activate", lambda *_: self.first())
-        self.shut = button("", self.shut_all, "flat", "am-more", tooltip="Fold every folder", icon="\ueac5")
         self.back = button("", lambda: self.look_in("all"), "flat", "am-more", tooltip="Back to the folders (Ctrl+P)", icon="\uf00d")
         self.back.set_visible(False)
-        for b in (self.shut, self.back):
-            b.set_valign(Gtk.Align.CENTER)
+        self.back.set_valign(Gtk.Align.CENTER)
         self.find.set_hexpand(True)
+        self.find_row = box(False, 4, self.find, self.back, classes=("code-tools",))
         self.found = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["code-found"])
-        self.found.connect("row-activated", lambda _l, r: r.go and self.show(r.go[0], mode="file", line=r.go[1]))
+        self.found.connect("row-activated", lambda _l, r: r.go and (self.open_page(), self.show(r.go[0], mode="file", line=r.go[1])))
         self.found_said = label("", "code-said", wrap=True)
         self.lists = Gtk.Stack(vexpand=True, hhomogeneous=False)
         self.lists.add_named(scrolled(self.list), "files")
         self.lists.add_named(box(True, 6, self.found_said, scrolled(self.found)), "found")
-        self.side = box(True, 0, self.side_head, box(True, 8, box(False, 2, self.find, self.shut, self.back), self.lists, classes=("code-lists",)))
+        self.side = box(True, 0, self.side_head, box(True, 8, self.find_row, self.lists, classes=("code-lists",)))
         self.place_tools()
         self.side.set_size_request(SIDE_LEAST, -1)
         self.side.set_hexpand(False)
@@ -290,7 +292,11 @@ class Code(Gtk.Box):
         self.empty("Pick a file")
 
     def place_tools(self):
-        """The column's buttons are at its right end: over the folders, or after the tabs while those are away."""
+        """The column's buttons are at its right end: over the folders, or after the tabs while those are away; the menu beside the search."""
+        row = self.find_row if self.side.get_visible() else self.tools
+        if self.more.get_parent() is not row:
+            self.more.get_parent().remove(self.more)
+            row.append(self.more) if row is self.find_row else row.prepend(self.more)
         to = self.side_head if self.side.get_visible() else self.strip
         if self.tools.get_parent() is not to:
             if self.tools.get_parent():
@@ -301,7 +307,36 @@ class Code(Gtk.Box):
 
     def least(self):
         """px the column needs: with the folders kept open, room for them too."""
-        return ROOM if self.kept["open"] and self.with_tree else LEAST
+        return SIDE_LEAST + 20 if self.alone() else ROOM if self.kept["open"] and self.with_tree else LEAST
+
+    def alone(self):
+        """Only the folders: the file is put away."""
+        return not self.kept["page"]
+
+    def toggle_page(self):
+        self.open_page() if self.alone() else self.put_page_away()
+
+    def put_page_away(self):
+        if self.filled:
+            self.fill_width(False)
+        self.kept["page"], self.with_tree = False, True
+        self.keep(self.kept)
+        self.place_side()
+        self.refit()
+        self.take_keys()
+
+    def open_page(self):
+        if not self.alone():
+            return
+        self.kept["page"] = True
+        self.keep(self.kept)
+        self.refit()
+        self.place_side()
+        if not self.shown and self.folder:   # (what a folder just opened shows)
+            self.fresh = True
+            self.load()
+
+    refit = staticmethod(lambda: None)   # the window's: the column's width again, narrow with only the folders
 
     def keep_open(self):
         """The folders stay open however narrow the column is made, and are as you left them the next time; or not."""
@@ -327,10 +362,13 @@ class Code(Gtk.Box):
         wide = self.halves.get_width()
         if wide <= 0:
             return False
-        self.side.set_visible(self.with_tree and (wide >= ROOM or self.kept["open"]))
+        self.side.set_visible(self.alone() or self.with_tree and (wide >= ROOM or self.kept["open"]))
+        self.page.set_visible(not self.alone())
+        self.fill_btn.set_visible(not self.alone())
         self.place_tools()
+        (self.page_btn.remove_css_class if self.alone() else self.page_btn.add_css_class)("on")
         (self.tree_btn.add_css_class if self.side.get_visible() else self.tree_btn.remove_css_class)("on")
-        if self.side.get_visible():
+        if self.side.get_visible() and not self.alone():
             self.halves.set_position(wide - min(self.side_wide, wide // 2) - LINE)
         self.fit()
         return False
@@ -338,11 +376,12 @@ class Code(Gtk.Box):
     def fit(self):
         """In a narrow column the file's name and the search's words come before the rest."""
         room = (self.halves.get_position() if self.side.get_visible() else self.halves.get_width()) > 330
-        for w in (self.counts, self.seek_steps, self.name, self.picture):   # (the tab has the name)
+        for w in (self.counts, self.seek_steps, self.name, self.gap):   # (the tab has the name; then what's left starts at the left)
             w.set_visible(room)
+        self.picture.set_visible(room and self.picture.get_gicon() is not None)
 
     def side_moved(self, *_):
-        if self.held and self.side.get_visible():   # (dragged, not the column's own width changing)
+        if self.held and self.side.get_visible() and not self.alone():   # (dragged, not the column's own width changing)
             self.side_wide = max(SIDE_LEAST, self.halves.get_width() - self.halves.get_position() - LINE)
 
     def moused(self, c, _event):
@@ -354,6 +393,8 @@ class Code(Gtk.Box):
 
     def toggle_tree(self):
         self.with_tree = not self.side.get_visible()
+        if not self.with_tree:   # (one of the two stays)
+            self.open_page()
         if self.with_tree and self.halves.get_width() < ROOM:   # (no room for both: the column gets it)
             self.widen(ROOM + 40)
         self.place_side()
@@ -370,8 +411,10 @@ class Code(Gtk.Box):
         items = [("\uf07c", "Open with its own app", self.open_out), ("\uf121", "Open in VS Code\tv", self.vscode), ("\uf0c5", "Copy its path", self.copy_path)] if self.shown else []
         items += [("\uf002", "Search in all files", lambda: self.look_in("found")),
                   *([("\uf126", f"Not committed yet ({len(self.state)})", lambda: self.look_in("changed"))] if self.state else []), ("\uf021", "Read it all again", self.load)]
+        if self.only == "all" and self.open_dirs:
+            items.append(("\ueac5", "Fold every folder", self.shut_all))
         items.append(("\uf08d", "Keep the folders open", self.keep_open, self.kept["open"]))
-        if self.stack.get_visible_child_name() == "code":
+        if self.stack.get_visible_child_name() == "code" and not self.alone():
             items.append(("\uf036", "Wrap long lines", self.wrap, self.code.get_wrap_mode() != Gtk.WrapMode.NONE))
         self.menu(self.more, [(g, x.partition("\t")[0], *rest) for g, x, *rest in items])
 
@@ -557,6 +600,7 @@ class Code(Gtk.Box):
             self.fill()
         elif path == self.shown:
             self.none_open()
+            self.put_page_away()   # (nothing left to show there)
         else:
             self.paint_tabs()
 
@@ -573,6 +617,7 @@ class Code(Gtk.Box):
         if node.head:
             return
         if not node.folder:
+            self.open_page()
             self.show(node.path, keep=True)
         elif GLib.get_monotonic_time() - self.pointed > 300_000:   # (Enter; a double click's are clicks: clicked)
             self.fold(node)
@@ -677,7 +722,7 @@ class Code(Gtk.Box):
             self.shown = None
             want = want or next(iter(self.tabs), "")
         fresh, self.fresh = self.fresh, False
-        if want or fresh and not self.shown:
+        if want or fresh and not self.shown and not self.alone():
             want = os.path.relpath(os.path.join(root, want), root) if want else next(iter(self.tabs), "") or \
                 next((f for f in files if f.lower() == "readme.md"), "") or next(iter(sorted(state)), "")
             if want and there(want):
@@ -710,7 +755,6 @@ class Code(Gtk.Box):
 
     def told_kind(self):
         """What the list has, said by the search box and the button beside it."""
-        self.shut.set_visible(self.only == "all")
         self.back.set_visible(self.only != "all")
         self.find.set_placeholder_text({"found": "Search in all files", "changed": "Find a file"}.get(self.only, "Find a file"))
 
@@ -724,6 +768,7 @@ class Code(Gtk.Box):
             return row and (self.found.select_row(row), row.emit("activate"))
         at = next((i for i in range(self.store.get_n_items()) if not self.store.get_item(i).head), None)
         if at is not None:
+            self.open_page()
             self.pick.set_selected(at)
             self.list.grab_focus()
 
@@ -928,12 +973,18 @@ class Code(Gtk.Box):
     def selected(self, *_):
         node = self.pick.get_selected_item()
         if node and not node.folder and not node.head and not self.painting:
+            if self.alone():   # (a click opens it; the arrows only go by)
+                if GLib.get_monotonic_time() - self.pointed > 1_000_000:
+                    return
+                self.open_page()
             self.show(node.path)
 
     # ---- the file -------------------------------------------------------------------------------------
     def go(self, folder, file="", against="", mode=None):
         """That folder's files, as they were left; file: that one opened (mode: how it's shown)."""
         folder = os.path.abspath(folder)
+        if file:
+            self.open_page()
         if folder != self.folder or against != self.against:
             if self.folder:
                 self.left[self.folder] = self.tabs, self.glance, self.shown, self.open_dirs
@@ -1020,6 +1071,7 @@ class Code(Gtk.Box):
         self.name.set_markup((f"<span foreground='{recolor('#737aa2')}' weight='normal'>{esc(folder.replace('/', ' / '))} / </span>" if folder else "") + esc(name))
         self.name.set_tooltip_text(path)
         self.pictured(self.picture, path)
+        self.fit()
         self.head.set_visible(True)
         self.status.set_visible(True)
         if (key := (ways, mode)) != getattr(self, "ways", None) or not self.modes.get_first_child():

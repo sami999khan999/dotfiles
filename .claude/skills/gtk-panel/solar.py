@@ -22,6 +22,10 @@ PROMPT = ("M6.4 7.4A1 1 0 0 1 7.8 7.4L11.7 11.3A1 1 0 0 1 11.7 12.7L7.8 16.6A1 1
           "M13 14.9H17A1 1 0 0 1 17 16.9H13A1 1 0 0 1 13 14.9Z")
 OWN = {"terminal-square": {"bold-duotone": f'<path fill="#000" opacity="{FAINT}" d="{SQUARE}"/>' + "".join(f'<path fill="#000" d="{d}"/>' for d in PROMPT),
                            "bold": f'<path fill="#000" fill-rule="evenodd" d="{SQUARE}{"".join(PROMPT)}"/>'}}   # (one shade: the words cut out)
+FRAME = "M6.5 3H17.5A4.5 4.5 0 0 1 22 7.5V16.5A4.5 4.5 0 0 1 17.5 21H6.5A4.5 4.5 0 0 1 2 16.5V7.5A4.5 4.5 0 0 1 6.5 3Z"
+for side, hole in (("left", "M13.5 4.8H17.5A2.7 2.7 0 0 1 20.2 7.5V16.5A2.7 2.7 0 0 1 17.5 19.2H13.5Z"),   # the file beside the folders, and the folders
+                   ("right", "M10.5 4.8H6.5A2.7 2.7 0 0 0 3.8 7.5V16.5A2.7 2.7 0 0 0 6.5 19.2H10.5Z")):
+    OWN[f"part-{side}"] = dict.fromkeys(("bold-duotone", "bold"), f'<path fill="#000" fill-rule="evenodd" d="{FRAME}{hole}"/>')
 ARCS = {"wifi-none": 0, "wifi-low": 1, "wifi-medium": 2, "wifi-high": 3}   # Solar draws a weak signal as a lone dot
 
 

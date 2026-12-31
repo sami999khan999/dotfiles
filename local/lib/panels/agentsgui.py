@@ -1624,6 +1624,7 @@ class Agents(View):
                                   lib.read_state().get("app_code_sizes") or {}, lambda sizes: lib.update_state(app_code_sizes=sizes),
                                   lib.read_state().get("app_code_folders") or {}, lambda kept: lib.update_state(app_code_folders=kept))
         self.code.widen = lambda px: self.body.get_width() and self.set_share(min(self.shares["app_code_share"], 1 - px / self.body.get_width()))
+        self.code.refit = self.fit_terms
         self.code.set_visible(False)
         self.beside = box(False, 0, self.terms, self.code, self.plan)   # one of them at a time
         self.beside.set_visible(False)
@@ -6093,7 +6094,8 @@ class Agents(View):
         width = self.body.get_width()
         if self.beside.get_visible() and self.stage.get_visible() and width > 0 and not self.dragging:
             name, least = self.beside_what()
-            self.body.set_position(int(min(width * self.shares[name], width - least)))
+            only = name == "app_code_share" and self.code.alone()   # the folders without a file: as wide as they are, not a share
+            self.body.set_position(int(width - max(least, min(self.code.kept["alone"], width // 2)) if only else min(width * self.shares[name], width - least)))
         return False
 
     def beside_what(self):
@@ -6120,7 +6122,7 @@ class Agents(View):
         if self.dragging and dx:
             drag.set_state(Gtk.EventSequenceState.CLAIMED)
             least = self.drag_least
-            if self.code.get_visible():   # the files may cover the chat, to the window's edge; let go there, they have it all
+            if self.code.get_visible() and not self.code.alone():   # the files may cover the chat, to the window's edge; let go there, they have it all
                 least = 0
                 self.body.set_shrink_start_child(True)
                 if self.code.filled and dx > 0:
@@ -6133,7 +6135,7 @@ class Agents(View):
             return
         self.dragging = False
         self.grip.remove_css_class("held")
-        if self.code.get_visible() and not self.code.filled:
+        if self.code.get_visible() and not self.code.filled and not self.code.alone():
             at = self.body.get_position()
             if at < self.drag_least / 2:
                 self.code.fill_width(True)
@@ -6150,6 +6152,10 @@ class Agents(View):
     def set_share(self, share):
         """The chat's part of the width, kept for the next time."""
         name = self.beside_what()[0]
+        if name == "app_code_share" and self.code.alone():
+            self.code.kept["alone"] = codepane.ALONE if share == CODE_SHARE else int((1 - share) * self.body.get_width())
+            self.code.keep(self.code.kept)
+            return self.fit_terms()
         self.shares[name] = round(share, 3)
         lib.update_state(**{name: self.shares[name]})
         self.fit_terms()
