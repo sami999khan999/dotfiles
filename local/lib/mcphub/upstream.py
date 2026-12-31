@@ -1,6 +1,6 @@
 """upstream.py — a connection to one MCP server: a program of its own (Stdio) or an address (Http). Used by hub.py for
 the agents' calls and by the panel to try a server and read its tools. Threads, no libraries: `mcp`'s own costs 60 MB."""
-import http.client, itertools, json, os, signal, ssl, subprocess, threading, time, urllib.parse
+import http.client, itertools, json, os, signal, ssl, subprocess, threading, time, traceback, urllib.parse
 
 import hublib, oauth
 
@@ -101,7 +101,10 @@ class Stdio(Up):
                 if not isinstance(m, dict):
                     continue
                 if m.get("method"):
-                    self.heard(m)
+                    try:
+                        self.heard(m)
+                    except Exception:   # (its news, or a question of its own: the answers after it are still read)
+                        traceback.print_exc()
                 elif w := self.waits.pop(m.get("id"), None):
                     w[1] = m
                     w[0].set()

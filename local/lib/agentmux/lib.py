@@ -76,6 +76,24 @@ def installed_harnesses():
 
 
 # ---- running things ----------------------------------------------------------------------------
+def log_error(where, what, error=None):
+    """An exception (the one being handled) into errors.log: what agentmuxd and the window print goes nowhere."""
+    import traceback
+    try:
+        os.makedirs(CACHE, exist_ok=True)
+        with open(f"{CACHE}/errors.log", "a") as f:
+            f.write(f"--- {time.strftime('%F %T')} {where} {what}\n{''.join(traceback.format_exception(error or sys.exception()))}")
+    except OSError:
+        pass
+
+
+def log_uncaught(where):
+    """Those nothing handles, too: in a timer, in a signal's handler (GLib only prints them), in a thread."""
+    import threading
+    sys.excepthook = lambda _kind, e, _tb: log_error(where, "uncaught", e)
+    threading.excepthook = lambda a: a.exc_value and log_error(where, f"in {a.thread.name if a.thread else 'a thread'}", a.exc_value)
+
+
 def run(cmd, timeout=10):
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)

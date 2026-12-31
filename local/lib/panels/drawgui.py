@@ -211,8 +211,8 @@ class Render:
         data, _n = stream.read_line_finish_utf8(r)
         if data is None:
             return self.loop.quit()
-        self.jobs.append(json.loads(data))
         self.read()
+        self.jobs.append(json.loads(data))
         self.next()
 
     def size(self, w, h):
@@ -223,9 +223,12 @@ class Render:
         if self.job or not self.jobs:
             return
         job = self.job = self.jobs.pop(0)
-        self.sheet.view.set_zoom_level(job["scale"])
-        self.size(*(UI_SIZE if job["kind"] in UI else (1600, 1200)))
-        self.sheet.show({"kind": job["kind"], "text": job["text"], "look": job["look"], "fit": job["fit"], "live": False})
+        try:
+            self.sheet.view.set_zoom_level(job["scale"])
+            self.size(*(UI_SIZE if job["kind"] in UI else (1600, 1200)))
+            self.sheet.show({"kind": job["kind"], "text": job["text"], "look": job["look"], "fit": job["fit"], "live": False})
+        except Exception as e:   # (this one only: the drawings after it waited for it for good)
+            self.answer({"error": f"{type(e).__name__}: {e}"})
 
     def drawn(self, said):
         if not self.job:

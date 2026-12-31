@@ -71,17 +71,6 @@ HELD = 8   # s a plan's question outlives the last window: one that starts again
 LONG = 4 << 20   # a transcript this long (bytes) is read beside the main loop: 200 MB take a second
 
 
-def log_error(what):
-    """The exception being handled, into errors.log (what: the message that brought it, never its words)."""
-    import traceback
-    try:
-        os.makedirs(lib.CACHE, exist_ok=True)
-        with open(f"{lib.CACHE}/errors.log", "a") as f:
-            f.write(f"--- {time.strftime('%F %T')} agentmuxd {what}\n{traceback.format_exc()}")
-    except OSError:
-        pass
-
-
 class Conn:
     """One client: a window or a hook."""
 
@@ -111,7 +100,7 @@ class Conn:
             try:
                 self.d.handle(self, msg)
             except Exception:   # let through, the next line was never asked for: all this window sent after it was lost, until it froze
-                log_error(msg.get("op"))
+                lib.log_error("agentmuxd", msg.get("op"))
                 if msg.get("op") == "new":   # (your words are given back: the window waited for a thread that never came)
                     self.send({"ev": "created", "error": "agentmux had an error (errors.log says which)"})
         if not self.closed:
@@ -392,7 +381,10 @@ class Threads:
                 value = line.split(" : ", 1)[1]
                 if value != self.value:
                     self.value = value
-                    self.parse(lib.whole_list(value, ASKED))
+                    try:
+                        self.parse(lib.whole_list(value, ASKED))
+                    except Exception:   # (let through, it would end this watch: the list stood still from then on)
+                        lib.log_error("agentmuxd", "the list")
         return True
 
     def parse(self, recs):
@@ -1446,6 +1438,7 @@ class Daemon:
 
 
 def main():
+    lib.log_uncaught("agentmuxd")
     lib.own_share("service", 100)   # (Codex's servers are its children: no more than a window's)
     d, loop = Daemon(), GLib.MainLoop()
     def end():   # stopped (systemd, Ctrl+C): Codex's servers go with it, mid-turn work is in their own files

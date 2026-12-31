@@ -6268,6 +6268,7 @@ def main():
             pass
     except ChildProcessError:
         pass
+    lib.log_uncaught("agentsgui.py")
     lib.own_share("app", 400)   # as your Chrome's (closedlib.YOURS)
     run(make(), APP_ID, (1280, 760), toggle=False)
 

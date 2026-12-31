@@ -259,15 +259,21 @@ class Server:
                 msg = json.loads(raw)
             except ValueError:
                 continue
-            if "method" in msg and "id" in msg:
-                self.server_request(msg)
-            elif "method" in msg:
-                self.notification(msg["method"], msg.get("params") or {})
-            elif msg.get("id") in self.waiting:
-                cb = self.waiting.pop(msg["id"])
-                if cb:
-                    cb(msg.get("result") if "result" in msg else {"error": msg.get("error")})
+            try:
+                self.told(msg)
+            except Exception:   # let through, it would end this watch: nothing more heard from any of Codex's threads
+                lib.log_error("agentmuxd", f"codex {msg.get('method') or 'reply'}" if isinstance(msg, dict) else "codex")
         return True
+
+    def told(self, msg):
+        if "method" in msg and "id" in msg:
+            self.server_request(msg)
+        elif "method" in msg:
+            self.notification(msg["method"], msg.get("params") or {})
+        elif msg.get("id") in self.waiting:
+            cb = self.waiting.pop(msg["id"])
+            if cb:
+                cb(msg.get("result") if "result" in msg else {"error": msg.get("error")})
 
     # ---- threads ---------------------------------------------------------------------------------
     def thread(self, tid):
