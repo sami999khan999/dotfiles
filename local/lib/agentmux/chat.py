@@ -20,7 +20,7 @@ Reader.context is the context's size after the newest answer (input + cache toke
 import glob, html, json, os, re, time
 from datetime import datetime
 
-import browsing, edits, lib, plans
+import browsing, edits, lib, plans, prompts
 
 
 def _ts(d):
@@ -118,6 +118,8 @@ class Reader:
 
     def add(self, item):
         item["id"] = len(self.items)
+        if item["kind"] == "user" and not self.side:   # (a subagent's are not prompts of yours)
+            item["n"] = prompts.number(self.items)
         self.items.append(item)
         plan = next((i for i in reversed(self.items) if i["kind"] == "plan"), None) if item["kind"] == "user" and plans.starts(item["text"]) else None
         if plan and plan["state"] == "changes":   # (started after you had asked about it: its own answer was "not yet")
@@ -663,10 +665,14 @@ class OpencodeReader:
         for n, item in enumerate(new):
             if n < len(old):   # the same place in the message: brought up to date
                 item["id"] = old[n]
+                if "n" in self.items[old[n]]:
+                    item["n"] = self.items[old[n]]["n"]
                 self.items[old[n]] = item
                 ops.append(("update", item))
             else:
                 item["id"] = len(self.items)
+                if item["kind"] == "user":
+                    item["n"] = prompts.number(self.items)
                 self.items.append(item)
                 ops.append(("add", item))
             ids.append(item["id"])
@@ -719,6 +725,8 @@ class AgyReader:
 
     def add(self, item):
         item["id"] = len(self.items)
+        if item["kind"] == "user":
+            item["n"] = prompts.number(self.items)
         self.items.append(item)
         return ("add", item)
 

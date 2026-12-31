@@ -620,7 +620,7 @@ ACTIONS = [
     ("new-thread", "New thread", "new-thread", "C-M-n"),
     ("accounts", "Accounts: usage, the default one, the thread on another (same conversation)", "account pick", "C-M-k"),
     ("open-project", "Open project", "open", "C-M-o"),
-    ("diff", "Changes: what the thread changed, per turn (rewind, commit)", "diff", "C-M-g"),
+    ("diff", "Changes: which prompt changed what (rewind, commit)", "diff", "C-M-g"),
     ("queue", "Queue a message for the thread: typed in when its turn ends", "queue", "C-M-j"),
     ("details", "The thread's details: prompts, context, tokens, cost, time, commits", "details", "C-M-v"),
     ("attention", "Next thread that needs you, failed or finished (any project)", "attention", "C-M-u"),
@@ -2587,7 +2587,7 @@ _git = {}   # path -> (checked at, changes): git status is cached, the branch is
 # A commit object of the whole working tree (untracked files too, not ignored ones) under
 # refs/agentmux/<thread>/<n>, made with a copy of the index: the agent's index, HEAD, branch, stash
 # and files are never touched (only objects and that ref are written), and no index.lock is taken.
-# For the diff panel's "last turn" and its rewind. On for a project only once turned on (state
+# For the Changes panel's Rewind. On for a project only once turned on (state
 # "checkpoints"), and always in a worktree thread's own folder.
 CKPT_KEEP = 50   # per thread; older ones are dropped
 CKPT_ENV = {"GIT_AUTHOR_NAME": "agentmux", "GIT_AUTHOR_EMAIL": "agentmux@localhost",

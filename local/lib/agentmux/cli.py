@@ -44,8 +44,8 @@
   agentmux speak <pane>        the read-aloud key (Ctrl+Alt+L) in a thread: Audio Cursor reads the
                                selection in the project's VS Code window, or by itself when none
                                is open (nothing selected: play / pause)
-  agentmux diff [thread]       the diff panel (Ctrl+Alt+G): what the thread (the shown one) changed, per turn;
-                               rewind a turn's files, Commit…, VS Code
+  agentmux diff [thread]       the Changes panel (Ctrl+Alt+G): which prompt of which thread changed what; rewind to
+                               before a prompt, Commit…, VS Code
   agentmux queue [thread]      the queue (Ctrl+Alt+J): messages for a thread (the shown one), typed in one at a
                                time as it finishes a turn; queue add <thread> <text>, queue send <thread>,
                                queue now <thread> [n]: without waiting for the turn to end, queue back
@@ -1786,6 +1786,12 @@ def edited_cmd(args):
     print(json.dumps(across.edited(args[0], args[1] if len(args) > 2 else "", int(args[2]) if len(args) > 2 else None)))
 
 
+def prompts_cmd(args):
+    """agentmux prompts <folder>: which thread's which prompt changed each file last, for the app's files column."""
+    import prompts
+    print(json.dumps(prompts.last(os.path.abspath(args[0]))) if args else "usage: agentmux prompts <folder>")
+
+
 def reported(parent):
     """A report was queued for parent: typed in once it's at its prompt (now, if it is)."""
     if parent:
@@ -2036,7 +2042,7 @@ def reopen(sid):
 
 
 def diff_panel(args):
-    """Ctrl+Alt+G: the diff panel (agentdiffgui.py) on a thread (the shown one): what it changed, per turn."""
+    """Ctrl+Alt+G: the Changes panel (agentdiffgui.py) on a thread (the shown one): what each prompt changed."""
     s = lib.load_state()
     name = args[0] if args else s.get("threads", {}).get(s.get("project", ""), "")
     if not name:
@@ -2686,7 +2692,7 @@ def main(argv):
         "hint": lambda: __import__("hint").main(argv),
         "tell": lambda: tell_cmd(args),
         "result": lambda: result_cmd(args),
-        "read": lambda: read_cmd(args), "edited": lambda: edited_cmd(args),
+        "read": lambda: read_cmd(args), "edited": lambda: edited_cmd(args), "prompts": lambda: prompts_cmd(args),
         "report": lambda: reported(lib.report(args[0])),
         "reopen": lambda: reopen(args[0]),
     }

@@ -15,6 +15,7 @@ from gi.repository import GLib
 import browsing
 import lib
 import plans
+import prompts
 from chat import _duration
 
 PRINTED = 32 << 10   # characters kept of what a command in the background printed
@@ -36,6 +37,8 @@ class Thread:
 
     def add(self, item):
         item["id"] = len(self.items)
+        if item["kind"] == "user":
+            item["n"] = prompts.number(self.items)
         self.items.append(item)
         return [["add", item]]
 

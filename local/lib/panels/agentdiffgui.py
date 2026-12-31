@@ -1,30 +1,33 @@
 #!/usr/bin/env panel
-# agentdiffgui.py — agentmux's diff panel (Ctrl+Alt+G in agentmux: `agentmux diff`): what a thread changed in
-# its folder, a popup like every other panel (the screen blurred behind it; Esc or a click outside closes it).
-#   agentdiffgui.py <thread> [what to compare] [repo]
-#   left   what to compare, in the dropdown: Last turn (its folder now against the checkpoint made as the
-#          thread's last turn began), Since turn N (any earlier checkpoint), Uncommitted (against HEAD), Last
-#          commit (what it changed), Branch (against where it left the base branch); under it the files changed, each with its +/- lines
-#          A project of several repos side by side has them in a dropdown over it: one is shown, rewound and
+# agentdiffgui.py — agentmux's Changes panel (Ctrl+Alt+G in agentmux: `agentmux diff`): which prompt of which thread
+# changed what, a popup like every other panel (the screen blurred behind it; Esc or a click outside closes it).
+#   agentdiffgui.py <thread> [prompts | prompt:<n> | uncommitted | commit | branch] [repo]
+#   left   Prompts: every prompt of the project's threads that changed files, the newest first ("Thread #2 · Prompt 21", its
+#          time and words); one opens onto the files it changed, only its own (agentmux/prompts.py, from the agents' logs).
+#          Not committed (against HEAD), each file under the prompt that changed it last; Last commit; Branch (against
+#          where it left the base branch)
+#          A project of several repos side by side has them in a dropdown over these three: one is shown and
 #          committed at a time (it opens on the first with changes)
 #   right  the selected file's name, folder and counts, over its diff (diffview.py: the words that changed
 #          picked out). Nothing changed: it says so, and leads to what there is to see (blank_page); the files'
 #          list and Commit… are only there with something for them
-#   bottom Rewind (on a turn: the folder's files back to how they were as it began; asks once, red; a
-#          checkpoint of now is made first, so it can be undone from the same list), Commit… (commitgui.py on
+#   bottom Rewind (on a prompt of this thread: the folder's files back to how they were as it was sent, so whatever came
+#          after goes too; asks once, red; a checkpoint of now is made first), Commit… (commitgui.py on
 #          the thread's folder), VS Code (opens the folder); a worktree thread also has Merge (its branch into
 #          the project's current branch, asks once; refused with uncommitted work on either side)
 # Checkpoints (lib.checkpoint) are made by agentmux as each turn starts, once on for the project: the button
 # under the files turns them on when there are none. Everything here is git on local files: the agent hears
 # nothing of it.
-import os, sys, threading
+import os, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentmux"))
 from gtkkit import Gdk, GLib, Gtk, Pango, Stays, View, box, button, clear, dropdown, label, run, scrolled
 from gtkkit import themelib
 import diffview
+import folds
 import lib
+import prompts
 import uiframe
 import uikit
 
@@ -40,11 +43,18 @@ button.small { padding: 2px 10px; min-height: 0; }
 .diff-dir { color: #565f89; font-size: 9pt; }
 .diff-head { min-height: 28px; }
 .diff-head .diff-name { font-weight: 700; }
+.diff-files > row.under { padding-left: 27px; }
+.diff-by { color: #a9b1d6; font-weight: 700; }
+.diff-when { color: #565f89; font-size: 9pt; }
 .diff-note { padding: 6px 6px 6px 10px; border: 1px solid alpha(#3b4261, .7); }
 """
 
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"   # git's own name for no files: what a first commit is against
+
+
+KINDS = {"new": "A", "gone": "D", "moved": "R"}   # a prompt's file: git's letters (else M)
+SLACK = 10   # seconds between a prompt's own time and its checkpoint's
 
 
 MANY = 3000   # new files: past this they're counted, not read (a project with 46,700, its build folders not in
@@ -76,7 +86,7 @@ class AgentDiff(View):
     css = CSS
     hints = [("↑↓", "files"), ("Esc", "close")]
 
-    def __init__(self, name, source="turn", repo=""):
+    def __init__(self, name, source="prompts", repo=""):
         super().__init__()
         self.name = name
         self.folder = lib.thread_dir(name) or ""   # the thread's; path: the repo shown, itself unless it holds several
@@ -86,7 +96,9 @@ class AgentDiff(View):
         self.reading = 0
         self.title = "Changes"
         self.subtitle = f"{lib.project_name(self.folder)} · thread #{name.rsplit(lib.SEP, 1)[-1]}" if self.path else name
-        self.source = source   # what it opens on ("uncommitted": the app's card)
+        self.want = int(source[7:]) if source.startswith("prompt:") else None   # the prompt it opens on (the chat's)
+        self.source = source if source in ("uncommitted", "commit", "branch") else "prompts"   # ("uncommitted": the app's card)
+        self.prompts, self.open, self.prompt = [], set(), None   # those that changed files; {(thread, n)} open; whose file is shown
         self.cps = []          # the thread's checkpoints, oldest first
         self.base = ""         # the commit compared against, and the snapshot of now
         self.now = ""
@@ -94,7 +106,8 @@ class AgentDiff(View):
         self.shown = None
         self.armed = None
         st = lib.load_state()
-        self.worktree = (st.get("sessions", {}).get(name) or st.get("app_threads", {}).get(name) or {}).get("worktree", "")
+        rec = st.get("sessions", {}).get(name) or st.get("app_threads", {}).get(name) or {}
+        self.worktree, self.project = rec.get("worktree", ""), rec.get("project") or self.folder
 
     # ---- layout ---------------------------------------------------------------------------------------
     def build(self):
@@ -104,12 +117,13 @@ class AgentDiff(View):
         self.files = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.files.add_css_class("diff-files")
         self.files.connect("row-selected", lambda _l, row: row is not None and self.show_diff(row))
+        self.files.connect("row-activated", lambda _l, row: getattr(row, "prompt", None) and not row.get_selectable() and self.toggle(row))
         self.summary = label("", "dim", ellipsize=True)
         self.summary.set_hexpand(True)
         self.total = box(False, 8)
         self.note = box(False, 8, classes=("diff-note",))   # no checkpoints yet: what they'd give, and the switch
         self.rewind_btn = button("Rewind", self.ask_rewind, "flat", "danger",
-                                 tooltip="this folder's files back to how they were as that turn began (asks once)")
+                                 tooltip="This folder's files back to how they were before this prompt: what came after it goes too, other threads' work as well")
         self.rewind_btn.set_sensitive(False)
         gap = box(False, 0)
         gap.set_hexpand(True)
@@ -162,31 +176,29 @@ class AgentDiff(View):
 
     def paint_sources(self):
         clear(self.repo_pick)
+        self.repo_pick.set_visible(bool(self.repos) and self.source != "prompts")   # (a prompt's files are of any of them)
         if self.repos:
             self.repo_pick.append(dropdown([(r, f"{os.path.basename(r)} \u00b7 {lib.git_branch(r, whole=True) or 'no branch'}") for r in self.repos],
                                            self.path, self.pick_repo))
         clear(self.sources)
-        opts = [("turn", "Last turn")] if self.cps else []
-        opts += [(f"cp:{n}", f"Since turn {n} · {_hm(t)}") for n, _, t in reversed(self.cps[:-1])]
-        opts += [("uncommitted", "Uncommitted")]
+        opts = [("prompts", "Prompts")]
+        if self.now:
+            opts.append(("uncommitted", "Not committed"))
         if self.last:
             opts.append(("commit", "Last commit"))
-        base = base_branch(self.path)
-        if base:
-            opts.append(("branch", f"Branch, against {base}"))
-        if self.source not in [v for v, _ in opts]:
-            self.source = opts[0][0]
-        self.sources.append(dropdown(opts, self.source, self.pick_source))
+        if self.on_branch or self.source == "branch":
+            opts.append(("branch", "Branch"))
+        self.sources.append(uikit.segments(opts, self.source, self.pick_source))
         clear(self.note)
-        self.note.set_visible(not self.cps and bool(self.now))   # (no git, no checkpoints)
-        if not self.cps:   # nothing per turn yet: say why, and offer it
-            on = lib.checkpoints_on(self.folder)
-            text = label("Turns show here from the next one on." if on else "See and rewind each turn's changes", "dim", wrap=True)
+        on = lib.checkpoints_on(self.folder)
+        self.note.set_visible(self.source == "prompts" and not self.cps and not on and bool(self.now) and bool(self.prompts))   # (no git, no checkpoints)
+        if not self.cps:   # nothing to go back to yet
+            text = label("To undo what a prompt changed", "dim", wrap=True)
             text.set_max_width_chars(28)   # a wrapped label's natural width is its whole text: it widened the column
             text.set_hexpand(True)
             self.note.append(text)
             if not on:
-                turn_on = button("Turn on", self.turn_on, tooltip="A checkpoint of this project's files as each turn starts")
+                turn_on = button("Turn on", self.turn_on, tooltip="Rewind, from the next prompt on: this project's files are saved as each one is sent")
                 turn_on.set_valign(Gtk.Align.CENTER)
                 self.note.append(turn_on)
 
@@ -222,12 +234,8 @@ class AgentDiff(View):
         this, wanted, paths = self.reading, self.source, [repo or self.path] if repo or self.chosen else self.repos
 
         def read(path):
-            cps = lib.checkpoints(self.name, path)
-            source = wanted
-            if not cps and (source == "turn" or source.startswith("cp:")):   # no turns kept: what's uncommitted
-                source = "uncommitted"
-            # (against a turn's checkpoint, which has every file: all of them, or the missing ones would look deleted)
-            many = 0 if source == "turn" or source.startswith("cp:") else new_files(path)
+            cps, source = lib.checkpoints(self.name, path), wanted
+            many = new_files(path)
             now = lib.snapshot(path, new=many <= MANY)
             base = self.base_of(path, source, cps)
             upto = lib.git(path, "rev-parse", "HEAD")[1] if source == "commit" else now
@@ -235,6 +243,7 @@ class AgentDiff(View):
 
         def go():
             first = None
+            made = prompts.of_project(self.project) if wanted in ("prompts", "uncommitted") else []
             for path in paths:
                 got = read(path)
                 first = first or got
@@ -242,7 +251,7 @@ class AgentDiff(View):
                     break
             else:
                 got = first
-            GLib.idle_add(lambda: this == self.reading and self.loaded(*got) and False)   # (not when another was picked meanwhile)
+            GLib.idle_add(lambda: this == self.reading and self.loaded(*got, made) and False)   # (not when another was picked meanwhile)
         threading.Thread(target=go, daemon=True).start()
 
     @staticmethod
@@ -259,11 +268,6 @@ class AgentDiff(View):
 
     @staticmethod
     def base_of(path, source, cps):
-        if source == "turn":
-            return cps[-1][1] if cps else ""
-        if source.startswith("cp:"):
-            n = int(source[3:])
-            return next((sha for m, sha, _ in cps if m == n), "")
         if source == "uncommitted":
             return lib.git(path, "rev-parse", "-q", "--verify", "HEAD")[1]
         if source == "commit":
@@ -290,37 +294,35 @@ class AgentDiff(View):
             rows.append((st, path, old, a, d))
         return rows
 
-    def loaded(self, path, cps, source, base, now, around, rows):
-        self.path, self.chosen = path, True
+    def loaded(self, path, cps, source, base, now, around, rows, made):
+        self.path, self.chosen, self.prompts, self.prompt = path, True, made, None
         self.cps, self.source, self.base, self.now = cps, source, base, now
         self.last, dirty, on_branch, left_out = around
+        self.on_branch, self.left_out, self.dirty = on_branch, left_out, dirty or bool(left_out)
         dirty = dirty or bool(left_out)
         self.commit_btn.set_visible(dirty)   # (nothing to commit: no button)
         self.paint_sources()
         clear(self.files)
         self.shown = None
+        self.disarm()
+        self.rewind_btn.set_visible(False)
+        if source == "prompts":
+            return self.show_prompts()
         number = lambda n: int(n) if n.isdigit() else 0
         wide = tuple(max([len(r[i]) + 1 for r in rows if number(r[i])], default=0) for i in (3, 4))
-        for st, path, old, adds, dels in rows:
-            letter, cls = diffview.kind(" " + st)
-            row = Gtk.ListBoxRow(child=box(False, 8, label(letter, "st", cls), *self.named(path), *self.counts(adds, dels, wide)),
-                                 tooltip_text=f"{old} \u2192 {path}" if old else path)
-            row.path, row.old, row.adds, row.dels = path, old, adds, dels
-            self.files.append(row)
+        for who, some in self.by_prompt(rows):
+            if who is not None:
+                self.files.append(Gtk.ListBoxRow(child=label(prompts.of_file(who), "diff-by", ellipsize=True), selectable=False, activatable=False,
+                                                 focusable=False))
+            for st, path, old, adds, dels in some:
+                self.files.append(self.file_row(st, path, old, adds, dels, wide))
         clear(self.total)
         for w in self.counts(sum(number(r[3]) for r in rows), sum(number(r[4]) for r in rows)):
             self.total.append(w)
-        what = {"turn": "since the last turn began", "uncommitted": "not committed", "commit": "in the last commit",
-                "branch": "on this branch"}.get(source, f"since turn {source[3:]} began")
-        self.summary.set_text(f"{len(rows)} file{'s' * (len(rows) != 1)} changed {what}" + (f" · {left_out:,} new ones left out" if left_out else ""))
+        what = {"uncommitted": "not committed", "commit": "in the last commit", "branch": f"changed since {base_branch(self.path)}"}[source]
+        self.summary.set_text(f"{len(rows)} file{'s' * (len(rows) != 1)} {what}" + (f" · {left_out:,} new ones left out" if left_out else ""))
         self.summary.set_tooltip_text("Too many new files to read them all: a build folder git should ignore, as a rule" if left_out else None)
-        on_turn = source == "turn" or source.startswith("cp:")
-        self.rewind_btn.set_sensitive(on_turn and bool(rows))
-        self.rewind_btn.set_visible(on_turn and bool(rows))   # a disabled red button still looked like one to press
-        self.rewind_btn.set_label("Rewind" if source == "turn" else f"Rewind to turn {source[3:]}"
-                                  if source.startswith("cp:") else "Rewind")
-        self.disarm()
-        first = self.files.get_row_at_index(0)
+        first = next((r for r in self.rows() if r.get_selectable()), None)
         if first:
             self.show_blank(False)
             self.files.select_row(first)
@@ -329,19 +331,112 @@ class AgentDiff(View):
             self.blank_page("Nothing to compare against" if now else "Not a git repository",
                             "Its first commit isn't made yet" if now and not self.last else None)
         else:
-            title = {"turn": "The last turn changed no files", "uncommitted": "Everything is committed",
-                     "commit": "The last commit changed no files",
-                     "branch": f"No changes against {base_branch(path)}"}.get(source, f"Nothing changed since turn {source[3:]} began")
-            ways = []   # the nearest thing there is to see first
-            if dirty and source != "uncommitted":
-                ways.append(button("See what's uncommitted", lambda: self.pick_source("uncommitted")))
-            if self.last and source != "commit":
-                ways.append(button("See the last commit", lambda: self.pick_source("commit")))
-            if on_branch and source != "branch":
-                ways.append(button(f"See this branch · {on_branch} file{'s' * (on_branch != 1)}", lambda: self.pick_source("branch")))
+            title = {"uncommitted": "Everything is committed", "commit": "The last commit changed no files",
+                     "branch": f"No changes against {base_branch(path)}"}[source]
             if left_out and source == "uncommitted":
                 title = f"Only new files: {left_out:,}, too many to show"
-            self.blank_page(title, "A build folder git should ignore, as a rule" if left_out and source == "uncommitted" else " · ".join(self.last) if self.last and source == "uncommitted" else None, *ways[:2])
+            self.blank_page(title, "A build folder git should ignore, as a rule" if left_out and source == "uncommitted" else " · ".join(self.last) if self.last and source == "uncommitted" else None)
+
+    def rows(self):
+        return [r for r in self.files if isinstance(r, Gtk.ListBoxRow)]
+
+    def file_row(self, st, path, old, adds, dels, wide):
+        letter, cls = diffview.kind(" " + st)
+        row = Gtk.ListBoxRow(child=box(False, 8, label(letter, "st", cls), *self.named(path), *self.counts(adds, dels, wide)),
+                             tooltip_text=f"{old} \u2192 {path}" if old else path)
+        row.path, row.old, row.adds, row.dels, row.prompt, row.rows = path, old, adds, dels, None, None
+        return row
+
+    def by_prompt(self, rows):
+        """What isn't committed, under the prompt that changed each file last: [(who, its files)], the newest first."""
+        if self.source != "uncommitted" or not self.prompts:
+            return [(None, rows)]
+        who = {}
+        for p in self.prompts:
+            for f in p["files"]:
+                who.setdefault(os.path.normpath(os.path.join(self.root_of(p), f["place"])), (p["no"], p["n"], p["ts"]))
+        by = {}
+        for r in rows:
+            by.setdefault(who.get(os.path.join(self.path, r[1]), ()), []).append(r)
+        return sorted(by.items(), key=lambda x: -x[0][2] if x[0] else 0)
+
+    def root_of(self, p):
+        """The folder a prompt's files are in: the project's, or this thread's own worktree."""
+        return self.folder if p["thread"] == self.name else self.project
+
+    # ---- by prompt ------------------------------------------------------------------------------------
+    def show_prompts(self):
+        mine = [p for p in self.prompts if p["thread"] == self.name]
+        first = next((p for p in mine if p["n"] == self.want), None) if self.want else (mine or self.prompts or [None])[0]
+        want, self.want = self.want, None
+        if not self.prompts:
+            ways = [button("See what's not committed", lambda: self.pick_source("uncommitted"))] if self.dirty else []
+            return self.blank_page("No prompt has changed a file yet", None, *ways)
+        clear(self.total)
+        self.summary.set_text(f"{len(self.prompts)} prompt{'s' * (len(self.prompts) != 1)} changed files")
+        self.summary.set_tooltip_text("Of this project's open threads, the newest first")
+        self.show_blank(False)
+        self.open = {(first["thread"], first["n"])} if first else set()
+        self.paint_prompts()
+        if first:
+            self.select_in(first)
+        else:   # (the list stays: another one is a click away)
+            self.blank_page(f"Prompt {want} changed no files")
+            self.listed.set_visible(True)
+            self.unlisted.set_visible(False)
+
+    def paint_prompts(self):
+        chosen = self.prompt and (self.prompt["thread"], self.prompt["n"], self.shown)
+        clear(self.files)
+        for p in self.prompts:
+            key = p["thread"], p["n"]
+            when = label(_when(p["ts"]), "diff-when")
+            name = label(prompts.of_file((p["no"], p["n"])), "diff-by", ellipsize=True)
+            name.set_hexpand(True)
+            head = Gtk.ListBoxRow(child=box(False, 8, folds.caret(key, key in self.open), box(True, 1, box(False, 8, name, when),
+                                  label(p["text"], "diff-dir", ellipsize=True))), selectable=False,
+                                  tooltip_text="\n".join(filter(None, (p["title"], p["text"][:400]))))
+            head.get_child().get_last_child().set_hexpand(True)
+            head.prompt = p
+            self.files.append(head)
+            if key not in self.open:
+                continue
+            wide = tuple(max([len(str(f[k])) + 1 for f in p["files"] if f[k]], default=0) for k in ("adds", "dels"))
+            for f in p["files"]:
+                row = self.file_row(KINDS.get(f["state"], "M"), f["place"], None, str(f["adds"]), str(f["dels"]), wide)
+                row.add_css_class("under")
+                row.prompt, row.rows, row.cut = p, f["rows"], f["cut"]
+                self.files.append(row)
+                if (*key, f["place"]) == chosen:
+                    self.files.select_row(row)
+
+    def head_of(self, p):
+        return next((r for r in self.rows() if r.prompt is p and not r.get_selectable()), None)
+
+    def select_in(self, p):
+        """A prompt just opened: its first file."""
+        row = next((r for r in self.rows() if r.prompt is p and r.get_selectable()), None)
+        if row:
+            self.show_blank(False)
+            self.files.select_row(row)
+            row.grab_focus()
+
+    def toggle(self, head):
+        p = head.prompt
+        key = p["thread"], p["n"]
+        self.open ^= {key}
+        folds.fold(head, self.paint_prompts, key)
+        if key in self.open:
+            self.select_in(p)
+        elif (again := self.head_of(p)):   # (the keys go on from there)
+            again.grab_focus()
+
+    def around_of(self, p):
+        """The checkpoints either side of a prompt: (the one as it was sent, the next one's commit or now)."""
+        cps = lib.checkpoints(p["thread"], self.path)
+        before = [c for c in cps if c[2] <= p["ts"] + SLACK]
+        after = [c for c in cps if c[2] > p["ts"] + SLACK]
+        return before[-1] if before else None, after[0][1] if after else self.now
 
     def show_blank(self, on):
         for w, shown in ((self.blank, on), (self.unlisted, on), (self.code, not on), (self.listed, not on)):
@@ -353,9 +448,14 @@ class AgentDiff(View):
         self.show_blank(True)
 
     def show_diff(self, row):
-        if self.shown == row.path:
+        if self.shown == row.path and self.prompt is row.prompt:
             return
-        self.shown = row.path
+        if self.prompt is not row.prompt:
+            self.disarm()
+        self.shown, self.prompt = row.path, row.prompt
+        self.back = self.around_of(row.prompt)[0] if row.prompt and row.prompt["thread"] == self.name else None
+        self.rewind_btn.set_visible(bool(self.back))
+        self.rewind_btn.set_sensitive(bool(self.back))
         clear(self.diff_title)
         copy = button("", lambda: self.copy_path(row.path), "flat", tooltip="Copy its path", icon="\uf0c5")
         copy.set_valign(Gtk.Align.CENTER)
@@ -367,6 +467,16 @@ class AgentDiff(View):
         for w in (name, folder, *self.counts(row.adds, row.dels), copy, whole):
             self.diff_title.append(w)
         base, now = self.base, self.now
+        if row.rows:
+            text = prompts.diff(row.rows) + (f"\n\u2026 {row.cut:,} more lines" if row.cut else "")
+            GLib.idle_add(lambda: row.path == self.shown and diffview.paint(self.diff, text, path=row.path) and False)
+            return
+        if row.prompt:   # its agent noted only the name: what became of it until the next prompt
+            cp, now = self.around_of(row.prompt)
+            base = cp and cp[1]
+            if not base or not now or self.root_of(row.prompt) != self.path:
+                diffview.paint(self.diff, "", empty="Its agent noted that it changed this file, not what", path=row.path)
+                return
 
         def go():
             rc, text = lib.git(self.path, "diff", diffview.context(os.path.join(self.path, row.path)), "-M", "--no-color", "--no-ext-diff", base, now, "--",
@@ -379,8 +489,8 @@ class AgentDiff(View):
     def open_code(self):
         """The file in the app's files column (codeopen.py), against what it's compared with here."""
         import subprocess
-        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "codeopen.py"), self.path, self.shown or "",
-                          *(["--against", self.base] if self.base and self.source != "uncommitted" else [])], start_new_session=True)
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "codeopen.py"), self.root_of(self.prompt) if self.prompt else self.path, self.shown or "",
+                          *(["--against", self.base] if self.base and self.source in ("commit", "branch") else [])], start_new_session=True)
 
     def copy_path(self, path):
         Gdk.Display.get_default().get_clipboard().set(path)
@@ -399,19 +509,19 @@ class AgentDiff(View):
     # ---- actions ------------------------------------------------------------------------------------
     def turn_on(self):
         lib.set_checkpoints(self.folder, True)
-        self.say("Checkpoints on: each turn from now on")
+        self.say("On: from the next prompt")
         self.paint_sources()
 
     def ask_rewind(self):
         """Asked once: the first press turns the button red, the same again within 3 s rewinds."""
-        if self.armed != self.source:
-            self.armed = self.source
+        if self.armed != self.back:
+            self.armed = self.back
             self.rewind_btn.add_css_class("armed")
-            self.say("Press Rewind again to put the files back (a checkpoint of now is kept)", "bad", ARM_SECONDS)
+            self.say(f"Press Rewind again: all files back to how they were at {_when(self.back[2])}", "bad", ARM_SECONDS)
             GLib.timeout_add_seconds(ARM_SECONDS, lambda: self.disarm() and False)
             return
         self.disarm()
-        commit = self.base
+        commit = self.back[1]
         self.rewind_btn.set_sensitive(False)
 
         def go():
@@ -449,20 +559,22 @@ class AgentDiff(View):
         any folder ("../dotfiles")."""
         import subprocess
         subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "commitgui.py"),
-                          os.path.relpath(self.path, CODE), *([self.shown] if self.shown and self.source != "commit" else [])],
+                          os.path.relpath(self.path, CODE), *([self.shown] if self.shown and self.source == "uncommitted" else [])],
                          start_new_session=True)
         self.close()
 
     def vscode(self):
         import subprocess
-        subprocess.Popen(["code", self.folder, *([os.path.join(self.path, self.shown)] if self.shown else [])],
+        subprocess.Popen(["code", self.folder, *([os.path.join(self.root_of(self.prompt) if self.prompt else self.path, self.shown)] if self.shown else [])],
                          start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.close()
 
 
-def _hm(t):
-    import time
-    return time.strftime("%H:%M", time.localtime(t))
+def _when(t):
+    if not t:
+        return ""
+    at, today = time.localtime(t), time.localtime()
+    return time.strftime("%H:%M" if at[:3] == today[:3] else "%-d %b %H:%M", at)
 
 
 def make(name, *source):

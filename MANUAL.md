@@ -1995,8 +1995,8 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   branch, HEAD, stash and files are never touched. Claude Code and Codex: their prompt hook; agy: its
   `PreInvocation`; opencode: when its screen turns *working* (seen by the Threads sidebar or the app's service, so while either is
   open). A turn that changed nothing adds none. The last 50 per thread are kept, and they go when the thread is
-  closed. `agentmux checkpoints [thread]` lists them. A worktree thread always has them. They are what the diff
-  panel's *last turn* and its rewind work from. 0 tokens: the agent never hears of them.
+  closed. `agentmux checkpoints [thread]` lists them. A worktree thread always has them. They are what the Changes
+  panel's Rewind works from. 0 tokens: the agent never hears of them.
 - **Several repos in one project:** a project folder that isn't in a git repo but holds some directly inside it (`backend` and
   `frontend`, up to 8; more is a folder of projects) shows theirs. Projects says `dev · 2 repos` when all are on one branch, else each with
   its own (`backend dev · frontend main`), their changes added up. Checkpoints are made in each; Changes has a dropdown for the repo, and compares,
@@ -2015,19 +2015,22 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   uncommitted changes or a thread is working in the project. A conflict is undone, to merge by hand. Closing the
   thread removes the worktree and branch only when nothing would be lost (no uncommitted change, the branch
   merged); otherwise both stay, and the status bar says where.
-- **Changes (`Ctrl+Alt+G`, the diff panel):** what the shown thread changed in its folder, a popup like every panel
-  (`agentdiffgui.py`). The dropdown picks what to compare against: **Last turn** (the checkpoint made as its last
-  turn began), **Since turn N**, **Uncommitted** (HEAD), **Last commit** (what it changed) or **Branch** (where it left the base branch: the remote's
-  default, else main / master). The changed files are listed with their +/- lines, and the selected one's diff
-  is beside them (`diffview.py`, shared with Commit). **Rewind** (on a turn; press twice, it turns red first)
-  puts the folder's files back to how they were as that turn began: changed and deleted ones restored, files made
-  since deleted, ignored ones (`node_modules`…) untouched. A checkpoint of now is made first, so the rewind
-  shows as the newest turn and can itself be rewound. It's refused while the thread works or another thread works in
-  the same folder. The conversation isn't touched (Claude Code's `/rewind` does that). The index and branch aren't
-  touched either: what was staged stays staged. **Commit…** opens Commit on the folder, wherever it is;
-  **VS Code** opens it; a worktree thread's has **Merge** too. With no checkpoints yet it shows what's uncommitted and offers **Turn on** (for this project).
-  With nothing changed it says so (*Everything is committed*, and the last commit) with buttons to what there is to see.
-  Each file shows its name, then its folder; in the diff the words that changed within a line are marked.
+- **Changes (`Ctrl+Alt+G`):** which prompt of which thread changed what, a popup like every panel (`agentdiffgui.py`).
+  **Prompts** lists every prompt that changed files, the newest first, of all the project's open threads: *Thread #2 · Prompt 21*, its
+  time and your words. One opens onto the files it changed, with only its own changes: two threads in one folder are told apart, and a
+  commit takes nothing away. It's read from the agents' own logs (`agentmux/prompts.py`, `edits.py`; 0 tokens), so what a script of an
+  agent's changed outside the project isn't in it, and a file its agent only noted the name of is shown from the checkpoints. A prompt's
+  number is its place in its thread: point at a message of yours in the app and it's under it (*Prompt 21*); a click opens Changes on it.
+  **Not committed** is all of git's uncommitted work, each file under the prompt that changed it last (*You, or a closed thread*: no open
+  thread did); the app's files column has the same list (`⋯`, *Not committed yet*). **Last commit** is what it changed, **Branch** what
+  differs from the base branch (the remote's default, else main / master). The selected file's diff is at the right (`diffview.py`,
+  shared with Commit), the words that changed within a line marked. **Rewind** (on a prompt of this thread; press twice, it turns red
+  first) puts all the folder's files back to how they were before that prompt, so what came after it goes too, other threads' work as
+  well: changed and deleted ones restored, files made since deleted, ignored ones (`node_modules`…) untouched. A checkpoint of now is made
+  first (`agentmux checkpoints` lists them). It's refused while the thread works or another thread works in the same folder. The
+  conversation isn't touched (Claude Code's `/rewind` does that), nor are the index and branch: what was staged stays staged. Without
+  checkpoints there's no Rewind: **Turn on** starts them for this project. **Commit…** opens Commit on the folder, wherever it is;
+  **VS Code** opens it; a worktree thread's has **Merge** too.
 - **MCP servers for every agent, without starting a thread again** (`Super + Ctrl + X`, `panels/mcpgui.py`): paste what a server's
   page tells you (its address, a command, a line for Claude Code or Codex, or JSON) and press *Add*. Claude Code (every account), Codex,
   opencode and Antigravity have its tools at their next step, in the threads already open too. *Move here* takes over a server that only
@@ -2247,7 +2250,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   edge brings the chat back. The folders' own line is dragged as well; *Keep the folders open* (`⋯`, on at first) keeps them
   beside the file however narrow the column, and opens the same folders again the next time, each project its own; without it they step aside under 400 px. It shows the thread's own folder (its worktree) and only reads: `v` opens the file in VS Code, `⋯` in its own app.
   - *Find a file* finds one by its path (`/` or `Ctrl+P`), *Search in all files* looks for words in them (`Ctrl+Shift+F`, or `⋯`; a capital in it makes capitals
-    count), *Only what's changed* (`⋯`) lists what isn't committed; `×` or `Ctrl+P` goes back to the folders. Icons are VS Code's; a changed file has its letter and colour. What `.gitignore` names stays out.
+    count), *Not committed yet* (`⋯`) lists what isn't committed, under the prompt that changed it; `×` or `Ctrl+P` goes back to the folders. Icons are VS Code's; a changed file has its letter and colour. What `.gitignore` names stays out.
   - A file only looked at (its name slanted) gives its tab to the next, `Enter` or a double click keeps it; `Ctrl+Tab`, `Ctrl+W` and a middle click as in VS Code.
   - *Code* has the changed lines marked, *Changes* the diff (`n` / `p` the next / previous one), *Preview* draws it (`fileviews.py`): Markdown with its
     pictures and links, PDF, pictures, CSV and Excel tables, Word and PowerPoint (their words, not their look), notebooks, archives, video and sound.

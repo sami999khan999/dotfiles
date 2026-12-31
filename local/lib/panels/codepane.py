@@ -7,7 +7,7 @@
 #                the line under it: what it is, its size on screen (Ctrl + / \u2212 / 0)
 #   the folders  as git sees them (what .gitignore names stays out): a changed file has its letter and colour, a folder with
 #                changes in it a dot. Files finds one by its path, Search looks in all of them for words (git grep)
-import os, subprocess, threading
+import json, os, subprocess, threading
 
 import gi
 gi.require_version("GtkSource", "5")
@@ -18,6 +18,8 @@ import diffview
 import fileicons
 import fileviews
 import folds
+import lib
+import prompts
 import uikit
 
 LEAST = 300             # px the column needs
@@ -39,7 +41,7 @@ CSS = diffview.CSS + """
 .code-name { color: #a9b1d6; }
 .code-name.st-mod { color: #e0af68; font-weight: normal; } .code-name.st-new { color: #9ece6a; font-weight: normal; }
 .code-name.st-del { color: #f7768e; font-weight: normal; text-decoration: line-through; } .code-name.st-ren { color: #7aa2f7; font-weight: normal; }
-.code-where { color: #565f89; font-size: 9pt; } .code-caret { color: #a9b1d6; min-width: 16px; transition: none; } .code-caret.turning { transition: transform 200ms ease-out; }
+.code-by { color: #a9b1d6; font-size: 9pt; font-weight: 700; } .code-where { color: #565f89; font-size: 9pt; } .code-caret { color: #a9b1d6; min-width: 16px; transition: none; } .code-caret.turning { transition: transform 200ms ease-out; }
 .code-guide { min-width: 7px; margin-left: 8px; border-left: 1px solid alpha(#3b4261, .9); }
 .code-dot { color: #e0af68; font-size: 7pt; }
 .code-head { min-height: 30px; }
@@ -109,9 +111,9 @@ class Node(GObject.Object):
     """A line of the folders: a folder (its path ends in /) or a file."""
     __gtype_name__ = "DotCodeNode"
 
-    def __init__(self, path, deep, flat=False, name=""):
+    def __init__(self, path, deep, flat=False, name="", head=False):
         super().__init__()
-        self.path, self.deep, self.flat = path, deep, flat
+        self.path, self.deep, self.flat, self.head = path, deep, flat, head   # head: words over the files under it, not a file
         self.folder = path.endswith("/")
         self.name = name or path.rstrip("/").rsplit("/", 1)[-1]
 
@@ -129,6 +131,7 @@ class Code(Gtk.Box):
         self.folder, self.against, self.want, self.want_mode = "", "", "", None
         self.left = {}      # folder -> what was open there: (tabs, the glanced at, the shown, the open folders)
         self.root, self.files, self.state, self.was = "", [], {}, {}
+        self.who = {}   # {file: [thread, prompt, when]}: who changed it last (agentmux/prompts.py)
         self.tree, self.open_dirs, self.dirty = {}, set(), set()
         self.shown, self.modes_picked, self.only = None, {}, "all"   # modes_picked: {a kind of file: "view" / "file" / "diff"}
         self.mode = "file"
@@ -366,7 +369,7 @@ class Code(Gtk.Box):
     def show_menu(self):
         items = [("\uf07c", "Open with its own app", self.open_out), ("\uf121", "Open in VS Code\tv", self.vscode), ("\uf0c5", "Copy its path", self.copy_path)] if self.shown else []
         items += [("\uf002", "Search in all files", lambda: self.look_in("found")),
-                  *([("\uf126", f"Only what's changed ({len(self.state)})", lambda: self.look_in("changed"))] if self.state else []), ("\uf021", "Read it all again", self.load)]
+                  *([("\uf126", f"Not committed yet ({len(self.state)})", lambda: self.look_in("changed"))] if self.state else []), ("\uf021", "Read it all again", self.load)]
         items.append(("\uf08d", "Keep the folders open", self.keep_open, self.kept["open"]))
         if self.stack.get_visible_child_name() == "code":
             items.append(("\uf036", "Wrap long lines", self.wrap, self.code.get_wrap_mode() != Gtk.WrapMode.NONE))
@@ -567,6 +570,8 @@ class Code(Gtk.Box):
         self.fill()
 
     def activated(self, node):
+        if node.head:
+            return
         if not node.folder:
             self.show(node.path, keep=True)
         elif GLib.get_monotonic_time() - self.pointed > 300_000:   # (Enter; a double click's are clicks: clicked)
@@ -593,16 +598,20 @@ class Code(Gtk.Box):
         node, row = item.get_item(), item.get_child()
         row.node = node
         self.bound[node.path] = item
+        item.set_selectable(not node.head)
+        item.set_activatable(not node.head)
         guides, caret, picture, name, where, dot, st = row.parts
         clear(guides)
         for _ in range(node.deep):   # a line down from each folder it's in
             guides.append(Gtk.Box(css_classes=["code-guide"]))
         self.pictured(picture, node.path)
+        if node.head:
+            picture.set_visible(False)
         caret.set_opacity(1 if node.folder else 0)
         (caret.add_css_class if node.folder and node.path in self.open_dirs else caret.remove_css_class)("open")
-        caret.set_visible(not node.flat)
+        caret.set_visible(not node.flat and not node.head)
         letter, cls = diffview.kind(self.state[node.path]) if node.path in self.state else ("", "")
-        name.set_css_classes(["code-name", *([cls] if cls else [])])
+        name.set_css_classes(["code-by"] if node.head else ["code-name", *([cls] if cls else [])])
         name.set_text(node.name)
         where.set_text(os.path.dirname(node.path) if node.flat else "")
         dot.set_visible(node.folder and node.path in self.dirty and node.path not in self.open_dirs)
@@ -623,8 +632,23 @@ class Code(Gtk.Box):
         """The files and what's changed, asked anew (at the start, when the window comes back, when the agent changed some, on F5)."""
         folder, against = self.folder, self.against
         def go():
-            GLib.idle_add(self.loaded, folder, *read_folder(folder, against))
+            got = read_folder(folder, against)
+            GLib.idle_add(self.loaded, folder, *got)
+            if got[2]:   # (in a process of its own: threads' logs are long)
+                try:
+                    said = subprocess.run(["nice", lib.BIN, "prompts", got[0]], capture_output=True, text=True, timeout=30).stdout
+                    who = json.loads(said)
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    who = {}
+                GLib.idle_add(self.told_who, folder, who)
         threading.Thread(target=go, daemon=True).start()
+
+    def told_who(self, folder, who):
+        if folder == self.folder and who != self.who:
+            self.who = who
+            if self.only == "changed":
+                self.fill()
+        return False
 
     def loaded(self, folder, root, files, state, was):
         if folder != self.folder:   # (another one since)
@@ -688,7 +712,7 @@ class Code(Gtk.Box):
         """What the list has, said by the search box and the button beside it."""
         self.shut.set_visible(self.only == "all")
         self.back.set_visible(self.only != "all")
-        self.find.set_placeholder_text({"found": "Search in all files", "changed": "Find a changed file"}.get(self.only, "Find a file"))
+        self.find.set_placeholder_text({"found": "Search in all files", "changed": "Find a file"}.get(self.only, "Find a file"))
 
     def sought(self):
         self.search_all() if self.only == "found" else self.fill()
@@ -698,8 +722,9 @@ class Code(Gtk.Box):
         if self.only == "found":
             row = next((r for r in agentchat.children_of(self.found) if r.go), None)
             return row and (self.found.select_row(row), row.emit("activate"))
-        if self.store.get_n_items():
-            self.pick.set_selected(0)
+        at = next((i for i in range(self.store.get_n_items()) if not self.store.get_item(i).head), None)
+        if at is not None:
+            self.pick.set_selected(at)
             self.list.grab_focus()
 
     # ---- words, in all the files -----------------------------------------------------------------------
@@ -777,7 +802,16 @@ class Code(Gtk.Box):
         if words or self.only == "changed":
             some = [f for f in (sorted(self.state) if self.only == "changed" else self.files) if all(w in f.lower() for w in words)]
             some.sort(key=lambda f: words and words[-1] not in f.rsplit("/", 1)[-1].lower())   # in its name before its folder
-            nodes = [Node(f, 0, flat=True) for f in some[:500]]
+            if self.only == "changed" and self.who:   # under the prompt that changed each last, the newest first
+                by = {}
+                for f in some[:500]:
+                    by.setdefault(tuple(self.who.get(f, ())), []).append(f)
+                for (no, n, _at), its in sorted(((k, v) for k, v in by.items() if k), key=lambda x: -x[0][2]):
+                    nodes += [Node(f"\0{no} {n}", 0, name=prompts.of_file((no, n)), head=True), *(Node(f, 0, flat=True) for f in its)]
+                if () in by:
+                    nodes += [Node("\0", 0, name=prompts.of_file(None), head=True), *(Node(f, 0, flat=True) for f in by[()])]
+            else:
+                nodes = [Node(f, 0, flat=True) for f in some[:500]]
         else:
             def walk(at, path, deep):
                 for name in sorted(at, key=lambda n: (at[n] is None, n.lower())):
@@ -893,7 +927,7 @@ class Code(Gtk.Box):
 
     def selected(self, *_):
         node = self.pick.get_selected_item()
-        if node and not node.folder and not self.painting:
+        if node and not node.folder and not node.head and not self.painting:
             self.show(node.path)
 
     # ---- the file -------------------------------------------------------------------------------------

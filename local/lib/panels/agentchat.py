@@ -1103,12 +1103,15 @@ class Mine(Gtk.Box):
     can_edit = lambda item: False            # the window's: whether this one can be edited
     resend = lambda mine, text: None         # the window's: goes back to before it and sends this
     see = lambda widget: None                # the window's: scrolls so all of it shows
+    changed = lambda item: None              # the window's: the files it changed, in Changes
 
     def __init__(self, item, bubble, files, words):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=["chat-row", "chat-row-user"])
         self.item, self.bubble, self.files, self.words, self.box = item, bubble, files, words, None
         copy = button("", lambda: (copy.get_clipboard().set(words), copy.set_tooltip_text("Copied")), "flat", tooltip="Copy", icon="\uf0c5")
         self.acts = box(False, 2, copy, classes=("chat-acts",))
+        if item.get("n"):
+            self.acts.prepend(button(f"Prompt {item['n']}", lambda: Mine.changed(item), "flat", "chat-prompt", tooltip="What it changed"))
         if Mine.can_edit(item):
             self.acts.append(button("", self.edit, "flat", tooltip="Edit and send again", icon="\uf044"))
         self.acts.set_halign(Gtk.Align.END)

@@ -172,6 +172,7 @@ row:selected .am-thread-title { color: #c0caf5; }
 .chat-row-user { margin-left: 60px; }
 .chat-row-user.editing { margin-left: 0; }
 .chat-row-user > .chat-acts { min-width: 0; margin: 0; }
+.chat-prompt { color: #565f89; font-size: 9pt; padding: 0 6px; min-height: 0; }
 .chat-acts { min-width: 60px; margin-right: 6px; opacity: 0; transition: opacity 120ms; }
 .chat-row-user:hover .chat-acts, .chat-answer:hover .chat-acts, .chat-acts:focus-within { opacity: 1; }
 .chat-answer { margin-bottom: 8px; }
@@ -1558,6 +1559,7 @@ class Agents(View):
         agentchat.Mine.can_edit = staticmethod(self.can_edit)
         agentchat.Mine.resend = staticmethod(self.resend)
         agentchat.Mine.see = staticmethod(self.see)
+        agentchat.Mine.changed = staticmethod(lambda item: self.changes(f"prompt:{item['n']}"))
         agentchat.PlanRow.open_plan = staticmethod(self.open_plan)
         agentchat.open_file = self.open_file
         adj.connect("changed", self.grew)
@@ -2316,7 +2318,7 @@ class Agents(View):
                        (self.open_btn, "Open a folder as a project", "open"), (self.term_btn, "The agent's own screen", "screen"),
                        (self.terms_btn, "The project's terminals", "terminals"), (self.code_btn, "The project's files", "code"), (self.info_btn, "Details", "details"),
                        (self.card_btn, "The card: branch, commit, changes", "card"),
-                       (self.diff_btn, "What it changed, per turn", "changes"), (self.home_open, "Open a folder as a project", "open")]
+                       (self.diff_btn, "Changes: what each prompt changed", "changes"), (self.home_open, "Open a folder as a project", "open")]
         self.keys.changed = self.tips
         self.tips()
         title = box(False, 0, self.home_title, self.home_project, self.home_mark)
@@ -5768,10 +5770,10 @@ class Agents(View):
         self.ask_box.set_visible(True)
         self.composer.set_visible(True)
 
-    def changes(self):
-        """agentmux's diff panel on the thread: its changes per turn, from its checkpoints."""
+    def changes(self, *what):
+        """agentmux's Changes panel on the thread: what each prompt changed (what: "prompt:25", that one open)."""
         if self.current:
-            subprocess.Popen([AGENTMUX, "diff", self.current.partition("@")[0]], start_new_session=True, stdout=subprocess.DEVNULL,
+            subprocess.Popen([AGENTMUX, "diff", self.current.partition("@")[0], *what], start_new_session=True, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
 
     # ---- the card at the chat's right (agentcard.py): its folder's branch, what isn't committed ----
@@ -6034,7 +6036,7 @@ class Agents(View):
                     os.path.relpath(root or self.facts["root"], os.path.expanduser("~/code")))
 
     def uncommitted(self, root=""):
-        if not self.current:   # (the diff panel is a thread's; Commit lists the folder's changes)
+        if not self.current:   # (Changes is a thread's; Commit lists the folder's changes)
             return self.commit(root)
         self.launch(AGENTMUX, "diff", self.current.partition("@")[0], "uncommitted", *([root] if root else []))
 
