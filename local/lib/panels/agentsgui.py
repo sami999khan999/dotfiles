@@ -1599,7 +1599,8 @@ class Agents(View):
         self.plan.set_visible(False)
         # its files, in the same place (Ctrl+E)
         self.code = codepane.Code(self.say, self.menu, lambda: self.show_code(False), lambda on: self.stage.set_visible(not on),
-                                  lib.read_state().get("app_code_sizes") or {}, lambda sizes: lib.update_state(app_code_sizes=sizes))
+                                  lib.read_state().get("app_code_sizes") or {}, lambda sizes: lib.update_state(app_code_sizes=sizes),
+                                  lib.read_state().get("app_code_folders") or {}, lambda kept: lib.update_state(app_code_folders=kept))
         self.code.widen = lambda px: self.body.get_width() and self.set_share(min(self.shares["app_code_share"], 1 - px / self.body.get_width()))
         self.code.set_visible(False)
         self.beside = box(False, 0, self.terms, self.code, self.plan)   # one of them at a time
@@ -1626,6 +1627,7 @@ class Agents(View):
         heads.add_widget(self.head)
         heads.add_widget(self.terms.strip)
         heads.add_widget(self.code.strip)
+        heads.add_widget(self.code.side_head)
         heads.add_widget(self.plan.strip)
         self.level = heads   # (kept: a size group nobody holds is gone)
         self.stage = box(True, 0, self.head, talk)
@@ -6022,7 +6024,7 @@ class Agents(View):
 
     def beside_what(self):
         """(the name its share is kept by, its narrowest) of what is beside the chat."""
-        return ("app_plan_share", PLAN_LEAST) if self.plan.get_visible() else ("app_code_share", codepane.LEAST) if self.code.get_visible() \
+        return ("app_plan_share", PLAN_LEAST) if self.plan.get_visible() else ("app_code_share", self.code.least()) if self.code.get_visible() \
             else ("app_share", TERMS_LEAST)
 
     def place_grip(self, *_):

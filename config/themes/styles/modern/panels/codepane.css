@@ -15,8 +15,8 @@ window.panel .code-tab-name.st-mod, window.panel .code-tab.on .code-tab-name.st-
 window.panel .code-tab-name.st-del { color: var(--danger); }
 button.code-tab-shut { min-width: 20px; min-height: 20px; padding: 0; border-radius: 5px; }
 .code-seek { background: var(--raised); border: 1px solid var(--field-line); border-radius: 10px; padding: 4px 6px; box-shadow: 0 6px 18px alpha(black, .4); }
-window.panel paned.code-halves > separator { background: transparent; min-width: 8px; } window.panel paned.code-halves > separator:hover { background: var(--hairline); }
-.code-side { border-left: 1px solid var(--hairline); }
+window.panel paned.code-halves > separator { background: var(--hairline); min-width: 1px; } window.panel paned.code-halves > separator:hover { background: var(--accent); }
+.code-strip, .code-side-head { border-bottom: 1px solid var(--hairline); }
 .code-tools button { min-width: 28px; min-height: 28px; padding: 0; border-radius: 6px; border: none; } .code-tools button:hover { background: var(--hover); }
 .code-tools button .icon, .code-status button .icon { color: var(--quiet); } .code-tools button:hover .icon, .code-status button:hover .icon { color: var(--text); } .code-tools button.on .icon { color: var(--accent-text); }
 .code-head .segments { border: none; background: var(--field); border-radius: 7px; padding: 2px; } window.panel .code-head .segments button { min-height: 22px; padding: 0 10px; border-radius: 5px; font-size: 12.5px; font-weight: 500; }
