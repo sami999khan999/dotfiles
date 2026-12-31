@@ -180,8 +180,6 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentacc
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.agentdiff)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })
 -- Commit, from the Projects panel (commitgui.py): the message and the changed files
 -- Commit (commitgui.py): the files and the selected one's diff side by side, so by the screen's size
--- Code (codegui.py): a file beside its project's folders
-hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.code)$" }, size = { "rint(monitor_w*0.90)", "rint(monitor_h*0.90)" } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.commit)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })
 -- Drawing (drawgui.py): a diagram or a web UI an agent wrote
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.drawing)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })

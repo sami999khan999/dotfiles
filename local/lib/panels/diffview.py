@@ -1,5 +1,5 @@
 # diffview.py — code and git diffs drawn readably, shared by Commit (commitgui.py), agentmux's diff panel (agentdiffgui.py)
-# and the Code window (codegui.py): GtkSourceView in the theme's colours. The line numbers and the + / − are in a column of
+# and the app's files column (codepane.py): GtkSourceView in the theme's colours. The line numbers and the + / − are in a column of
 # their own, so a selection copies the code alone; the code keeps its syntax colours on a tint, and in a changed line the
 # words that changed are marked. A long line wraps under its own indentation (a very long one is cut).
 #
@@ -381,13 +381,14 @@ def framed(view):
     return over
 
 
-def paint_file(view, text, path, marks=None):
+def paint_file(view, text, path, marks=None, top=False):
+    """top: from its first line, not its first change."""
     lines, marks, view.folds, view.given = text.splitlines(), marks or {}, {}, None
     rows = [(i, marks.get(i, ""), _cut(l), ("add",) if marks.get(i) == "+" else (), ()) for i, l in enumerate(lines[:FILE_MAX], 1)]
     if len(lines) > FILE_MAX:
         rows.append((None, "", f"… {len(lines) - FILE_MAX:,} more lines", ("meta",), ()))
     _put(view, rows, path, "(an empty file)")
-    if view.changes:
+    if view.changes and not top:
         GLib.idle_add(lambda: hop(view, 1) and False)
     else:
         GLib.idle_add(lambda: view.scroll_to_iter(view.get_buffer().get_start_iter(), 0, False, 0, 0) and False)

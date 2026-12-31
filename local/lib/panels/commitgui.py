@@ -8,7 +8,7 @@
 #          each file's +/- lines); at the bottom Sync (GitHub's side down: pj.sync, as the Projects panel's) and
 #          Push (the commits not on GitHub yet), then Commit (stays open on what's left) and Commit & push
 #   right  the selected file's diff (a click on a file, or ↑↓ in the list): in its syntax colours, added / removed
-#          lines tinted (diffview.py); the arrow opens it in a window of its own beside the project's folders (codegui.py); Discard… above it (out of the way of Commit) asks first, then throws away
+#          lines tinted (diffview.py); the arrow opens it in the agentmux app beside the project's folders (codeopen.py); Discard… above it (out of the way of Commit) asks first, then throws away
 #          that file's changes or every ticked file's — into a git stash, so git stash pop undoes it
 # A normal git commit, so the project's hooks run; the Projects panel sees the result by itself (its live
 # look at git).
@@ -182,7 +182,7 @@ class Commit(View):
         self.discard = button("Discard…", self.ask_discard, "flat", "small", "danger",
                               tooltip="throw away changes (asks first: this file, or every ticked one)")
         self.discard.set_sensitive(bool(self.rows))
-        self.whole = button("", self.open_code, "flat", "small", tooltip="Open in a window: the code beside the project's folders", icon="\U000f03cc")
+        self.whole = button("", self.open_code, "flat", "small", tooltip="Open in agentmux: the code beside the project's folders", icon="\U000f03cc")
         self.whole.set_sensitive(bool(self.rows))
         right = box(True, 10, box(False, 8, self.diff_title, self.diff_where, self.hops, self.discard, self.whole),
                     box(True, 0, diffview.framed(self.diff), classes=("diff-box",)))
@@ -309,9 +309,9 @@ class Commit(View):
         diffview.paint(self.diff, text, path=self.shown or "")
 
     def open_code(self):
-        """The file in the Code window (codegui.py). Commit stays, with the message in it."""
+        """The file in the agentmux app's files column (codeopen.py). Commit stays, with the message in it."""
         import subprocess
-        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "codegui.py"), self.path, *([self.shown] if self.shown else [])],
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "codeopen.py"), self.path, *([self.shown] if self.shown else [])],
                          start_new_session=True)
 
     # ---- discard ----------------------------------------------------------------------------------------

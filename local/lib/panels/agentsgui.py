@@ -11,7 +11,7 @@
 # (/login, its pickers); the project's terminals are a panel at the window's foot.
 #
 #   Ctrl+K  search threads   Ctrl+F  in the conversation (agentfind.py)     Ctrl+N  new thread     Enter  send (Shift+Enter: a new line)
-#   Alt+Up / Down  previous / next thread     Ctrl+T  the thread's real screen     Ctrl+`  the project's terminals
+#   Alt+Up / Down  previous / next thread     Ctrl+T  the thread's real screen     Ctrl+`  the project's terminals     Ctrl+E  its files
 #   Ctrl+G  its changes     Ctrl+I  its details     Esc  stop the agent (in the composer)     Ctrl+V  pastes an image too
 #   Ctrl+O  open a project     in the composer: /  the agent's commands     @  the project's files
 #   Accounts and Settings (the sidebar's foot) are pages of this window: Back or Esc returns
@@ -61,6 +61,7 @@ import aside
 import fileicons
 import gtkkit
 import client
+import codepane
 import hyprsock
 import lib
 import plans
@@ -126,6 +127,7 @@ CLOSED_FEW, CLOSED_HIGH = 4, 260   # closed threads a new thread's page lists; p
 CHAT_LEAST = 600   # px a new thread's page keeps beside the card
 TERMS_SHARE, TERMS_LEAST = .6, 180   # beside the terminals: the chat's part of the width, their own narrowest
 PLAN_SHARE, PLAN_LEAST = .47, 380   # and beside a plan (Modern: its page is narrower by its edges)
+CODE_SHARE = .42   # and beside the files (codepane.LEAST)
 GRIP = 12      # px to hold on the line between the two
 ROWS, KEPT = 260, 160   # following a thread, its oldest rows go past ROWS, down to KEPT ("Show earlier" has them)
 HURRY = .1     # s: the same on the way to a match far up (Ctrl+F): what counts is getting there
@@ -776,7 +778,7 @@ class Keys:
                ("search", "search threads and projects (Enter opens the first)", "<Control>k"),
                ("find", "find words in the conversation", "<Control>f"), ("new", "new thread", "<Control>n"),
                ("open", "open a project", "<Control>o"), ("screen", "the agent's screen", "<Control>t"),
-               ("terminals", "the terminals", "<Control>grave"), ("changes", "its changes", "<Control>g"),
+               ("terminals", "the terminals", "<Control>grave"), ("code", "the project's files", "<Control>e"), ("changes", "its changes", "<Control>g"),
                ("details", "its details", "<Control>i"),
                ("card", "show or minimize the card", "<Control>b"),
                ("expand", "expand the box to write in, or make it small again", "<Control><Shift>e")]
@@ -1045,6 +1047,8 @@ class Agents(View):
         self.all_items, self.first, self.context, self.model, self.ctx_window = [], 0, 0, "", 0   # the items had, from id first on
         self.project = lib.read_state().get("project") or ""
         self.terms_open = set(lib.read_state().get("app_terms") or [])   # the projects whose terminals show (terms_follow)
+        self.code_open = set(lib.read_state().get("app_code") or []) - self.terms_open   # and those whose files do: one of the two in each
+        self.code_asked = None   # (the project shown, folder): files asked for from elsewhere, of a folder that isn't its thread's
         self.home_agent = "claude"
         self.home_model, self.start_models = None, {}   # a new thread's: (agent, account, model) you picked, else its usual one; (agent, account) -> what it can start on
         view = lib.read_state().get("app_view") or {}
@@ -1119,6 +1123,9 @@ class Agents(View):
         opened = Gio.SimpleAction.new("project", text)
         opened.connect("activate", lambda _a, path: self.new_in(path.get_string()))
         self.host.app.add_action(opened)
+        code = Gio.SimpleAction.new("code", GLib.VariantType.new("as"))
+        code.connect("activate", lambda _a, given: len(given) == 3 and self.code_called(*given.unpack()))
+        self.host.app.add_action(code)
 
     def restart(self):
         """This window again in the new look: Python and GTK read it once, at start. A question on screen is
@@ -1134,6 +1141,7 @@ class Agents(View):
                        "terms": self.terms.get_visible()}, f)
         os.chmod(RESUME, 0o600)
         self.terms.close()
+        self.code.end_view()
         self.stop_term()
         hyprsock.request(f"eval hl.window_rule({{ name = 'agentmux-app-swap', match = {{ class = '^agentmux[.]app$' }}, no_anim = true }})")
         win = next((c for c in hyprsock.query("clients") or [] if c.get("pid") == os.getpid()), None)
@@ -1481,14 +1489,15 @@ class Agents(View):
         self.diff_btn = Gtk.Button(child=box(False, 7, gtkkit.icon("\uf440"), self.diff_nums), css_classes=["flat", "am-diff"])
         self.diff_btn.connect("clicked", lambda *_: self.changes())
         self.card_btn = button("", self.toggle_card, "flat", tooltip="The card (Ctrl+B)", icon="\uebf4")
-        for b in (self.diff_btn, self.term_btn, self.terms_btn, self.info_btn, self.card_btn):
+        self.code_btn = button("", self.toggle_code, "flat", tooltip="The project's files (Ctrl+E)", icon="\uf121")
+        for b in (self.diff_btn, self.term_btn, self.terms_btn, self.code_btn, self.info_btn, self.card_btn):
             b.add_css_class("am-tool")
             b.set_valign(Gtk.Align.CENTER)
             if isinstance(b.get_child(), Gtk.Image):   # (Modern's are drawn)
                 b.get_child().set_pixel_size(18)
         self.usage_seen = {}
         self.head = box(False, 4, self.head_project, self.head_slash, self.head_title, self.diff_btn, self.term_btn,
-                        self.terms_btn, self.info_btn, self.card_btn, classes=("am-head",))
+                        self.terms_btn, self.code_btn, self.info_btn, self.card_btn, classes=("am-head",))
         self.head_title.set_hexpand(True)
         self.head.set_size_request(-1, 52)
 
@@ -1588,9 +1597,13 @@ class Agents(View):
         self.plan.can_start = lambda: not self.again and (self.thread() or {}).get("state") not in ("working", "busy", "needs") or bool(self.plan_waits())
         self.plan.can_note = lambda: bool(self.current) and not self.side()
         self.plan.set_visible(False)
-        self.beside = box(False, 0, self.terms, self.plan)   # one of them at a time
+        # its files, in the same place (Ctrl+E)
+        self.code = codepane.Code(self.say, self.menu, lambda: self.show_code(False), lambda on: self.stage.set_visible(not on),
+                                  lib.read_state().get("app_code_sizes") or {}, lambda sizes: lib.update_state(app_code_sizes=sizes))
+        self.code.set_visible(False)
+        self.beside = box(False, 0, self.terms, self.code, self.plan)   # one of them at a time
         self.beside.set_visible(False)
-        for w in (self.terms, self.plan):
+        for w in (self.terms, self.code, self.plan):
             w.set_hexpand(True)
         self.pages, self.page, self.page_tick, self.page_from = {}, None, 0, None   # Accounts, Settings
         self.page_css = set()
@@ -1611,6 +1624,7 @@ class Agents(View):
         heads = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
         heads.add_widget(self.head)
         heads.add_widget(self.terms.strip)
+        heads.add_widget(self.code.strip)
         heads.add_widget(self.plan.strip)
         self.level = heads   # (kept: a size group nobody holds is gone)
         self.stage = box(True, 0, self.head, talk)
@@ -1619,7 +1633,8 @@ class Agents(View):
                               shrink_end_child=False, vexpand=True)
         self.terms.set_visible(False)
         st = lib.read_state()   # the chat's part of the width, beside the terminals and beside a plan
-        self.shares = {"app_share": st.get("app_share") or TERMS_SHARE, "app_plan_share": st.get("app_plan_share") or PLAN_SHARE}
+        self.shares = {"app_share": st.get("app_share") or TERMS_SHARE, "app_plan_share": st.get("app_plan_share") or PLAN_SHARE,
+                       "app_code_share": st.get("app_code_share") or CODE_SHARE}
         self.dragging, self.drag_at = False, 0
         self.body.connect("notify::max-position", lambda *_: GLib.idle_add(self.fit_terms, priority=GLib.PRIORITY_HIGH))   # (before the next frame, not after a busy start)
         # the paned's own line is 1px, and a press right on it was lost: this strip over it is what you hold
@@ -1629,7 +1644,7 @@ class Agents(View):
         self.grip.set_visible(False)
         self.grip.set_cursor_from_name("col-resize")
         self.body.connect("notify::position", self.place_grip)
-        for w in (self.terms, self.plan, self.stage):
+        for w in (self.terms, self.code, self.plan, self.stage):
             w.connect("notify::visible", self.terms_shown)
         over = Gtk.Overlay(child=self.body, vexpand=True)
         over.add_overlay(self.grip)
@@ -1640,7 +1655,8 @@ class Agents(View):
         drag.connect("drag-end", self.grip_left)
         over.add_controller(drag)
         twice = Gtk.GestureClick()
-        twice.connect("pressed", lambda _g, n, *_: n == 2 and self.set_share(PLAN_SHARE if self.plan.get_visible() else TERMS_SHARE))
+        twice.connect("pressed", lambda _g, n, *_: n == 2 and self.set_share(
+            PLAN_SHARE if self.plan.get_visible() else CODE_SHARE if self.code.get_visible() else TERMS_SHARE))
         self.grip.add_controller(twice)
         self.main = box(True, 0, over, classes=("am-main",))
         self.main.set_hexpand(True)
@@ -2275,7 +2291,7 @@ class Agents(View):
         self.home_open.set_halign(Gtk.Align.CENTER)
         self.tipped = [(self.new_btn, "New thread", "new"),
                        (self.open_btn, "Open a folder as a project", "open"), (self.term_btn, "The agent's own screen", "screen"),
-                       (self.terms_btn, "The project's terminals", "terminals"), (self.info_btn, "Details", "details"),
+                       (self.terms_btn, "The project's terminals", "terminals"), (self.code_btn, "The project's files", "code"), (self.info_btn, "Details", "details"),
                        (self.card_btn, "The card: branch, commit, changes", "card"),
                        (self.diff_btn, "What it changed, per turn", "changes"), (self.home_open, "Open a folder as a project", "open")]
         self.keys.changed = self.tips
@@ -2447,7 +2463,7 @@ class Agents(View):
                   [("\U000f048a", "Send \u00b7 new line", "Enter", "Shift+Enter"), ("\uf0e2", "Your last message again", "\u2191"),
                    ("\uf04d", "Stop the agent", "Esc"), ("\U000f0498", "Allow \u00b7 deny", "Alt+Y", "Alt+N"),
                    ("\U000f0369", "Answer a question", "Alt+1\u20269")],
-                  [("\uea85", "Terminals", k("terminals")), ("\uf2d0", "The agent\u2019s screen", k("screen")), ("\uf440", "Changes", k("changes")),
+                  [("\uea85", "Terminals", k("terminals")), ("\uf121", "Files", k("code")), ("\uf2d0", "The agent\u2019s screen", k("screen")), ("\uf440", "Changes", k("changes")),
                    ("\uf15c", "Details", k("details")), ("\ue725", "Branch card", k("card"))]]
 
         def line(glyph, what, *after):
@@ -3347,7 +3363,11 @@ class Agents(View):
             self.project = path
             self.close_plan(terms=False)
             self.show_terms(True)
-        items = [("\uf067", "New thread here", new_here), ("\uea85", "Its terminals", terms_here)]
+        def code_here():
+            self.project = path
+            self.close_plan(terms=False)
+            self.show_code(True)
+        items = [("\uf067", "New thread here", new_here), ("\uea85", "Its terminals", terms_here), ("\uf121", "Its files", code_here)]
         if not put:
             pinned = path in self.pinned
             items.append(("\uf08d", "Unpin" if pinned else "Pin", lambda: self.mark_project(path, "" if pinned else "pin")))
@@ -3451,7 +3471,8 @@ class Agents(View):
             subprocess.Popen([AGENTMUX, "close-project", path], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.terms_open.discard(path)   # (they end with it)
-            lib.update_state(app_terms=sorted(self.terms_open))
+            self.code_open.discard(path)
+            lib.update_state(app_terms=sorted(self.terms_open), app_code=sorted(self.code_open))
             if self.project == path:
                 self.project = next((p for p in self.projects if p != path), None)
                 self.show_home()
@@ -5872,6 +5893,8 @@ class Agents(View):
         if self.small_card and self.small_card.get_mapped():
             self.small_card.paint(f)
         agentcard.counts(self.diff_nums, f)
+        if self.code.get_mapped():   # (something in it changed)
+            self.code.load()
         self.paint_tree()   # (a branch switched, here or anywhere)
         self.on_branch.set_text(f.get("branch") or "")
         where = (f.get("root") or f["folder"]).replace(lib.HOME, "~", 1)
@@ -5919,13 +5942,13 @@ class Agents(View):
         subprocess.Popen(argv, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def open_file(self, path):
-        """A file the agent changed, in the Code window (codegui.py), beside the others of its folder."""
+        """A file the agent changed (or wrote about), in the files column, beside the others of its folder."""
         folder = self.folder_of(self.thread()) if self.thread() else ""
         path = os.path.normpath(os.path.join(folder, os.path.expanduser(path)))
         if not os.path.isfile(path):
             return self.say("It isn't there any more", "bad", 5)
         folder = folder if folder and path.startswith(folder.rstrip("/") + "/") else os.path.dirname(path)
-        self.launch(os.path.join(os.path.dirname(os.path.abspath(__file__)), "codegui.py"), folder, os.path.relpath(path, folder))
+        self.code_at(folder, os.path.relpath(path, folder))
 
     def open_code(self):
         self.launch("uwsm", "app", "--", "code", self.facts.get("root") or self.facts["folder"])
@@ -5998,7 +6021,8 @@ class Agents(View):
 
     def beside_what(self):
         """(the name its share is kept by, its narrowest) of what is beside the chat."""
-        return ("app_plan_share", PLAN_LEAST) if self.plan.get_visible() else ("app_share", TERMS_LEAST)
+        return ("app_plan_share", PLAN_LEAST) if self.plan.get_visible() else ("app_code_share", codepane.LEAST) if self.code.get_visible() \
+            else ("app_share", TERMS_LEAST)
 
     def place_grip(self, *_):
         """The strip stays over the line, wherever that goes."""
@@ -6036,7 +6060,7 @@ class Agents(View):
         self.fit_terms()
 
     def terms_shown(self, *_):
-        self.beside.set_visible(self.terms.get_visible() or self.plan.get_visible())
+        self.beside.set_visible(self.terms.get_visible() or self.code.get_visible() or self.plan.get_visible())
         on = self.beside.get_visible() and self.stage.get_visible()
         (self.head.add_css_class if on else self.head.remove_css_class)("beside")
         self.grip.set_visible(on)
@@ -6054,14 +6078,18 @@ class Agents(View):
 
     def show_terms(self, on):
         (self.terms_open.add if on else self.terms_open.discard)(self.project)
-        lib.update_state(app_terms=sorted(self.terms_open))
+        if on:   # (the one place beside the chat)
+            self.code_open.discard(self.project)
+        lib.update_state(app_terms=sorted(self.terms_open), app_code=sorted(self.code_open))
         self.terms_follow(focus=True)
         if not on:
             self.text.grab_focus()
 
     def terms_follow(self, focus=False):
-        """The column is the shown project's: its terminals if they're open there, away otherwise (and beside a page or a plan)."""
-        on = bool(self.project in self.terms_open and self.listed is not None and not self.page and not self.plan.get_visible())
+        """The column is the shown project's: its terminals or its files if they're open there, away otherwise (and beside a page or a plan)."""
+        room = self.listed is not None and not self.page and not self.plan.get_visible()
+        self.code_follow(room, focus)
+        on = bool(self.project in self.terms_open and room)
         if on and (not self.terms.get_visible() or self.terms.at != self.project):
             self.terms.set_visible(True)
             self.terms.open(focus)
@@ -6071,6 +6099,70 @@ class Agents(View):
             self.terms.close()
             self.terms.set_visible(False)
         (self.terms_btn.add_css_class if on else self.terms_btn.remove_css_class)("on")
+
+    # ---- the project's files ------------------------------------------------------------------------
+    def toggle_code(self):
+        """This project's files beside the chat (codepane.py), in the terminals' place: shown or away, each project its own (state "app_code")."""
+        if self.page:
+            return
+        on = not self.code.get_visible()
+        self.close_plan(terms=False)
+        if on and not self.project:
+            return self.say("Open a project first", "bad", 3)
+        self.show_code(on)
+
+    def show_code(self, on):
+        (self.code_open.add if on else self.code_open.discard)(self.project)
+        self.code_asked = None
+        if on:
+            self.terms_open.discard(self.project)
+        elif self.code.filled:   # (the chat back)
+            self.code.fill_width(False)
+        lib.update_state(app_terms=sorted(self.terms_open), app_code=sorted(self.code_open))
+        self.terms_follow(focus=True)
+        if not on:
+            self.text.grab_focus()
+
+    def code_folder(self):
+        """Whose files: the thread's own folder (its worktree), or the project's."""
+        return self.code_asked[1] if self.code_asked and self.code_asked[0] == self.draft_key() else \
+            self.folder_of(self.thread()) if self.thread() else self.project
+
+    def code_follow(self, room, focus):
+        on = bool(self.project in self.code_open and room)
+        came = on and not self.code.get_visible()
+        if self.code.filled and not on:
+            self.code.fill_width(False)
+        self.code.set_visible(on)
+        if on:
+            folder = self.code_folder()
+            if came or folder != self.code.folder:
+                self.code.go(folder, against=self.code.against if folder == self.code.folder else "")
+            if focus:
+                self.code.take_keys()
+        (self.code_btn.add_css_class if on else self.code_btn.remove_css_class)("on")
+
+    def code_at(self, folder, file="", against="", mode="diff"):
+        """That file there, whichever is shown now; a folder that is no project's too."""
+        self.close_plan(terms=False)
+        if not self.project:
+            return self.say("Open a project first", "bad", 3)
+        folder = os.path.abspath(folder)
+        self.show_code(True)
+        if folder != self.code.folder:
+            self.code_asked = self.draft_key(), folder
+        self.code.go(folder, file, against, mode)
+
+    def code_called(self, folder, file, against):
+        """From another panel (codeopen.py): the project it's in comes up first."""
+        folder = os.path.abspath(folder)
+        here = self.folder_of(self.thread()) if self.thread() else self.project
+        whose = max((p for p in self.every if (folder + "/").startswith(p.rstrip("/") + "/")), key=len, default=None)
+        if self.page or folder != here and whose and whose != self.project:
+            self.project = whose or self.project
+            self.show_home()
+            self.paint_side()
+        self.code_at(folder, file, against)
 
     # ---- keys ------------------------------------------------------------------------------------
     def step(self, by):
@@ -6088,8 +6180,14 @@ class Agents(View):
             return False   # Settings is taking a new shortcut
         action = self.keys.action(keyval, state)
         in_terminal = self.terms.view.has_focus() or self.term.has_focus()
+        if self.code.holds_keys():
+            if self.code.key(keyval, state):
+                return True
+            if keyval == Gdk.KEY_Escape and not self.code.typing():
+                self.code.fill_width(False) if self.code.filled else self.text.grab_focus()
+                return True
         swept = [w for w in (self.chat, getattr(self.ask_box.get_first_child(), "inner", None), self.plan.page)
-                 if w and w.sweep.parts and w.get_mapped()]
+                 if w and w.sweep.parts and w.get_mapped()] if not self.code.holds_keys() else []
         if keyval in (Gdk.KEY_c, Gdk.KEY_Insert) and ctrl and not alt and swept and not in_terminal:
             self.main.get_clipboard().set(swept[-1].sweep.text())   # selected across several texts (one's own: GTK's)
             return True
@@ -6105,7 +6203,7 @@ class Agents(View):
     def act(self, action):
         {"previous": lambda: self.step(-1), "next": lambda: self.step(1), "needs": self.next_needs,
          "search": self.search.grab_focus, "find": self.find_words, "new": self.new_thread, "open": self.open_project, "screen": self.toggle_term,
-         "terminals": self.toggle_terms, "changes": self.changes, "details": self.details, "card": self.toggle_card,
+         "terminals": self.toggle_terms, "code": self.toggle_code, "changes": self.changes, "details": self.details, "card": self.toggle_card,
          "expand": lambda: self.composer.get_mapped() and self.expand(not self.big)}[action]()
 
     def find_words(self):

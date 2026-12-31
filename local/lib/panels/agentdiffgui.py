@@ -359,7 +359,7 @@ class AgentDiff(View):
         clear(self.diff_title)
         copy = button("", lambda: self.copy_path(row.path), "flat", tooltip="Copy its path", icon="\uf0c5")
         copy.set_valign(Gtk.Align.CENTER)
-        whole = button("", self.open_code, "flat", tooltip="Open in a window: the code beside the project's folders", icon="\U000f03cc")
+        whole = button("", self.open_code, "flat", tooltip="Open in agentmux: the code beside the project's folders", icon="\U000f03cc")
         whole.set_valign(Gtk.Align.CENTER)
         name, folder = self.named(row.path)
         if row.old:
@@ -377,9 +377,9 @@ class AgentDiff(View):
         threading.Thread(target=go, daemon=True).start()
 
     def open_code(self):
-        """The file in the Code window (codegui.py), against what it's compared with here."""
+        """The file in the app's files column (codeopen.py), against what it's compared with here."""
         import subprocess
-        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "codegui.py"), self.path, self.shown or "",
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "codeopen.py"), self.path, self.shown or "",
                           *(["--against", self.base] if self.base and self.source != "uncommitted" else [])], start_new_session=True)
 
     def copy_path(self, path):

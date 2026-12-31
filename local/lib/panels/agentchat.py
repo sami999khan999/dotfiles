@@ -1495,7 +1495,7 @@ def given_text(item, whole=False):
 
 FOLD_MS = 200
 folding = lambda on: None   # the window's: told as a fold starts to move (True) and when it's done (False)
-open_file = lambda path: None   # the window's: a file the agent changed, in the Code window
+open_file = lambda path: None   # the window's: a file the agent changed, in the files column
 
 
 class PlanRow(Gtk.Box):

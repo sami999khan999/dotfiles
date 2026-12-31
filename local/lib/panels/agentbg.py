@@ -17,8 +17,6 @@ import os, re, signal, subprocess, threading, time
 from gtkkit import GLib, Gtk, Pango, box, button, icon, label, scrolled
 import agentchat, uikit
 
-CODE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codegui.py")
-
 ROWS = 2            # this many are shown by themselves, more under a line that says how many
 END = 32 << 10      # bytes read of an output's end
 START = 64 << 10    # and of its start, once: where a server says its address
@@ -216,9 +214,7 @@ class Row(Gtk.Box):
             copy = button("Copy output", lambda: (copy.get_clipboard().set(self.all()), self.strip.say("Copied", "ok", 2)), "flat", "am-bg-stop")
             foot = box(False, 4, label(f"Started at {since}", "am-bg-time", xalign=0, ellipsize=True), copy)
             if self.path:
-                foot.append(button("Open it whole", lambda: subprocess.Popen(
-                    [CODE, os.path.dirname(self.path), self.path], start_new_session=True, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL), "flat", "am-bg-stop", tooltip="All it printed, in a window of its own"))
+                foot.append(button("Open it whole", lambda: agentchat.open_file(self.path), "flat", "am-bg-stop", tooltip="All it printed, beside the chat"))
             inside.append(foot)
             self.body = Gtk.Revealer(child=inside, transition_duration=agentchat.FOLD_MS, visible=False)
             self.body.connect("notify::child-revealed", lambda b, _p: b.get_child_revealed() or b.set_visible(b.get_reveal_child()))

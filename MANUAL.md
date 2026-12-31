@@ -595,13 +595,8 @@ works from inside opencode). The dropdown beside it picks the model from opencod
 the diff is sent, from an empty temporary folder, and the opencode session it makes is deleted after;
 free models may keep what they're sent, so don't use it on secrets.
 
-**Code** (`codegui.py <folder> [file]`, or the arrow above the code in Commit and in agentmux's Changes) shows a project's files to
-read, laid out as VS Code's: the open file at the left, the folders at the right. The icons are VS Code's own (its Material Icon Theme, read from its extensions). A changed file has its letter and colour, a folder
-with changes in it a dot; *Changed* lists those files only. The file shows its changes or, with *Whole file*, all of it with the
-changed lines marked. `/` finds a file by its path, `n` / `p` go to the next / previous change, `Ctrl+F` finds in the open one (`Enter` / `Shift+Enter` the next / the one before), `w` turns wrapping off and on, `v`
-opens it in VS Code, `F5` reads it all again. It only reads: nothing is edited here. Opening another file goes to the same window, in a tab: a file
-only looked at (its name slanted) gives its tab to the next, `Enter` or a double click keeps it; `Ctrl+Tab` goes through them,
-`Ctrl+W` or a middle click closes one. The line between the code and the folders can be dragged.
+The arrow above the code in Commit (and in agentmux's Changes) opens that file in the agentmux app, beside its project's folders
+(*The project's files*, under the app).
 
 **Ask** (`?`, or *Ask* in the header) is a chat about your projects (`askgui.py`): when a branch was last
 pushed and by whom, what isn't pushed, what's behind GitHub, what changed lately… It starts on the project
@@ -2199,6 +2194,7 @@ what you send. Codex threads started here run on Codex's own app-server.
 | `Ctrl+K` · `Alt+↑↓` | search threads and projects (Enter opens the first) · previous / next |
 | `Ctrl+F` | find words in the conversation, all of it: `Enter` (or `↑`) the match before, `Shift+Enter` (`↓`) the next, `Esc` closes. In what you and the agent said, not in its steps |
 | `Ctrl+T` · `` Ctrl+` `` | the thread's real screen · the project's terminals |
+| `Ctrl+E` | the project's files, in the terminals' place |
 | `Ctrl+G` · `Ctrl+I` | its changes · its details |
 | `Ctrl+B` | the card at the right: shown or minimized |
 | `Esc` | stop the agent (in the box, while it works; or the red **Stop**, in Send's place until you write) |
@@ -2243,6 +2239,17 @@ what you send. Codex threads started here run on Codex's own app-server.
   meter per limit and one for the daily budget; *Use for this thread* and *Make default* show on the card you point at, the rest is in its ⋯. An image (pasted, dropped, picked, or its path typed) shows as
   a picture in the box, with a × to take it out, and as a small *Image 1* plate in the words where it was put, with the same number on the picture: the
   agent gets it at that place, so "*Image 1* is right, *Image 2* isn't" works. Deleting the mark takes the picture out. It's in the message once it's sent; a click opens it.
+- **The project's files** (`Ctrl+E`, or the code button at the top; `codepane.py`): a small VS Code at the right of the chat, the open file and
+  beside it the folders. It has the terminals' place, so opening one closes the other, each project its own; the line between is dragged, `⛶`
+  gives it the whole width. It shows the thread's own folder (its worktree) and only reads: `v` opens the file in VS Code, `⋯` in its own app.
+  - *Files* finds one by its path (`/` or `Ctrl+P`), *Search* looks for words in all of them (`Ctrl+Shift+F`; a capital in it makes capitals
+    count), *Changed* lists what isn't committed. Icons are VS Code's; a changed file has its letter and colour. What `.gitignore` names stays out.
+  - A file only looked at (its name slanted) gives its tab to the next, `Enter` or a double click keeps it; `Ctrl+Tab`, `Ctrl+W` and a middle click as in VS Code.
+  - *Code* has the changed lines marked, *Changes* the diff (`n` / `p` the next / previous one), *Preview* draws it (`fileviews.py`): Markdown with its
+    pictures and links, PDF, pictures, CSV and Excel tables, Word and PowerPoint (their words, not their look), notebooks, archives, video and sound.
+    Nothing is fetched from the web: a badge in a README is its words.
+  - `Ctrl` with `+` `−` `0` or the wheel sizes it (code, pages, PDF and pictures each keep their own), `Ctrl+F` finds in it (in a PDF too), `w` wraps long lines.
+  - A file the agent writes is shown again as it's saved. `codeopen.py <folder> [file]` opens one from a script.
 - **The box to write in** is as tall as its words, up to about fifteen lines. From the third line on, the button at its top right
   (or `Ctrl+Shift+E`) expands it over most of the chat, with buttons for bold, italic, code, a list and a quote; the button, `Esc` or sending makes it small again.
   Markdown turns into what it means as you type: `- ` is a bullet, `1. ` a number, `- [ ] ` a to-do's box, `> ` a quote's line, `# ` a title,
