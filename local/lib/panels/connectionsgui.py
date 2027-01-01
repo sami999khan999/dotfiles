@@ -201,6 +201,7 @@ class Connections(View):
         if uuid and uuid == self.item_uuid(self.current()):
             self.info, self.info_uuid = info, uuid
         self.update()
+        self.ready("detail")
         if self.again:
             self.reload()
         return False
@@ -584,6 +585,8 @@ class Connections(View):
         self.bus.signal_subscribe(NM, None, None, None, None, Gio.DBusSignalFlags.NONE, self.changed)
         self.state = read_state(self.ssids)   # the first frame complete, not an empty list
         self.update()
+        if self.loading:   # the chosen one's settings are on their way (paint_detail)
+            self.wait_for("detail")
         self.scan()
         return frame or box(False, 0, side, page)
 

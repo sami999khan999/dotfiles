@@ -1004,12 +1004,30 @@ class Divider(Gtk.Box):
         (self.words.add_css_class if wrong else self.words.remove_css_class)("chat-divider-error")
 
     def takes(self, item):
-        return item["kind"] == "divider" and (self.limit or not self.error) and (not item.get("error") or bool(LIMIT.match(item["text"])))
+        return item["kind"] == "divider" and item.get("compact") not in ("running", "done") and (self.limit or not self.error) and (not item.get("error") or bool(LIMIT.match(item["text"])))
 
     def add(self, item, first=False):
         self.said.insert(0 if first else len(self.said), item["text"])
         self.limit = self.limit or bool(LIMIT.match(item["text"]))
         self.say()
+
+
+def compacted(item):
+    """A compaction: a divider, a click on it opens what the agent goes on with. While it runs, the line that says it works has it."""
+    if item["compact"] == "running":
+        return box(False, 0)
+    if not item.get("summary"):
+        return Divider(item)
+    w = fold(label(item["text"], "chat-divider"), lambda: markdown(item["summary"]), "chat-row-divider")
+    w.head.set_tooltip_text("What it goes on with: its own summary of the conversation so far")
+    w.head.set_spacing(10)
+    for put in (w.head.prepend, w.head.append):
+        rule = box(False, 0, classes=("chat-rule",))
+        rule.set_hexpand(True)
+        rule.set_valign(Gtk.Align.CENTER)
+        rule.set_size_request(24, -1)
+        put(rule)
+    return w
 
 
 class Note(Gtk.Box):
@@ -1313,7 +1331,7 @@ def item_widget(item):
             return fold(box(False, 10, icon("\uf0eb", "chat-tool-icon", size=14), w), lambda: markdown(item["text"]), "chat-tool")
         return box(False, 6, label("\uf0eb", "chat-thought"), w, classes=("chat-row",))
     if kind == "divider":
-        return Divider(item)
+        return compacted(item) if item.get("compact") else Divider(item)
     if kind == "note":
         return Note(item)
     if kind == "tool":
@@ -1434,6 +1452,11 @@ def doing(items, agents=0):
         return DOING[kind][len(on) > 1].format(len(on)), since
     server = kind[5:].removeprefix("hub__").partition("__")[0] if kind.startswith("mcp__") else kind.partition(".")[0]   # (Codex: server.tool)
     return f"Using {spoken(server) if kind.startswith('mcp__') or '.' in kind else plainly(kind)}", since
+
+
+def compacts(items):
+    """Its context is being made smaller, as the chat's last item says (Codex, opencode)."""
+    return bool(items) and items[-1].get("compact") == "running"
 
 
 def lasted(secs):

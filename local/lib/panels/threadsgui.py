@@ -71,6 +71,7 @@ class Threads(View):
         frame = uiframe.Frame(box(True, 0, scrolled(self.list)), self.page, self.list, width=250)
         self.fill_list()
         self.paint()
+        self.wait_for("threads")
         self.read()
         return frame
 
@@ -93,6 +94,7 @@ class Threads(View):
             self.fill_list()
             if not same and not self.reading and not self.doing:
                 self.paint()
+            self.ready("threads")
             return False
         threading.Thread(target=work, daemon=True).start()
 

@@ -194,6 +194,7 @@ class Backups(View):
             self.go_to(got[0])
         self.count()
         self.paint()
+        self.ready(name)
         return False
 
     def count(self):
@@ -242,6 +243,7 @@ class Backups(View):
             side.set_size_request(210, -1)
             root = box(False, 0, side, self.holder, classes=("bk-terminal",))
         self.nav.select_row(self.nav.get_row_at_index(list(NAMES).index(self.page)))
+        self.wait_for("github", "snaps")   # GitHub's card has a place only once it's read
         self.read()
         return root
 
@@ -339,7 +341,13 @@ class Backups(View):
             line = box(False, 20, ring, legend(*((n, v, c) for n, v, _hex, c in parts)))
             line.set_vexpand(True)
             pair.append(section("GitHub", "Your projects, away from this PC", line))
+        elif not self.wrong.get("github"):   # its place, or Drives halved and the rest moved down as it came
+            pair.append(section("GitHub", "Your projects, away from this PC",
+                                box(False, 20, uiframe.Ring([], "\u2013", "Checking", 1))))
         cards.append(uiframe.spread(*pair))
+        # what's under them once the first list is whole: each answer put rows in over what was there
+        if any(d.get(k) is None and not self.wrong.get(k) for k in ("github", "copies")):
+            return [button("Sync now", self.sync_now, "primary", tooltip="s")], cards, None
         look = []
         if self.st in ("error", "off", "restore", "paused"):
             look.append(row("\uf071", f"Code backup: {STATUS[self.st][0].lower()}", self.state.get("detail") or explain(self.st, self.cfg),

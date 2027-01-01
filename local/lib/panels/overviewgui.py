@@ -348,7 +348,8 @@ class Overview(View):
         days = self.data.by_day(rel)
         bars = Bars("#7aa2f7", lambda n: count(n, "commit"))
         # a quiet project opens on the shortest time that has something to show
-        first = next((s for s, _n in RANGES[[s for s, _n in RANGES].index(self.span):] if any(v for *_x, v in series(days, s))), "1y")
+        # (nothing read yet: on yours, or the choice jumped to it once the numbers came)
+        first = self.span if not self.data.read_at else next((s for s, _n in RANGES[[s for s, _n in RANGES].index(self.span):] if any(v for *_x, v in series(days, s))), "1y")
         sub = label("", "setting-sub")
 
         def show(span):

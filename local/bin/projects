@@ -344,14 +344,22 @@ def read_remotes(config):
     return found
 
 
-def current_branch(path):
-    """The checked-out branch ("" if detached or unreadable), from .git/HEAD (a worktree's .git names its folder)."""
+def git_dir(path):
+    """The repo's own git folder: .git, or the folder a worktree's .git file names."""
     git = os.path.join(path, ".git")
     try:
         if os.path.isfile(git):
-            git = os.path.join(path, open(git).read().split(":", 1)[1].strip())
-        head = open(os.path.join(git, "HEAD")).read().strip()
+            return os.path.join(path, open(git).read().split(":", 1)[1].strip())
     except (OSError, IndexError):
+        pass
+    return git
+
+
+def current_branch(path):
+    """The checked-out branch ("" if detached or unreadable), from .git/HEAD."""
+    try:
+        head = open(os.path.join(git_dir(path), "HEAD")).read().strip()
+    except OSError:
         return ""
     return head[16:] if head.startswith("ref: refs/heads/") else ""
 
@@ -377,9 +385,56 @@ def entry(rel):
 def fetched_ago(path):
     """Seconds since the repo last fetched (None: never)."""
     try:
-        return time.time() - os.path.getmtime(os.path.join(path, ".git", "FETCH_HEAD"))
+        return time.time() - os.path.getmtime(os.path.join(git_dir(path), "FETCH_HEAD"))
     except OSError:
         return None
+
+
+def fetch(path, timeout=300):
+    """Fetch every remote: (ok, what went wrong). ok with words: origin came, another remote didn't (one that's gone
+    mustn't hold back the project's own). git empties FETCH_HEAD before it has reached anything, so a fetch that failed
+    puts its time back: fetched_ago() is the last one that worked."""
+    stamp = os.path.join(git_dir(path), "FETCH_HEAD")
+    try:
+        was = os.stat(stamp)
+    except OSError:
+        was = None
+    ok, out = git(path, "fetch", "--all", "--prune", "-q", timeout=timeout)
+    if ok:
+        return True, ""
+    others = [r for r in remotes(path) if r != "origin"]
+    if others and "origin" in remotes(path) and git(path, "fetch", "origin", "--prune", "-q", timeout=timeout)[0]:
+        return True, f"couldn't reach {', '.join(others)}"
+    try:
+        os.utime(stamp, ns=(was.st_atime_ns, was.st_mtime_ns)) if was else os.unlink(stamp)
+    except OSError:
+        pass
+    return False, last_line(out, "fetch failed")
+
+
+def changed_files(path):
+    """How many files aren't committed, a new folder's each counted: the number everywhere (the list, the page, the power menu)."""
+    ok, out = git(path, "status", "--porcelain", "-uall")
+    return len(out.splitlines()) if ok and out else 0
+
+
+def unpushed(path, most=100):
+    """The commits on no remote, by branch: [{branch, upstream, gone, n, commits: [{short, subject, when}]}], the checked-out
+    branch first, then the newest. Each commit once, under the first branch that has it, so the n's add up to health()'s."""
+    sep, out, seen = "\x1f", [], []
+    for b in branch_states(path):
+        if not b["local"]:
+            continue
+        ref = f"refs/heads/{b['name']}"
+        which = [ref, *(f"^{r}" for r in seen), "--not", "--remotes"]
+        seen.append(ref)
+        ok, n = git(path, "rev-list", "--count", *which)
+        if not ok or n in ("", "0"):
+            continue
+        ok, lines = git(path, "log", f"-n{most}", f"--format=%h{sep}%s{sep}%cr", *which)
+        out.append({"branch": b["name"], "head": b["head"], "upstream": b["upstream"], "gone": b["gone"], "n": int(n),
+                    "commits": [dict(zip(("short", "subject", "when"), (l.split(sep) + ["", ""])[:3])) for l in lines.splitlines()]})
+    return out
 
 
 def branch_states(path):
@@ -471,13 +526,14 @@ def sync(rel, dry=False):
     origin; fast-forward the branches that are only behind (the checked-out one only with no
     uncommitted changes); delete a local branch whose GitHub branch was deleted, only when all its
     commits are in a branch still on GitHub. dry: only say what it would do. Returns {updated, created, deleted,
-    skipped: [(branch, why)], diverged: [(branch, clash files)], error}."""
+    skipped: [(branch, why)], diverged: [(branch, clash files)], error, note (another remote that couldn't be reached)}."""
     path = f"{ROOT}/{rel.strip('/')}"
-    rep = {"updated": [], "created": [], "deleted": [], "skipped": [], "diverged": [], "error": ""}
-    ok, out = git(path, "fetch", "--all", "--prune", "-q", timeout=300)
+    rep = {"updated": [], "created": [], "deleted": [], "skipped": [], "diverged": [], "error": "", "note": ""}
+    ok, said = fetch(path)
     if not ok:
-        rep["error"] = last_line(out, "fetch failed")
+        rep["error"] = said
         return rep
+    rep["note"] = said
     head = current_branch(path)
     local = _branches(path)
     have = {n for n, *_ in local}
@@ -698,11 +754,41 @@ def discard_changes(rel, paths):
     return True, f"discarded {n} file{'s' * (n != 1)} (git stash pop brings {'them' if n != 1 else 'it'} back)"
 
 
-def push(path):
-    """Push the checked-out branch (setting its upstream the first time). (ok, message)."""
-    ok, _ = git(path, "rev-parse", "--abbrev-ref", "@{u}")
-    ok, out = git(path, *(["push", "-q"] if ok else ["push", "-q", "-u", "origin", "HEAD"]), timeout=300)
-    return ok, "pushed" if ok else last_line(out, "push failed")
+def incoming(path, most=50):
+    """What Sync would bring, as of the last fetch: {behind: [{branch, n, commits}], new: [branches on GitHub, not here]}."""
+    sep, found, local = "\x1f", [], _branches(path)
+    for name, upstream, track, _ in local:
+        ahead, behind = _counts(track)
+        if upstream and behind and not ahead:
+            ok, lines = git(path, "log", f"-n{most}", f"--format=%h{sep}%s{sep}%cr", f"refs/heads/{name}..{upstream}")
+            found.append({"branch": name, "n": behind,
+                          "commits": [dict(zip(("short", "subject", "when"), (l.split(sep) + ["", ""])[:3])) for l in lines.splitlines()] if ok else []})
+    ok, remote = git(path, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/remotes/origin")
+    have = {name for name, *_ in local} | {"HEAD", ""}
+    return {"behind": found, "new": [n for r in (remote.split() if ok else []) if (n := r.partition("/")[2]) not in have]}
+
+
+def push(path, branch=""):
+    """Push a branch (the checked-out one) to the branch of its name on its remote, setting its upstream the first time.
+    (ok, message). One that follows another branch (made from origin/dev, so it follows dev) goes to its own name, not there."""
+    branch = branch or current_branch(path)
+    if not branch:
+        return False, "no branch is checked out"
+    _, up = git(path, "for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)", f"refs/heads/{branch}")
+    remote, _, ref = up.partition(" ")
+    if ref != f"refs/heads/{branch}":
+        remote = ""
+    names = list(remotes(path))
+    remote = remote or ("origin" if "origin" in names else names[0] if names else "")
+    if not remote:
+        return False, "it has no remote to push to"
+    ok, out = git(path, "push", "-q", "-u", remote, f"refs/heads/{branch}:refs/heads/{branch}", timeout=300)
+    if ok:
+        return True, f"pushed {branch}"
+    if "non-fast-forward" in out or "fetch first" in out:
+        return False, f"GitHub has commits on {branch} that aren't here: sync, merge them, then push"
+    said = next((l for l in reversed(out.splitlines()) if l.startswith(("fatal:", "error:", "remote: error"))), last_line(out, "push failed"))
+    return False, said.removeprefix("fatal: ").removeprefix("error: ")
 
 
 def has_files(path):
@@ -1716,16 +1802,15 @@ def default_branch(path):
 
 
 def health(rel):
-    """How the repo at ROOT/rel stands, as of the last fetch: {dirty: changed files, unpushed: commits on
+    """How the repo at ROOT/rel stands, as of the last fetch: {branch: the checked-out one, dirty: changed files, unpushed: commits on
     no remote, main: its main branch, behind: how far main is behind origin's, out_of_date: what Sync
     would bring (branches behind + branches on GitHub not here yet), diverged: branches with new commits
     on both sides, unmerged: files left with conflicts in the folder; to_sync: commits behind in all,
     behind_branches: {branch: commits behind}, new_branches: on GitHub, not here yet}."""
     path = f"{ROOT}/{rel}"
-    ok, st = git(path, "status", "--porcelain")
-    dirty = len(st.splitlines()) if ok and st else 0
+    dirty = changed_files(path)
     ok, n = git(path, "rev-list", "--count", "--branches", "--not", "--remotes")
-    unpushed = int(n) if ok and n.isdigit() else 0
+    alone = int(n) if ok and n.isdigit() else 0
     main, behind = default_branch(path), 0
     if main:
         ok, n = git(path, "rev-list", "--count", f"refs/heads/{main}..refs/remotes/origin/{main}")
@@ -1736,7 +1821,7 @@ def health(rel):
     new = sum(1 for r in (remote.split() if ok else []) if r.partition("/")[2] not in have | {"HEAD", ""})
     counts = {name: _counts(track) for name, up, track, _ in local if up and "gone" not in track}
     behind_branches = {name: b for name, (a, b) in counts.items() if b and not a}
-    return {"dirty": dirty, "unpushed": unpushed, "main": main, "behind": behind,
+    return {"branch": current_branch(path), "dirty": dirty, "unpushed": alone, "main": main, "behind": behind,
             "out_of_date": len(behind_branches) + new,   # branches Sync would update or create
             "to_sync": sum(behind_branches.values()),   # commits Sync would bring down, all branches
             "behind_branches": behind_branches, "new_branches": new,
@@ -1746,8 +1831,7 @@ def health(rel):
 def state(rel):
     """(changed files, ahead, behind) of the repo at ROOT/rel; ahead/behind None without an upstream."""
     path = f"{ROOT}/{rel}"
-    ok, out = git(path, "status", "--porcelain")
-    dirty = len(out.splitlines()) if ok else 0
+    dirty = changed_files(path)
     ok, out = git(path, "rev-list", "--left-right", "--count", "HEAD...@{u}")
     ahead, behind = (int(n) for n in out.split()) if ok else (None, None)
     return dirty, ahead, behind

@@ -1,4 +1,4 @@
-# The isolated VM (system/vm): CachyOS + Hyprland with this desktop look and a browser, nothing else.
+# The isolated VM (system/vm): CachyOS + Hyprland with this desktop look, a browser and a file manager, nothing else.
 # build.sh stages the context (stage.py: the look files) and turns the result into a disk. No secrets, no
 # account of the PC, no SSH server, no guest agent: nothing in it talks to the PC.
 FROM docker.io/cachyos/cachyos-v3:latest AS base
@@ -36,7 +36,7 @@ RUN --mount=type=cache,id=isolated-vm-pkg,sharing=locked,target=/var/cache/pacma
       gtk4 gtk4-layer-shell gtk-layer-shell json-glib python-gobject python-cairo adw-gtk-theme \
       adwaita-icon-theme adwaita-fonts ttf-jetbrains-mono-nerd noto-fonts noto-fonts-emoji noto-fonts-cjk \
       pipewire-pulse pipewire-audio wireplumber pamixer playerctl imagemagick jq libnotify \
-      kitty chromium \
+      kitty chromium thunar \
     && test -s /boot/vmlinuz-linux-cachyos && test -s /boot/initramfs-linux-cachyos.img && rm /tmp/pacman.conf
 ARG TZ=UTC
 RUN useradd -m -G wheel,video,input user && passwd -l user && passwd -l root \

@@ -542,8 +542,8 @@ def new_from_desktop():
     subprocess.run(["busctl", "--user", "call", *APP, "Activate", "sava{sv}", "new", "0", "0"], capture_output=True)
 
 
-def new_thread(harness=None, prompt_file=None, account=None, worktree=False, mode="", model=""):
-    """A new thread in the shown project (worktree: in a worktree of its own, on a new branch; mode: Claude Code's or agy's, effort.STARTS; model: the one it starts on, Claude Code's or agy's own name for it)."""
+def new_thread(harness=None, prompt_file=None, account=None, worktree=False, mode="", model="", level=""):
+    """A new thread in the shown project (worktree: in a worktree of its own, on a new branch; mode: Claude Code's or agy's, effort.STARTS; model, level: what it starts on and how hard it thinks, in the agent's own words: starts.py)."""
     project = lib.load_state().get("project")
     if not project:   # nothing to start it in: pick a project first
         return popup("project")
@@ -554,12 +554,19 @@ def new_thread(harness=None, prompt_file=None, account=None, worktree=False, mod
         else:
             return popup("harness")
     folder = branch = ""
+    if harness == "opencode" and model:   # (asked before anything is made)
+        import starts
+        if not starts.up(True):
+            sys.exit("opencode's server doesn't answer: try again in a moment")
     if worktree:
         folder, branch, err = lib.new_worktree(project)
         if err:
             return msg(f"No worktree: {err}")
-    name = lib.new_thread(project, harness, prompt_file, account=account,
-                          cwd=folder or None, branch=branch, mode=mode, yours=True, model=model)
+    try:
+        name = lib.new_thread(project, harness, prompt_file, account=account,
+                              cwd=folder or None, branch=branch, mode=mode, yours=True, model=model, level=level)
+    except RuntimeError as e:
+        sys.exit(str(e))
     if prompt_file:   # (agentmuxd tells the app's window which one it is)
         print(name, flush=True)
     lib.wait_started(name, harness)   # show it running, not half-started
@@ -1787,9 +1794,18 @@ def edited_cmd(args):
 
 
 def prompts_cmd(args):
-    """agentmux prompts <folder>: which thread's which prompt changed what isn't committed in each file, for the app's files column."""
+    """agentmux prompts <folder> [--said]: which thread's which prompt changed what isn't committed in each file, for the app's files
+    column (--said: with the start of its words)."""
     import prompts
-    print(json.dumps(prompts.uncommitted(os.path.abspath(args[0]))) if args else "usage: agentmux prompts <folder>")
+    if not args:
+        return print("usage: agentmux prompts <folder> [--said]")
+    folder = os.path.abspath(args[0])
+    made = prompts.of_project(folder)
+    who = prompts.uncommitted(folder, made)
+    if "--said" in args:
+        said = {(p["no"], p["n"], p["ts"]): p["text"][:300] for p in made}
+        who = {f: [*w, said.get(tuple(w), "")] for f, w in who.items()}
+    print(json.dumps(who))
 
 
 def reported(parent):
@@ -2649,7 +2665,8 @@ def main(argv):
         "new-thread": lambda: new_thread(next((a for a in args if not a.startswith("--") and a not in pfile + acct), None),
                                          pfile[0] if pfile else None, acct[0] if acct else None, "--worktree" in args,
                                          "plan" if "--plan" in args else (args[args.index("--mode") + 1:] or [""])[0] if "--mode" in args else "",
-                                         (args[args.index("--model") + 1:] or [""])[0] if "--model" in args else ""),
+                                         (args[args.index("--model") + 1:] or [""])[0] if "--model" in args else "",
+                                         (args[args.index("--effort") + 1:] or [""])[0] if "--effort" in args else ""),
         "worktree-tidy": lambda: msg(lib.tidy_worktree(args[0]) or "worktree left as it is"),
         "open": lambda: popup("project"), "first-run": first_run, "new": new_from_desktop,
         "next-thread": lambda: next_thread(int(args[0]) if args else 1), "thread": lambda: nth_thread(int(args[0])),

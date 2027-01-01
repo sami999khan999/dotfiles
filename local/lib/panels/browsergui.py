@@ -80,6 +80,7 @@ class Browser(View):
         frame = uiframe.Frame(self.list, self.page, self.list, width=210)
         self.list.select_row(self.rows[self.sel])
         self.list.connect("unrealize", lambda *_: self.leave())
+        self.wait_for("chrome", "hidden")
         self.follow()
         return frame
 
@@ -100,6 +101,7 @@ class Browser(View):
         self.now, self.known = now, True
         if self.sel in ("now", "sites") and not self.typing():
             self.paint()
+        self.ready("chrome")
         return False
 
     def sessions(self):
@@ -407,6 +409,7 @@ class Browser(View):
                 self.open = them
                 if not same:
                     self.paint()
+                self.ready("hidden")
             return False
         threading.Thread(target=go, daemon=True).start()
         return True

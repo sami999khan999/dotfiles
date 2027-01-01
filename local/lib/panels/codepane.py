@@ -42,7 +42,7 @@ CSS = diffview.CSS + """
 .code-name { color: #a9b1d6; }
 .code-name.st-mod { color: #e0af68; font-weight: normal; } .code-name.st-new { color: #9ece6a; font-weight: normal; }
 .code-name.st-del { color: #f7768e; font-weight: normal; text-decoration: line-through; } .code-name.st-ren { color: #7aa2f7; font-weight: normal; }
-.code-by { color: #a9b1d6; font-size: 9pt; font-weight: 700; } .code-where { color: #565f89; font-size: 9pt; } .code-caret { color: #a9b1d6; min-width: 16px; transition: none; } .code-caret.turning { transition: transform 200ms ease-out; }
+.code-by { color: #a9b1d6; font-size: 9pt; font-weight: 700; } .code-where { color: #565f89; font-size: 9pt; } .code-caret { color: #a9b1d6; min-width: 16px; margin-right: 2px; transition: none; } .code-caret.turning { transition: transform 200ms ease-out; }
 .code-guide { min-width: 7px; margin-left: 8px; border-left: 1px solid alpha(#3b4261, .9); }
 .code-dot { color: #e0af68; font-size: 7pt; }
 .code-head { min-height: 30px; }
@@ -58,7 +58,7 @@ paned.code-halves > separator { background: alpha(#3b4261, .7); background-image
 paned.code-halves > separator:hover { background: #6b8fe0; }
 .code-strip, .code-side-head { padding: 0 2px 0 8px; } .code-tools button { min-width: 28px; min-height: 28px; padding: 0; color: #737aa2; } .code-tools button:hover { background: #292e42; color: #c0caf5; }
 .code-tools button.on { color: #c0caf5; } .code-head .segments { padding: 1px; } .code-head .segments button { min-height: 22px; padding: 0 10px; font-size: 12.5px; } .code-page { padding: 0 6px 0 10px; } .code-head { padding: 0 6px 0 2px; }
-.code-status { min-height: 26px; padding: 0 4px 0 2px; } .code-said { color: #737aa2; font-size: 12px; }
+.code-status { min-height: 26px; margin: 0 -6px 0 -10px; padding: 0 10px 0 12px; } .code-said { color: #737aa2; font-size: 12px; }
 .code-status button { min-width: 22px; min-height: 22px; padding: 0 4px; } button.code-size { font-size: 12px; font-weight: 400; min-width: 42px; color: #a9b1d6; }
 .code-found { background: transparent; } .code-found > row { padding: 1px 8px 1px 6px; min-height: 22px; }
 .code-found > row:hover { background: alpha(#292e42, .5); } .code-found > row:selected { background: #292e42; }
@@ -108,14 +108,52 @@ def read_folder(folder, against):
     return root, sorted(files | set(state)), state, was
 
 
+class NameFirst(Gtk.LayoutManager):
+    """A line's words: the name has the room it needs, then the folder if it fits whole (cut, it was unreadable, and cut the
+    name too). One with `cuts` takes what's left."""
+    __gtype_name__ = "DotNameFirst"
+    GAP = 8
+
+    def do_get_request_mode(self, _w):
+        return Gtk.SizeRequestMode.CONSTANT_SIZE
+
+    def do_measure(self, w, way, _for):
+        some = [c.measure(way, -1) for c in agentchat.children_of(w) if c.should_layout()]
+        if way == Gtk.Orientation.VERTICAL:
+            return max((m[0] for m in some), default=0), max((m[1] for m in some), default=0), -1, -1
+        return 0, some[0][1] if some else 0, -1, -1
+
+    def do_allocate(self, w, width, height, _base):
+        name, *rest = agentchat.children_of(w)
+        at = min(width, name.measure(Gtk.Orientation.HORIZONTAL, -1)[1])
+        self.put(name, 0, at, height)
+        left = width - at - self.GAP
+        for c in rest:
+            if not c.should_layout():
+                continue
+            need = c.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+            fits = 0 < need and (need <= left or getattr(c, "cuts", False) and left > 24)
+            c.set_child_visible(fits)
+            if fits:
+                self.put(c, at + self.GAP, min(need, left), height)
+
+    @staticmethod
+    def put(c, x, width, height):
+        r = Gdk.Rectangle()
+        r.x, r.y, r.width, r.height = x, 0, width, height
+        c.size_allocate(r, -1)
+
+
 class Node(GObject.Object):
-    """A line of the folders: a folder (its path ends in /) or a file."""
+    """A line of the folders: a folder (its path ends in /), a file, or a prompt over the files it changed (head)."""
     __gtype_name__ = "DotCodeNode"
 
-    def __init__(self, path, deep, flat=False, name="", head=False):
+    def __init__(self, path, deep, flat=False, name="", head=False, said="", tip="", under=False):
         super().__init__()
-        self.path, self.deep, self.flat, self.head = path, deep, flat, head   # head: words over the files under it, not a file
-        self.folder = path.endswith("/")
+        self.path, self.deep, self.flat, self.head = path, deep, flat, head
+        self.said, self.tip, self.under = said, tip, under   # a head's: the prompt's words, its tooltip; under: a file with a head over it
+        self.folder = path.endswith("/") and not head
+        self.opens = self.folder or head
         self.name = name or path.rstrip("/").rsplit("/", 1)[-1]
 
 
@@ -134,7 +172,8 @@ class Code(Gtk.Box):
         self.folder, self.against, self.want, self.want_mode = "", "", "", None
         self.left = {}      # folder -> what was open there: (tabs, the glanced at, the shown, the open folders)
         self.root, self.files, self.state, self.was = "", [], {}, {}
-        self.who = {}   # {file: [thread, prompt, when]}: whose lines in it aren't committed (agentmux/prompts.py)
+        self.who = {}   # {file: [thread, prompt, when, its words]}: whose lines in it aren't committed (agentmux/prompts.py)
+        self.shut = set()   # the prompts folded in that list
         self.tree, self.open_dirs, self.dirty = {}, set(), set()
         self.shown, self.modes_picked, self.only = None, {}, "all"   # modes_picked: {a kind of file: "view" / "file" / "diff"}
         self.mode = "file"
@@ -614,13 +653,14 @@ class Code(Gtk.Box):
         self.fill()
 
     def activated(self, node):
-        if node.head:
-            return
-        if not node.folder:
+        if not node.opens:
             self.open_page()
             self.show(node.path, keep=True)
         elif GLib.get_monotonic_time() - self.pointed > 300_000:   # (Enter; a double click's are clicks: clicked)
             self.fold(node)
+
+    def is_open(self, node):
+        return node.path not in self.shut if node.head else node.path in self.open_dirs
 
     def shut_all(self):
         self.open_dirs.clear()
@@ -628,42 +668,44 @@ class Code(Gtk.Box):
         self.fill()
 
     def row_made(self, _f, item):
-        caret, name, where, dot, st = icon("\uf054", "fold-caret", "code-caret", size=11), label("", "code-name", ellipsize=True), label("", "code-where", ellipsize=True), \
+        caret, name, dot, st = icon("\uf054", "fold-caret", "code-caret", size=11), label("", "code-name", ellipsize=True), \
             label("\u25cf", "code-dot"), label("", "st", xalign=.5)
-        where.set_ellipsize(Pango.EllipsizeMode.START)
-        where.set_hexpand(True)
+        where, said = label("", "code-where"), label("", "code-by", ellipsize=True)
+        said.cuts = True
+        words = Gtk.Box(layout_manager=NameFirst(), hexpand=True)
+        for w in (name, where, said):
+            words.append(w)
         guides, picture = box(False, 0), Gtk.Image(pixel_size=16, margin_end=6)
-        name.set_hexpand(False)
-        row = box(False, 0, guides, caret, picture, name, where, dot, st)
-        where.set_margin_start(8)
-        row.parts = guides, caret, picture, name, where, dot, st
+        row = box(False, 0, guides, caret, picture, words, dot, st)
+        row.parts = guides, caret, picture, name, where, said, dot, st
         item.set_child(row)
 
     def row_filled(self, _f, item):
         node, row = item.get_item(), item.get_child()
         row.node = node
         self.bound[node.path] = item
-        item.set_selectable(not node.head)
-        item.set_activatable(not node.head)
-        guides, caret, picture, name, where, dot, st = row.parts
+        guides, caret, picture, name, where, said, dot, st = row.parts
         clear(guides)
         for _ in range(node.deep):   # a line down from each folder it's in
             guides.append(Gtk.Box(css_classes=["code-guide"]))
         self.pictured(picture, node.path)
         if node.head:
             picture.set_visible(False)
-        caret.set_opacity(1 if node.folder else 0)
-        (caret.add_css_class if node.folder and node.path in self.open_dirs else caret.remove_css_class)("open")
-        caret.set_visible(not node.flat and not node.head)
+        caret.set_opacity(1 if node.opens else 0)
+        (caret.add_css_class if node.opens and self.is_open(node) else caret.remove_css_class)("open")
+        caret.set_visible(not node.flat or node.under)   # (under a prompt: its place, so the files stand in from it)
         letter, cls = diffview.kind(self.state[node.path]) if node.path in self.state else ("", "")
-        name.set_css_classes(["code-by"] if node.head else ["code-name", *([cls] if cls else [])])
+        name.set_css_classes(["code-where" if node.said else "code-by"] if node.head else ["code-name", *([cls] if cls else [])])
         name.set_text(node.name)
-        where.set_text(os.path.dirname(node.path) if node.flat else "")
+        folder = os.path.basename(os.path.dirname(node.path)) if node.flat else ""   # (its last part: the whole path is in the tooltip)
+        for w, text in ((where, folder), (said, node.said)):
+            w.set_text(text)
+            w.set_visible(bool(text))
         dot.set_visible(node.folder and node.path in self.dirty and node.path not in self.open_dirs)
         st.set_text(letter)
         st.set_css_classes(["st", *([cls] if cls else [])])
         st.set_visible(bool(letter))
-        row.set_tooltip_text(f"{self.was[node.path]} \u2192 {node.path}" if node.path in self.was else node.path if node.flat else None)
+        row.set_tooltip_text(f"{self.was[node.path]} \u2192 {node.path}" if node.path in self.was else node.tip or (node.path if node.flat else None))
 
     def pictured(self, image, path):
         """VS Code's icon of a file or folder, or a plain glyph's place."""
@@ -681,7 +723,7 @@ class Code(Gtk.Box):
             GLib.idle_add(self.loaded, folder, *got)
             if got[2]:   # (in a process of its own: threads' logs are long)
                 try:
-                    said = subprocess.run(["nice", lib.BIN, "prompts", got[0]], capture_output=True, text=True, timeout=30).stdout
+                    said = subprocess.run(["nice", lib.BIN, "prompts", got[0], "--said"], capture_output=True, text=True, timeout=30).stdout
                     who = json.loads(said)
                 except (OSError, ValueError, subprocess.TimeoutExpired):
                     who = {}
@@ -851,10 +893,16 @@ class Code(Gtk.Box):
                 by = {}
                 for f in some[:500]:
                     by.setdefault(tuple(self.who.get(f, ())), []).append(f)
-                for (no, n, at), its in sorted(((k, v) for k, v in by.items() if k), key=lambda x: -x[0][2]):
-                    nodes += [Node(f"\0{no} {n} {at}", 0, name=prompts.of_file((no, n)), head=True), *(Node(f, 0, flat=True) for f in its)]
-                if () in by:
-                    nodes += [Node("\0", 0, name=prompts.of_file(None), head=True), *(Node(f, 0, flat=True) for f in by[()])]
+                one = len({k[0] for k in by if k}) < 2   # (all of one thread: its number says nothing)
+                for who, its in sorted(by.items(), key=lambda x: -x[0][2] if x[0] else 0):
+                    no, n, at, said = who or ("", 0, 0, "")
+                    whole = prompts.of_file(who)
+                    name = whole if not who else f"Prompt {n}" if one and no else f"{f'#{no}' if no else 'Closed'} \u00b7 {n}"
+                    head = Node(f"\0{no} {n} {at}", 0, name=name, head=True, said=said,
+                                tip="\n".join(filter(None, (f"{whole} \u00b7 {len(its)} file{'s' * (len(its) != 1)}", said))))
+                    nodes.append(head)
+                    if words or self.is_open(head):
+                        nodes += [Node(f, 0, flat=True, under=True) for f in its]
             else:
                 nodes = [Node(f, 0, flat=True) for f in some[:500]]
         else:
@@ -887,12 +935,15 @@ class Code(Gtk.Box):
             GLib.idle_add(there)
 
     def fold(self, node, to=None):
-        """A folder opened or folded (to: only that way)."""
-        if not node or not node.folder or to is not None and to == (node.path in self.open_dirs):
-            return
+        """A folder, or a prompt's files, opened or folded (to: only that way)."""
+        if not node or not node.opens or to is not None and to == self.is_open(node) or node.head and self.find.get_text().strip():
+            return   # (what a search finds is always shown)
         self.add_rest(all=True)
-        self.open_dirs ^= {node.path}
-        self.keep_dirs()
+        if node.head:
+            self.shut ^= {node.path}
+        else:
+            self.open_dirs ^= {node.path}
+            self.keep_dirs()
         i = next((i for i in range(self.store.get_n_items()) if self.store.get_item(i).path == node.path), 0)
 
         def change():   # only the lines that come or go: with all of them made again the list lost its place, and took 0.1 s
@@ -940,7 +991,7 @@ class Code(Gtk.Box):
         while w is not None and w is not self.list:   # (the line under the mouse, whatever is selected)
             row = w if hasattr(w, "parts") else w.get_first_child()
             if hasattr(row, "parts"):
-                return row.node.folder and self.fold_soon(row.node)
+                return row.node.opens and self.fold_soon(row.node)
             w = w.get_parent()
 
     def fold_soon(self, node):
@@ -957,12 +1008,12 @@ class Code(Gtk.Box):
 
     def tree_key(self, _c, key, *_):
         node = self.pick.get_selected_item()
-        if key == Gdk.KEY_Right and node and node.folder:
+        if key == Gdk.KEY_Right and node and node.opens:
             self.fold(node, True)
-        elif key == Gdk.KEY_Left and node and node.folder and node.path in self.open_dirs:
+        elif key == Gdk.KEY_Left and node and node.opens and self.is_open(node):
             self.fold(node, False)
-        elif key == Gdk.KEY_Left and node and node.deep:   # to its folder
-            i = next((i for i in range(self.pick.get_selected(), -1, -1) if self.store.get_item(i).deep < node.deep), None)
+        elif key == Gdk.KEY_Left and node and (node.deep or node.under):   # to its folder, or its prompt
+            i = next((i for i in range(self.pick.get_selected(), -1, -1) if (n := self.store.get_item(i)).deep < node.deep or node.under and n.head), None)
             if i is not None:
                 self.pick.set_selected(i)
                 self.list.scroll_to(i, Gtk.ListScrollFlags.FOCUS, None)

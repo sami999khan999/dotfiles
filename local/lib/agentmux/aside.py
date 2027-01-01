@@ -17,8 +17,8 @@ WAIT = 180       # s for an answer
 OPENCODE = ("The user is asking a quick side question about the conversation so far. Answer directly and concisely in markdown "
             "from what you already know. Do not call any tools and do not take any actions.")
 SGR = re.compile(r"\x1b\[([\d;]*)m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.")
-GREY = {"38;5;248", "38;5;246", "38;5;244", "90", "37", "2"}
-CODE = {"claude": {"38;5;153", "38;5;105"}, "agy": {"94"}}   # a `word`'s colour; another one is a code block's
+GREY = {"38;5;248", "38;5;246", "38;5;244", "38;2;168;168;168", "90", "37", "2"}
+CODE = {"claude": {"38;5;153", "38;5;105", "38;5;147", "38;2;177;185;249"}, "agy": {"94"}}   # a `word`'s colour; another one is a code block's
 MARKER = re.compile(r"\s*(?:[-*•]|\d+\.)\s")
 
 
@@ -41,11 +41,13 @@ def runs(lines):
             if m[1] is None:
                 continue
             codes = m[1].split(";") if m[1] else ["0"]
-            if codes[0] == "38":
-                colour = ";".join(codes)
-                continue
-            for c in codes:
-                if c == "0":
+            while codes:
+                c = codes.pop(0)
+                if c in ("38", "48"):   # (a colour of its own: 5 and its number, or 2 and three; 48 is what's behind the words)
+                    n = 2 if codes[:1] == ["5"] else 4
+                    colour = ";".join([c, *codes[:n]]) if c == "38" else colour
+                    del codes[:n]
+                elif c == "0":
                     bold, colour = False, ""
                 elif c == "1":
                     bold = True
@@ -78,8 +80,27 @@ def said(row, code):
     return out.rstrip()
 
 
+def unwrapped(rows):
+    """A drawn table's lines whole again: Claude Code's panel at the side has it drawn as wide as the screen, then broken over the
+    panel's own lines."""
+    out, bars = [], 0
+    for r in rows:
+        r = r.strip()
+        if not r:
+            continue
+        line = out[-1] if out else ""
+        if line and not (line[-1] in "┐┤┘" or line[0] == "│" and bars and line.count("│") >= bars):
+            out[-1] += r if line[0] in "┌├└" else " " + r
+        else:
+            out.append(r)
+        if out[-1][0] == "┌" and out[-1][-1] == "┐":
+            bars = out[-1].count("┬") + 2
+    return out
+
+
 def tabled(rows):
     """A table drawn with lines, as Markdown's (a cell over several lines is one again)."""
+    rows = unwrapped(rows)
     out, cells = [], None
     for r in rows + ["├"]:
         if r.lstrip()[:1] in "┌├└╞":
@@ -88,11 +109,37 @@ def tabled(rows):
             cells = None
         else:
             now = [c.strip() for c in r.strip().strip("│|").split("│")]
+            now = [" ".join(c.split()) for c in now]
             cells = [f"{a} {b}".strip() for a, b in zip(cells, now)] if cells and len(cells) == len(now) else now
     if not out:
         return []
     row = lambda c: "| " + " | ".join(c) + " |"
     return [row(out[0]), "|" + "---|" * len(out[0])] + [row(c) for c in out[1:]]
+
+
+def recorded(block, code):
+    """A table too wide for a narrow screen, drawn as a "Name: value" for each cell with a line between the rows, as Markdown's;
+    None: it isn't one."""
+    out = [[]]
+    for r in block:
+        s = plain(r)
+        if not s.strip("─ "):
+            out.append([])
+        elif (m := re.match(r"(\S[^:]*):(?: |$)", s)) and all(b for c, b, _ in r[:m.end(1)] if c.strip()):
+            out[-1].append([m[1], said(r[m.end():], code)])
+        elif out[-1]:
+            out[-1][-1][1] += " " + said(r, code).strip()
+        else:
+            return None
+    names = [k for k, _ in out[0]]
+    if len(names) < 2 or any([k for k, _ in rec] != names for rec in out):
+        return None
+    row = lambda c: "| " + " | ".join(c) + " |"
+    return [row(names), "|" + "---|" * len(names)] + [row([v.strip() for _, v in rec]) for rec in out]
+
+
+def table_over(block):
+    return any(plain(r).lstrip()[:1] == "└" for r in block) and plain(block[-1]).endswith("┘")
 
 
 def markdown(rows, width, harness):
@@ -106,6 +153,10 @@ def markdown(rows, width, harness):
         colours = {c for r in block for ch, _, c in r if c and ch.strip()} - GREY
         if shown[0].lstrip()[:1] == "┌":
             out.extend(tabled(shown) or shown)
+        elif len(shown) == 1 and len(shown[0].strip()) > 2 and not shown[0].strip("─ "):
+            out.append("---")
+        elif any(len(s.strip()) > 9 and not s.strip("─ ") for s in shown) and (rows := recorded(block, code)):
+            out.extend(rows)
         elif colours - code:
             least = min(len(s) - len(s.lstrip()) for s in shown if s)
             if out and out[-1] == "" and len(out) > 1 and out[-2] == "```":   # (an empty line inside it, not its end)
@@ -128,7 +179,11 @@ def markdown(rows, width, harness):
         block.clear()
 
     for r in rows:
-        if plain(r).strip():
+        first = plain(block[0]).lstrip()[:1] if block else ""
+        # (broken over the panel's lines, a table may have an empty one inside it, and what follows it stands right under it)
+        if plain(r).strip() or first == "┌" and not table_over(block):
+            if first == "┌" and table_over(block):
+                flush()
             block.append(r)
         else:
             flush()
@@ -239,9 +294,9 @@ def card(lines, harness):
         body.pop(), text.pop()
     if text and not text[0].strip():
         body.pop(0), text.pop(0)
-    if text and re.search(r"(?:^|\s{2,})↑$", text[0]):
+    if text and re.search(r"(?:^|\s)↑$", text[0]):
         up, body[0] = True, body[0][:text[0].rindex("↑")]
-    if text and re.search(r"(?:^|\s{2,})↓$", text[-1]):
+    if text and re.search(r"(?:^|\s)↓$", text[-1]):
         down, body[-1] = True, body[-1][:text[-1].rindex("↓")]
     return {"q": plain(rows[at])[7:], "rows": body, "busy": len(text) <= 1 and bool(re.search(r"Answering…", " ".join(text))) or not body,
             "up": up, "down": down, "span": None, "short": False}
@@ -312,7 +367,10 @@ def whole(name, harness, first):
                     after = card(screen(name), harness)
                 if not after:
                     break
+                stuck = (after["over"], after["under"]) == (now["over"], now["under"])
                 now = after
+                if stuck:   # (its keys go elsewhere: it was tried for minutes)
+                    break
             if all_there:
                 break
         rows = [got[n][2:] for n in sorted(got) if ask is None or n >= ask]

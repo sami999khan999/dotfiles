@@ -474,19 +474,22 @@ Planned, Idea, Paused, Done (folded), then No status), or *Only …* one status'
 dropdown left of Pin on its page (or `projects mark`); its row shows it at the right end, in its colour. Statuses
 are in the list, so every PC has them, and follow a project that moves. On the right, the selected project:
 
-- **State**: its branch, then `up to date` / `↑N to push` / `↓N to pull` / `diverged` / `no upstream`, changed
-  files, and when it last fetched. Selecting a project whose last fetch is over 10 minutes old fetches it in
-  the background, so "to pull" is current (offline: the last known state, and the status line says so).
-- **Buttons**: **VS Code** (Enter), **Terminal** (`t`), **Agent** (`a`, an agentmux thread there), **Fetch** (`f`),
-  **Pull** (fast-forward only; off when there's nothing to pull or the branch has diverged), **Push**, **GitHub**
-  (`g`); **Clone** for one that isn't here.
+- **State**, under its name: its branch, then what it needs in the list's own words (`3 changed` · `18 to push` · `5 to pull` ·
+  `2 new branches` · `⚠ 1 to merge`) or `up to date`, and when GitHub was last asked. The project on the page is checked again in the
+  background every 10 minutes; offline it says GitHub couldn't be reached, and when it last was.
+- **Buttons**: **VS Code** (Enter), **Terminal** (`t`), **Agent** (`a`, an agentmux thread there), **Start**; at the right **Sync** (`s`)
+  and **GitHub** (`g`); **Clone** for one that isn't here. The `⋯` menu has what's rarely done: What Start runs, Move (`m`), the deletes.
+- **Changes** tab: all that this PC and GitHub don't both have, each part with its button: *Not committed* (the files; a click opens
+  one in Commit, **Commit…** `c`), *Not pushed* (the commits, by branch; **Push**, `u` for the checked-out one, a new branch is made on
+  GitHub; none where GitHub has newer commits too: merge first), *New on GitHub* (the commits and branches **Sync** brings). None of
+  it: it says so, over the latest commits. `f` only asks GitHub what's new.
 - **Start / Stop** (`r`, or `projects up` / `projects down <path>`): the whole project at once. Start runs its
   docker compose services (`up -d`), each dev command in an agentmux terminal of its own named `▶ dev` (the
   command typed into a shell there: Ctrl+C stops it, ↑ Enter runs it again), switches agentmux to the
   project with its terminals shown, and opens VS Code on it. Stop sends Ctrl+C to those terminals (closed
   once stopped) and stops the services (the containers stay). A green ▶ in the list marks a project running
   something (its services or a ▶ terminal; looked at every 10 s while the panel shows: one `docker compose
-  ls` and one tmux listing). **Run setup…** (beside Start; its own popup, `panels/runsetupgui.py`) shows what Start starts: found by itself (compose files up to two
+  ls` and one tmux listing). **What Start runs…** (in the `⋯` menu; its own popup, `panels/runsetupgui.py`) shows what Start starts: found by itself (compose files up to two
   folders down, with the project's `.env` — or the one its `.env.example` asks for — when the compose file's folder has neither; `package.json`'s `dev`
   script with its lockfile's runner, else a Makefile's `dev` target, else `manage.py runserver`), or edited
   and saved in the list for both PCs: a row per compose file and the `.env` passed to them, a row per dev
@@ -501,8 +504,9 @@ are in the list, so every PC has them, and follow a project that moves. On the r
 - **Graph** tab: the last 300 commits of every branch as coloured lanes (merges and forks drawn, ◯ is HEAD),
   with branch / remote / tag labels on their commits: a remote label is bright when the local branch of the
   same name is there too. The dropdown shows one branch's history instead.
+- **Conflicts** tab, only while there are any: the files to settle, and VS Code to do it in.
 - **Branches** tab (Tab switches): each local branch next to its remote, `in sync` (green), `↑ to push`
-  (amber), `↓ to pull` (cyan), `diverged` or `remote deleted` (red), `local only` (never pushed), and the
+  (amber, with **Push**), `↓ to pull` (cyan), `diverged` or `remote deleted` (red), `local only` (not on GitHub, its commits in another branch), and the
   remote's branches you don't have locally (`remote only`). A second GitHub repo the folder is connected to has its
   branches folded under its name at the end, apart from yours. **Check out** (refused while there are
   uncommitted changes; a remote one becomes a local branch tracking it), **Pull** (fast-forward, even for a
@@ -531,28 +535,26 @@ cloned or removed outside it (`projects clone` / `delete` in a terminal) within 
 **The list on the left** has tabs (`1`–`4`): **All** (the pinned projects first, with a pin, in their folders, then the
 folder tree; each project once, folders fold with a click, Enter or ← →), **Changes** (uncommitted work or
 commits on no remote), **Behind** (GitHub has commits or branches you don't) and **Conflicts** (branches
-or files to merge by hand). Each tab says how many it would show; an empty one is greyed out. The counts
+or files to merge by hand). Each tab says how many it would show; Behind and Conflicts are there only when they'd show some. The counts
 follow every repo on their own: a commit, push, pull or fetch anywhere (VS Code, a terminal, an agent) recounts
 that repo within a couple of seconds, and coming back to the workspace recounts them all (edits) when it's
 been a couple of minutes. **Sync** at the end of the tabs syncs every project; while it runs it counts up
 in blue (`12 / 75`) and the list and tabs follow as each repo is done. A row says what needs doing in words, under the name: *17
-changed · 3 to push · 5 to pull · 2 new branches · ⚠ 1 to merge* (hover for the details), with the branch
-checked out at the right when it isn't the main one. In a filtered tab the projects are one flat list
-(by name, or by status with *Sort: by status*), with their folder in front of the name (pin a project with *Pin* or `p`;
+changed · 3 to push · 5 to pull · 2 new branches · ⚠ 1 to merge* (hover for the details), then the branch
+checked out when it isn't the main one (at the right of the name when nothing needs doing). In a filtered tab the projects are one flat list
+(by name, or by status with *By status*), with their folder in front of the name (pin a project with *Pin* or `p`;
 pins are in the list, so every PC has them). When the panel
 opens, and when you come back to it after an hour, every repo not fetched in the last hour is fetched in
 the background, 8 at a time, so "behind" is current.
 
-**A project's page** opens with its name (its status, pin, move and delete at the right; point at the name for its
-folder and its remotes' addresses) and under it one line on its state: the checked-out branch, what's to push or
-pull, changed files, main if it's behind, and when it was last fetched.
+**A project's page** opens with its name (its status, pin and `⋯` at the right; point at the name for its
+folder and its remotes' addresses) and under it one line on its state: the checked-out branch, what it needs, and when GitHub was last asked.
 
 **Branches against main.** The *Branches* tab compares each branch to main (the repo's main branch,
-whatever it's called). Each is a row (the checked-out one has the dot): its state on **GitHub** (`✓ pushed`,
-`↑2 to push`, `↓1 to sync`, `↑1 ↓3 diverged`, `• never pushed`, `✗ deleted on GitHub`), then how it stands
+whatever it's called). Each is a row (the checked-out one has the dot): its state on **GitHub**, then how it stands
 **against main**: `same as main`, `in main` (all of it is in main, which has moved on since), or
 `3 not in main` (3 of its commits main doesn't have yet). So a `dev` that's pushed but not merged reads
-`✓ pushed · 3 not in main`. A click on a branch shows its history (Graph).
+`in sync`, `3 not in main`. A click on a branch shows its history (Graph).
 
 **Sync with GitHub.** Every branch on GitHub is also a branch here, kept up to date by **Sync** (`s`, one
 project) or **Sync all** (in the *Out of date* section's header; 8 projects at a time, progress in the
@@ -1290,7 +1292,8 @@ Window…) opens with its own kitty beside it: kitty 45 % on the left, VS Code 5
 whole screen. kitty starts in that window's project folder (found from the window title under
 `~/code`; an empty window gets `~/code`) and runs as its own app, so a dev server that runs out of
 memory takes down that kitty, not VS Code. A window opened while the Code workspace isn't on screen
-(Setups opening a setup) gets its kitty when you first go there, so the screen isn't pulled over. The workspace uses Hyprland's scrolling layout: pairs
+(Setups opening a setup) gets its kitty when you first go there, so the screen isn't pulled over. The two appear together, each in its
+place: a new VS Code window isn't seen until its kitty is there (2.5 s at most). The workspace uses Hyprland's scrolling layout: pairs
 sit side by side and `Super + Q…P` / `Alt + Tab` slide to VS Code window N with its kitty (kittys
 aren't counted). Opening another project in a VS Code window takes its kitty along: it `cd`s
 there if it's idle, or opens a new tab there if something is running; a project with agentmux threads
@@ -1344,6 +1347,8 @@ unpins a popup for the while, as Hyprland won't make a pinned window fullscreen)
 Documents also hide their header and hints there.
 A click anywhere outside a text field (a search box…) leaves it, so the panel's keys work again
 (`leave_text` in `gtkkit.py`; Projects goes back to its list).
+A window shows its page once it knows what's on it, half a second at most (`wait_for` / `ready` in `gtkkit.py`), so
+nothing moves or swaps just after it opens: Databases' groups, Projects' first project, the Control Center's numbers.
 While a popup is open the whole screen behind it is blurred and darkened, the bar too: a full-screen
 window under it shows a still picture of the screen taken as the popup opens (`grim`), blurred once, with
 the windows' blur strength and colour (Settings → Appearance → Blur), so panels and windows look the same.
@@ -1381,7 +1386,7 @@ new one starts after each popup. Started at login; by hand: `panel --spare`. Wit
 | Browser (`browsergui.py`) | `Super + Ctrl + Shift + B` | the agents' browser tools: who uses your Chrome and what it did, stop one or all, sites, the activity of 30 days, the hidden browsers ("Your own Chrome" below) |
 | Threads (`threadsgui.py`) | `Super + Ctrl + Shift + A` | every conversation and plan the agents keep on this PC, by project: find, read a plan, delete, or let old ones go by themselves ("Old threads and plans" under agentmux) |
 | Notifications (`notifgui.py`) | `Super + .`, the bell beside the clock | see Notifications below |
-| Power (`powergui.py`) | `Super + Esc`, the power key, waybar power button | Lock, Suspend, Log out, Restart, Shutdown as tiles: a tile's letter (`L S O R P`), `←→` + `Enter` or a click. Before Suspend, Log out, Restart or Shutdown, everything shared with the other PC is pushed without asking (`endsync.py`): the dotfiles (`dotsync`: what changed is committed, the other PC's pulled, pushed), the project list (`projects scan`: a project cloned or made today is listed, so `projects clone` finds it there) and token usage (`tokens sync`) — Suspend waits for it in the popup (`Esc` cancels), the others in the session-end panel; if the dotfiles can't be pushed (offline, or both PCs changed the same lines) it stops there, says why, and offers **Try again** (`T` in the session-end panel) or **… anyway** (the same letter); the other two failing doesn't stop it. A project's own code is never committed for you: work only this PC has — uncommitted changes or commits not pushed, in any project in `~/code` or a worktree of one (`~/code/.wt/…`, an agent's in `/tmp`; there only files whose content no commit has yet), or commits on a `~/dotfiles` branch other than the one `dotsync` pushes — turns the popup into a warning first: each project and what it has, **Commit…** (its Commit popup), **Back**, or the same letter / **… anyway** to go regardless; with nothing pending it goes on as before. Log out, Restart and Shutdown ask once (the tile turns red: the same again within 3 s does it), then a panel shows it happen (`sessionendgui.py`): every app is a row going closing… → closed (each window closed as `Super + W` would, an app with several windows such as Chrome or VS Code told to quit so it reopens all of them), then agentmux's threads end (they come back next time), the dotfiles, the project list and token usage sync with the other PC (each a row, started as the apps close, waited for), and the panel lists what systemd stops after that (your services, Docker's containers) as the system goes down. If an app is still open after 15 s (asking to save?) nothing goes down: it's focused with the panel beside it, Show / Force quit per app, `F` force quits them all, and once the last one closes it carries on. `Esc` cancels |
+| Power (`powergui.py`) | `Super + Esc`, the power key, waybar power button | Lock, Suspend, Log out, Restart, Shutdown as tiles: a tile's letter (`L S O R P`), `←→` + `Enter` or a click. Before Suspend, Log out, Restart or Shutdown, everything shared with the other PC is pushed without asking (`endsync.py`): the dotfiles (`dotsync`: what changed is committed, the other PC's pulled, pushed), the project list (`projects scan`: a project cloned or made today is listed, so `projects clone` finds it there) and token usage (`tokens sync`) — Suspend waits for it in the popup (`Esc` cancels), the others in the session-end panel; if the dotfiles can't be pushed (offline, or both PCs changed the same lines) it stops there, says why, and offers **Try again** (`T` in the session-end panel) or **… anyway** (the same letter); the other two failing doesn't stop it. A project's own code is never committed for you: work only this PC has — uncommitted changes or commits not pushed, in any project in `~/code` or a worktree of one (`~/code/.wt/…`, an agent's in `/tmp`; there only files whose content no commit has yet), or commits on a `~/dotfiles` branch other than the one `dotsync` pushes — turns the popup into a warning first: each project and what it has, **Push** (its branches, there and then; what failed says why, and once nothing is left the tiles are back) or **Commit…** when files aren't committed (its Commit popup), **Back**, or the same letter / **… anyway** to go regardless; with nothing pending it goes on as before. Log out, Restart and Shutdown ask once (the tile turns red: the same again within 3 s does it), then a panel shows it happen (`sessionendgui.py`): every app is a row going closing… → closed (each window closed as `Super + W` would, an app with several windows such as Chrome or VS Code told to quit so it reopens all of them), then agentmux's threads end (they come back next time), the dotfiles, the project list and token usage sync with the other PC (each a row, started as the apps close, waited for), and the panel lists what systemd stops after that (your services, Docker's containers) as the system goes down. If an app is still open after 15 s (asking to save?) nothing goes down: it's focused with the panel beside it, Show / Force quit per app, `F` force quits them all, and once the last one closes it carries on. `Esc` cancels |
 | Clipboard (`clipgui.py`) | `Super + V` | the clipboard history by day, with pinning, search and a preview: see Clipboard below |
 | Setups (`setupsgui.py`) | `Super + Ctrl + R`, waybar briefcase icon; after a login, when the last Log out / Restart / Shutdown left windows open | save and open work environments, the last session among them: see Setups below |
 | System agent (`sysagentgui.py`) | `Super + Ctrl + S`, waybar sparkles icon | ask an AI about this PC, strictly read-only: see System agent below |
@@ -1780,7 +1785,8 @@ shells). Drag the borders (or `Ctrl+Alt+←→`) to resize; widths are remembere
   Claude Code's **5-hour** and **weekly**, Codex's (a Free plan has one **monthly**),
   Antigravity's per group of models, as agy itself shows them (*Gemini Models*: Flash, Pro; *Claude and
   GPT models*: Opus, Sonnet, GPT-OSS; each a weekly limit). Percentages are *used* (agy's own screen
-  says what's *left*). Beside them, the **daily budget** shows how much of the weekly (or monthly) limit you can use per day
+  says what's *left*). A **Free** plan (Codex's; Antigravity's, told by having no 5-hour limit) is a line per limit, without a
+  budget: a day's part of it would be less than a turn. Numbers older than 10 minutes say how old they are beside the email. Beside a paid plan's limits, the **daily budget** shows how much of the weekly (or monthly) limit you can use per day
 to make it last. Its days run from the limit's reset time to the same time the next day (a week that
 resets Sunday 19:00 has days from 19:00 to 19:00, the last one ending as it resets): what was left as
 the day began, divided by the days from then to the reset (`36% left`, 4 days → `9.0% a day`), so what
@@ -2019,13 +2025,16 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
   **Prompts** lists every prompt that changed files, the newest first, of all the project's threads (closed ones, and
   a thread's own from before a `/clear`, for 3 days): *Thread #2 · Prompt 21*, its
   time and your words. One opens onto the files it changed, with only its own changes: two threads in one folder are told apart, and a
-  commit takes nothing away. It's read from the agents' own logs (`agentmux/prompts.py`, `edits.py`; 0 tokens), so what a script of an
+  commit takes nothing away. Claude Code notes for a command whatever changed in the folder while it ran (another thread's edits during a long
+  test run too): each change goes to the thread that made it. A file changed several times shows what came of it in the end; one made and deleted
+  again isn't listed. Files in another working folder of the project (`git worktree`) are there too, as far as the agent noted them. It's read from the agents' own logs (`agentmux/prompts.py`, `edits.py`; 0 tokens), so what a script of an
   agent's changed outside the project isn't in it, and a file its agent only noted the name of is shown from the checkpoints. A prompt's
   number is its place in its thread: point at a message of yours in the app and it's under it (*Prompt 21*); a click opens Changes on it.
   **Not committed** is all of git's uncommitted work, each file under the prompt whose lines these are, the newest (*Not by a thread*: no
   thread's, so yours or a script's); the app's files column has the same list (`⋯`, *Not committed yet*). **Commits** lists the branch's commits, the newest first (100 at a time, *Older commits* at the end; the line over
-  them says how many aren't pushed); one opens onto the files it changed. **Branch** what
-  differs from the base branch (the remote's default, else main / master). The selected file's diff is at the right (`diffview.py`,
+  them says how many aren't pushed); one opens onto the files it changed. The last tab is
+  **Not pushed** on the main branch (all GitHub doesn't have yet, committed or not) and **Since main** on another one (all that differs from
+  the base branch: the remote's default, else main / master). The selected file's diff is at the right (`diffview.py`,
   shared with Commit), the words that changed within a line marked. **Rewind** (on a prompt of this thread; press twice, it turns red
   first) puts all the folder's files back to how they were before that prompt, so what came after it goes too, other threads' work as
   well: changed and deleted ones restored, files made since deleted, ignored ones (`node_modules`…) untouched. A checkpoint of now is made
@@ -2204,14 +2213,21 @@ what you send. Codex threads started here run on Codex's own app-server.
 | `Ctrl+B` | the card at the right: shown or minimized |
 | `Esc` | stop the agent (in the box, while it works; or the red **Stop**, in Send's place until you write) |
 
-- **A new thread's page** asks what to build: beside Send are the agent and the model it starts on (its usual one until you pick another,
-  for that thread only; Codex's and Antigravity's lists are read when you first open them; opencode's is picked in its thread), under the box the project,
+- **A new thread's page** asks what to build: beside Send are the agent, the model it starts on and how hard it thinks (its effort), for every agent:
+  its usual ones until you pick others, for that thread only. The levels are those the model has; one without any shows none. Codex's, Antigravity's and opencode's
+  lists come from the agents themselves (`agentmux/starts.py`; Antigravity takes a few seconds, once an hour; if opencode's server isn't running, a click on
+  either button starts it). Under the box the project,
   where it works, the mode and the account.
 - **What Claude says comes as its terminal has it.** Its log, which the chat is drawn from, gets a message only once the tool call after it is
   written too (up to a minute, for a long file). So while a thread you look at works, its
   screen is read a few times a second (4 ms each, no tokens) and the answer grows in the chat line by line, tables and code included, also once
   its beginning has gone off that screen, and when you leave and come back; its log's own text takes its place at the end. *Working* shows
   as soon as you send, with the step from the screen (*Running a command*), as the log has that only once it's done.
+- **Compacting** has its line too, from the moment you send `/compact` or when an agent does it by itself: *Compacting the conversation for 12s*, with
+  the tokens written so far (Claude Code; Esc or Stop ends it). Then *Context compacted, 369K to 117K tokens* stands in the chat, and a click on it
+  opens the summary the agent goes on with (Codex keeps its own to itself). The second number counts its instructions and tools, as the first does and as the card's Context;
+  Claude Code's own leaves them out. Cancelled, or with too little to compact, it says so. `/compact` works in a Codex thread of the app as well, without instructions after it.
+- **When the API fails**, the line says what and when it tries again: *529 Overloaded, trying again in 5s (4 of 10)*.
 - **Text can be selected** with the mouse and copied (`Ctrl+C`, `Ctrl+Insert`): messages, steps, questions and their choices, plans, titles. In the chat,
   on a question's or a permission's card and in a plan a drag goes on across paragraphs, choices, lists, tables and messages, and scrolls at the edges. On what a click
   opens or chooses, a drag or a double click selects and a click still does its job. A thread's name in the list: *Copy its name* in its ⋯.
@@ -2252,7 +2268,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   edge brings the chat back. The folders' own line is dragged as well; *Keep the folders open* (`⋯`, on at first) keeps them
   beside the file however narrow the column, and opens the same folders again the next time, each project its own; without it they step aside under 400 px. It shows the thread's own folder (its worktree) and only reads: `v` opens the file in VS Code, `⋯` in its own app.
   - *Find a file* finds one by its path (`/` or `Ctrl+P`), *Search in all files* looks for words in them (`Ctrl+Shift+F`, or `⋯`; a capital in it makes capitals
-    count), *Not committed yet* (`⋯`) lists what isn't committed, under the prompt that changed it; `×` or `Ctrl+P` goes back to the folders. The two window icons at the top put the open file or the folders away: with only the folders the column is
+    count), *Not committed yet* (`⋯`) lists what isn't committed, under the words of the prompt that changed it (`#1 · 3`: thread 1, prompt 3; `Closed`: that thread is gone; a click or `←` / `→` folds it), each file with the folder it's in; `×` or `Ctrl+P` goes back to the folders. The two window icons at the top put the open file or the folders away: with only the folders the column is
     narrow (it keeps its own width), a click on a file brings its place back, and closing the last tab puts it away. Icons are VS Code's; a changed file has its letter and colour. What `.gitignore` names stays out.
   - A file only looked at (its name slanted) gives its tab to the next, `Enter` or a double click keeps it; `Ctrl+Tab`, `Ctrl+W` and a middle click as in VS Code.
   - *Code* has the changed lines marked, *Changes* the diff (`n` / `p` the next / previous one), *Preview* draws it (`fileviews.py`): Markdown with its
@@ -2337,7 +2353,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   thread yet (one you just opened) has its heading too: a click on it opens a new thread's page. A **pinned** project stays over the others, with a pin; an **archived** one waits behind *Archived* at the list's end: nothing of it stops, it still counts
   when it needs you, a search or a filter finds its threads, and *Unarchive* in its menu, *Unarchive project* in a thread's of it (or *Open a project* on it) brings it back.
   Both are the app's only: the lists on `Super + A` don't change. While you search or filter, all are
-  open at first. Opening a thread by a key or the search opens its project. Pinned threads stay over the projects; snoozed and archived
+  open at first. Opening a thread by a key or the search opens its project. Pinned threads are over the projects, and first in their own; snoozed and archived
   ones wait behind one line at the list's end (*Archived 3*: a click opens it), under their own project's heading there: a project with one
   thread archived shows its others in the list and that one there, and each heading folds by itself. One opened by a key or the search
   opens that line. Any *Order* but *Your order* (*Filter and sort*) mixes the projects, each card then naming its own.
@@ -2349,7 +2365,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   The account under the box opens the list of them, a bar per limit; one that's signed out, and *Manage accounts…*, open Accounts.
   The card (branch, commit, changes) floats in its corner, over the chat, which never moves for it; the header's button (`Ctrl+B`) hides it.
 - **A thread** is a line under its project: its agent's mark, its title, what it's up to (a ring while it works, a tick when done, words when it needs you or failed) or its age; a second line only for a branch of its
-  own, what's queued or your note. The agents it started are a number beside its title: a click shows them under it, or folds them. A pinned one, or any in another order, is a card with its project and account.
+  own, what's queued or your note. The agents it started are a number beside its title: a click shows them under it, or folds them. Pinned ones are at the top too, under *Pinned* (a click on it folds them, kept for next time), a line each with its project's picture (the one that's open is lit in both places; while you search or filter, each is listed once, in its project); in another order every thread is a card with its project and account (a pinned one has a pin).
   Until the agent has named a thread, its title is what you first asked there (*New thread* before that). The agents it started
   hang under it on a branch.
 - **Long threads** cost no more than short ones: a thread opens with its newest 100 items, *Show earlier* puts 100 more over
@@ -2586,7 +2602,7 @@ moved off the installer's port 3000, which dev servers want).
   kept in `~/.local/state/dokploy/stopped.json` for `up`. `dokployctl stop | start | restart <app>` does one
   app deployed as a Swarm service: stopped = scaled to 0 (its replicas remembered for Start), and `up`
   leaves an app stopped this way stopped.
-- **The Dokploy window** (class `sami.dokploy`, on workspace 9 beside Docker and opened with it, in the same
+- **The Dokploy window** (class `sami.dokploy`, on workspace 9 beside Docker and opened with it (behind it, when you watch it open), in the same
   process: one Python and GTK for both, `WindowsApp` in `gtkkit.py`; closed while Docker is open it's only
   hidden, and `dockergui.py --dokploy` or the header button brings it back) is the Docker panel's window for Dokploy alone: the apps it deployed (the **Apps** tab),
   with the same search, filter, logs, shell and panes. Its own containers (the dashboard, its Postgres,
@@ -2611,7 +2627,7 @@ moved off the installer's port 3000, which dev servers want).
 
 ### Isolated VM
 
-A separate computer in a window: CachyOS and Hyprland with this desktop's look, Chromium and a terminal, nothing else.
+A separate computer in a window: CachyOS and Hyprland with this desktop's look, Chromium, a terminal and a file manager, nothing else.
 It can reach the internet and nothing of this PC or the home network; nothing can connect to it.
 
 - **Set up once per PC**, with Docker on: `system/vm/build.sh` (as you: makes the system, no questions asked, nothing
@@ -2648,7 +2664,7 @@ It can reach the internet and nothing of this PC or the home network; nothing ca
 - **What leaves this PC:** only what you send from its browser. Its files are in no backup (codesync copies `~/code`), and
   git has only the code that builds it.
 - **Its look** is copied when it's built (`stage.py`), never shared: no accounts, projects, agents or user name. Two
-  workspaces, the browser and the terminal, and nothing else. There's no graphics card, the CPU draws it all, so windows
+  workspaces, the browser and the terminal, and a file manager (Thunar, Super + E: opens Downloads). There's no graphics card, the CPU draws it all, so windows
   are solid and square, without blur, shadows or animations: up to 60 pictures a second. Each takes 27 ms of CPU, so the VM gets a larger share of it than
   your other programs while its window is in view (`machine.slice.conf`); with every core taken by dev servers it's still nearer 50.
 - **Many tabs:** what doesn't fit in its 4 GB is compressed inside them (zram, never on the disk), and tabs out of view get

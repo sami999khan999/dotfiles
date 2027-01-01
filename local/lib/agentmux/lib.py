@@ -322,15 +322,18 @@ def row(regex):
 
 # A panel you opened with a command (/resume, /status, /mcp…) takes the keys like a dialog. Claude Code's begins under a line of ▔
 # and ends in its keys (wrapped in a narrow pane, "esc to" / "close"), wherever on the screen that is; its side question's card does too, and is not one. Not while agentmux
-# itself has one open, to press something in it (typing).
-CLAUDE_PANEL = "#{&&:#{&&:" + row("^▔▔▔▔▔▔▔▔") + "," + row("^([^│]*[^│a-z])?esc( to( (close|go( back)?|cancel|exit))?)? *$") + "},#{&&:#{!:" + row("to (scroll|copy) .*esc to close") + "},#{!:#{@pressing}}}}"
+# itself has one open, to press something in it (typing). (While it answers, that card has "esc to close" alone in its keys: told by its question.)
+CLAUDE_PANEL = "#{&&:#{&&:" + row("^▔▔▔▔▔▔▔▔") + "," + row("^([^│]*[^│a-z])?esc( to( (close|go( back)?|cancel|exit))?)? *$") + "},#{&&:#{!:" + row("to (scroll|copy) .*esc to close|^  /btw ") + "},#{!:#{@pressing}}}}"
+# That card, and the panel it is on a wide screen, cover or empty the status line ("esc to interrupt"): then the line of its
+# spinner tells ("✢ Baking… (11s · ↓ 82 tokens)"; once it's over that has no "…").
+CLAUDE_ASIDE = "#{&&:" + row("^[·✢✳✶✻✽*] [^│]*…( |$)") + "," + row("^  /btw |esc to (go back|stop)( |$)") + "}"
 CODEX_PANEL = "#{&&:" + row("· esc close *$|enter resume +esc exit") + ",#{!:#{@pressing}}}"
 OPENCODE_PANEL = "#{&&:" + row("[^ ]          +esc *$") + ",#{!:#{@pressing}}}"   # (its list's name, "esc" at the other end)
 
 
 # agy draws only as tall as its content (blank rows below), so its footer is found anywhere on screen
 BUSY = per_harness([("agy", "#{?#{&&:" + anywhere("esc to cancel") + ",#{!:" + anywhere("↑/↓ navigate") + "}},1,0}"),
-                    ("claude", "#{||:" + near("esc*interrupt", 6) + "," + near("◯ ", 10) + "}"),
+                    ("claude", "#{||:#{||:" + near("esc*interrupt", 6) + "," + near("◯ ", 10) + "}," + CLAUDE_ASIDE + "}"),
                     # (its first Esc makes that "esc again to interrupt", cut in the middle when there's no room)
                     ("opencode", "#{||:" + near("esc*interrupt", 6) + "," + near("esc ag*errupt", 6) + "}")],
                    near("esc*interrupt", 6))
@@ -358,7 +361,7 @@ ASKS = per_harness([("codex", "#{||:#{||:#{||:" + near("esc to cancel", 4) + ","
 # else meanwhile (keys and screens wait): each word BUSY and ASKS look for is a search of the whole screen, up to ten of them,
 # 30 ms for 37 threads. So first one search for any of their words, and theirs only where it finds some (5 ms). A word new in
 # them needs its part here too: a regex, minding the case (without, it takes twice as long), of the letters that don't vary.
-MARKS = per_harness([("claude", "errupt|◯ |sc to |xit [Cc]laude|o back|imit resets|nter to confirm|▔▔▔▔"),
+MARKS = per_harness([("claude", "errupt|◯ |sc to |  /btw |xit [Cc]laude|o back|imit resets|nter to confirm|▔▔▔▔"),
                      ("codex", "errupt|sc to cancel|number to choose|mplement this|need review|nter continue|sc close|sc exit"),
                      ("opencode", "errupt|sc dismiss|lways allow|sc close|   esc"),
                      ("agy", "sc to cancel|avigate|for shortcuts")],
@@ -1040,7 +1043,7 @@ def account_login(harness, account):
     try:
         if harness == "agy":
             who = agy_who(account)
-            return {"email": who, "org": "", "plan": "Google"} if who else {}
+            return {"email": who, "org": "", "plan": ""} if who else {}   # (it never says which: free_plan)
         if harness == "claude":
             if not os.path.exists(f"{folder}/.credentials.json"):
                 return {}
@@ -1090,6 +1093,13 @@ def window_span(name):
     """A window's span ("5-hour", "weekly"…), whatever group it's of (agy's "Gemini · weekly")."""
     return name.rpartition(" · ")[2]
 USAGE_CACHE = f"{CACHE}/usage.json"
+
+
+def free_plan(harness, plan, windows):
+    """Whether an account is on its agent's free plan. agy doesn't name its plan: only a paid one has a 5-hour limit."""
+    if harness == "agy":
+        return bool(windows) and not any(window_span(w[0]) == "5-hour" for w in windows)
+    return (plan or "").lower() == "free"
 
 
 def window_name(seconds):
@@ -2287,7 +2297,7 @@ def sandbox_hooks():
     return path
 
 
-def agent_script(harness, account, prompt_file=None, resume=False, session=None, mode="", model=""):
+def agent_script(harness, account, prompt_file=None, resume=False, session=None, mode="", model="", level=""):
     """The thread's sh -c script: the agent on that account (its config folder exported, so an agent
     started again by hand in the shell after it quits is on the same one), then a shell."""
     cmd = HARNESSES.get(harness, ("", harness))[1]
@@ -2302,6 +2312,8 @@ def agent_script(harness, account, prompt_file=None, resume=False, session=None,
         cmd += f" {'--permission-mode' if harness == 'claude' else '--mode'} {shlex.quote(mode)}"
     if model and harness in ("claude", "agy"):   # (for this thread: neither keeps it as its default)
         cmd += f" --model {shlex.quote(model)}"
+    if level and harness in ("claude", "agy"):   # (how hard it thinks, for this thread too)
+        cmd += f" --effort {shlex.quote(level)}"
     script = 'exec "${SHELL:-/bin/sh}"'
     if cmd:
         if prompt_file and how:
@@ -2445,14 +2457,14 @@ def last_title(harness, rec):
 
 
 def new_thread(path, harness, prompt_file=None, resume=False, session=None, name=None, account=None, cwd=None, branch="", mode="",
-               asleep=False, yours=False, model=""):
+               asleep=False, yours=False, model="", level=""):
     """A new agent thread in path running the harness: a fresh session, (resume) the latest one of
     that agent in path, or (session) that exact conversation. prompt_file's text, if given, is its
     first message (the file is removed). Quitting the agent leaves a shell in the thread. Any number
     of threads, of any agent, per project: each is its own session named <project>·<n> (name: that
     one, if it's free). account: the one it runs on (by default the harness's default account). cwd: the
     folder it runs in when that isn't the project (a worktree thread's own, its branch named). mode: the one Claude Code or agy
-    starts in, model: the one it starts on ("": its usual one). asleep: its agent only starts once it's needed (wake).
+    starts in, model: the one it starts on, level: how hard it thinks there ("": its usual ones; starts.py). asleep: its agent only starts once it's needed (wake).
     yours: the first message is your own words (not a task from another thread), so a thread it names may be read."""
     if not name or agents("has-session", "-t", f"={name}")[0] == 0:
         name = next_name(path)
@@ -2478,8 +2490,11 @@ def new_thread(path, harness, prompt_file=None, resume=False, session=None, name
     ensure_account(harness, account)
     if not session and not resume and harness == "opencode":   # no hooks to tell its id: name it now
         session = opencode_id()
+        if model:
+            import starts
+            starts.opencode_session(session, cwd or path, model, level)
     cmd = HARNESSES.get(harness, ("", harness))[1]
-    script = agent_script(harness, account, prompt_file, resume, session, mode, model)
+    script = agent_script(harness, account, prompt_file, resume, session, mode, model, level)
     new_session(name, cwd or path, "agent", harness, ["sh", "-c", doze(name, script) if asleep else script, "agentmux", prompt_file or ""],
                 project=path, account=account)
     if asleep:

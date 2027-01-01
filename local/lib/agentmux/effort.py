@@ -99,8 +99,8 @@ def claude_default(account, model):
     except (OSError, ValueError):
         return ""
     per = d.get("modelSettings") or {}
-    if not model:   # nothing said yet: the newest of the family it's set to
-        family = re.sub(r"\[.*", "", str(d.get("model") or ""))
+    if "-" not in model:   # nothing said yet, or only its family ("opus"): the newest of that one
+        family = model or re.sub(r"\[.*", "", str(d.get("model") or ""))
         number = lambda m: [int(n) for n in re.findall(r"\d+", m)]
         model = max((m for m in per if family and family in m), key=number, default="")
     return (per.get(model) or {}).get("effortLevel") or d.get("effortLevel") or ""
@@ -113,43 +113,44 @@ def agy_now(name):
     return (m[1].strip(), {"l": "low", "m": "medium", "hi": "high", "xh": "xhigh"}[m[2]]) if m else ("", "")
 
 
-def agy_names(account):
-    """What `agy models` names for that account, "Gemini Helium (High)": the ones its plan has (agy's own /model list shows the
-    paid ones too). Asked once an hour; without an answer, what it said last."""
+def agy_drawn(t):
+    """A thread just started is asked what it's on before agy has drawn its screen: until it says so, a few seconds at most."""
+    if time.time() - t.get("created", 0) < 60:
+        Screen(t["name"]).until(lambda: agy_now(t["name"])[0], 12)
+
+
+def agy_listed(account):
+    """What `agy models` lists for that account, [[its id, "Gemini Helium (High)"]]: the ones its plan has (agy's own /model list
+    shows the paid ones too). Asked once an hour (it takes seconds); without an answer, what it said last."""
     try:
         kept = json.load(open(AGY_MODELS))
         kept = kept if isinstance(kept, dict) else {}
     except (OSError, ValueError):
         kept = {}
-    at, names = kept.get(account) or (0, [])
-    if names and time.time() - at < 3600:
-        return names
+    at, had = kept.get(account) or (0, [])
+    had = [h for h in had if isinstance(h, list)]   # (before, only the names were kept)
+    if had and time.time() - at < 3600:
+        return had
     try:
         out = subprocess.run(["agy", "models"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL,
                              env={**os.environ, **lib.account_env("agy", account)}).stdout
     except (OSError, subprocess.SubprocessError):
-        return names
-    new = [n.strip() for n in re.findall(r"\t(.+)", out)]
+        return had
+    new = [list(m) for m in re.findall(r"^([\w.-]+)\t(\S.*?)\s*$", out, re.M)]
     if new:
         os.makedirs(lib.CACHE, mode=0o700, exist_ok=True)
         with open(AGY_MODELS, "w") as f:
             json.dump({**kept, account: [time.time(), new]}, f)
-    return new or names
+    return new or had
+
+
+def agy_names(account):
+    return [n for _, n in agy_listed(account)]
 
 
 def agy_models(account):
     """The models of that account's plan, without their levels."""
     return list(dict.fromkeys(re.sub(r" \(\w+\)$", "", n) for n in agy_names(account)))
-
-
-def agy_starts(account):
-    """[(its id, its name)] of what agy can be started on, each model at each level; [] if it doesn't say."""
-    try:
-        out = subprocess.run(["agy", "models"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL,
-                             env={**os.environ, **lib.account_env("agy", account)}).stdout
-    except (OSError, subprocess.SubprocessError):
-        return []
-    return re.findall(r"^([\w.-]+)\t(\S.*?)\s*$", out, re.M)
 
 
 def agy_levels(model, account):

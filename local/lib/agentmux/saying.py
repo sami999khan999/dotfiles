@@ -18,6 +18,10 @@ CODE = {"5;153", "2;177;185;249"}   # `code` in a sentence
 PAINTED = re.compile(r"\x1b\[(?:3[1-6]|9[1-6])m")   # the colours of a code block's words
 WORKS = re.compile(r"[\u273b\u273d\u2736\u2733\u2722\u00b7*] \S")   # the line that says it works, or how long it did
 STEP = re.compile(r"(?:\u25cf |  )((?:Running|Reading|Searching|Editing|Writing|Creating|Updating|Listing|Fetching|Finding)\b.*?)(\u2026)?$")
+# that line while the context is made smaller ("✻ Compacting conversation… (7s · ↓ 576 tokens)"), and while the API fails
+# ("✻ 529 Overloaded · retrying in 3s · attempt 3/10")
+COMPACTS = re.compile(r"[\u273b\u273d\u2736\u2733\u2722\u00b7*] Compacting\b[^(]*(?:\((.*)\))?")
+RETRIES = re.compile(r"[\u273b\u273d\u2736\u2733\u2722\u00b7*] (.+?) \u00b7 retrying in (\w+(?: \w+)?) \u00b7 attempt (\d+)/(\d+)")
 KEPT = 1500   # lines of a turn
 BLOCK = re.compile(r"\s*([-*\u2022] |\d+[.)] |[\u2500-\u257f#>|])")   # begins a line of its own
 
@@ -159,6 +163,22 @@ def step(lines):
     at = next((n for n in range(len(lines) - 1, -1, -1) if plain(lines[n]).strip() and not re.match(r"  \u23bf|    ", plain(lines[n]))), None)
     m = at is not None and STEP.match(plain(lines[at]).rstrip())
     return m[1] if m and (m[2] or plain("".join(lines[at + 1:at + 2])).startswith("  \u23bf")) else ""
+
+
+def status(screen):
+    """What it's at that no log says: {"what": "compact", "secs", "tokens" (its words, "1.2k")}, {"what": "retry", "why", "in", "try", "of"}
+    or {}. Only the line over its box: the same words in an answer don't count."""
+    lines = [plain(OTHER.sub("", l)).rstrip() for l in screen.split("\n")]
+    rules = [i for i, l in enumerate(lines) if l.startswith("\u2500" * 20)]
+    line = next((l for l in reversed(lines[:rules[-2]]) if WORKS.match(l)), "") if len(rules) > 1 else ""
+    if m := RETRIES.match(line):
+        return {"what": "retry", "why": m[1], "in": m[2], "try": int(m[3]), "of": int(m[4])}
+    if m := COMPACTS.match(line):
+        time = re.match(r"(?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+)s)?", m[1] or "")
+        tokens = re.search(r"([\d.,]+k?) tokens", m[1] or "")
+        h, mins, s = (int(n or 0) for n in time.groups())
+        return {"what": "compact", "secs": h * 3600 + mins * 60 + s, "tokens": tokens[1] if tokens else ""}
+    return {}
 
 
 class Screen:

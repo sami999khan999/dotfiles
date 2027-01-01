@@ -2,15 +2,17 @@
 
 Read from the agents' own logs (across.conversation; edits.py: what each of their steps noted that it changed), so two threads
 in one folder are told apart, and a commit takes nothing away: git only knows what the folder looks like. A prompt's number is
-its place in its conversation, 1 for the first, as the chat shows it. A project's threads take 0.1 to 0.5 s: nothing is kept. Its
-conversations of the last days that are no longer open are in it too: a thread's own from before a /clear, and closed ones.
+its place in its conversation, 1 for the first, as the chat shows it. What a log says is kept until it grows (KEPT, in memory only:
+the logs of a busy project are 200 MB). Claude Code notes for a shell command whatever changed in the folder while it ran, other
+threads' work too: settle() gives each change to the thread that made it. A project's conversations of the last days that are no longer open are in it too: a thread's own from before a /clear, and closed ones.
 
-  of_project(folder)   [{"thread", "no", "title", "n", "ts", "text", "files", "of"}], the newest first; the prompts that
+  of_project(folder)   [{"thread", "no", "title", "n", "ts", "text", "files", "of"}] (a file's "in":
+                       the project's other working folder it's in), the newest first; the prompts that
                        changed something. thread: the open thread's name, else the conversation's id; of: the thread it was, or ""
   diff(rows)           a file's lines as a diff's text
   uncommitted(folder)  {file: [thread's number, prompt's number, when]}: whose lines in it aren't committed yet (`agentmux prompts <folder>`,
                        for the app)"""
-import os, re, time
+import contextlib, json, os, re, time
 import across
 import edits
 import lib
@@ -21,6 +23,7 @@ import oldthreads
 BROUGHT = re.compile(r"\bgit\b[^\n;|&]*\s(?:pull|switch|stash|clone|rebase|checkout(?![^\n;|&]*(?:\s--\s|\.\w)))\b")
 MOST = 80   # prompts
 DAYS, CLOSED = 3, 10   # how far back conversations no longer open are read, and how many
+KEPT = f"{lib.RUN}/prompts"   # {a conversation's id}.json: what turns_of() read, for as long as its log stays as it was
 PICTURE = re.compile(r"\S*/agentmux/pasted/\S+\s*|\[Image #\d+\]\s*")   # a picture sent with it: its path says nothing
 
 
@@ -66,25 +69,123 @@ def conversations(folder, open_):
 
 
 def _steps(items):
-    """What the steps changed, those that are done."""
+    """What the steps changed, those that are done: edits.py's, with "at" and "until", and "told": the words of a shell command that
+    was watched (what changed meanwhile may be another's). "mute": one nothing was noted of, since it failed or went on in the
+    background; it may have changed files all the same."""
     out = []
     for i in items:
         if i.get("kind") != "tool" or i.get("result") is None:
             continue
-        if i.get("error") and not i.get("edits"):   # (a command that failed may have changed files first: then its agent noted them)
+        command = str((i.get("input") or {}).get("command") or "") if i.get("name") == "Bash" else ""
+        when = {"at": i.get("ts") or 0, "until": i.get("until") or i.get("ts") or 0}
+        if command and BROUGHT.search(command):
             continue
-        if i.get("name") == "Bash" and BROUGHT.search(str((i.get("input") or {}).get("command") or "")):
+        if command and not i.get("edits") and (i.get("error") or "output" in i):
+            out.append({**when, "files": [], "more": [], "told": command, "mute": True})
+        if i.get("error") and not i.get("edits"):   # (a command that failed may have changed files first: then its agent noted them)
             continue
         e = edits.of(i, whole=True)
         if e:
-            out.append({**e, "files": [{"state": "changed", "rows": [], "adds": 0, "dels": 0, "cut": 0, **f} for f in e["files"] if f.get("path")]})
+            out.append({**e, **when, **({"told": command} if command and i.get("edits") else {}), "files": [{"state": "changed", "rows": [], "adds": 0, "dels": 0, "cut": 0, **f} for f in e["files"] if f.get("path")]})
     return out
 
 
-def _places(paths, folder, tracked):
-    """{path: its place in the project}. A file of a copy of the project elsewhere (a git worktree, gone since) is the project's
+def _names(command, path):
+    """How much of a path a command says: 0 not even the file's name, 2 its folder too…"""
+    parts, best, at = path.strip("/").split("/"), 0, -1
+    part_of = lambda c: c.isalnum() or c in "_-"
+    while best < len(parts) and (at := command.find(parts[-1], at + 1)) >= 0:
+        end, n = at + len(parts[-1]), 1
+        if command[end:end + 1] and part_of(command[end]) or at and (part_of(command[at - 1]) or command[at - 1] == "."):   # (a longer name)
+            continue
+        start = at
+        while n < len(parts) and command.endswith(parts[-n - 1] + "/", 0, start):
+            start -= len(parts[-n - 1]) + 1
+            n += 1
+        best = max(best, n)
+    return best
+
+
+def settle(every):
+    """Steps of all the conversations: a change that several noted stays with the one that made it, one that only a bystander noted
+    goes to the command that did it. An agent's own edit is always its own; of two commands it's the one that names the file, else
+    the one that took less time."""
+    by, mute = {}, [s for s in every if s.get("mute")]
+    for s in every:
+        for f in s["files"]:
+            by.setdefault(f["path"], []).append((s, _lines((r[1], r[2]) for r in f["rows"])))
+        for p in s["more"]:
+            by.setdefault(p, []).append((s, None))
+    meet = lambda a, b: a is not b and a["at"] < b["until"] and b["at"] <= a["until"]
+    says = lambda s, p: _names(s["told"], p) if "told" in s else 99
+    rank = lambda s, p: (says(s, p), s["at"] - s["until"], -s["at"])
+    lost, given = [], []
+    for p, some in by.items():
+        for s, own in some:
+            if "told" not in s:
+                continue
+            others, near = [(t, l) for t, l in some if meet(s, t)], [t for t in mute if meet(s, t)]
+            if not others and not near:
+                continue
+            mine = says(s, p)
+            if any((own is None or l is None or own & l or not own and not l) and rank(t, p) > rank(s, p) and (not mine or own is None or own <= (l or set()))
+                   for t, l in others):
+                lost.append((s, p))
+            elif not mine and (t := max((t for t in near if _names(t["told"], p)), key=lambda t: rank(t, p), default=None)):
+                lost.append((s, p))
+                given.append((t, s, p))
+    for t, s, p in given:
+        t["files"] = t["files"] + [f for f in s["files"] if f["path"] == p]
+        t["more"] = t["more"] + [m for m in s["more"] if m == p]
+    for s, p in lost:
+        s["files"], s["more"] = [f for f in s["files"] if f["path"] != p], [m for m in s["more"] if m != p]
+
+
+def turns_of(rec):
+    """[[when, its words, its steps]]: every prompt of a conversation, the first first."""
+    path = lib.conversation_file(rec["harness"], lib.rec_dir(rec), rec["id"]) if rec.get("harness") == "claude" and rec.get("id") else None   # (the others' are small, or a database)
+    import chat   # (it imports this)
+    kept, now = f"{KEPT}/{rec['id']}.json" if path else "", None
+    try:
+        st = os.stat(path)
+        now = [path, st.st_size, st.st_mtime_ns, *(os.stat(m.__file__).st_mtime_ns for m in (edits, chat)), os.stat(__file__).st_mtime_ns]
+        with open(kept) as f:
+            if json.loads(f.readline()) == now:
+                return json.loads(f.readline())
+    except (OSError, TypeError, ValueError):
+        pass
+    items, _pos = across.conversation(rec, 0)
+    out = [[mine.get("ts") or 0, mine["text"], _steps(rest)] for mine, rest in across.turns(items) if mine]
+    if now:
+        with contextlib.suppress(OSError):
+            os.makedirs(KEPT, mode=0o700, exist_ok=True)
+            with open(tmp := f"{kept}.{os.getpid()}", "w") as f:
+                f.write(json.dumps(now) + "\n" + json.dumps(out))
+            os.replace(tmp, kept)
+    return out
+
+
+def tidy():
+    """What is kept of conversations that are gone, or not looked at for DAYS."""
+    with contextlib.suppress(OSError), os.scandir(KEPT) as it:
+        for e in it:
+            with contextlib.suppress(OSError, ValueError):
+                with open(e.path) as f:
+                    there = os.path.exists(json.loads(f.readline())[0])
+                if not there or time.time() - e.stat().st_mtime > DAYS * 86400:
+                    os.unlink(e.path)
+
+
+def copies_of(repo):
+    """The repo's other working folders (git worktree), that are there."""
+    rc, out = lib.git(repo, "worktree", "list", "--porcelain")
+    return [p for l in out.splitlines() if l.startswith("worktree ") and (p := l[9:]) != os.path.realpath(repo) and os.path.isdir(p)] if rc == 0 else []
+
+
+def _places(paths, folder, tracked, others=()):
+    """{path: its place in the project}. others: the project's other working folders. A file of a copy of the project elsewhere (a git worktree, gone since) is the project's
     file; one in a temporary folder is nobody's; another project's keeps its whole path."""
-    out, copies = {}, set()
+    out, copies = {}, {o.rstrip("/") + "/" for o in others}
     for p in paths:
         if not p.startswith("/"):   # (from a shell command: from wherever it was; its file if only one ends so)
             end = "/" + re.sub(r"^(?:\.\.?/)+", "", p)
@@ -94,6 +195,8 @@ def _places(paths, folder, tracked):
             continue
         if p.startswith(folder + "/"):
             out[p] = p[len(folder) + 1:]
+            continue
+        if any(p.startswith(c) for c in copies):
             continue
         parts = p.strip("/").split("/")
         for k in range(1, len(parts) - 1):   # (two names at least: a lone "main.py" is in many a folder)
@@ -113,29 +216,34 @@ def _places(paths, folder, tracked):
 
 def of_project(folder, most=MOST):
     folder = folder.rstrip("/")
-    tracked = set()
+    tracked, others = set(), []
     for repo in lib.nested_repos(folder) or [folder]:
+        others += copies_of(repo) if repo == folder else []   # (one of several side by side: its files' places start with its name)
         rc, out = lib.git(repo, "ls-files", "-z")
         tracked |= {os.path.relpath(os.path.join(repo, f), folder) for f in out.split("\0") if f} if rc == 0 else set()
-    found, told = [], set()
+    found, told, turns = [], set(), []
     for key, name, no, title, rec in conversations(folder, threads(folder)):
-        root = lib.rec_dir(rec) or folder   # (a worktree thread's own folder)
-        items, _pos = across.conversation(rec, 0)
-        for n, (mine, rest) in enumerate((t for t in across.turns(items) if t[0]), 1):
-            if mine.get("ts") and (mine["ts"], mine["text"]) in told:   # (a conversation branched off another has its prompts too)
+        for n, (ts, text, steps) in enumerate(turns_of(rec), 1):
+            if ts and (ts, text) in told:   # (a conversation branched off another has its prompts too)
                 continue
-            told.add((mine.get("ts"), mine["text"]))
-            files, more, _lost = edits.merged(_steps(rest))
+            told.add((ts, text))
+            turns.append((key, name, no, title, lib.rec_dir(rec) or folder, n, ts, text, steps))   # (rec_dir: a worktree thread's own folder)
+    settle([s for t in turns for s in t[-1]])
+    tidy()
+    for key, name, no, title, root, n, ts, text, steps in turns:
+        if any(s["files"] or s["more"] for s in steps):
+            files, more, _lost = edits.merged(steps)
             files += [{"path": p, "state": "changed", "rows": [], "adds": 0, "dels": 0, "cut": 0} for p in more]
-            places = _places([f["path"] for f in files], root.rstrip("/"), tracked)
+            places = _places([f["path"] for f in files], root.rstrip("/"), tracked, [o for o in (*others, folder) if o != root.rstrip("/")])
             seen = {}
             for f in files:   # (the same file here and in a copy: the copy's work, merged since)
                 at = places.get(f["path"])
                 if at and (at not in seen or len(f["rows"]) > len(seen[at]["rows"])):
-                    seen[at] = {**f, "place": at}
+                    state = "new" if f["state"] == "wrote" and at not in tracked else f["state"]
+                    seen[at] = {**f, "state": state, "place": at, "in": next((o for o in others if f["path"].startswith(o + "/")), "")}
             if seen:
                 found.append({"thread": key, "of": name, "no": no, "title": title, "n": n,
-                              "ts": mine.get("ts") or 0, "text": said(mine["text"]), "files": sorted(seen.values(), key=lambda f: f["place"])})
+                              "ts": ts, "text": said(text), "files": sorted(seen.values(), key=lambda f: f["place"])})
     return sorted(found, key=lambda p: -p["ts"])[:most]
 
 

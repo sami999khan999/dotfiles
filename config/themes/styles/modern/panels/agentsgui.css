@@ -17,7 +17,7 @@ label { caret-color: transparent; }   /* what you only read (agentchat.selectabl
 .am-list, .am-list > row { background: transparent; }
 .am-list > row { border-radius: 6px; margin: 0 0 1px 0; }
 .am-list > row:hover { background: var(--hover); }
-.am-list > row:selected { background: var(--selected); }
+.am-list > row:selected, .am-list > row.am-twin { background: var(--selected); }   /* (a pinned thread has two rows) */
 .am-list.moving > row.lifted, .am-list.moving > row.lifted:selected, .am-list.moving > row.lifted.holds { background: none; }   /* in your hand the card is the one box */
 /* a project is a heading: bolder, more room, never the dark card of the thread that's open; its threads are set in under it */
 .am-project { color: var(--text); font-size: 15px; font-weight: 600; }
@@ -31,7 +31,7 @@ label { caret-color: transparent; }   /* what you only read (agentchat.selectabl
 .am-list > row.am-space-row { margin: 0; }
 .am-card .am-thread-title { font-size: 15px; color: alpha(var(--text), .9); min-height: 26px; }
 .am-card .am-thread-title.am-new { color: var(--text); font-weight: 500; }
-row:selected .am-card .am-thread-title { color: var(--text); font-weight: 500; }
+row:selected .am-card .am-thread-title, row.am-twin .am-card .am-thread-title { color: var(--text); font-weight: 500; }
 .am-card .am-thread-sub { color: var(--text-2); opacity: .75; } .am-card .am-thread-age { color: var(--text-2); }
 .am-list row:hover .am-said { opacity: 0; }
 .am-said { font-size: 13px; font-weight: 500; }
@@ -117,7 +117,7 @@ button.am-copy { background: var(--raised); border-radius: var(--r); }
 button.am-crumb-btn { border-radius: var(--r); padding: 4px 6px; }
 button.am-crumb-btn:hover, button.am-pick:hover { background: var(--hover); color: var(--text); }
 .am-head button.icon-only { min-width: 28px; min-height: 28px; color: var(--text-2); }
-.am-head button.am-tool { min-width: 32px; min-height: 32px; border-radius: var(--r); }
+.am-head button.am-tool { min-width: 32px; min-height: 22px; border-radius: var(--r); }
 .am-title { font-size: 14px; font-weight: 500; color: var(--text); }
 .am-sub { color: var(--quiet); font-size: 12.5px; }
 
@@ -282,7 +282,7 @@ button.am-closed-row:hover { background: var(--hover); }
 .am-aside-about, .am-aside-wait { color: var(--quiet); font-size: 13px; }
 button.am-aside-more { min-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--accent-text); }
 button.am-aside-act { min-height: 24px; min-width: 24px; padding: 0; border-radius: 6px; } .am-aside-list { padding: 0 16px 12px 16px; }
-.am-aside-row + .am-aside-row { border-top: 1px solid var(--hairline); padding-top: 10px; margin-top: 10px; } .am-aside-q { color: var(--text-2); font-size: 14px; }
+.am-aside-row + .am-aside-row { border-top: 1px solid var(--hairline); padding-top: 10px; margin-top: 10px; }
 .am-aside-why { color: var(--quiet); font-size: 13.5px; }
 .am-bg-head { min-height: 28px; padding: 2px 8px 2px 10px; border-radius: 8px; } .am-bg-head:hover { background: alpha(var(--text), .04); }
 .am-bg-icon, .am-bg-icon .icon { color: var(--text-2); } .am-bg-name { color: var(--text); font-size: 14px; }
@@ -301,7 +301,7 @@ button.am-queue-now.am-queue-off:hover { color: var(--danger); background: alpha
 .am-head.beside { margin-right: 0; }
 .am-page-head { padding-left: 20px; }
 .am-page-name { font-size: 17px; margin-left: 0; }
-.am-head button.am-back { min-width: 32px; min-height: 32px; border-radius: var(--r); color: var(--text-2); }
+.am-head button.am-back { min-width: 32px; min-height: 28px; border-radius: var(--r); color: var(--text-2); }
 .am-head button.am-back:hover { background: var(--hover); color: var(--text); }
 .am-page .setting-sub, .am-page .dim { color: var(--text-2); }
 .am-page .settings-side list { background: transparent; }
@@ -349,13 +349,16 @@ row.am-under-row:hover .am-card { background: var(--hover); } row.am-under-row:s
 .am-head-count { color: var(--quiet); font-size: 13px; } .am-head-said { font-size: 13px; font-weight: 500; }
 .am-list > row.am-card-row.am-headed { margin: 0 9px 0 28px; }   /* (the 8 px are the scrollbar's) */
 .am-list > row.am-card-row.am-in-put, .am-list > row.am-card-row.am-in-put:hover, .am-list > row.am-card-row.am-in-put:selected { margin-left: 48px; }
+.am-list > row.am-card-row.am-pinned { margin: 0 9px 0 0; } .am-list .am-pinned .am-card { padding-left: 9px; }   /* its mark and title in the projects' columns */
+.am-pinned .am-line-more { margin-left: 31px; } .am-pinned .am-line { min-height: 34px; } .am-pinned .mark.am-mark { min-width: 21px; min-height: 21px; border-radius: 5px; font-size: 9.5px; }
+.am-list > row.am-head-row.am-pinned-row { min-height: 26px; } .am-pinned-head { color: var(--quiet); font-size: 12px; font-weight: 500; }
 .am-headed .am-card, .am-under .am-card { padding: 0 11px; margin-bottom: 0; } .am-line { min-height: 34px; } .am-line .am-logo { opacity: .75; }
 .am-line-more { margin: -4px 0 8px 27px; }
 .am-line button.am-kids, .am-line button.am-kids.on { background: none; color: var(--text-2); border-radius: 6px; padding: 0 3px 0 6px; margin: 0 -6px 0 0; min-height: 24px; }
 .am-line button.am-kids:hover { background: alpha(var(--text), .15); }
 .am-list > row.am-under-row.am-headed, .am-list > row.am-under-row.am-headed:hover, .am-list > row.am-under-row.am-headed:selected { margin: 0 9px 0 28px; }
 .am-under .am-elbow { min-height: 15px; }
-.am-line .am-thread-title { color: var(--text-2); } .am-is-working .am-thread-title, row:selected .am-line .am-thread-title, row:hover .am-line .am-thread-title { color: var(--text); }
+.am-line .am-thread-title { color: var(--text-2); } .am-is-working .am-thread-title, row:selected .am-line .am-thread-title, row.am-twin .am-line .am-thread-title, row:hover .am-line .am-thread-title { color: var(--text); }
 .am-under .am-line { min-height: 30px; } .am-under .am-line .am-thread-title { font-size: 14px; min-height: 24px; }
 /* the card at the chat's right */
 .am-info { background: var(--raised); border: 1px solid var(--hairline); border-radius: 16px; padding: 6px; margin: 14px 14px 0 12px; box-shadow: 0 4px 16px alpha(black, .18); }
@@ -404,7 +407,7 @@ button.am-foot .am-side-icon, button.am-view .am-side-icon { color: var(--text-2
 button.am-foot:hover .am-side-icon, button.am-view:hover .am-side-icon, button.am-view.on .am-side-icon { color: var(--accent); }
 .am-thread-age { color: var(--quiet); font-size: 13px; }
 /* a thread's number, beside its age: there to look up, not to read each time */
-.am-num { color: var(--text-2); opacity: .5; font-size: 12px; font-feature-settings: "tnum"; } row:hover .am-num, row:selected .am-num { opacity: .85; }
+.am-num { color: var(--text-2); opacity: .5; font-size: 12px; font-feature-settings: "tnum"; } row:hover .am-num, row:selected .am-num, row.am-twin .am-num { opacity: .85; }
 .am-said-error, .am-said-error .icon { color: var(--danger); } .am-said-allow, .am-said-allow .icon, .am-said-limit, .am-said-limit .icon { color: var(--warning); }
 .am-said-needs, .am-said-needs .icon { color: mix(var(--accent-text), var(--special), .4); }
 .am-said-working, .am-said-working .icon { color: var(--accent-text); } .am-said-done, .am-said-done .icon { color: var(--success); } .am-said-asleep .icon { color: var(--quiet); }

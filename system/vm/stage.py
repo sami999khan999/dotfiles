@@ -140,7 +140,9 @@ def main():
                                                             'os.path.expanduser("~/.config/themes")'))
     edit("config/hypr/modules/variables.lua", lambda t: t.replace("google-chrome-stable", "chromium"))
     write(".config/hypr/workspaces.conf", workspaces())
-    write(".config/hypr/apps.conf", "SUPER + B | chromium | chromium\nSUPER + C | kitty | kitty\n")
+    write(".config/hypr/apps.conf", "SUPER + B | chromium | chromium\nSUPER + C | kitty | kitty\n"
+          "SUPER + E | thunar | thunar ~/Downloads\n")
+    os.makedirs(os.path.join(OUT, "Downloads"), exist_ok=True)   # there before the first download, for the key above
     here = os.path.dirname(os.path.realpath(__file__))
     for name, to in (("hyprland.lua", ".config/hypr/hyprland.lua"), ("autostart.lua", ".config/hypr/modules/autostart.lua"),
                      ("vm.lua", ".config/hypr/modules/vm.lua")):
@@ -153,11 +155,16 @@ def main():
           # nothing is drawn at another size, so no smoothing between pixels: a third less work for each frame
           "export LP_PERF=no_linear\n"
           "export HYPRCURSOR_THEME=Bibata-Modern-Ice HYPRCURSOR_SIZE=16 XCURSOR_THEME=Bibata-Modern-Ice XCURSOR_SIZE=16\n")
-    for app in ("uuctl", "xgps", "xgpsspeed"):   # come with the system: the launcher lists the browser and the terminal
+    for app in ("uuctl", "xgps", "xgpsspeed", "thunar-bulk-rename", "thunar-settings"):   # come with the system: the launcher lists the apps
         write(f".local/share/applications/{app}.desktop", "[Desktop Entry]\nType=Application\nName=-\nExec=true\nNoDisplay=true\n")
     write(".bash_profile", "[ \"$(tty)\" = /dev/tty1 ] && exec uwsm start hyprland.desktop\n")
     write(".config/mimeapps.list", "[Default Applications]\ntext/html=chromium.desktop\n"
-          "x-scheme-handler/http=chromium.desktop\nx-scheme-handler/https=chromium.desktop\n")
+          "x-scheme-handler/http=chromium.desktop\nx-scheme-handler/https=chromium.desktop\n"
+          "inode/directory=thunar.desktop\n"
+          # a download opened in the file manager: the browser shows these itself
+          + "".join(f"{t}=chromium.desktop\n" for t in (
+              "application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "text/plain",
+              "video/mp4", "video/webm", "audio/mpeg", "audio/ogg")))
 
     # the wallpaper this PC shows now, if it is one of the repo pictures
     try:

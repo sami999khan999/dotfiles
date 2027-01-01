@@ -36,6 +36,7 @@ button.pick-here { min-height: 28px; padding: 0 12px; }
 .acct-card { padding: 14px 14px 16px 18px; }
 .acct-menu button { font-weight: 400; padding: 5px 10px; min-height: 26px; }
 .acct-tag { font-size: 12px; font-weight: 500; border: none; border-radius: 99px; padding: 2px 9px; color: var(--text-2); background: alpha(currentColor, .12); }
+.acct-tag.amber { color: var(--warning); } .acct-age { color: var(--quiet); font-size: 13px; }
 .acct-tag.accent { color: var(--accent-text); } .acct-tag.green { color: var(--success); }
 .usage .acct-pct { font-feature-settings: "tnum"; } .usage .acct-pct.green { color: var(--text); }
 .usage .acct-pct.yellow { color: var(--warning); } .usage .acct-pct.red { color: var(--danger); }

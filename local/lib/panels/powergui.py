@@ -5,8 +5,8 @@
 # (the tile turns red: the same key, Enter or a click again within 3 s does it).
 # Before Suspend, Log out, Restart or Shutdown, work only this PC has (uncommitted changes, commits not
 # pushed) in a project in ~/code, in a worktree of one, or on a side branch of ~/dotfiles (dotsync pushes only
-# the branch it's on) turns the popup into a warning: each project and what it has, Commit…
-# (commitgui.py), and the same key or "… anyway" to go regardless. What's shared with the other PCs (the
+# the branch it's on) turns the popup into a warning: each project and what it has, Push there and then (Commit…,
+# commitgui.py, when files aren't committed), and the same key or "… anyway" to go regardless. What's shared with the other PCs (the
 # dotfiles, the project list, token usage: endsync.py) is pushed without asking: Suspend here, the
 # others in the session-end panel. If the dotfiles can't be pushed, both ask: Try again, or go anyway.
 import importlib.machinery, importlib.util, os, subprocess, sys, threading
@@ -16,6 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import endsync
 from gtkkit import Gdk, GLib, Gtk, View, box, button, icon, label, rule_heading, run, scrolled, themelib
+from uiframe import mark
+from uikit import busy
 
 MODERN = True   # one layout in every style
 _loader = importlib.machinery.SourceFileLoader("projects", os.path.expanduser("~/.local/bin/projects"))
@@ -41,8 +43,8 @@ button.tile label.tile-icon { font-size: 22pt; color: #a9b1d6; }
 button.tile .tile-key { color: #e0af68; font-size: 9pt; }
 button.tile.armed { background: alpha(#f7768e, .16); border-color: #f7768e; }
 button.tile.armed .tile-icon, button.tile.armed .tile-name { color: #f7768e; }
-.unsaved-row { padding: 4px 2px; border-bottom: 1px solid alpha(#c0caf5, .04); }
-.unsaved-row button { padding: 0 8px; min-height: 0; }
+.unsaved-row { padding: 4px 0; }
+.unsaved-row button.save-act { padding: 0 12px; min-height: 26px; }
 """
 
 
@@ -50,9 +52,8 @@ def unsaved_in(path):
     """What only this copy of the repo has, as phrases ([] if nothing): uncommitted changes, commits on
     no remote (a repo with no remote at all: only its changes)."""
     out = []
-    ok, st = pj.git(path, "status", "--porcelain", timeout=10)
-    if ok and st:
-        n = len(st.splitlines())
+    n = pj.changed_files(path)
+    if n:
         out.append(f"{n} uncommitted change{'s' * (n != 1)}")
     ok, names = pj.git(path, "remote", timeout=5)
     if ok and names:
@@ -180,6 +181,7 @@ class Power(View):
         self.syncing = False      # Suspend: endsync first
         self.unpushed = False     # it couldn't push the dotfiles, and the warning says so
         self.waiting = None       # the action pressed before the check was done
+        self.pushing, self.failed = set(), {}   # projects pushed from the warning now; why one couldn't be
         self.warned = None        # the action the warning is up for (its key again goes anyway)
         threading.Thread(target=self.check, daemon=True).start()
 
@@ -231,25 +233,66 @@ class Power(View):
             key, self.waiting = self.waiting, None
             self.note.set_text("")
             self.press(key)
+        elif self.warned and self.unpushed:
+            pass                     # (the dotfiles' own warning is up)
         elif self.warned and found:
             self.warn(self.warned)   # after a Sync: what's left
         elif self.warned:            # nothing left: the tiles again, the one pressed focused
             key = self.warned
             self.back()
             self.tiles[key].grab_focus()
-            self.note.set_text("everything committed and pushed")
+            self.note.set_text("Everything is committed and pushed")
         return False
 
     def warn(self, key):
         """The popup becomes the warning: each repo, what it has, a way to save it; Back, or go anyway."""
         rows = box(True, 0)
         for rel, what in self.unsaved:
-            act = button("Commit…", lambda r=rel: self.commit(r), "flat")
-            detail = label(" · ".join(what), "amber", ellipsize=True)
-            detail.set_hexpand(True)
-            rows.append(box(False, 10, label(rel.removeprefix("../"), "sub"), detail, act, classes=("unsaved-row",)))
+            files = any("uncommitted" in w for w in what)
+            going = rel in self.pushing
+            act = button("Commit\u2026", lambda r=rel: self.commit(r), "save-act") if files else \
+                button("Push", lambda r=rel: self.push(r), "save-act", tooltip="Push its branches to GitHub")
+            busy(act, going)
+            if rel in self.failed:   # why it's still here
+                said = label(self.failed[rel], "red", ellipsize=True)
+            else:
+                said = label("Pushing\u2026" if going else " \u00b7 ".join(what), "amber", ellipsize=True)
+            said.set_hexpand(True)
+            rows.append(box(False, 10, mark(rel, "pj-mark"), label(rel.removeprefix("../"), "bold"), said, act, classes=("unsaved-row",)))
         n = len(self.unsaved)
-        self.ask(key, "Not committed", f"{n} repo{'s' * (n != 1)}", rows, "Only this PC has these. Commit and push first?")
+        kinds = {("uncommitted" in w) for _rel, what in self.unsaved for w in what}
+        title = "Not committed" if kinds == {True} else "Not pushed" if kinds == {False} else "Not committed or pushed"
+        self.ask(key, title, f"{n} project{'s' * (n != 1)}", rows, "Only this PC has this work")
+
+    def push(self, rel):
+        """Its branches with commits on no remote, pushed from here; the card follows. ~/dotfiles: only its side branches (dotsync has the other)."""
+        if rel in self.pushing:
+            return
+        self.pushing.add(rel)
+        self.failed.pop(rel, None)
+        self.warn(self.warned)
+        path = os.path.normpath(os.path.join(pj.ROOT, rel))
+
+        def go():
+            try:
+                skip = pj.current_branch(path) if os.path.realpath(path) == os.path.realpath(DOTFILES) else ""
+                for b in pj.unpushed(path, 1):
+                    if b["branch"] != skip:
+                        ok, msg = pj.push(path, b["branch"])
+                        if not ok:
+                            self.failed[rel] = msg
+                            break
+            except Exception as e:   # (the card must come back whatever happened)
+                self.failed[rel] = str(e)
+            GLib.idle_add(done)
+
+        def done():
+            self.pushing.discard(rel)
+            if self.warned:
+                self.warn(self.warned)
+            threading.Thread(target=self.check, daemon=True).start()   # what's left; nothing: the tiles again
+            return False
+        threading.Thread(target=go, daemon=True).start()
 
     def warn_unpushed(self, key, problem):
         """Suspend's sync couldn't push the dotfiles: the warning, with why."""
@@ -270,7 +313,8 @@ class Power(View):
             child = self.warning.get_first_child()
         self.warning.append(rule_heading(heading, right))
         self.warning.append(scrolled(rows))
-        anyway = button(f"{name} anyway", lambda: self.go(key), "danger")
+        words = "Shut down" if name == "Shutdown" else name
+        anyway = button(f"{words} anyway", lambda: self.go(key), "danger")
         back = button("Back", self.back, "flat")
         said = label(question, "dim", ellipsize=True)
         said.set_hexpand(True)
@@ -278,9 +322,10 @@ class Power(View):
         bottom.set_margin_top(12)
         self.warning.append(bottom)
         self.stack.set_visible_child_name("warning")
-        self.hints = [(key.upper(), f"{name.lower()} anyway"), ("Esc", "close")]
+        self.hints = [(key.upper(), f"{words.lower()} anyway"), ("Esc", "close")]
         self.host.show_hints()
-        GLib.idle_add(lambda: back.grab_focus() and False)
+        if not self.pushing:   # (a push redraws it: the keyboard stays where it was)
+            GLib.idle_add(lambda: back.grab_focus() and False)
 
     def back(self):
         self.warned, self.unpushed = None, False

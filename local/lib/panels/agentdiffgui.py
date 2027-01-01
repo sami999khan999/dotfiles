@@ -4,8 +4,8 @@
 #   agentdiffgui.py <thread> [prompts | prompt:<n> | uncommitted | commit | branch] [repo]
 #   left   Prompts: every prompt of the project's threads (closed ones of the last days too) that changed files, the newest first ("Thread #2 · Prompt 21", its
 #          time and words); one opens onto the files it changed, only its own (agentmux/prompts.py, from the agents' logs).
-#          Not committed (against HEAD), its files under the prompts that changed them; Commits, each opening onto its files; Branch (against
-#          where it left the base branch)
+#          Not committed (against HEAD), its files under the prompts that changed them; Commits, each opening onto its files; Not pushed (on
+#          main: against origin's) or Since main (on another branch: against where it left main)
 #          A project of several repos side by side has them in a dropdown over these three: one is shown and
 #          committed at a time (it opens on the first with changes)
 #   right  the selected file's name, folder and counts, over its diff (diffview.py: the words that changed
@@ -80,8 +80,19 @@ def base_branch(path):
     return ""
 
 
+def since_base(path):
+    """What the last tab shows, in words: (its name, the end of "12 files …", said when there's nothing). On the base branch
+    itself that's what isn't pushed; on another, all it has that the base doesn't."""
+    base = base_branch(path)
+    name = base.removeprefix("origin/")
+    if base != name and lib.git(path, "branch", "--show-current")[1] == name:
+        return "Not pushed", "not pushed", "Everything is pushed"
+    return f"Since {name or 'the start'}", f"changed since {name}", f"No changes since {name}"
+
+
 def group(key, name, when, text, title, rows, prompt=None, base="", upto=""):
-    """A prompt or a commit in the list. rows: its files, (letter, path, old path, adds, dels[, the lines, how many cut]), None: not
+    """A prompt or a commit in the list. rows: its files, (letter, path, old path, adds, dels[, the lines, how many cut, the other
+    working folder it's in or ""]), None: not
     asked yet; no name: its files alone, with no heading. prompt: prompts.py's; base, upto: the commits its files' diffs are between."""
     return types.SimpleNamespace(key=key, name=name, when=when, text=text, title=title, rows=rows, prompt=prompt, base=base, upto=upto)
 
@@ -116,7 +127,7 @@ class AgentDiff(View):
         self.base = ""         # the commit compared against, and the snapshot of now
         self.now = ""
         self.last = None       # the last commit's subject and age
-        self.shown = None
+        self.shown, self.home = None, ""   # the file shown; the other working folder it's in
         self.armed = None
         st = lib.load_state()
         rec = st.get("sessions", {}).get(name) or st.get("app_threads", {}).get(name) or {}
@@ -200,7 +211,7 @@ class AgentDiff(View):
         if self.last:
             opts.append(("commit", "Commits"))
         if self.on_branch or self.source == "branch":
-            opts.append(("branch", "Branch"))
+            opts.append(("branch", since_base(self.path)[0]))
         self.sources.append(uikit.segments(opts, self.source, self.pick_source))
         clear(self.note)
         on = lib.checkpoints_on(self.folder)
@@ -334,7 +345,7 @@ class AgentDiff(View):
             return self.show_prompts()
         if source == "commit" and log[2]:
             return self.show_commits()
-        what = {"uncommitted": "not committed", "commit": "", "branch": f"changed since {base_branch(self.path)}"}[source]
+        what = {"uncommitted": "not committed", "commit": "", "branch": since_base(self.path)[1]}[source]
         self.summary.set_text(f"{len(rows)} file{'s' * (len(rows) != 1)} {what}" + (f" · {left_out:,} new ones left out" if left_out else ""))
         self.summary.set_tooltip_text("Too many new files to read them all: a build folder git should ignore, as a rule" if left_out else None)
         if rows:
@@ -349,7 +360,7 @@ class AgentDiff(View):
                             "Its first commit isn't made yet" if now and not self.last else None)
         else:
             title = {"uncommitted": "Everything is committed", "commit": "No commits yet",
-                     "branch": f"No changes against {base_branch(path)}"}[source]
+                     "branch": since_base(path)[2]}[source]
             if left_out and source == "uncommitted":
                 title = f"Only new files: {left_out:,}, too many to show"
             self.blank_page(title, "A build folder git should ignore, as a rule" if left_out and source == "uncommitted" else " · ".join(self.last) if self.last and source == "uncommitted" else None)
@@ -376,13 +387,13 @@ class AgentDiff(View):
         return out
 
     def root_of(self, p):
-        """The folder a prompt's files are in: the project's, or this thread's own worktree."""
-        return self.folder if p["of"] == self.name else self.project
+        """The folder a prompt's file shown is in: the project's, this thread's own worktree, or another one the agent worked in."""
+        return self.home or (self.folder if p["of"] == self.name else self.project)
 
     # ---- the list: prompts or commits, each opening onto its files ------------------------------------
     def show_prompts(self):
         self.groups = [group((p["thread"], p["n"]), prompts.of_file((p["no"], p["n"])), _when(p["ts"]), p["text"], p["title"],
-                             [(KINDS.get(f["state"], "M"), f["place"], None, str(f["adds"]), str(f["dels"]), f["rows"], f["cut"]) for f in p["files"]], prompt=p)
+                             [(KINDS.get(f["state"], "M"), f["place"], None, str(f["adds"]), str(f["dels"]), f["rows"], f["cut"], f["in"]) for f in p["files"]], prompt=p)
                        for p in self.prompts]
         mine = [g for g in self.groups if g.key[0] == self.name]
         first = next((g for g in mine if g.key[1] == self.want), None) if self.want else (mine or self.groups or [None])[0]
@@ -443,7 +454,9 @@ class AgentDiff(View):
             wide = tuple(max([len(r[i]) + 1 for r in rows if _number(r[i])], default=0) for i in (3, 4))
             for r in rows:
                 row = self.file_row(*r[:5], wide)
-                row.group, (row.rows, row.cut) = g, r[5:] or (None, 0)
+                row.group, (row.rows, row.cut, row.home) = g, r[5:] or (None, 0, "")
+                if row.home:
+                    row.set_tooltip_text(f"{row.path}\nin {row.home.replace(lib.HOME, '~', 1)}")
                 if g.name:
                     row.add_css_class("under")
                 self.files.append(row)
@@ -524,7 +537,7 @@ class AgentDiff(View):
             return
         if self.prompt is not prompt:
             self.disarm()
-        self.at, self.shown, self.prompt = (g.key, row.path), row.path, prompt
+        self.at, self.shown, self.prompt, self.home = (g.key, row.path), row.path, prompt, row.home
         self.base = g.base
         self.back = self.around_of(prompt)[0] if prompt and prompt["of"] == self.name else None
         self.rewind_btn.set_visible(bool(self.back))

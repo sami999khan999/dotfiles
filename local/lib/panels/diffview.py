@@ -302,7 +302,7 @@ def paint(view, text, empty="(no changes in the text: a mode change, or empty)",
         rows[most:] = [(None, "", f"… {len(rows) - most:,} more lines", ("meta",), ())]
     _put(view, rows, path, empty)
     if not again:
-        GLib.idle_add(lambda: view.scroll_to_iter(view.get_buffer().get_start_iter(), 0, False, 0, 0) and False)
+        GLib.idle_add(lambda: view.get_vadjustment().set_value(0))   # (scroll_to_iter stopped a line short)
 
 
 def context(full):
@@ -391,7 +391,7 @@ def paint_file(view, text, path, marks=None, top=False):
     if view.changes and not top:
         GLib.idle_add(lambda: hop(view, 1) and False)
     else:
-        GLib.idle_add(lambda: view.scroll_to_iter(view.get_buffer().get_start_iter(), 0, False, 0, 0) and False)
+        GLib.idle_add(lambda: view.get_vadjustment().set_value(0))   # (scroll_to_iter stopped a line short)
 
 
 def _cut(line):

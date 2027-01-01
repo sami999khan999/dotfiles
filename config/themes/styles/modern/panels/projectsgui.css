@@ -8,7 +8,7 @@ button.pj-sync.busy { color: var(--accent-text); }
 .pj-status, .chip, .branch-head { font-size: 12px; }
 .pj-glyph { color: var(--muted); }
 .graph > row:hover, .branch-list > row:hover { background: var(--hover); }
-.branch-list > row { padding: 6px 8px; }
+.branch-list > row { padding: 4px 8px; }
 .hash { color: var(--quiet); font-family: "JetBrainsMono Nerd Font"; font-size: 12px; }
 .chip { border-radius: 99px; padding: 1px 8px; font-weight: 500; }
 button.branch-chip { min-height: 22px; padding: 0 9px; border-radius: 99px; }
@@ -29,18 +29,26 @@ separator.branch-rule { background: var(--hairline); margin: 5px 0; }
 .pj-facts label { font-size: 13px; }
 .pj-facts .dim { color: var(--quiet); }
 .pj-facts .bold { font-weight: 500; }
-/* its status, as quiet as the icons beside it: a field's frame only when pointed at */
-dropdown.pj-mark-pick > button:not(:hover):not(:checked) { background: none; border-color: transparent; box-shadow: none; }
+/* a dropdown's arrow stands beside its words: apart, they weren't one control */
+window.panel dropdown.pj-mark-pick > button { min-width: 0; min-height: 28px; padding: 0 8px 0 10px; border-radius: var(--r); }
+.pj-mark-pick .pj-dot { font-size: 10px; }
+window.panel .pj-picks dropdown > button { min-height: 26px; padding: 0 6px 0 8px; color: var(--text-2); }
+window.panel .pj-picks dropdown > button:not(:hover):not(:checked) { background: none; border-color: transparent; box-shadow: none; }
+window.panel dropdown.pj-mark-pick arrow, window.panel .pj-picks dropdown arrow { margin-left: 4px; }
 .manage .icon { color: var(--muted); }
 button.pinned .icon { color: var(--accent-text); }
 .tree > row { padding: 6px 10px; }
 .tree > row:selected { background: var(--selected); }
-.changes > row { padding: 6px 8px; }
+.changes > row { padding: 4px 8px; min-height: 22px; }
 button.pj-tool .icon { color: var(--muted); }
 button.pj-tool:hover .icon { color: var(--text); }
 button.pj-tool.danger:hover .icon { color: var(--danger); }
-/* the page after Overview: the tabs on a card, their page inside it */
-.pj-tabcard { padding: 6px 16px 12px 16px; }
+/* (one left edge down the page: the mark, the buttons, the tabs' words, the rows' words; a row's hover reaches past it) */
+.pj-tabcard .tab { padding-left: 0; padding-right: 0; margin-right: 22px; }
+.pj-tabcard > stack { margin-left: -8px; margin-right: -8px; } .pj-tabcard .graph, .pj-env { padding: 0 8px; }
+.pj-tabcard .graph > row { padding: 0; margin: 0; min-height: 26px; } .graph .pj-when { font-size: 13px; } .graph .pj-ago { min-width: 92px; }
+.pj-here { min-width: 14px; font-size: 10px; }
+.pj-tabcard .tabs dropdown > button { min-height: 26px; padding: 0 8px 0 10px; } .pj-tabcard .tabs dropdown arrow { margin-left: 4px; }
 .pj-tabcard .stat { font-size: 22px; }
 .pj-tabcard .tabs { padding: 0; }   /* the tabs line up with the card's content */
 /* the list after Overview's sidebar: a project's letters in its colour, a dot for its status, rows with room */
@@ -59,3 +67,11 @@ window.panel .folders.move-tree > row { margin-right: 0; padding: 6px 10px; }   
 .new-goes { font-weight: 600; }
 /* the list reaches into the gap before the page, its scrollbar there: the rows as far from the page as from the window */
 .split-side scrolledwindow { margin-right: -8px; }
+/* Changes: each part begins with what it is and its button; what's in it stands under that */
+.changes > row.part-row { padding-top: 14px; padding-bottom: 6px; }
+.changes > row.part-row:first-child { padding-top: 6px; }
+button.part-act { min-height: 28px; padding: 0 14px; border-radius: var(--r); background: var(--raised); border: 1px solid var(--field-line); font-weight: 500; }
+button.part-act:hover { background: var(--selected); }
+.changes .hash { min-width: 64px; } .changes .pj-when { font-size: 13px; }
+/* a row's quiet button: there when it's pointed at, or reached with the keyboard */
+.branch-list button.row-act { opacity: 0; min-height: 28px; padding: 0 10px; } .branch-list > row:hover button.row-act, .branch-list button.row-act:focus-visible { opacity: 1; }

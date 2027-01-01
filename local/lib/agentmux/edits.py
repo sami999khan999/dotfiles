@@ -6,7 +6,8 @@ items; the app draws it: panels/agentcode.py). Only read from what the agent not
                       state  new | gone | moved (was: from where) | wrote (new or not, it didn't say) | changed
                       rows   [number or None, sign, text]: sign "+", "-", " ", or "@" for what lies between two changes
                       cut    how many rows were left out (adds and dels count them all)
-  merged([edits])   several steps' as one: a file changed three times is there once
+  merged([edits])   several steps' as one: a file changed three times is there once, with what came of it in the end
+  net(rows, rows)   two changes of a file, one after the other, as one
 
 Where each has it: Claude Code notes a patch with real line numbers for its edits (structuredPatch) and for what a shell
 command changed (bashEditDiff), opencode one per file (metadata), Codex its changes; agy only what it was told to write."""
@@ -27,6 +28,7 @@ HEREDOC = re.compile(r"(?:^|[\n;&|({]\s*|\bsudo )(?P<head>(?:cat|tee)\b[^\n]*?<<
                      re.S | re.M)
 TO = re.compile(r">(>?)\|?\s*('[^']+'|\"[^\"]+\"|[^\s;&|<>]+)")
 TEE = re.compile(r"\btee\s+(-a\s+)?('[^']+'|\"[^\"]+\"|[^\s;&|<>-][^\s;&|<>]*)")
+CD = re.compile(r"(?:^|[\n;&|(])[ \t]*cd[ \t]+('[^']+'|\"[^\"]+\"|[^\s;&|<>()]+)")
 PATCH = re.compile(r"^\*\*\* Begin Patch[ \t]*$.*?(?:^\*\*\* End Patch|\Z)", re.S | re.M)
 
 
@@ -124,13 +126,20 @@ def written(command):
     nothing else of it."""
     command = str(command or "").replace("\r\n", "\n")
     files = [f for m in PATCH.finditer(command) for f in patch(m[0])]
+    where, past = "", 0   # the folder it went to (cd), as far as it says
     for m in HEREDOC.finditer(command) if "<<" in command else ():
+        for to in CD.finditer(command, past, m.start("head")):
+            to = os.path.expanduser(to[1].strip("'\""))
+            where = "" if "$" in to or to == "-" else os.path.normpath(os.path.join(where, to)) if where or to.startswith("/") else ""
+        past = m.end()
         head = m["head"].replace(f"<<{m['dash']}", " <<", 1)
         to = TO.search(re.sub(r"\d>&?\d?\s*\S*", "", head)) if head.startswith("cat") else TEE.search(head)
         path = to and to[2].strip("'\"")
-        if not path or path.startswith(("/dev/", "&")) or "$" in path or "*** Begin Patch" in m["body"]:   # (a variable's isn't known)
+        if not path or path.startswith(("/dev/", "&")) or "$" in path or "*** Begin Patch" in m["body"] \
+                or re.search(rf"\brm\s[^\n;&|]*{re.escape(os.path.basename(path))}(?![\w.-])", command[m.end():]):   # (a variable's isn't known; one it removes again)
             continue
         body = re.sub(r"^\t+", "", m["body"], flags=re.M) if m["dash"] else m["body"]
+        path = os.path.normpath(os.path.join(where, path)) if where else path
         rows = _all(body + "\n")   # (its last line ends before the tag)
         files.append(_file(path, [[None, s, l] for _n, s, l in rows] if to[1] else rows, "changed" if to[1] else "wrote"))
     return files
@@ -244,9 +253,130 @@ def plan(path):
     return path.endswith(".md") and "/plans/" in path and ("/.claude/" in path or "/accounts/claude/" in path)
 
 
+def _spans(rows):
+    """A change's hunks: [[the line it starts at in the file before, its rows]], or None without numbers to go by."""
+    out, ahead, some = [], 0, []
+    for r in [*rows, [None, "@", ""]]:
+        if r[1] != "@":
+            some.append(r)
+        elif some:
+            if any(not n for n, _s, _t in some):
+                return None
+            old = next((n - sum(x[1] != "+" for x in some[:k]) for k, (n, s, _t) in enumerate(some) if s == "-"), None)
+            new = next((n - sum(x[1] != "-" for x in some[:k]) for k, (n, s, _t) in enumerate(some) if s != "-"), None)
+            out.append([new - ahead if old is None else old, some])   # (its first line there, as the ones before it moved it)
+            ahead += sum(x[1] == "+" for x in some) - sum(x[1] == "-" for x in some)
+            some = []
+    return out
+
+
+def net(first, then):
+    """Two changes of a file, one after the other, as one: a line the first put there and the second took away is in neither.
+    None: they don't fit together (no numbers, or somebody else changed the file in between)."""
+    a, b = _spans(first), _spans(then)
+    if a is None or b is None:
+        return None
+    # the file as the first left it, where it's known: {line: [its line before or None, text]}, and what was taken away before it
+    known, gone, shift = {}, {}, []
+    for old, rows in a:
+        new = old + (shift[-1][1] if shift else 0)
+        for _n, s, t in rows:
+            if s == "-":
+                gone.setdefault(new, []).append((old, t))
+            else:
+                known[new] = [None if s == "+" else old, t]
+            old, new = old + (s != "+"), new + (s != "-")
+        shift.append((new, new - old))   # (from this line on, that much further down than before)
+    before = lambda n: n - next((by for at, by in reversed(shift) if at <= n), 0)
+    out, at = {}, {}   # by the line of the middle: what is put before it; what became of it
+    for mid, rows in b:
+        for _n, s, t in rows:
+            if s == "+":
+                out.setdefault(mid, []).append(t)
+                continue
+            had = known.setdefault(mid, [before(mid), t])
+            if had[1] != t:
+                return None
+            if s == "-":
+                at[mid] = True
+            mid += 1
+    # all of it in order, as (line before or None, sign, text); a stretch that changed is compared anew
+    flat, minus, plus, last = [], [], [], None
+
+    def settle():
+        if minus and plus:
+            new, old = list(plus), [t for _n, t in minus]
+            for tag, i, j, k, l in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+                flat.extend((minus[x][0], " ", minus[x][1]) for x in range(i, j)) if tag == "equal" else (
+                    flat.extend((minus[x][0], "-", minus[x][1]) for x in range(i, j)), flat.extend((None, "+", new[x]) for x in range(k, l)))
+        else:
+            flat.extend((n, "-", t) for n, t in minus)
+            flat.extend((None, "+", t) for t in plus)
+        minus.clear()
+        plus.clear()
+    for mid in sorted({*known, *gone, *out}):
+        if last is not None and mid > last + 1:
+            settle()
+        last = mid
+        minus += gone.get(mid, [])
+        plus += out.get(mid, [])
+        if mid not in known:
+            continue
+        old, text = known[mid]
+        if at.get(mid):
+            if old is not None:
+                minus.append((old, text))
+        elif old is None:
+            plus.append(text)
+        else:
+            settle()
+            flat.append((old, " ", text))
+    settle()
+    # the numbers of now, and only AROUND unchanged lines round each change
+    near, k = set(), 0
+    for k, (_o, s, _t) in enumerate(flat):
+        if s != " ":
+            near.update(range(k - AROUND, k + AROUND + 1))
+    rows, ahead, want, skipped = [], 0, None, False
+    for k, (old, s, t) in enumerate(flat):
+        if s == "+":
+            number = None
+        else:
+            if want is not None and old != want:
+                skipped = True
+            want = old + 1
+        if k in near:
+            if rows and skipped:
+                rows.append([None, "@", ""])
+            skipped = False
+            rows.append([old, s, t, ahead])
+        else:
+            skipped = True
+        ahead += (s == "+") - (s == "-")
+    return _numbered(rows)
+
+
+def _numbered(rows):
+    """Rows with the line before, as rows with a line of now (a removed one keeps its own)."""
+    out, here = [], None   # here: the next line of now
+    for k, r in enumerate(rows):
+        if r[1] == "@":
+            out.append(r)
+            here = None
+            continue
+        old, s, t, _ahead = r
+        if here is None:   # a stretch's first: by its first line that was there before, and what was put in above that
+            first = next((i for i in range(k, len(rows)) if rows[i][1] in "- "), None)
+            here = rows[first][0] + rows[first][3] - (first - k) if first is not None else 1
+        out.append([old if s == "-" else here, s, t])
+        here += s != "-"
+    return out
+
+
 def merged(many):
     """Several steps' edits, the files in the order they were first touched: (files, the paths known by name only, how
-    many more). Each file's "bulk": it came in with a checkout or a pull, or among more files than were told."""
+    many more). One made and deleted again, or changed and put
+    back, isn't there. Each file's "bulk": it came in with a checkout or a pull, or among more files than were told."""
     files, more, lost = {}, {}, 0
     for e in many:
         bulk = bool(e.get("bulk") or e.get("more"))
@@ -266,9 +396,16 @@ def merged(many):
             elif had["state"] == "gone" and state != "gone":
                 state = "changed"
             anew = f["state"] in ("new", "wrote")   # all of it again: what it was before is no longer in it
+            one = None if anew or not had["rows"] or not f["rows"] or had["cut"] or f["cut"] else net(had["rows"], f["rows"])
+            if one is not None:
+                files[f["path"]] = {**had, **({"was": f["was"]} if f.get("was") and had["state"] != "new" else {}), "path": f["path"], "state": state,
+                                    "bulk": had["bulk"] and bulk, "rows": one, "adds": sum(r[1] == "+" for r in one), "dels": sum(r[1] == "-" for r in one),
+                                    "passing": had["state"] == "new" and state == "gone" or not one}
+                continue
             files[f["path"]] = {
                 **had, **({"was": f["was"]} if f.get("was") and had["state"] != "new" else {}), "path": f["path"], "state": state, "bulk": had["bulk"] and bulk,
+                "passing": had["state"] == "new" and state == "gone",
                 "rows": f["rows"] if anew else had["rows"] + ([[None, "@", ""]] if had["rows"] and f["rows"] else []) + f["rows"],
                 "adds": f["adds"] + (0 if anew else had["adds"]), "dels": f["dels"] + (0 if anew else had["dels"]),
                 "cut": f["cut"] + (0 if anew else had["cut"])}
-    return list(files.values()), [p for p in more if p not in files and not plan(p)], lost
+    return [f for f in files.values() if not f.get("passing")], [p for p in more if p not in files and not plan(p)], lost

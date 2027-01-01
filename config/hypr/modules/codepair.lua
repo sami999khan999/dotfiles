@@ -292,13 +292,40 @@ function openPairPanel()
     end
 end
 
-local function pairUp(w)
+-- A new VS Code window isn't seen until its kitty is beside it: it showed alone, at full width, then moved over
+-- and shrank as the kitty came. Both appear together, in their places. PAIR_HIDE_MS: a kitty that takes longer
+-- (or never comes) doesn't keep VS Code out of sight.
+local PAIR_HIDE_MS = 2500
+local hidden = {}   -- address -> true: a window kept out of sight
+
+-- by a tag: a window's opacity set as a prop can't be unset again (what other rules give it would be lost)
+hl.window_rule({ match = { tag = "pair-hidden" }, opacity = "0 override 0 override", no_shadow = true, border_size = 0 })
+
+local function setHidden(address, on)
+    hidden[address] = on or nil
+    local at = "address:" .. address
+    if hl.get_window(at) then
+        hl.dispatch(hl.dsp.window.tag({ window = at, tag = (on and "+" or "-") .. "pair-hidden" }))
+    end
+end
+
+-- fresh: opened just now (not one whose kitty was closed: that one stays in sight, at full width meanwhile)
+local function pairUp(w, fresh)
     -- a new column opens right of the focused one: if that was the left column of another pair,
     -- this window landed inside that pair; hop over to the right of it. Read a moment after it
     -- opens: on window.open it has no position yet, the hop was skipped, and its kitty then landed
     -- beyond the old pair (kittyB kittyA codeA codeB)
     local address = w.address
     local promoted = false
+    if fresh then
+        setHidden(address, true)
+        hl.timer(function()
+            if not hidden[address] then return end   -- its kitty came
+            setHidden(address, false)
+            local a = hl.get_active_window()
+            if a and a.address == address then hl.dispatch(hl.dsp.layout("colresize 1.0")) end
+        end, { timeout = PAIR_HIDE_MS, type = "oneshot" })
+    end
     focus(w)
     local function step()
         w = hl.get_window("address:" .. address)
@@ -320,8 +347,9 @@ local function pairUp(w)
         if left and ((termSide == "left" and isPairTerm(left)) or (termSide == "right" and CODE[left.class])) then
             hl.dispatch(hl.dsp.layout("swapcol r"))
         end
-        -- full width until its kitty is there, so it never shows half-width beside the old pair
-        hl.dispatch(hl.dsp.layout("colresize 1.0"))
+        -- full width until its kitty is there, so it never shows half-width beside the old pair; a fresh one
+        -- isn't seen, and keeps the width it opened with (column_width): the one it has beside its kitty
+        if not hidden[address] then hl.dispatch(hl.dsp.layout("colresize 1.0")) end
         hl.exec_cmd("~/.local/bin/kitty-pair " .. address)
     end
     hl.timer(step, { timeout = 50, type = "oneshot" })
@@ -332,20 +360,20 @@ end
 -- it. They're paired one at a time: a kitty opens beside whichever window has the focus when it
 -- appears, and two kitty-pairs at once (a restore's VS Code windows, when the workspace is first
 -- shown) each focused their own VS Code, so one kitty landed inside the other pair.
-local unpaired = {}   -- address -> true
+local unpaired = {}   -- address -> "new" (just opened) / "again" (it had a kitty, or a config reload)
 local pairing = nil   -- the VS Code window whose kitty is on its way
 local PAIR_GIVEUP_MS = 10000   -- a kitty that never opens doesn't hold up the others
 local PAIR_SETTLE_MS = 900     -- after the kitty's focus hand-backs (250, 700 ms below)
 
 local function pairNext()
     if pairing then return end
-    for address in pairs(unpaired) do
+    for address, how in pairs(unpaired) do
         local w = hl.get_window("address:" .. address)
         if not w or not onPairWs(w) then
             unpaired[address] = nil
         elseif w.workspace.visible then
             unpaired[address], pairing = nil, address
-            pairUp(w)
+            pairUp(w, how == "new")
             hl.timer(function()
                 if pairing == address then pairing = nil; pairNext() end
             end, { timeout = PAIR_GIVEUP_MS, type = "oneshot" })
@@ -359,7 +387,7 @@ hl.on("workspace.active", pairNext)
 hl.on("window.open", function(w)
     if not w or w.floating then return end
     if CODE[w.class] and onPairWs(w) then
-        unpaired[w.address] = true
+        unpaired[w.address] = "new"
         pairNext()
     elseif isPairTerm(w) then
         -- the kitty opened as the column right of whatever had the focus (kitty-pair focused its VS
@@ -368,17 +396,27 @@ hl.on("window.open", function(w)
         -- back to VS Code
         local code = codeOf(w)
         local share = code and clampShare(code, termShare) or termShare   -- VS Code keeps CODE_MIN_PX
+        -- one width all along (no full width before, no clamp): nothing to redraw below
+        local steady = code and hidden[code.address] and share == termShare
+        if code and hidden[code.address] then setHidden(w.address, true) end
         focus(w)
         hl.dispatch(hl.dsp.layout("colresize " .. share))
         if not code then return end
         hl.timer(function()
-            code, w = codeOf(w), hl.get_window("address:" .. w.address)
-            if not (code and w) then return end
+            local term = w.address
+            code, w = codeOf(w), hl.get_window("address:" .. term)
+            if not (code and w) then
+                if w then setHidden(term, false) end   -- its VS Code closed meanwhile
+                return
+            end
             adjoin(code, w, termSide)
             focus(code)
             hl.dispatch(hl.dsp.layout("colresize " .. (1 - share)))
             focus(termSide == "left" and w or code)   -- the view to the pair's left edge (see focusPair)
             focus(code)
+            for _, o in ipairs({ w, code }) do
+                if hidden[o.address] then setHidden(o.address, false) end
+            end
             -- kitty takes the focus again while it finishes starting up: hand it back, twice
             for _, ms in ipairs({ 250, 700 }) do
                 hl.timer(function() focus(code) end, { timeout = ms, type = "oneshot" })
@@ -389,7 +427,7 @@ hl.on("window.open", function(w)
             -- wallpaper until it was next resized. Only while it still has the focus (colresize acts
             -- on the focused column).
             local addr = code.address
-            hl.timer(function()
+            if not steady then hl.timer(function()
                 local a = hl.get_active_window()
                 if not (a and a.address == addr) then return end
                 hl.dispatch(hl.dsp.layout("colresize " .. (1 - share - 0.005)))
@@ -397,7 +435,7 @@ hl.on("window.open", function(w)
                     local b = hl.get_active_window()
                     if b and b.address == addr then hl.dispatch(hl.dsp.layout("colresize " .. (1 - share))) end
                 end, { timeout = 60, type = "oneshot" })
-            end, { timeout = PAIR_SETTLE_MS, type = "oneshot" })
+            end, { timeout = PAIR_SETTLE_MS, type = "oneshot" }) end
             -- this pair is done once those have run: every pair checked whole (a restore's windows can
             -- still have split one), then the next VS Code window's turn
             if pairing == code.address then
@@ -419,8 +457,9 @@ end)
 -- paired once that workspace is shown. Checked a moment after the load, once the rest has run.
 hl.timer(function()
     for _, w in ipairs(hl.get_windows()) do
+        if CODE[w.class] or isPairTerm(w) then setHidden(w.address, false) end   -- reloaded mid-pairing: nothing else would
         if CODE[w.class] and not w.floating and onPairWs(w) and not termOf(w) then
-            unpaired[w.address] = true
+            unpaired[w.address] = "again"
         end
     end
     pairNext()
@@ -459,7 +498,7 @@ hl.on("window.close", function(w)
         hl.timer(function()
             local code = hl.get_window("address:" .. addr)
             if code and onPairWs(code) and not termOf(code) then
-                unpaired[addr] = true
+                unpaired[addr] = "again"
                 pairNext()
             end
         end, { timeout = 200, type = "oneshot" })

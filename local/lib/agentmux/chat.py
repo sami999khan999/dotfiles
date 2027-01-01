@@ -12,7 +12,8 @@ An item is a dict with "id" and "kind":
                                                          True while an agent or command it started runs on by itself
                                                          "yours": a command of yours (! or /); "web": see browsing.py;
                                                          "edits": the files it changed (edits.py)
-  divider   {"text", "error"}                            a compaction, a turn's length, that you stopped it, a limit
+  divider   {"text", "error"}                            a turn's length, that you stopped it, a limit; with "compact"
+                                                         ("running" | "done" | "failed"; "summary") a compaction
   note      {"what", "text", "from"?, "url"?}            "recap" (where things stand, after a while away), "peer" (another
                                                          session wrote to it), "pr" (its pull request)
 Reader.feed(line) returns [(op, item)] with op "add" or "update" (a tool call getting its result).
@@ -78,6 +79,15 @@ SAID = re.compile(r"\s*<local-command-(?:stdout|stderr)>(.*?)(?:</local-command-
 QUIET = "Compacted while idle", "New session.", "Your organization may apply", "Raised this conversation's", "Claude can't use thinking"
 
 SOURCE = re.compile(r"\[Image: source: ([^\]\n]+)\]")
+# what the agent goes on with after a compaction, between what Claude Code tells it about that
+SUMMARY = re.compile(r"\nSummary:\n(.*?)(?:\n\s*If you need specific details from before compaction|\n\s*Continue the conversation from where it left off|\Z)", re.S)
+
+
+def compaction(state, text="", summary=""):
+    """The context made smaller: under way, done (summary: what the agent goes on with), or it came to nothing (text: why)."""
+    return {"kind": "divider", "compact": state, "text": text or {"running": "Compacting the conversation", "done": "Context compacted",
+                                                                  "failed": "Not compacted"}[state], "error": state == "failed",
+            **({"summary": summary.strip()} if summary.strip() else {})}
 
 
 class Reader:
@@ -159,7 +169,7 @@ class Reader:
             if isinstance(how.get("plan"), str) and how["plan"]:
                 item["text"] = how["plan"]
             return [("update", item)]
-        item["error"] = bool(b.get("is_error"))
+        item["error"], item["until"] = bool(b.get("is_error")), _ts(d)   # (until: when its result came, or it moved to the background)
         if not item["error"] and (noted := edits.noted(edits.from_claude(item, how))):
             item["edits"] = noted
         agent = item["name"] in ("Agent", "Task")
@@ -310,10 +320,13 @@ class Reader:
         words = html.unescape(ANSI.sub("", said[1])).strip()
         if not words or words.startswith("Compacted"):
             return []
+        if re.match(r"Compaction |Not enough messages to compact|Not compacted", words):   # (stopped by you: no error)
+            return self.add({**compaction("failed", words.split("\n")[0][:300].rstrip(".")), "error": not words.startswith("Compaction cancel")})
         if "\n" in words or len(words) > 220:
             return self.add({"kind": "tool", "name": "Bash", "yours": True, "input": {"command": self.command or "a command"}, "result": words,
                              "error": False, "ts": ts})
-        return self.add({"kind": "divider", "text": re.sub(r"^(Set effort level to \w+).*", r"\1", words).replace("`", "")})
+        return self.add({"kind": "divider", "text": re.sub(r"^(Set effort level to \w+).*", r"\1", words).replace("`", ""),
+                         "error": "<local-command-stderr>" in text[:40]})
 
     def queued(self, a, ts):
         """What reached the agent in the middle of a turn: your message sent while it worked, or word of something it
@@ -403,8 +416,8 @@ class Reader:
                 was, now = how.get("preTokens"), how.get("postTokens")
                 if now:   # (until its next answer says, hours later for one that waits for you; the base isn't in that number)
                     self.context = min(now + self.base, self.context or now + self.base)
-                return self.add({"kind": "divider", "text": "Context compacted" + (
-                    f", {round(was / 1000)}K to {round(now / 1000)}K tokens" if was and now else "")})
+                return self.add(compaction("done", "Context compacted" + (
+                    f", {round(was / 1000)}K to {round(self.context / 1000)}K tokens" if was and now and self.base else "")))   # (was has the base in it)
             if sub == "turn_duration" and d.get("durationMs"):
                 return self.add({"kind": "divider", "text": f"Worked for {_duration(d['durationMs'])}", "turn": True})
             return []
@@ -446,9 +459,14 @@ class Reader:
                     out += self.add(item)
             return out
         if kind == "user":
-            if d.get("isCompactSummary"):   # what it went on with after compacting, told to it as a message: not yours
-                return []
             content = msg.get("content")
+            if d.get("isCompactSummary"):   # what it went on with after compacting, told to it as a message: not yours
+                last = next((i for i in reversed(self.items[-5:]) if i.get("compact")), None)
+                said = SUMMARY.search(content if isinstance(content, str) else _result_text(content))
+                if not last or not said or last.get("summary"):
+                    return []
+                last["summary"] = said[1].strip()
+                return [("update", last)]
             if isinstance(content, str):
                 if content.lstrip().startswith("<task-notification>"):
                     return self.notices(content)
@@ -658,6 +676,11 @@ class OpencodeReader:
                 said = d["error"].get("message") or "Error"
                 stopped = said == "Step interrupted"   # (by you)
                 new.append({"kind": "divider", "text": "Stopped" if stopped else said[:200], "error": not stopped})
+        elif kind == "compaction":
+            state = {"completed": "done", "failed": "failed"}.get(d.get("status"), "running")
+            wrong = d.get("error") if isinstance(d.get("error"), dict) else {}
+            new.append(compaction(state, f"Not compacted: {wrong['message'][:200]}" if state == "failed" and wrong.get("message") else "",
+                                  str(d.get("summary") or "") if state == "done" else ""))
         elif kind == "model-switched":
             new.append({"kind": "divider", "text": f"Model: {(d.get('model') or {}).get('id', '')}"})
         old = self.rows.get(mid, (0, []))[1]
@@ -761,6 +784,8 @@ class AgyReader:
             item["result"] = self.said(d.get("content") or "")
             item["error"] = (d.get("exit_code") or 0) != 0
             ops.append(("update", item))
+        elif kind == "CHECKPOINT":
+            ops.append(self.add(compaction("done", summary=(d.get("content") or "").partition("progress summary below:")[2])))
         elif kind == "ERROR_MESSAGE":
             again = re.match(r"API error \(attempt (\d+)\): (?:transport error \([^)]*\): )?(.*)", d.get("error") or "", re.S)
             if again:   # it tries again by itself: one line, brought up to date, not an error of yours to solve

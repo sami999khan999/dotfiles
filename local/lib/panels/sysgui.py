@@ -565,6 +565,7 @@ class System(View):
 
     # ---- layout ----------------------------------------------------------------------------------
     def build(self):
+        self.wait_for("numbers")   # the first reading: its lines give the cards their places
         if self.compact:
             return self.build_card()
         self.heads = {}
@@ -952,6 +953,7 @@ class System(View):
         if self.compact:
             if hasattr(self, "app_rows") and self.card_stats.stats:
                 self.paint_card()
+                self.ready("numbers")
             return False
         with self.sampler.lock:
             s = self.sampler.snap
@@ -965,6 +967,7 @@ class System(View):
                 self.paint_apps(s)
             elif self.tab == "Storage":
                 self.paint_storage(s)
+        self.ready("numbers")
         return False
 
     def paint_overview(self, s):

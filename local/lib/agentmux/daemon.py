@@ -18,8 +18,8 @@ Protocol: one JSON object per line, both ways.
             {"op": "end", "thread", "process"}   one command an app thread (Codex) left running
             {"op": "edit", "thread", "id", "text"}   Claude Code goes back to before that message of yours and gets this
             {"op": "new", "harness", "project", "text", "account"?, "plan"?, "mode"?, "model"?}   a thread, its first message yours (plan: Codex plans first; mode: Claude Code's, agy's)
-            {"op": "saying", "thread"}   -> {"ev": "saying", "thread", "text"} when it changed: what Claude Code says that its log hasn't yet (saying.py)
-            {"op": "start_models", "harness", "account"}   what a new thread can start on -> {"ev": "start_models", "harness", "account", "models": [[id, name]]}
+            {"op": "saying", "thread"}   -> {"ev": "saying", "thread", "text", "step", "status"} when it changed: what Claude Code says and is at that its log hasn't yet (saying.py)
+            {"op": "start_models", "harness", "account", "project"?, "ask"?}   what a new thread can start on -> {"ev": "start_models", "harness", "account", "models": [[id, name, [levels], its usual level]], "usual": id, "unread"?} (starts.py; ask: opencode's server is started for it)
             {"op": "plans", "thread"}           every plan of that conversation
             {"op": "plan_answer", "thread", "id"?, "allow", "mode"?, "text"?, "plan"?}   a plan's review: go (plan: as you changed it), or what to change
             {"op": "plan_mode", "thread", "on"?}   a Codex thread's plan mode on or off (without "on": which it is; the others' modes: effort.set_mode, called by the window)
@@ -53,6 +53,7 @@ import aside
 import chat
 import codexapp
 import effort
+import starts
 import hint
 import lib
 import plans
@@ -148,7 +149,7 @@ class Follow:
     def __init__(self, d, thread):
         self.d, self.thread, self.path, self.pos, self.reader, self.mon = d, thread, None, 0, None, None
         self.watchers, self.due, self.loading, self.counts = set(), 0, False, tally.Tally()
-        self.says, self.step, self.screen = "", "", saying.Screen()   # what Claude Code says and does that its log hasn't yet (saying.py)
+        self.says, self.step, self.status, self.screen = "", "", {}, saying.Screen()   # what Claude Code says and does that its log hasn't yet (saying.py)
         self.open()
 
     def open(self):
@@ -235,11 +236,12 @@ class Follow:
         """Its screen read for that, as the window asks: told when it changed."""
         if not isinstance(self.reader, chat.Reader) or self.loading:
             return
-        self.screen.feed(saying.screen(self.thread), sum(i["kind"] == "user" for i in self.reader.items))
-        now = self.screen.said(self.texts()), self.screen.step()
-        if now != (self.says, self.step):
-            self.says, self.step = now
-            self.d.tell(self.watchers, {"ev": "saying", "thread": self.thread, "text": self.says, "step": self.step})
+        seen = saying.screen(self.thread)
+        self.screen.feed(seen, sum(i["kind"] == "user" for i in self.reader.items))
+        now = self.screen.said(self.texts()), self.screen.step(), saying.status(seen)
+        if now != (self.says, self.step, self.status):
+            self.says, self.step, self.status = now
+            self.d.tell(self.watchers, {"ev": "saying", "thread": self.thread, "text": self.says, "step": self.step, "status": self.status})
 
     def texts(self):
         """What the log has it saying since your last message."""
@@ -253,6 +255,8 @@ class Follow:
 
     def logged(self, ops):
         """The log goes on: it has the words now, or they were cut short."""
+        if any(op == "add" and i["kind"] == "divider" for op, i in ops):   # (compacted, or it gave up: over before its screen is read again)
+            self.status = {}
         if self.says and any(op == "add" and i["kind"] in ("user", "divider") for op, i in ops):
             self.says = ""
         elif self.says and any(i["kind"] == "text" for _op, i in ops):
@@ -303,7 +307,7 @@ class Follow:
         first = max(0, len(items) - SHOWN)
         return {"ev": "reset", "thread": self.thread, "items": [chat.slim(i) for i in items[first:]], "first": first, "waits": self.waits(),
                 "running": self.running(), "context": self.reader.context if self.reader else 0, "model": self.reader.model if self.reader else "",
-                "effort": self.reader.effort if self.reader else "", "tally": self.tally(), "saying": self.says, "step": self.step}
+                "effort": self.reader.effort if self.reader else "", "tally": self.tally(), "saying": self.says, "step": self.step, "status": self.status}
 
     def stop(self):
         self.loading = False
@@ -496,6 +500,7 @@ class Daemon:
         self.asides = {}   # thread -> its side questions: {"list": [...], "side": Codex's fork, "run": opencode's process}
         self.menus = {}   # (agy or opencode, account) -> its models, once known
         self.model_names = {}   # Codex: a model's id -> the name its /model lists
+        self.began_at = {}   # a thread started from here -> (the level you chose for it, when): said until its log names one
         self.variants = {}   # opencode: model -> its effort levels, once read from its list
         self.listing = 0      # list_soon's timer
         self.listed = None   # not known until tmux has answered: an empty list would close the thread a window shows
@@ -623,6 +628,7 @@ class Daemon:
             return c.send({"ev": "created", "error": "nothing to start"})
         account = m.get("account") or lib.default_account(harness) or "main"
         model = m.get("model") if re.fullmatch(r"\w[\w.:/\[\]-]*", str(m.get("model") or "")) else ""
+        level = m.get("level") if re.fullmatch(r"\w[\w-]*", str(m.get("level") or "")) else ""
         self.log_send(f"new {harness} thread in {lib.project_name(project)}", text)
         if harness == "codex":
             cwd, branch = project, ""
@@ -642,28 +648,29 @@ class Daemon:
                            **({"worktree": cwd, "branch": branch} if branch else {})}))
                 self.list_threads()
                 c.send({"ev": "created", "thread": name})
-            server.start(cwd, text, started, bool(m.get("plan")), lambda tid: self.ask_trust(server, tid, cwd, text, bool(m.get("plan"))), model)
+            server.start(cwd, text, started, bool(m.get("plan")), lambda tid: self.ask_trust(server, tid, cwd, text, bool(m.get("plan")), model, level), model, level)
             return
+        on, at = starts.chosen(harness, model, level)
         import tempfile
         fd, path = tempfile.mkstemp(prefix="prompt-", suffix=".txt", dir=lib.RUN)
         with os.fdopen(fd, "w") as f:
             f.write(text)
         opts = (["--account", account] if account and account != "main" else []) + (["--worktree"] if m.get("worktree") else []) + \
-            (["--mode", m["mode"]] if m.get("mode") in effort.STARTS.get(harness, ("", []))[1] else []) + (["--model", model] if model else [])
+            (["--mode", m["mode"]] if m.get("mode") in effort.STARTS.get(harness, ("", []))[1] else []) + (["--model", on] if on else []) + (["--effort", at] if at else [])
         run = subprocess.Popen(["sh", "-c", '"$0" project "$1" && shift && exec "$0" new-thread "$@"',
                                 lib.BIN, project, harness, "--prompt-file", path, *opts], start_new_session=True, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
         def watch():   # it didn't start: the window says why and gives your words back, instead of an empty page
             name = run.stdout.readline().strip()
             if name:
-                GLib.idle_add(lambda: c.send({"ev": "created", "thread": name}) and False)
+                GLib.idle_add(lambda: (self.began_at.update({name: (level, time.time())}), c.send({"ev": "created", "thread": name})) and False)
             said = run.communicate()[1].strip().splitlines()
             if run.returncode and os.path.exists(path):   # (the agent takes the file as it starts)
                 self.log_send(f"new {harness} thread in {lib.project_name(project)} FAILED: {(said or ['?'])[-1]}", text)
                 GLib.idle_add(lambda: c.send({"ev": "created", "error": (said or ["agentmux couldn't start it"])[-1]}) and False)
         threading.Thread(target=watch, daemon=True).start()
 
-    def ask_trust(self, server, tid, cwd, text, plan):
+    def ask_trust(self, server, tid, cwd, text, plan, model="", level=""):
         """Codex only reads in a folder you haven't told it to trust, and in the app nothing said so: its terminal's question, here."""
         name, aid = self.by_sid(tid), self.next_id
         self.next_id += 1
@@ -682,7 +689,7 @@ class Daemon:
             if no:
                 self.codex_event(server.account, "ops", (tid, server.thread(tid).add({"kind": "divider", "text": f"Not trusted: {no}", "error": True})))
                 return server.send(tid, text)
-            server.start(cwd, text, begun, plan)   # (what it may do is settled as a conversation starts: a new one takes its place)
+            server.start(cwd, text, begun, plan, None, model, level)   # (what it may do is settled as a conversation starts: a new one takes its place)
         def begun(new, err):
             if not new:
                 return server.send(tid, text)
@@ -1023,7 +1030,7 @@ class Daemon:
         elif op == "new":
             self.new_thread(c, m)
         elif op == "start_models":
-            self.start_models(c, m.get("harness"), m.get("account") or "main")
+            self.start_models(c, m.get("harness"), m.get("account") or "main", m.get("project") or "", bool(m.get("ask")))
         elif op == "models" and m.get("thread") in self.app_threads():   # a Codex app thread's choices
             rec = self.app_threads()[m["thread"]]
             server = self.codex_server(rec.get("account") or "main")
@@ -1255,10 +1262,12 @@ class Daemon:
         reader, account = fl.reader, t["account"] or "main"
         model = reader.model if reader else ""
         def run():
-            now = reader.effort if reader else ""
+            began, at = self.began_at.get(name) or ("", 0)
+            now = reader and reader.effort or (began if abs(t["created"] - at) < 60 else "")   # (not an earlier thread's of that name)
             if t["harness"] == "claude":
                 said(effort.CLAUDE, now or effort.claude_default(account, model))
             elif t["harness"] == "agy":
+                effort.agy_drawn(t)
                 on, now = effort.agy_now(name)
                 said(effort.agy_levels(on, account) if on else [], now)
             elif t["harness"] == "opencode":
@@ -1275,12 +1284,12 @@ class Daemon:
                 said([])
         threading.Thread(target=run, daemon=True).start()
 
-    def start_models(self, c, harness, account):
-        """What a new thread of that agent can start on (Claude Code's the window knows; opencode can't be told as it starts)."""
-        said = lambda models: c.send({"ev": "start_models", "harness": harness, "account": account, "models": models}) and False
+    def start_models(self, c, harness, account, project, ask):
+        """What a new thread of that agent can start on (Claude Code's the window knows)."""
+        said = lambda got: c.send({"ev": "start_models", "harness": harness, "account": account, "ask": ask, **got}) and False
         if harness == "codex":
-            return self.codex_server(account).models(said)
-        threading.Thread(target=lambda: GLib.idle_add(said, effort.agy_starts(account) if harness == "agy" else []), daemon=True).start()
+            return self.codex_server(account).starts(said)
+        threading.Thread(target=lambda: GLib.idle_add(said, starts.offer(harness, account, project, ask)), daemon=True).start()
 
     def models(self, c, name, ask, why=None, changed=False):
         """The models the thread's agent can use, and the one it's on. opencode: only its own list has them, opened
@@ -1295,6 +1304,7 @@ class Daemon:
             known, no = self.menus.get((harness, account), []), why
             if harness == "agy":
                 known = self.menus[(harness, account)] = effort.agy_models(account)
+                effort.agy_drawn(t)
                 if not known and ask:
                     no = "agy didn't say which models your plan has: try again in a moment"
             elif not known and ask:

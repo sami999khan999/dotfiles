@@ -725,13 +725,17 @@ class Account(Picker):
         else:
             name = label(marked(shown, m[1], HIT), "bold", "acct-name", markup=True)
         head = box(False, 10, name)
-        if me.get("plan"):
-            head.append(label(me["plan"].capitalize(), "acct-tag"))
+        free = bool(email) and lib.free_plan(h, me.get("plan"), use.get("windows") or [])
+        if free or me.get("plan"):
+            head.append(label("Free" if free else me["plan"].capitalize(), "acct-tag"))
         who = (marked(email, m[2], HIT) + (f" · {GLib.markup_escape_text(org)}" if org and org != f"{email}'s Organization" else "")
-               if email else "Not logged in")
+               if email else "Not logged in: new threads open at its login" if a == default else "Not logged in")
         who = label(who, "setting-sub", markup=True, ellipsize=True)
-        who.set_hexpand(True)
+        who.set_hexpand(False)   # (the numbers' age right after it)
         head.append(who)
+        age = self.age(h, use) if email and use.get("windows") else label("")
+        age.set_hexpand(True)
+        head.append(age)
         here = self.current == (h, a)
         if email and self.removing != (h, a):   # shown on the card pointed at, or the selected one
             if self.current and self.current[0] == h and not here:
@@ -742,7 +746,7 @@ class Account(Picker):
         if here:
             head.append(label("this thread", "acct-tag", "accent"))
         if a == default:
-            head.append(label("default", "acct-tag", "green"))
+            head.append(label("default", "acct-tag", "green" if email else "amber"))
         if not email:
             head.append(button("Log in", lambda: self.login(h, a), "accent", tooltip="Opens a terminal for the agent's own login"))
         self.more(head, h, a, email)
@@ -753,6 +757,9 @@ class Account(Picker):
             return card
         if not use.get("windows"):
             card.append(label("Its limits show once a thread has run on it.", "setting-sub"))
+            return card
+        if free:
+            card.append(self.free_limits(h, use["windows"]))
             return card
         groups = {}
         for w in use["windows"]:   # agy: a block per group of models; the others: one
@@ -769,10 +776,38 @@ class Account(Picker):
             row = box(False, 28, *cells, *(Gtk.Box() for _ in range(3 - len(cells))), classes=("usage",))
             row.set_homogeneous(True)   # (lined up from card to card)
             card.append(row)
-        if time.time() - use["at"] > 600:   # (Codex writes them only after a turn; the others are asked as this opens)
-            card.append(label(f"Read {ago(use['at'])}." + (" It updates after a thread's next turn on it." if h == "codex" else
-                              " Asking again\u2026" if self.asking else " It didn't answer just now: Update asks again."), "setting-sub", ellipsize=True))
         return card
+
+    def age(self, h, use):
+        """How old the numbers are, beside who it is; nothing while they're fresh. (Codex writes them only after a turn; the
+        others are asked as this opens.)"""
+        if time.time() - use["at"] <= 600:
+            return label("")
+        asks = h != "codex" and self.asking
+        w = label("\u00b7  updating\u2026" if asks else f"\u00b7  read {ago(use['at'])}", "acct-age", xalign=0)
+        w.set_tooltip_text(f"Its limits as read {ago(use['at'])}. " + ("They update after a thread's next turn on it." if h == "codex" else
+                           "Asking again\u2026" if asks else "It didn't answer just now: Update asks again."))
+        return w
+
+    def free_limits(self, h, windows):
+        """A free plan's: one small allowance (agy: one per group of models), so a line each, and no daily budget: a few
+        percent a day of it is less than a turn."""
+        grid = Gtk.Grid(column_spacing=14, row_spacing=10, css_classes=["usage"])
+        for n, (name, pct, reset, covers) in enumerate(windows):
+            group, _, span = name.rpartition(" \u00b7 ")
+            colour = "red" if pct >= 90 else "yellow" if pct >= 75 else "green"
+            bar = self.bar(pct, 100, colour)
+            bar.set_valign(Gtk.Align.CENTER)
+            left = until(reset).rpartition(" \u00b7 in ")[2] if reset else ""
+            back = label((f"back in {left}" if pct >= 99.95 else f"resets in {left}") if reset else f"{span} limit, unused", "setting-sub", xalign=1)
+            cells = (label(group or span.capitalize(), "sub"), bar, label(f"{pct:.0f}% used", "acct-pct", colour, xalign=1), back)
+            tip = (f"{covers}\n" if covers else "") + (f"{span.capitalize()} limit, resets {until(reset)}" if reset else
+                                                     f"Its {span} limit starts to count with the next use")
+            for at, (w, least) in enumerate(zip(cells, (96, -1, 76, 124))):   # (the bars line up from card to card)
+                w.set_size_request(least, -1)
+                w.set_tooltip_text(tip)
+                grid.attach(w, at, n, 1, 1)
+        return grid
 
     def meter(self, name, pct, reset):
         """A limit: how much of it is used, a bar, when it's back."""

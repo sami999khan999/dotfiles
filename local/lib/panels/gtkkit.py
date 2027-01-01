@@ -26,7 +26,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Graphene", "1.0")
 gi.require_version("Gsk", "4.0")
-from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk, Pango
+gi.require_version("GdkWayland", "4.0")   # before any window: a surface met earlier has no set_application_id
+from gi.repository import Gdk, GdkWayland, Gio, GLib, Graphene, Gsk, Gtk, Pango
 
 # The colour theme (local/bin/theme): everything here is written in Tokyo Night's colours and goes
 # through recolor() (CSS, markup, cairo colours via rgbf), which does nothing while Tokyo Night is active.
@@ -1150,6 +1151,15 @@ class View:
         """A message on the status line, or over a window without one; kind "bad" shows it in red. It clears itself after seconds."""
         self.host.say(msg, kind, seconds)
 
+    def wait_for(self, *what):
+        """In build(): the page isn't shown until ready() was called for each of these names (ViewHost.cover). For what
+        would move or swap the page a moment after it opened (a list read in a thread), not for what only fills in."""
+        self.host.wait_for(*what)
+
+    def ready(self, what):
+        """What wait_for() named is on the page (or won't come). Any number of times."""
+        self.host.ready(what)
+
     def typing(self):
         """True while a text field has the keyboard (so letter shortcuts stay off)."""
         return self.host.typing()
@@ -1335,6 +1345,12 @@ class ViewHost:
     status_timer = 0
     backdrop = None
 
+    COVER_MS = 500     # the longest a page waits for what it named (View.wait_for): then it shows as far as it is
+    SIZE_MS = 120      # …and for the window's own size (cover)
+    awaited = frozenset()
+    covered = None     # the widget held back meanwhile
+    layouts = 0        # the sizes Hyprland gave the window since it opened
+
     windowed = False   # a floating window (View.floats): set by PanelApp, a dialog or a workspace app isn't one
     filled = False     # a workspace app in a style: the same frame, filling its workspace (nothing to minimize or close)
 
@@ -1392,6 +1408,50 @@ class ViewHost:
         self.dress_tries = getattr(self, "dress_tries", 0) + 1
         return not me and self.dress_tries < 100
 
+    # ---- the first picture: the page as it stays ---------------------------------------------------
+    # A window drew what it had, then its page again as the threads answered: Databases every group unfolded, then
+    # folded; Projects "No project chosen", then the project. So what a view waits for holds its page back (see-through:
+    # the window itself is there at once), and it shows whole, in place.
+    def wait_for(self, *what):
+        if self.covered is None and not self.win.get_mapped():   # only as it opens: a page on show stays on show
+            self.awaited = self.awaited | set(what)
+
+    def ready(self, what):
+        self.awaited = self.awaited - {what}
+        if self.covered is not None and not self.awaited:
+            self.uncover()
+
+    def cover(self, *_):
+        """The window is being mapped. A workspace app also waits for its size: Hyprland asks a new tiled window for its
+        place without the border taken off, then again 2 px smaller, and everything moved by those."""
+        if "Wayland" not in type(self.win.get_display()).__name__:   # a snapshot, off-screen
+            self.awaited = frozenset()
+            return
+        if self.filled and self.layouts < 2:
+            self.awaited = self.awaited | {"size"}
+            GLib.timeout_add(self.SIZE_MS, lambda: self.ready("size") or False)   # one size only: it was right
+        if self.awaited:
+            self.covered = self.outer if self.filled else self.page_body
+            self.covered.set_opacity(0)
+            self.covered.set_can_target(False)   # no click on what isn't seen
+            GLib.timeout_add(self.COVER_MS, lambda: self.uncover() or False)
+
+    def uncover(self):
+        self.awaited = frozenset()
+        if self.covered is not None:
+            self.covered.set_opacity(1)
+            self.covered.set_can_target(True)
+            self.covered = None
+
+    def sized(self, *_):
+        self.layouts += 1
+        if self.layouts >= 2:
+            self.ready("size")
+
+    def watch_size(self, *_):
+        self.layouts = 0
+        self.win.get_surface().connect("layout", self.sized)
+
     def build_window(self, application, size):
         self.win = Gtk.ApplicationWindow(application=application, title=self.view.title, decorated=False)
         self.win.add_css_class("panel")
@@ -1430,6 +1490,9 @@ class ViewHost:
             if self.view.edge == "clip":
                 body.set_overflow(Gtk.Overflow.HIDDEN)
         self.show_hints()
+        self.page_body = body
+        self.win.connect("realize", self.watch_size)
+        self.win.connect("map", self.cover)
         self.outer = box(True, 0, *([head] if self.view.header or framed else []), body, self.status)
         self.over = over = Gtk.Overlay(child=self.outer)
         self.win.set_child(over)
@@ -1889,7 +1952,7 @@ class AppWindow(ViewHost):
         self.win = self.view = None
         self.hidden = False
 
-    def open(self):
+    def open(self, first=False):   # first: as the app starts, with others (WindowsApp.front)
         if self.win and self.hidden:   # back as it was
             self.hidden = False
             self.win.present()
@@ -1906,6 +1969,8 @@ class AppWindow(ViewHost):
         self.view.host = self
         self.filled = True
         self.build_window(self.app, self.size)
+        if first:
+            self.wait_for("front")
         # its own class (window rules, workspaces.conf), though one process: the toplevel's app id, set on
         # map too, as GTK sets the application's again then (on realize alone it stayed sami.docker)
         self.win.connect("realize", self.set_app_id)
@@ -1917,8 +1982,6 @@ class AppWindow(ViewHost):
         self.watch_shown()
 
     def set_app_id(self, win):
-        gi.require_version("GdkWayland", "4.0")
-        from gi.repository import GdkWayland
         surface = win.get_surface()
         if isinstance(surface, GdkWayland.WaylandToplevel):
             surface.set_application_id(self.app_id)
@@ -1952,17 +2015,40 @@ class WindowsApp(Gtk.Application):
         self.windows = {flag: AppWindow(self, *w) for flag, w in windows.items()}
         self.started = False
 
+    def front(self, first, tries=0):
+        """The first window in front of the others once they're all open, before any of their pages shows: each came to
+        the front as it opened (a monocle workspace shows the newest), so it was Docker, then Dokploy a moment later.
+        Only while one of them has the keyboard: opened out of sight, or left meanwhile, the screen stays where it is."""
+        mine = [c for c in (hypr_query("clients") or []) if c["pid"] == os.getpid()]
+        if len(mine) < len(self.windows) and tries < 15:
+            GLib.timeout_add(20, lambda: self.front(first, tries + 1))
+            return False
+        me = next((c for c in mine if c["class"] == first.app_id), None)
+        if me and (hypr_query("activewindow") or {}).get("pid") == os.getpid():
+            hypr_socket(f'dispatch hl.dsp.focus({{ window = "address:{me["address"]}" }})')
+        for w in self.windows.values():
+            if w.win:
+                w.ready("front")
+        return False
+
     def do_command_line(self, cmdline):
         if not self.started:
             self.started = True
             first = next(iter(self.windows.values())).make
             install_css(first.css, panel_module(first))
-            # in their order, a moment apart, so the workspace lists them in it (wsgroups did the same
-            # with two processes)
+            # in their order, one after the other, so the workspace lists them in it
             self.hold()   # no window yet: the app would end before the first opens
             wins = list(self.windows.values())
-            for i, w in enumerate(wins):
-                GLib.timeout_add(i * 300, lambda w=w, last=w is wins[-1]: w.open() or (last and self.release()) or False)
+
+            def start(i=0):
+                wins[i].open(first=len(wins) > 1)
+                if i + 1 < len(wins):
+                    GLib.idle_add(start, i + 1)
+                else:
+                    self.release()
+                    self.front(wins[0])
+                return False
+            GLib.idle_add(start)
             return 0
         args = cmdline.get_arguments()[1:]
         flag = next((a for a in args if a in self.windows), next(iter(self.windows)))

@@ -5,10 +5,11 @@
 #   left   the ~/code tree, all of it or one GitHub account's / org's (the dropdown by the search): groups fold (←/→, Enter or a click on the group); a repo shows its branch and
 #          a dot when it has uncommitted changes; a cloud for a listed project that isn't cloned on this
 #          PC; ⚠ a local-only folder (no git remote: only the SSD and the HDD backup have it)
-#   right  the selected project: branch, to push / to pull, changed files, last fetch, remotes; open it in
-#          VS Code, a terminal or agentmux; Start / Stop it (r: `projects up` / `down` — its docker compose
-#          services, its dev commands in agentmux terminals, VS Code; a green ▶ in the list while it runs;
-#          Run setup… edits what starts); Fetch, Pull (fast-forward only), Push, GitHub. Two tabs:
+#   right  the selected project: its branch and what it needs, in the list's words; open it in VS Code, a terminal or agentmux;
+#          Start / Stop it (r: `projects up` / `down` — its docker compose services, its dev commands in agentmux terminals,
+#          VS Code; a green ▶ in the list while it runs); Sync, GitHub; what's rarely done in its ⋯ menu. Tabs:
+#          Changes (what this PC and GitHub don't both have, each part with its button: files not committed, commits not
+#          pushed by branch, what Sync would bring), Conflicts (only while there are any),
 #          .env (its .env files: keys, what the example has that they lack, the encrypted copy for the other
 #          PC — envgui.py's EnvEditor, as in the .env panel),
 #          Graph (the history of every branch as lanes, like VS Code's Git Graph; or one branch) and
@@ -31,7 +32,7 @@ sys.path.insert(0, HERE)
 from gtkkit import (Stays, Gdk, Gio, GLib, Gtk, Pango, View, box, button, clear, dropdown, icon, label, recolor, rgbf, rule_heading, wrap_box,
                     run, scrolled, setting_row, styled, switch, themelib)
 from uiframe import LIST, card, mark, split, tile
-from uikit import beside, carded, empty, empty_row, failed, field, form_head, loading, part, tiles
+from uikit import beside, busy, carded, empty, empty_row, failed, field, form_head, loading, part, tiles
 from keys import fuzzy
 import envgui
 import folds
@@ -49,7 +50,7 @@ HIT = recolor("#7aa2f7")   # matched letters, as in the shortcut list
 HISTORY = 300              # commits in the graph
 STALE = 600                # seconds: an older fetch is redone when the project is selected
 FOLDED = {"templates"}   # groups that start folded
-MAX_BRANCH_ROWS = 6       # local branches in a project's branch table (the Branches tab has them all)
+LATEST = 12               # commits under a project that has nothing to push
 STALE_ALL = 3600          # seconds: when the panel opens, repos fetched longer ago than this are fetched
 # the list's tabs (1-4): every project, or only those that need something: work not on GitHub yet
 # (uncommitted or unpushed), GitHub ahead of you (Sync brings it), what needs merging by hand
@@ -252,11 +253,11 @@ def git_lines(path, *args):
 
 def ago(secs):
     if secs is None:
-        return "never fetched"
+        return "never checked"
     for n, unit in ((86400, "d"), (3600, "h"), (60, "min")):
         if secs >= n:
-            return f"fetched {int(secs // n)} {unit} ago"
-    return "fetched just now"
+            return f"checked {int(secs // n)} {unit} ago"
+    return "checked just now"
 
 
 def tilde(path):
@@ -271,10 +272,10 @@ def against_main(b):
         return "", "dim", ""
     ahead, behind = b["vs_main"]
     if ahead:
-        return f"{ahead} not in {main}", "amber", f"{ahead} commit{'s' * (ahead > 1)} on {b['name']} that {main} doesn't have yet"
+        return f"{ahead} not in {main}", "sub", f"{ahead} commit{'s' * (ahead > 1)} on {b['name']} that {main} doesn't have yet"
     if behind:
-        return f"in {main}", "green", f"all of {b['name']} is in {main}; {main} has {behind} newer commit{'s' * (behind > 1)}"
-    return f"same as {main}", "green", f"{b['name']} and {main} are the same"
+        return f"in {main}", "dim", f"all of {b['name']} is in {main}; {main} has {behind} newer commit{'s' * (behind > 1)}"
+    return f"same as {main}", "dim", f"{b['name']} and {main} are the same"
 
 
 def other_repo(b, remotes):
@@ -283,14 +284,14 @@ def other_repo(b, remotes):
         next((r for r in remotes if r != "origin" and b["name"].startswith(f"{r}/")), "")
 
 
-def branch_state(b):
-    """(text, colour class) for a branch_states() row."""
+def branch_state(b, alone=0):
+    """(text, colour class) for a branch_states() row; alone: how many of its commits are on no remote (pj.unpushed)."""
     if not b["local"]:
         return "remote only", "dim"
     if b["gone"]:
         return "remote deleted", "red"
     if not b["upstream"]:
-        return "local only", "amber"
+        return (f"↑{alone} to push", "amber") if alone else ("local only", "dim")
     if b["ahead"] and b["behind"]:
         return f"↑{b['ahead']} ↓{b['behind']} diverged", "red"
     if b["ahead"]:
@@ -323,17 +324,42 @@ def sync_summary(reps):
         bits.append(f"{n('diverged')} diverged: see Conflicts")
     errors = [r["error"] for r in reps if r["error"]]
     if errors:
-        bits.append(f"{len(errors)} couldn't fetch ({errors[0]})")
+        if len(errors) == len(reps):
+            return "GitHub couldn't be reached" if len(reps) > 1 else f"GitHub couldn't be reached ({errors[0]})"
+        bits.append(f"{len(errors)} couldn't be reached ({errors[0]})")
+    bits += sorted({r["note"] for r in reps if r["note"]})
     return ", ".join(bits)
 
 
 def set_health(p, h):
     """A Project's numbers from pj.health(). Set in one dict update: it's called from git threads, and
     field by field the tree, painted meanwhile on the main thread, could show half old, half new."""
-    p.__dict__.update(dirty=h["dirty"], unpushed=h["unpushed"], main=h["main"], behind=h["behind"],
+    p.__dict__.update(branch=h["branch"], dirty=h["dirty"], unpushed=h["unpushed"], main=h["main"], behind=h["behind"],
                       out_of_date=h["out_of_date"], conflicts=h["diverged"] + h["unmerged"],
-                      to_sync=h["to_sync"], behind_branches=h["behind_branches"], new_branches=h["new_branches"],
-                      counted=time.time())   # the .git watch skips the echo of a count's own fetch
+                      to_sync=h["to_sync"], behind_branches=h["behind_branches"], new_branches=h["new_branches"])
+
+
+def recount(p):
+    """Its numbers read again. Two at once (a watch and the live look): the one that began last is right."""
+    p.asked = mine = p.asked + 1
+    h = pj.health(p.rel)
+    if p.asked == mine:
+        set_health(p, h)
+
+
+def needs(p):
+    """What a project needs, in the words the list and its page both say: [(words, colour class, explanation)]."""
+    s = lambda n, one, many: f"{n} {one if n == 1 else many}"
+    return [(words, cls, tip) for show, words, cls, tip in (
+        (p.dirty, f"{p.dirty} changed", "amber", s(p.dirty, "file isn't", "files aren't") + " committed"),
+        (p.unpushed, f"{p.unpushed} to push", "amber", s(p.unpushed, "commit is", "commits are") + " only on this PC"),
+        (p.to_sync, f"{p.to_sync} to pull", "cyan", "behind GitHub: " + ", ".join(
+            f"{b} ↓{n}" for b, n in sorted(p.behind_branches.items())) + " (Sync brings them down)"),
+        (p.new_branches, s(p.new_branches, "new branch", "new branches"), "cyan", "on GitHub, not here yet (Sync makes them)"),
+        (p.conflicts, f"⚠ {p.conflicts} to merge", "red", "needs merging by hand: see its Conflicts tab")) if show]
+
+
+HEX = {"amber": "#e0af68", "cyan": "#7dcfff", "red": "#f7768e"}
 
 
 MAX_CHANGES = 300   # rows in the Changes tab: a build folder git doesn't ignore is 46,000 files, and drawing them all froze the panel
@@ -365,11 +391,45 @@ class Project:
         self.name = os.path.basename(rel)
         self.dirty = 0      # changed files (count_changes, live)
         self.unpushed = 0   # commits on no remote
+        self.asked = 0      # recount(): how often it was asked
         self.main, self.behind = "", 0   # the main branch, and how far it's behind origin's (last fetch)
         self.out_of_date = 0   # what Sync would bring (branches behind GitHub, branches new there)
         self.to_sync, self.behind_branches, self.new_branches = 0, {}, 0   # its commits, by branch; new branches
         self.conflicts = 0     # diverged branches + files left with conflicts: merging by hand
         self.branch = pj.current_branch(self.path) if kind == "repo" else ""
+
+
+def status_pick(current, on_change):
+    """The status dropdown: each with its colour's dot, the same as in the list, so its menu is also what the dots mean."""
+    names = {"No status": "", **{name: colour for name, colour in STATUS.values()}}
+    dd = dropdown([("", "No status")] + [(k, name) for k, (name, _c) in STATUS.items()], current, on_change)
+    dd.set_enable_search(False)   # (nine words)
+    dd.add_css_class("pj-mark-pick")
+
+    def dress(dot, name):
+        colour = names.get(name.get_text(), "")
+        dot.set_markup(f"<span foreground='{recolor(colour or '#565f89')}'>{chr(0x25cf) if colour else chr(0x25cb)}</span>")
+
+    def made(ticked):
+        def setup(_f, item):
+            item.set_child(box(False, 8, label("", "pj-dot"), label(""), *([icon("\uf00c", "tick", size=14)] if ticked else [])))
+            if ticked:
+                item.get_child().get_last_child().set_halign(Gtk.Align.END)
+                item.get_child().get_last_child().set_hexpand(True)
+
+        def bind(_f, item):
+            dot, name = list(children(item.get_child()))[:2]
+            name.set_text(item.get_item().get_string())
+            dress(dot, name)
+            if ticked:
+                item.get_child().get_last_child().set_opacity(1 if dd.get_selected_item() == item.get_item() else 0)
+        f = Gtk.SignalListItemFactory()
+        f.connect("setup", setup)
+        f.connect("bind", bind)
+        return f
+    dd.set_factory(made(False))
+    dd.set_list_factory(made(True))
+    return dd
 
 
 def owner_of(p):
@@ -381,13 +441,22 @@ def owner_of(p):
     return repo.split("/")[0].lower() if repo else "§other"
 
 
-def load_projects():
+def load_projects(known=()):
+    """known: the projects as they were. One that's still there stays the same object, with its numbers: git threads hold on
+    to it, and a new one would show none until it's counted."""
     data = pj.load()
+    known = {(p.rel, p.kind): p for p in known}
     out = {}
+
+    def add(e, kind):
+        p = known.get((e["path"], kind))
+        if p:
+            p.entry, p.branch = e, pj.current_branch(p.path) if kind == "repo" else ""
+        out[e["path"]] = p or Project(e["path"], kind, e)
     for e in data["projects"]:
-        out[e["path"]] = Project(e["path"], "repo" if pj.is_repo(f"{pj.ROOT}/{e['path']}") else "missing", e)
+        add(e, "repo" if pj.is_repo(f"{pj.ROOT}/{e['path']}") else "missing")
     for e in data["local_only"]:
-        out[e["path"]] = Project(e["path"], "local", e)
+        add(e, "local")
     return [out[k] for k in sorted(out)]
 
 
@@ -397,7 +466,7 @@ class Projects(View):
     interval = 2   # refresh(): the shown project's git status, live
     css = CSS + envgui.CSS
     framed = False   # Modern: the list is on the frame, the page on its card (uiframe.split)
-    hints = [("Enter", "VS Code"), ("t", "terminal"), ("a", "agent"), ("r", "start / stop"), ("c", "commit"), ("s", "sync"), ("p", "pin"), ("m", "move"), ("n", "new"),
+    hints = [("Enter", "VS Code"), ("t", "terminal"), ("a", "agent"), ("r", "start / stop"), ("c", "commit"), ("s", "sync"), ("u", "push"), ("p", "pin"), ("m", "move"), ("n", "new"),
              ("Tab", "next tab"), ("←→", "fold"), ("/", "search"), ("?", "ask")]
 
     def __init__(self):
@@ -410,7 +479,10 @@ class Projects(View):
         self.ref = ""                 # the graph's branch ("" = every branch)
         self.gen = 0                  # detail loads: only the newest one draws
         self.rows = {}                # rel -> (row, dot label) for in-place updates
-        self.fetched = set()          # projects fetched since the panel opened
+        self.fetched = {}             # rel -> when a fetch was last tried
+        self.unreached = set()        # those whose last fetch failed (offline)
+        self.working = {}             # rel -> what runs on it (a push, a sync…), one at a time
+        self.locks = {}               # rel -> its lock: two gits writing in one repo fail each other
         self.fetching = set()
         self.fetched_all = 0          # when the stale repos were last fetched (on opening; again on showing, at most hourly)
         self.counted_all = time.time()   # when every repo was last counted (again on showing, at most every 2 min)
@@ -512,6 +584,7 @@ class Projects(View):
         self.watch_repos()
         if os.path.exists(pj.LIST):
             self.pages.set_visible_child_name("empty")
+            self.wait_for("project")   # the first one's page, picked by focus_list below
             threading.Thread(target=self.background, daemon=True).start()
         else:
             self.show_setup()
@@ -540,8 +613,7 @@ class Projects(View):
         self.away = box(True, 0)   # in the tabs' place, when there's no git here: what to do about it
         self.status = box(True, 8, self.card_head("Status", self.fetched_lbl), self.chips, self.urls, self.note,
                           classes=("pj-card",))
-        self.others = box(True, 8, classes=("pj-card",))
-        self.cards = box(False, 12, self.status, self.others)
+        self.cards = box(False, 12, self.status)
         self.cards.set_homogeneous(True)
         self.cards.set_margin_top(14)
         self.actions = box(False, 8)
@@ -549,11 +621,12 @@ class Projects(View):
 
         self.tab_btns = {}
         bar = box(False, 0, classes=("tabs", "inner"))
-        for name, title in (("changes", "Changes"), ("conflicts", "Conflicts"), ("env", ".env"), ("graph", "Graph"),
-                            ("branches", "Branches")):
+        for name, title in (("changes", "Changes"), ("branches", "Branches"), ("graph", "Graph"), ("env", ".env"),
+                            ("conflicts", "Conflicts")):
             b = button(title, lambda n=name: self.switch_tab(n), "tab")
             self.tab_btns[name] = b
             bar.append(b)
+        self.tab_btns["conflicts"].set_visible(False)   # (paint_conflicts)
         self.filter_box = box(False, 8)
         self.filter_box.set_margin_start(16)
         self.filter_box.set_valign(Gtk.Align.CENTER)
@@ -569,11 +642,11 @@ class Projects(View):
                                    hhomogeneous=False)   # sized by the shown tab, not the widest one
         self.change_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.change_list.add_css_class("changes")
-        self.change_list.connect("row-activated", lambda _l, row: self.ask_commit(row.path))   # its diff in Commit
+        self.change_list.connect("row-activated", lambda _l, row: hasattr(row, "path") and self.ask_commit(row.path))   # its diff in Commit
         self.tab_pages.add_named(scrolled(self.change_list), "changes")
-        self.conflict_list = box(True, 4)
+        self.conflict_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["changes"])
         self.tab_pages.add_named(scrolled(self.conflict_list), "conflicts")
-        self.env_page = box(True, 8)
+        self.env_page = box(True, 8, classes=("pj-env",))
         self.env_editor = envgui.EnvEditor(self.say, lambda rel: self.load_env(rel))
         self.tab_pages.add_named(scrolled(self.env_page), "env")
         self.tab_pages.add_named(scrolled(self.graph), "graph")
@@ -601,8 +674,7 @@ class Projects(View):
             self.away.set_margin_top(16)
             self.actions.set_margin_top(16)
             self.tabs_bar.remove_css_class("inner")
-            tabs = card(self.tabs_bar, self.tab_pages, spacing=4)
-            tabs.add_css_class("pj-tabcard")
+            tabs = box(True, 0, self.tabs_bar, self.tab_pages, classes=("pj-tabcard",))   # (on the page itself: a card there was a frame in a frame)
             tabs.set_vexpand(True)
             tabs.set_margin_top(16)
             self.tabs_card = tabs
@@ -642,6 +714,8 @@ class Projects(View):
         if row:
             self.tree.select_row(row)
             row.grab_focus()
+        if not self.current():
+            self.ready("project")
         return True
 
     def first_project(self):
@@ -655,9 +729,9 @@ class Projects(View):
 
     def update_counts(self):
         n = {k: sum(p.kind == k for p in self.projects) for k in ("repo", "missing", "local")}
-        bits = [f"{n['repo']} repos"]
+        bits = [f"{len(self.projects)} projects"]
         if n["local"]:
-            bits.append(f"{n['local']} local only")
+            bits.append(f"{n['local']} not on GitHub")
         if self.host:
             self.set_subtitle(" · ".join(bits) if self.projects else "no list yet")
         self.missing_btn.set_label(f"Clone missing ({n['missing']})")
@@ -684,7 +758,7 @@ class Projects(View):
 
     def reload(self, select=None):
         self.list_seen = self.list_stamp()
-        self.projects = load_projects()
+        self.projects = load_projects(self.projects)
         data = pj.load()
         self.pinned, self.marks = data["pinned"], data["status"]
         self.paint_orgs()
@@ -725,43 +799,61 @@ class Projects(View):
     # ---- the tabs' counts follow every repo: a watch on its .git, nothing polled -------------------
     def watch_repos(self):
         """A commit, checkout, pull, push or fetch anywhere (VS Code, a terminal, an agent) writes in the
-        repo's .git (index, HEAD, FETCH_HEAD, its branches): that repo is counted again (git_changed).
+        repo's .git (index, HEAD, its branches): that repo is counted again (git_changed).
         Edits alone don't touch .git: those are counted when the workspace shows (shown_changed)."""
         want = {p.rel: p.path for p in self.projects if p.kind == "repo"}
         for rel in [r for r in self.watches if r not in want]:
-            for m in self.watches.pop(rel):
+            for m in self.watches.pop(rel).values():
                 m.cancel()
         for rel, path in want.items():
-            if rel in self.watches:
-                continue
-            ms = []
-            for sub in ("", "refs/heads", "refs/remotes/origin"):   # a monitor sees only its own folder
-                d = os.path.join(path, ".git", sub)
-                if os.path.isdir(d):
-                    m = Gio.File.new_for_path(d).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
-                    m.connect("changed", lambda *_a, r=rel: self.git_changed(r))
-                    ms.append(m)
-            self.watches[rel] = ms
+            if rel not in self.watches:
+                self.watch(rel, path)
 
-    def git_changed(self, rel):
-        if rel in self.fetching or self.syncing:   # the panel's own fetch / sync counts it when it's done
+    def watch(self, rel, path):
+        """A monitor sees only its own folder, and feat/x is a file in refs/heads/feat: every folder of the branches, of
+        each remote too; again when one is made or goes."""
+        old, now = self.watches.get(rel, {}), {}
+        git = pj.git_dir(path)
+        folders = [git]
+        for top in ("refs/heads", "refs/remotes"):
+            folders += [d for d, _dirs, _files in os.walk(os.path.join(git, top))]
+        for d in folders:
+            m = old.pop(d, None)
+            if m is None:
+                m = Gio.File.new_for_path(d).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+                m.connect("changed", lambda _m, f, new, what, r=rel, p=path, d=d: self.git_changed(r, p, d, new or f, what))
+            now[d] = m
+        for m in old.values():
+            m.cancel()
+        self.watches[rel] = now
+
+    def git_changed(self, rel, path, folder, file, what):
+        """file: by its new name when it's a rename (git writes x.lock, then calls it x)."""
+        name = file.get_basename()
+        if name.endswith(".lock") or name in ("FETCH_HEAD", "gc.log", "gc.pid"):   # (what a fetch brings moves a branch, which tells)
             return
+        made = what in (Gio.FileMonitorEvent.CREATED, Gio.FileMonitorEvent.MOVED_IN)
+        if rel in self.watches and "/refs/" in folder + "/" and (file.get_path() in self.watches[rel] or made and os.path.isdir(file.get_path())):
+            self.watch(rel, path)
         self.git_moved.add(rel)
-        if not self.git_timer and getattr(self.host, "shown", True):   # a burst of writes: one count
-            self.git_timer = GLib.timeout_add(1500, self.count_moved)
+        self.count_soon()
+
+    def count_soon(self):
+        if self.git_moved and not self.git_timer and getattr(self.host, "shown", True):   # a burst of writes: one count
+            self.git_timer = GLib.timeout_add(1000, self.count_moved)
 
     def count_moved(self):
         self.git_timer = 0
-        by_rel = {p.rel: p for p in self.projects if p.kind == "repo"}
-        # not one counted a moment ago (the echo of its own fetch, or the live look at the shown one)
-        moved = [by_rel[r] for r in self.git_moved if r in by_rel and time.time() - getattr(by_rel[r], "counted", 0) > 1.5]
-        self.git_moved.clear()
+        busy_now = {r for r in self.git_moved if self.syncing or r in self.fetching or r in self.working}
+        moved = [p for p in self.projects if p.kind == "repo" and p.rel in self.git_moved - busy_now]
+        self.git_moved = busy_now   # (counted once that's done, never forgotten)
         if moved:
             def go():
                 with ThreadPoolExecutor(4) as pool:
-                    list(pool.map(lambda p: set_health(p, pj.health(p.rel)), moved))
+                    list(pool.map(recount, moved))
                 GLib.idle_add(lambda: self.paint_tree(keep_scroll=True))
             threading.Thread(target=go, daemon=True).start()
+        self.count_soon()
         return False
 
     def shown_changed(self, shown):
@@ -773,8 +865,7 @@ class Projects(View):
         if time.time() - self.counted_all > 120:
             self.git_moved.clear()
             threading.Thread(target=self.count_changes, daemon=True).start()
-        elif self.git_moved and not self.git_timer:
-            self.count_moved()
+        self.count_soon()
 
     def count_changes(self):
         """Every repo's health (changed files, unpushed commits, main behind), then the tree again (the
@@ -796,10 +887,8 @@ class Projects(View):
         self.counted_all = time.time()
         repos = [p for p in self.projects if p.kind == "repo"]
 
-        def one(p):
-            set_health(p, pj.health(p.rel))
         with ThreadPoolExecutor(8) as pool:
-            list(pool.map(one, repos))
+            list(pool.map(recount, repos))
         GLib.idle_add(lambda: self.paint_tree(keep_scroll=True))
         stale = [p for p in repos if (pj.fetched_ago(p.path) or STALE_ALL + 1) > STALE_ALL
                  and p.rel not in self.fetching]
@@ -808,14 +897,26 @@ class Projects(View):
         self.fetched_all = time.time()   # when the panel opens; then on showing, at most hourly (shown_changed)
 
         def fetch(p):
-            self.fetching.add(p.rel)
-            pj.git(p.path, "fetch", "--all", "--prune", "-q", timeout=120)
-            self.fetched.add(p.rel)
-            one(p)
-            self.fetching.discard(p.rel)
+            self.fetch_quietly(p)
+            recount(p)
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(fetch, stale))
         GLib.idle_add(lambda: self.paint_tree(keep_scroll=True))
+
+    def lock(self, p):
+        return self.locks.setdefault(p.rel, threading.Lock())
+
+    def fetch_quietly(self, p):
+        """In a thread: whether GitHub (or its remote) answered."""
+        self.fetching.add(p.rel)
+        try:
+            with self.lock(p):
+                ok, _ = pj.fetch(p.path, timeout=120)
+        finally:
+            self.fetched[p.rel] = time.time()
+            self.fetching.discard(p.rel)
+        (self.unreached.discard if ok else self.unreached.add)(p.rel)
+        return ok
 
     def paint_orgs(self):
         """The owner filter: every GitHub account / org in the list with its project count, then other
@@ -834,7 +935,9 @@ class Projects(View):
         dd = dropdown([("", "All owners")] + [(k, f"{names[k]}\t{counts[k]}") for k in keys], self.org,
                       self.pick_org)
         dd.set_tooltip_text("only one GitHub account's or org's projects")
-        dd.set_hexpand(True)   # the column's width, like the search under it
+        dd.add_css_class("filter")   # (its arrow beside its words)
+        dd.set_halign(Gtk.Align.START)
+        dd.set_hexpand(True)
         self.org_box.append(dd)
 
     def pick_org(self, key):
@@ -852,10 +955,12 @@ class Projects(View):
         if self.sort in STATUS and self.sort not in counts:
             self.sort = ""
         clear(self.sort_box)
-        dd = dropdown([("", "Sort: by folder"), (BY_STATUS, "Sort: by status")]
+        dd = dropdown([("", "By folder"), (BY_STATUS, "By status")]
                       + [(k, f"Only {name.lower()}\t{counts[k]}") for k, (name, _c) in STATUS.items() if k in counts],
                       self.sort, self.pick_sort)
         dd.set_tooltip_text("the list by folder or by status (set on a project's page), or one status only")
+        dd.add_css_class("filter")
+        dd.set_halign(Gtk.Align.END)
         dd.set_hexpand(True)
         self.sort_box.append(dd)
 
@@ -1050,7 +1155,7 @@ class Projects(View):
             name = text = label(p.name, *(("dim",) if p.kind == "missing" else ()), ellipsize=True)
         name.set_max_width_chars(10)   # the column keeps its width: long names ellipsize instead
         text.set_hexpand(True)
-        if MODERN and p.kind != "local":   # as Overview's sidebar: the project's letters in its colour, not a git icon
+        if MODERN:   # as Overview's sidebar: the project's letters in its colour, not a git icon
             lead = mark(p.rel, *(("pj-mark", "faded") if p.kind == "missing" else ("pj-mark",)))
             if match == "pinned":
                 lead.set_tooltip_text("pinned")
@@ -1079,28 +1184,18 @@ class Projects(View):
                 line.append(dot)
             else:
                 line.append(label(f"<span foreground='{recolor(colour)}'>{name.lower()}</span>", "pj-status", markup=True))
-        s = lambda n, one, many: f"{n} {one if n == 1 else many}"
-        parts, tips = [], []
-        for show, words, colour, tip in (
-                (p.dirty, s(p.dirty, "changed", "changed"), "#e0af68", s(p.dirty, "uncommitted change", "uncommitted changes")),
-                (p.unpushed, s(p.unpushed, "to push", "to push"), "#e0af68",
-                 s(p.unpushed, "commit on no remote yet", "commits on no remote yet")),
-                (p.to_sync, s(p.to_sync, "to pull", "to pull"), "#7dcfff", "behind GitHub: " + ", ".join(
-                    f"{b} ↓{n}" for b, n in sorted(p.behind_branches.items())) + " (Sync brings them down)"),
-                (p.new_branches, s(p.new_branches, "new branch", "new branches"), "#7dcfff",
-                 "on GitHub, not here yet (Sync makes them)"),
-                (p.conflicts, "\u26a0 " + s(p.conflicts, "to merge", "to merge"), "#f7768e",
-                 "needs merging by hand: see its Conflicts tab")):
-            if show:
-                parts.append(f"<span foreground='{recolor(colour)}'>{GLib.markup_escape_text(words)}</span>")
-                tips.append(f"{words}: {tip}")
-        if not parts:
+        said = needs(p)
+        if not said:
             return line
-        status = label(f"<span foreground='{recolor('#3b4261')}'> \u00b7 </span>".join(parts), "pj-status",
-                       markup=True, ellipsize=True)
-        status.set_tooltip_text("\n".join(tips))
-        status.set_margin_start(INDENT + 12 if MODERN else INDENT)   # under the name, past the icon (Modern: its mark)
-        return box(True, 2, line, status)
+        # under the name: what it needs, then the branch (beside the name it was cut)
+        words = [f"<span foreground='{recolor(HEX[cls])}'>{GLib.markup_escape_text(text)}</span>" for text, cls, _tip in said]
+        if right and p.kind == "repo":
+            line.remove(branch)
+            words.append(f"<span foreground='{recolor('#737aa2')}'>{GLib.markup_escape_text(right)}</span>")
+        status = label(f"<span foreground='{recolor('#3b4261')}'> \u00b7 </span>".join(words), "pj-status", markup=True, ellipsize=True)
+        status.set_tooltip_text("\n".join([f"{text}: {tip}" for text, _cls, tip in said] + ([f"checked out: {right}"] if right else [])))
+        status.set_margin_start(24 + 10)   # under the name: past its mark and the gap
+        return box(True, 1, line, status)
 
     def tree_clicked(self, gesture, _n, x, y):
         hit = self.tree.pick(x, y, Gtk.PickFlags.DEFAULT)
@@ -1168,8 +1263,6 @@ class Projects(View):
         if not same:
             clear(self.chips)
             self.fetched_lbl.set_text("")
-            clear(self.others)
-            self.others.set_visible(False)
             clear(self.change_list)
             self.change_list.append(Gtk.ListBoxRow(child=label("Reading its changes…", "dim"), activatable=False))
             clear(self.conflict_list)
@@ -1207,12 +1300,10 @@ class Projects(View):
             clear(self.branch_list)
             clear(self.filter_box)
         if not has_git:
+            self.ready("project")
             return
-        stale = pj.fetched_ago(p.path)
-        if (fetch and p.kind == "repo" and p.rel not in self.fetched and p.rel not in self.fetching
-                and (stale is None or stale > STALE)):
-            self.fetching.add(p.rel)
-            threading.Thread(target=self.auto_fetch, args=(p,), daemon=True).start()
+        if fetch:
+            self.fetch_if_old(p)
         threading.Thread(target=self.load_git, args=(p, gen), daemon=True).start()
         self.load_env(p.rel)
 
@@ -1257,78 +1348,73 @@ class Projects(View):
         self.tab_btns["env"].set_label(f".env {todo}" if todo else ".env")
         return False
 
-    def auto_fetch(self, p):
-        ok, _ = pj.git(p.path, "fetch", "--all", "--prune", "-q", timeout=60)
-        self.fetching.discard(p.rel)
-        self.fetched.add(p.rel)
-        GLib.idle_add(self.after_fetch, p, ok)
+    def fetch_if_old(self, p):
+        """The project on the page is checked again every STALE s, as long as it's looked at."""
+        stale = pj.fetched_ago(p.path)
+        if (p.kind == "repo" and (stale is None or stale > STALE) and time.time() - self.fetched.get(p.rel, 0) > STALE
+                and p.rel not in self.fetching and p.rel not in self.working and not self.syncing):
+            self.fetching.add(p.rel)
 
-    def after_fetch(self, p, ok):
+            def go():
+                self.fetch_quietly(p)
+                recount(p)
+                GLib.idle_add(self.after_fetch, p)
+            threading.Thread(target=go, daemon=True).start()
+
+    def after_fetch(self, p):
+        self.paint_tree(keep_scroll=True)
         if p.rel == self.selected and self.pages.get_visible_child_name() == "detail":
-            if not ok:
-                self.say(f"{p.name}: couldn't fetch (offline?), so this is the last known state", "bad")
             self.show_detail(fetch=False)
         return False
 
+    def checked(self, p):
+        """When GitHub was last asked, or what's being done about it now."""
+        when = ago(pj.fetched_ago(p.path))
+        return ("syncing\u2026" if self.syncing else self.working.get(p.rel) or ("checking GitHub\u2026" if p.rel in self.fetching else
+                f"GitHub couldn't be reached, {when}" if p.rel in self.unreached else when))
+
     def paint_actions(self, p):
-        """The project's buttons: what you do with it on the left; Move… and the deletes at the right."""
+        """The project's buttons: opening it at the left, its GitHub side at the right; what's rarely done is in the menu."""
         clear(self.actions)
         clear(self.manage)
-        self.push_btn = self.commit_btn = None
+        self.sync_here = None
         if p.kind != "missing":   # (its page has Clone: paint_away)
-            self.actions.append(button("VS Code", self.open_code, "primary", tooltip="Enter", icon=styled("\U000f0a1e")))
-            self.actions.append(button("Terminal", self.open_term, tooltip="t", icon=styled("\U000f018d")))
-            self.actions.append(button("Agent", self.open_agent, tooltip="a: an agentmux thread here", icon=styled("\U000f06a9")))
             on = p.rel in self.running
-            self.actions.append(button("Stop" if on else "Start", self.start_stop, *(("danger",) if on else ()),
-                                       tooltip="r: " + ("stop its dev terminals and docker services" if on else
-                                                        "its docker services, its dev commands in agentmux, VS Code"),
-                                       icon=styled("\uf0c8" if on else "\uf04b")))
-            self.actions.append(button("Run setup…", self.ask_run_setup, "flat", tooltip="what Start starts"))
-            self.commit_btn = button("Commit…", self.ask_commit, tooltip="c: your changes, with a message", icon=styled("\uf417"))
-            self.commit_btn.set_visible(p.kind == "repo" and p.dirty > 0)
-            self.actions.append(self.commit_btn)
-            if p.kind == "repo":
-                self.actions.append(button("Sync", self.sync_one, tooltip="s: bring GitHub's changes down "
-                                           "(every branch; never merges, pushes or touches your edits)", icon=styled("\uf021")))
-                self.push_btn = button("Push", self.push, tooltip="push the checked-out branch", icon=styled("\uf062"))
-                self.push_btn.set_visible(False)   # only while there's something to push
-                self.actions.append(self.push_btn)
-        if p.kind == "repo" and web_url(p.entry["url"]):
-            self.actions.append(button("GitHub", self.open_web, "flat", tooltip="g", icon=styled("\uf08e")))
-        if MODERN:   # one main button; the rest quiet, as Overview's (a row of outlined ones was noise)
-            for b in children(self.actions):
-                if not b.has_css_class("primary"):
-                    b.add_css_class("flat")
+            for b in (button("VS Code", self.open_code, "primary", tooltip="Enter", icon=styled("\U000f0a1e")),
+                      button("Terminal", self.open_term, "flat", tooltip="t", icon=styled("\U000f018d")),
+                      button("Agent", self.open_agent, "flat", tooltip="a: an agentmux thread here", icon=styled("\U000f06a9")),
+                      button("Stop" if on else "Start", self.start_stop, "flat", *(("danger",) if on else ()),
+                             tooltip="r: " + ("stop its dev terminals and docker services" if on else
+                                              "its docker services, its dev commands in agentmux, VS Code"),
+                             icon=styled("\uf0c8" if on else "\uf04b")),
+                      Gtk.Box(hexpand=True)):
+                self.actions.append(b)
+        if p.kind == "repo":
+            self.sync_here = button("Sync", self.sync_one, "flat", tooltip="s: bring GitHub's changes down (every branch; never merges, "
+                                    "pushes or touches your edits)", icon=styled("\uf021"))
+            self.actions.append(self.sync_here)
+            busy(self.sync_here, p.rel in self.working or self.syncing)
+            if web_url(p.entry["url"]):
+                self.actions.append(button("GitHub", self.open_web, "flat", tooltip="g", icon=styled("\uf08e")))
         if p.kind == "missing":   # nothing here: only the list entry (a repo that's gone, say)
             self.manage.append(button("Remove from list", self.ask_forget, "flat", "danger", "pj-tool", tooltip="Only the list forgets it: GitHub keeps it", icon=styled("\uf00d")))
         else:
-            mark = dropdown([("", "No status")] + [(k, name) for k, (name, _c) in STATUS.items()],
-                            self.marks.get(p.rel, ""), lambda key, rel=p.rel: self.set_mark(rel, key))
-            mark.set_tooltip_text("its status: the list shows it, Sort: by status groups by it (on every PC)")
-            mark.add_css_class("pj-mark-pick")
+            mark = status_pick(self.marks.get(p.rel, ""), lambda key, rel=p.rel: self.set_mark(rel, key))
+            mark.set_tooltip_text("Its status: the dot in the list (on every PC)")
             self.manage.append(mark)
             pinned = p.rel in self.pinned
-            self.manage.append(button("" if MODERN else "Unpin" if pinned else "Pin", self.toggle_pin, "flat", "pj-tool", *(["pinned"] if pinned else []),
-                                      icon=styled("\uf08d"),
-                                      tooltip=("Unpin (p)" if pinned else "Pin: first in the list, on every PC (p)") if MODERN else
-                                      "p: " + ("off the Pinned section" if pinned else "first in the list, on every PC")))
-            self.manage.append(button("" if MODERN else "Move…", self.ask_move, "flat", "pj-tool", tooltip="Move to another folder in ~/code (m)" if MODERN else "m: to another folder in ~/code", icon=styled("\uf07c")))
-            self.delete_btn = button("" if MODERN else "Delete", self.delete_menu if MODERN else self.ask_delete, "flat", "danger", "pj-tool",
-                                     tooltip="Delete the folder (Delete)" if MODERN else "Delete: the folder", icon=styled("\uf1f8"))
-            self.manage.append(self.delete_btn)
-        # Delete on GitHub: only once GitHub says this account may (admin on the repo); asked in a thread.
-        # In Modern a cloned project has it in the trash button's menu (delete_menu), not as a button of its own
-        self.gh_btn = button("Delete on GitHub", self.ask_delete_github, "flat", "danger", "pj-tool", icon=styled("\uf1f8") if p.kind == "missing" else None)
+            self.manage.append(button("", self.toggle_pin, "flat", "pj-tool", *(["pinned"] if pinned else []), icon=styled("\uf08d"),
+                                      tooltip="Unpin (p)" if pinned else "Pin: first in the list, on every PC (p)"))
+            self.more_btn = button("", self.more_menu, "flat", "pj-tool", tooltip="What Start runs, move, delete", icon=styled("\uf141"))
+            self.manage.append(self.more_btn)
+        # Delete on GitHub: only once GitHub says this account may (admin on the repo); asked in a thread. A cloned project has it in its menu
+        self.gh_btn = button("Delete on GitHub", self.ask_delete_github, "flat", "danger", "pj-tool", icon=styled("\uf1f8"))
         self.gh_btn.set_visible(False)
         self.manage.append(self.gh_btn)
         repo = pj.github_repo(p.entry.get("url", "")) if p.kind != "local" else None
-        in_menu = MODERN and p.kind != "missing"
 
         def allowed():
-            self.gh_btn.set_visible(self.gh_admin[repo] and not in_menu)
-            if in_menu and self.gh_admin[repo]:
-                self.delete_btn.set_tooltip_text("Delete the folder, or the repo on GitHub")
+            self.gh_btn.set_visible(self.gh_admin[repo] and p.kind == "missing")
         if repo:
             if repo in self.gh_admin:
                 allowed()
@@ -1338,23 +1424,24 @@ class Projects(View):
                     GLib.idle_add(lambda: (self.selected == rel and allowed()) and False)
                 threading.Thread(target=ask, daemon=True).start()
 
-    def delete_menu(self):
-        """The trash button: which of the two goes, the folder here or the repo on GitHub (only the folder: no menu)."""
+    def more_menu(self):
+        """What's done with a project now and then; the deletes last, on their own."""
         p = self.current()
-        repo = pj.github_repo(p.entry.get("url", "")) if p and p.kind == "repo" else None
-        if not self.gh_admin.get(repo):
-            self.ask_delete()
+        if not p:
             return
+        repo = pj.github_repo(p.entry.get("url", "")) if p.kind == "repo" else None
         pop = Gtk.Popover(has_arrow=False)
-        pop.set_parent(self.delete_btn)
+        pop.set_parent(self.more_btn)
         col = box(True, 0)
-        for text, fn, key in (("Delete the folder\u2026", self.ask_delete, "Delete"),
-                              ("Delete on GitHub\u2026", self.ask_delete_github, "")):
-            row = box(False, 24, label(text, "red"), label(key, "dim"))
+        for text, fn, key, cls in (("What Start runs\u2026", self.ask_run_setup, "", ""), ("Move\u2026", self.ask_move, "m", ""), ("", None, "", ""),
+                                   ("Delete the folder\u2026", self.ask_delete, "Delete", "red"),
+                                   *((("Delete on GitHub\u2026", self.ask_delete_github, "", "red"),) if self.gh_admin.get(repo) else ())):
+            if fn is None:
+                col.append(Gtk.Separator(css_classes=["branch-rule"]))
+                continue
+            row = box(False, 24, label(text, *([cls] if cls else [])), label(key, "dim"))
             row.get_first_child().set_hexpand(True)
-            b = Gtk.Button(child=row)
-            b.add_css_class("flat")
-            b.add_css_class("menu-btn")
+            b = Gtk.Button(child=row, css_classes=["flat", "menu-btn"])
             b.connect("clicked", lambda _b, fn=fn: (pop.popdown(), fn()))
             col.append(b)
         pop.set_child(col)
@@ -1363,6 +1450,7 @@ class Projects(View):
 
     def load_git(self, p, gen):
         """What the detail page shows from git (in this thread), then the graph."""
+        seen = self.look(p)   # what the live checks compare against: before the reading, so nothing done meanwhile is missed
         branches = pj.branch_states(p.path)
         main = pj.default_branch(p.path)
         # each local branch against main: how many of its commits main lacks, how many of main's it lacks
@@ -1377,28 +1465,30 @@ class Projects(View):
                     if behind and not ahead and pj.git(p.path, "diff", "--quiet", base, f"refs/heads/{b['name']}")[0]:
                         behind = 0   # main is ahead only by merge commits of this branch: the same files
                     b["vs_main"] = (ahead, behind)
-        dirty, ahead, behind = pj.state(p.rel)
-        has_origin = "origin" in pj.remotes(p.path)
-        self.git_seen = (p.rel, gen, branches, has_origin)   # live_seen() redraws with these when only files changed
+        recount(p)
+        known = (branches, pj.unpushed(p.path) if p.kind == "repo" else [], pj.incoming(p.path), self.latest(p))
+        self.git_seen = (p.rel, gen, *known)   # live_seen() redraws with these when only files changed
         changes = status_lines(p.path)
-        old = (p.dirty, p.unpushed, p.behind, p.out_of_date, p.conflicts)   # its badges may be stale (a push since the panel opened)
-        set_health(p, pj.health(p.rel))
-        if (p.dirty, p.unpushed, p.behind, p.out_of_date, p.conflicts) != old:
-            GLib.idle_add(lambda: self.paint_tree(keep_scroll=True))
-        seen = self.look(p)   # the baseline the live checks compare against
         GLib.idle_add(lambda: gen == self.gen and setattr(self, "live", seen) and False)
-        GLib.idle_add(self.paint_git, p, gen, branches, dirty, ahead, behind, has_origin)
-        GLib.idle_add(self.paint_changes, p, gen, changes)
+        GLib.idle_add(lambda: self.paint_tree(keep_scroll=True))   # (its line there: the same numbers, at once)
+        GLib.idle_add(self.paint_git, p, gen, *known[:2])
+        GLib.idle_add(self.paint_changes, p, gen, changes, *known[1:])
+        GLib.idle_add(lambda: self.ready("project") or False)
         clashes = pj.conflicts(p.rel)
         GLib.idle_add(self.paint_conflicts, p, gen, clashes)
         self.load_graph(p, gen, self.ref)
+
+    def latest(self, p):
+        sep = "\x1f"
+        return [dict(zip(("short", "subject", "when"), l.split(sep))) for l in
+                git_lines(p.path, "log", f"-n{LATEST}", f"--format=%h{sep}%s{sep}%cr")]
 
     # ---- live: the shown project's git status, every `interval` s while the panel shows --------------
     def look(self, p):
         """What changes when you work in it: the working tree, HEAD, the branches (a commit, a checkout,
         a pull, an edit)."""
         return ("\n".join(status_lines(p.path)), "\n".join(git_lines(p.path, "rev-parse", "HEAD")),
-                "\n".join(git_lines(p.path, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/remotes")))
+                "\n".join(git_lines(p.path, "for-each-ref", "--format=%(refname) %(objectname) %(upstream)", "refs/heads", "refs/remotes")))
 
     def refresh(self):
         # the list or ~/code changed outside the panel (projects delete / move / clone on the command line,
@@ -1408,8 +1498,12 @@ class Projects(View):
         if time.time() - self.running_at > RUNNING_EVERY:
             self.check_running()
         p = self.current()
-        if (not p or p.kind != "repo" or self.live_busy or self.dialog.up
-                or self.pages.get_visible_child_name() != "detail"):
+        if not p or p.kind != "repo" or self.pages.get_visible_child_name() != "detail":
+            return
+        self.fetch_if_old(p)
+        if getattr(self, "checked_lbl", None) and self.checked_lbl.get_text() != self.checked(p):   # (its minutes go by)
+            self.checked_lbl.set_text(self.checked(p))
+        if self.live_busy or self.dialog.up or p.rel in self.working:
             return
         self.live_busy = True
         gen = self.gen
@@ -1424,23 +1518,25 @@ class Projects(View):
         if gen != self.gen or p.rel != self.selected:
             return False
         before, self.live = self.live, seen
-        if before is not None and before != seen:   # something changed: the whole page again (no fetch)
-            def again():
-                old = (p.dirty, p.unpushed, p.behind, p.out_of_date, p.conflicts)
-                set_health(p, pj.health(p.rel))
-                p.branch = pj.current_branch(p.path)
-                if (p.dirty, p.unpushed, p.behind, p.out_of_date, p.conflicts) != old or seen[1] != (before[1] if before else None):
-                    GLib.idle_add(lambda: self.paint_tree(keep_scroll=True))   # its badges, the Changes section
+        if before is None or before == seen:
+            return False
+        self.live_busy = True   # something changed: read again (no fetch), and no other look till that's painted
+
+        def again():
+            try:
                 known = getattr(self, "git_seen", None)
                 if seen[1:] == before[1:] and known and known[:2] == (p.rel, gen):
                     # only files changed (an edit, a save): HEAD and the branches are as they were, so the
-                    # branches, conflicts and the 300-commit graph stay; the chips and Changes are redrawn
-                    dirty, ahead, behind = pj.state(p.rel)
-                    GLib.idle_add(self.paint_git, p, gen, known[2], dirty, ahead, behind, known[3])
-                    GLib.idle_add(self.paint_changes, p, gen, seen[0].split("\n") if seen[0] else [])
-                    return
-                self.load_git(p, gen)
-            threading.Thread(target=again, daemon=True).start()
+                    # branches, conflicts and the 300-commit graph stay; the state line and Changes are redrawn
+                    recount(p)
+                    GLib.idle_add(lambda: self.paint_tree(keep_scroll=True))
+                    GLib.idle_add(self.paint_git, p, gen, *known[2:4])
+                    GLib.idle_add(self.paint_changes, p, gen, seen[0].split("\n") if seen[0] else [], *known[3:])
+                else:
+                    self.load_git(p, gen)
+            finally:
+                GLib.idle_add(lambda: setattr(self, "live_busy", False) and False)
+        threading.Thread(target=again, daemon=True).start()
         return False
 
     def paint_conflicts(self, p, gen, c):
@@ -1452,37 +1548,64 @@ class Projects(View):
         clear(self.conflict_list)
         n = len(c["unmerged"]) + len(c["diverged"])
         self.tab_btns["conflicts"].set_label(f"Conflicts {n}" if n else "Conflicts")
-        if not n:
-            self.conflict_list.append(empty("\uf058", "No conflicts", "Every branch is in step with GitHub, or only ahead"))
-            return False
+        self.tab_btns["conflicts"].set_visible(bool(n))   # (none: no tab for it, as in the list)
+        if not n and self.tab == "conflicts":
+            self.switch_tab("changes")
+        def files(names, letter):
+            for f in names:
+                self.conflict_list.append(Gtk.ListBoxRow(child=box(False, 10, label(letter, "st", "red"), label(f, ellipsize=True)), activatable=False))
+
+        def code():
+            return button("Open in VS Code", self.open_code, "part-act", tooltip="Enter")
         if c["unmerged"]:
-            self.conflict_list.append(label("Unresolved in your folder: resolve them in VS Code, then commit", "bold"))
-            for f in c["unmerged"]:
-                self.conflict_list.append(box(False, 10, label("U", "st", "red"), label(f, ellipsize=True)))
-        for name, ahead, behind, files in c["diverged"]:
-            head = box(False, 10, label(name, "bold"),
-                       label(f"you have {ahead} commit{'s' * (ahead > 1)}, GitHub has {behind}", "dim"))
-            head.set_margin_top(10)
-            self.conflict_list.append(head)
-            if files:
-                self.conflict_list.append(label(f"would clash in {len(files)} file{'s' * (len(files) > 1)}: "
-                                                "merge it in VS Code (pull, then resolve)", "red"))
-                for f in files:
-                    self.conflict_list.append(box(False, 10, label("!", "st", "red"), label(f, ellipsize=True)))
-            else:
-                self.conflict_list.append(label("no clashing files: it would merge cleanly; pull it in VS Code "
-                                                "(or a terminal: git pull) when you're ready", "sub"))
+            self.part_row("A merge isn't finished", f"{len(c['unmerged'])} file{'s' * (len(c['unmerged']) > 1)}", "Settle these in VS Code, then commit",
+                          code(), into=self.conflict_list)
+            files(c["unmerged"], "U")
+        for name, ahead, behind, clash in c["diverged"]:
+            self.part_row(name, f"{ahead} of yours, {behind} on GitHub", "You both changed the same lines: pull it in VS Code and settle these files"
+                          if clash else "Nothing clashes: pull it in VS Code and it merges by itself", code(), into=self.conflict_list)
+            files(clash, "!")
         return False
 
-    def paint_changes(self, p, gen, lines):
-        """The Changes tab: each changed file, what happened to it (staged or not), live."""
+    def part_row(self, title, count, sub, *buttons, lead=None, into=None):
+        """A part of the Changes (or Conflicts) tab begins: what it is and how much, why, and the button that deals with it."""
+        names = box(True, 1, box(False, 8, label(title, "bold"), label(count, "dim")), *([label(sub, "setting-sub", ellipsize=True)] if sub else []))
+        names.set_hexpand(True)
+        line = box(False, 12, *([lead] if lead else []), names, *buttons)
+        for w in children(line):
+            w.set_valign(Gtk.Align.CENTER)
+        (into or self.change_list).append(Gtk.ListBoxRow(child=line, activatable=False, css_classes=["part-row"]))
+
+    def commit_rows(self, commits, n):
+        for c in commits:
+            line = box(False, 12, label(c["short"], "hash"), label(c["subject"], ellipsize=True), label(c["when"], "dim", "pj-when"))
+            line.get_first_child().get_next_sibling().set_hexpand(True)
+            self.change_list.append(Gtk.ListBoxRow(child=line, activatable=False))
+        self.more_row(n - len(commits))
+
+    def more_row(self, n):
+        if n > 0:
+            self.change_list.append(Gtk.ListBoxRow(child=label(f"and {n:,} more", "dim"), activatable=False))
+
+    def paint_changes(self, p, gen, lines, away, coming, latest):
+        """The Changes tab, live: all that this PC and GitHub don't both have, each part with its button. The files not
+        committed, the commits not pushed (by branch), what GitHub has that isn't here; none of it: the latest commits."""
         if gen != self.gen:
             return False
+        room = self.change_list.get_parent().get_vadjustment() if self.change_list.get_parent() else None
+        top = room.get_value() if room else 0
         clear(self.change_list)
         what = {"M": ("modified", "amber"), "A": ("added", "green"), "D": ("deleted", "red"),
                 "R": ("renamed", "cyan"), "C": ("copied", "cyan"), "U": ("conflict", "red"), "?": ("new", "green"),
                 "T": ("type changed", "amber")}
+        s = lambda n, one: f"{n:,} {one}{'s' * (n != 1)}"
+        stuck = p.rel in self.working
         lines = [l for l in lines if len(l) >= 4]
+        if p.conflicts:
+            self.part_row("To merge by hand", "", "You and GitHub both changed the same branch, or a merge isn't finished",
+                          button("See conflicts", lambda: self.switch_tab("conflicts"), "part-act"))
+        if lines:
+            self.part_row("Not committed", s(len(lines), "file"), "", button("Commit\u2026", self.ask_commit, "part-act", tooltip="c"))
         for l in lines[:MAX_CHANGES]:
             x, y, path = l[0], l[1], l[3:]
             code = "U" if "U" in (x, y) or (x, y) in (("A", "A"), ("D", "D")) else (x if x not in " ?" else y)
@@ -1490,19 +1613,38 @@ class Projects(View):
             staged = x not in " ?" and code != "U"
             row = box(False, 10, label(code if code != "?" else "+", "st", colour),
                       label(path.replace(" -> ", "  →  "), ellipsize=True),
-                      label(word + (" · staged" if staged else ""), "dim"))
+                      label(word + (" · staged" if staged else ""), "dim", "pj-when"))
             row.get_first_child().get_next_sibling().set_hexpand(True)
-            item = Gtk.ListBoxRow(child=row)
+            item = Gtk.ListBoxRow(child=row, tooltip_text="Its changes, in Commit")
             item.path = path.split(" -> ")[-1]
             self.change_list.append(item)
-        n = len(lines)
-        if not n:
-            self.change_list.append(empty_row("\uf058", "Nothing changed", "The working tree is clean"))
-        elif n > MAX_CHANGES:
-            self.change_list.append(Gtk.ListBoxRow(child=label(f"and {n - MAX_CHANGES:,} more", "dim"), activatable=False))
-        self.tab_btns["changes"].set_label(f"Changes {n}" if n else "Changes")
-        if getattr(self, "commit_btn", None) is not None:
-            self.commit_btn.set_visible(n > 0)
+        self.more_row(len(lines) - MAX_CHANGES)
+        for b in away:
+            both = b["branch"] in self.split_now
+            push = button("Push", lambda b=b: self.push(b["branch"]), "part-act", tooltip=("u: push" if b["head"] else "Push") + f" {b['branch']} to GitHub" + ("" if b["upstream"] else ": a new branch there"))
+            busy(push, stuck)
+            self.part_row("Not pushed", s(b["n"], "commit"), b["branch"] + (": GitHub has newer commits too, merge them first" if both else " was deleted on GitHub" if b["gone"] else
+                          " is ahead of GitHub" if b["upstream"] else " isn't on GitHub yet"), *([] if both else [push]))
+            self.commit_rows(b["commits"], b["n"])
+        for i, b in enumerate(coming["behind"]):
+            sync = button("Sync", self.sync_one, "part-act", tooltip="s: bring it down")
+            busy(sync, stuck)
+            self.part_row("New on GitHub", s(b["n"], "commit"), f"{b['branch']} is behind", *([] if i else [sync]))
+            self.commit_rows(b["commits"], b["n"])
+        if coming["new"]:
+            sync = button("Sync", self.sync_one, "part-act", tooltip="s: make them here")
+            busy(sync, stuck)
+            self.part_row("Branches only on GitHub", str(len(coming["new"])), ", ".join(coming["new"]), *([] if coming["behind"] else [sync]))
+        if not (lines or away or coming["behind"] or coming["new"] or p.conflicts):
+            if p.kind == "repo":
+                self.part_row("Everything is committed and pushed", "", "", lead=icon("\uf058", "green", size=20))
+        if not away and latest:
+            self.part_row("Latest commits", "", "")
+            self.commit_rows(latest, len(latest))
+        n = len(lines) + sum(b["n"] for b in away)   # as the list's Changes has them
+        self.tab_btns["changes"].set_label(f"Changes {n:,}" if n else "Changes")
+        if room and top:   # (a file saved meanwhile: the list stays where it was)
+            GLib.idle_add(lambda: room.set_value(top) and False)
         return False
 
     def load_graph(self, p, gen, ref):
@@ -1522,124 +1664,21 @@ class Projects(View):
         GLib.idle_add(self.paint_graph, gen, ref, commits, graph_rows(commits), head[0] if head else "",
                       remotes, local)
 
-    def paint_others(self, branches):
-        """The branches against main. Main is a heading of its own (the reference, with its GitHub state);
-        under it, every other local branch a row: its state on GitHub, then how it stands against main
-        (in main, the same, or how many of its commits main doesn't have yet). The checked-out one has
-        the dot; a branch's name shows its history (Graph)."""
-        clear(self.others)
-        local = [b for b in branches if b["local"]]
-        p = self.current()
-        remotes = pj.remotes(p.path) if p else {}
-        remote_only = sum(not b["local"] and not other_repo(b, remotes) for b in branches)
-        main = next((b["main"] for b in branches if b.get("main")), "")
-        # shown even for a lone main, so the Status card beside it keeps half the width, not all of it
-        self.others.set_visible(bool(local))
-        if not local:
-            return
-        self.others.append(self.card_head("Branches", label(f"compared to {main}" if len(local) > 1 else "", "dim",
-                                                            ellipsize=True)))
-
-        def on_github(b):
-            if b["gone"]:
-                return "✗ deleted on GitHub", "red"
-            if not b["upstream"]:
-                return "• never pushed", "amber"
-            if b["ahead"] and b["behind"]:
-                return f"↑{b['ahead']} ↓{b['behind']} diverged", "red"
-            if b["ahead"]:
-                return f"↑{b['ahead']} to push", "amber"
-            if b["behind"]:
-                return f"↓{b['behind']} to sync", "cyan"
-            return "✓ pushed", "green"
-
-        def name_button(b):
-            text = label(b["name"], *(("bold",) if b["head"] else ()), ellipsize=True)
-            text.set_hexpand(False)
-            if isinstance(text, Gtk.Label):   # a long name gives way on a small screen, not the card
-                text.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-            text.set_width_chars(min(len(b["name"]), 10))       # but keeps enough to tell it apart
-            name = Gtk.Button(child=text, tooltip_text=f"{b['name']}: its history (Graph)")
-            name.add_css_class("flat")
-            name.add_css_class("branch-chip")
-            name.connect("clicked", lambda _b, n=b["name"]: self.show_graph_of(n, tab=True))
-            return name
-
-        base = next((b for b in local if b["name"] == main), None)
-        others = sorted((b for b in local if b["name"] != main), key=lambda b: (not b["head"], -b["unix"]))
-        block = box(True, 4)
-        grid = Gtk.Grid(column_spacing=18, row_spacing=1)   # one grid: main's row lines up with the others
-        first = 0
-        if base:   # the heading: main, its GitHub state, what the rows below are compared to; a rule under it
-            text, cls = on_github(base)
-            hint = label("the only branch" if not others else "", "dim")
-            for c, w in enumerate((label("●" if base["head"] else "", "accent", "dot-col"), name_button(base),
-                                   label(text, cls), hint)):
-                w.set_valign(Gtk.Align.CENTER)
-                grid.attach(w, c, 0, 1, 1)
-            if others:
-                rule = Gtk.Separator()
-                rule.add_css_class("branch-rule")
-                grid.attach(rule, 0, 1, 4, 1)
-            first = 2
-        for r, b in enumerate(others[:MAX_BRANCH_ROWS], first):
-            gh, gcls = on_github(b)
-            mn, mcls, tip = against_main(b)
-            vs = label(mn, mcls)
-            vs.set_tooltip_text(tip or None)
-            for c, w in enumerate((label("●" if b["head"] else "", "accent", "dot-col"), name_button(b), label(gh, gcls), vs)):
-                w.set_valign(Gtk.Align.CENTER)
-                grid.attach(w, c, r, 1, 1)
-        block.append(grid)
-        more = []
-        if len(others) > MAX_BRANCH_ROWS:
-            more.append(f"{len(others) - MAX_BRANCH_ROWS} more")
-        if remote_only:
-            more.append(f"{remote_only} only on GitHub")
-        if more:
-            block.append(label(" · ".join(more) + " (Branches tab)", "dim", wrap=True))
-        self.others.append(block)
-
-    def paint_git(self, p, gen, branches, dirty, ahead, behind, has_origin):
+    def paint_git(self, p, gen, branches, away):
+        """The line under the name, in the list's own words, and the branches."""
         if gen != self.gen:
             return False
-        self.paint_others(branches)
         cur = next((b for b in branches if b["head"]), None)
-        said = []
-
-        def chip(text, cls):
-            said.append((text, cls))
-        chip(cur["name"] if cur else "detached", "bold")
-        if cur and cur["gone"]:
-            chip("remote deleted", "red")
-        elif ahead is None:
-            chip("no upstream", "amber")
-        elif ahead and behind:
-            chip(f"↑{ahead} ↓{behind} diverged", "red")
-        elif ahead:
-            chip(f"↑{ahead} to push", "amber")
-        elif behind:
-            chip(f"↓{behind} to pull", "cyan")
-        else:
-            chip("up to date", "green")
-        if dirty or not MODERN:   # (none: the Changes tab says so)
-            chip(f"{dirty} file{'s' * (dirty != 1)} changed" if dirty else "no changes", "amber" if dirty else "dim")
-        if p.behind and (not cur or cur["name"] != p.main or not behind):   # main behind, the branch shown or not
-            chip(f"{p.main} ↓{p.behind} behind GitHub", "cyan")
-        fetched = "fetching…" if p.rel in self.fetching else ago(pj.fetched_ago(p.path))
-        if MODERN:
-            self.say_state(*said, *([(fetched, "dim")] if p.kind == "repo" else []))
-        else:
-            clear(self.chips)
-            for text, cls in said:
-                self.chips.append(label(text, "state", cls))
-            self.fetched_lbl.set_text(fetched)
-        if self.push_btn:
-            self.push_btn.set_visible(bool(ahead) or (ahead is None and has_origin))
+        said = [(cur["name"] if cur else "no branch checked out", "bold"), *((text, cls) for text, cls, _tip in needs(p))]
+        if len(said) == 1 and p.kind == "repo":
+            said.append(("up to date", "green"))
+        self.say_state(*said, *([(self.checked(p), "dim")] if p.kind == "repo" else []))
+        self.checked_lbl = self.chips.get_last_child().get_first_child() if p.kind == "repo" else None
+        self.split_now = {b["name"] for b in branches if b["ahead"] and b["behind"]}   # (a push would be refused)
+        self.away_now = {b["branch"]: b["n"] for b in away}
         self.paint_branches(branches)
-        if MODERN:
-            n = sum(b["local"] for b in branches)
-            self.tab_btns["branches"].set_label(f"Branches {n}" if n > 1 else "Branches")
+        n = sum(b["local"] for b in branches)
+        self.tab_btns["branches"].set_label(f"Branches {n}" if n > 1 else "Branches")
         self.branch_names = [b["name"] for b in branches]
         self.paint_filter()
         return False
@@ -1679,6 +1718,8 @@ class Projects(View):
                 self.add_branches(theirs, f"{remote}/")
 
     def add_branches(self, branches, prefix=""):
+        p = self.current()
+
         def column(widget, width):
             """A fixed-width cell, so the rows line up as a table (and long names don't widen the window)."""
             cell = box(False, 0, widget)
@@ -1688,30 +1729,40 @@ class Projects(View):
                 widget.set_halign(Gtk.Align.START)
             return cell
         for b in branches:
-            text, cls = branch_state(b)
+            alone = getattr(self, "away_now", {}).get(b["name"], 0) if b["local"] else 0
+            text, cls = branch_state(b, alone)
             name = label(b["name"].removeprefix(prefix), *(("bold",) if b["head"] else ("dim",) if not b["local"] else ()),
                          ellipsize=True)
-            up = label(b["upstream"] if b["local"] else "", "dim", ellipsize=True)
-            for w in (name, up):
-                w.set_max_width_chars(1)   # natural width ~0: the cell's size decides, the text ellipsizes
-                w.set_hexpand(True)
+            name.set_max_width_chars(1)   # natural width ~0: the cell's size decides, the text is cut
+            name.set_hexpand(True)
             when = label(b["date"], "dim", ellipsize=True)
             when.set_max_width_chars(1)
             when.set_hexpand(True)
-            wide = (180, 128, 140, 96) if MODERN else (140, 130, 96, 96)
-            line = box(False, 8, label("●" if b["head"] else "", "accent", "pj-glyph"), column(name, wide[0]),
-                       column(label(text, "state", cls), wide[1]), column(up, wide[2]), column(when, wide[3]))
-            if MODERN:
-                against, acls, tip = against_main(b)
-                vs = label(against, acls)
-                vs.set_tooltip_text(tip or None)
-                line.insert_child_after(column(vs, 104), line.get_first_child().get_next_sibling().get_next_sibling())
-            line.append(box(False, 0))
-            line.get_last_child().set_hexpand(True)   # the buttons go to the right end
+            against, acls, tip = against_main(b)
+            vs = label(against, acls)
+            vs.set_tooltip_text(tip or None)
+            state = label(text, "state", cls)
+            if b["local"] and b["upstream"] and b["upstream"].partition("/")[2] != b["name"]:
+                state.set_tooltip_text(f"It follows {b['upstream']}")
+            elif b["local"] and not b["upstream"] and not alone:
+                state.set_tooltip_text("This branch isn't on GitHub. All its commits are in another branch, here or there")
+            mine = column(name, 220)
+            mine.set_hexpand(True)
+            line = box(False, 12, label("●" if b["head"] else "", "accent", "pj-here"), mine, column(state, 128), column(vs, 120), column(when, 110))
+            acts = box(False, 4)
+            acts.set_size_request(150, -1)   # (the columns stay in line whatever a row offers)
+            acts.set_halign(Gtk.Align.END)
+            acts.append(Gtk.Box(hexpand=True))
             if not b["head"]:
-                line.append(button("Check out", lambda b=b: self.checkout(b), "flat"))
+                acts.append(button("Check out", lambda b=b: self.checkout(b), "flat", "row-act"))
             if b["local"] and b["behind"] and not b["ahead"] and not b["gone"]:
-                line.append(button("Pull", lambda b=b: self.pull(b["name"]), "flat"))
+                acts.append(button("Pull", lambda b=b: self.pull(b["name"]), "part-act"))
+            elif alone and p.kind == "repo" and b["name"] not in self.split_now:
+                acts.append(button("Push", lambda b=b: self.push(b["name"]), "part-act"))
+            for w in children(acts):
+                if p.rel in self.working and isinstance(w, Gtk.Button):
+                    w.set_sensitive(False)
+            line.append(acts)
             for w in children(line):
                 w.set_valign(Gtk.Align.CENTER)
             row = Gtk.ListBoxRow(child=line, tooltip_text="click: its history in the graph")
@@ -1725,11 +1776,11 @@ class Projects(View):
         lanes = min(MAX_LANES, max((r["width"] for r in rows), default=1))
         width = lane_x(lanes - 1) + 12
         for c, r in zip(commits, rows):
-            area = Gtk.DrawingArea(content_width=width, content_height=ROW_H)
+            area = Gtk.DrawingArea(content_width=width, content_height=ROW_H, valign=Gtk.Align.FILL)   # (the row's whole height: the lines meet)
             area.set_draw_func(lambda _a, cr, _w, h, r=r, is_head=c["hash"] == head: draw_graph_row(cr, h, r, is_head))
-            line = box(False, 6, area, label(c["short"], "hash"), *ref_chips(c["decor"], remotes, local),
-                       label(c["subject"], ellipsize=True), label(short(c["author"], 14), "dim"),
-                       label(c["when"], "dim"))
+            line = box(False, 8, area, label(c["short"], "hash"), *ref_chips(c["decor"], remotes, local),
+                       label(c["subject"], ellipsize=True), label(short(c["author"], 14), "dim", "pj-when"),
+                       label(c["when"], "dim", "pj-when", "pj-ago", xalign=1.0))
             for w in list(children(line))[1:]:
                 w.set_valign(Gtk.Align.CENTER)
             self.graph.append(Gtk.ListBoxRow(child=line, activatable=False))
@@ -1752,8 +1803,9 @@ class Projects(View):
     def paint_filter(self):
         """The graph's branch filter, showing self.ref."""
         clear(self.filter_box)
-        self.filter_box.append(dropdown([("", "All branches")] + [(n, n) for n in self.branch_names],
-                                        self.ref, self.show_graph_of))
+        pick = dropdown([("", "All branches")] + [(n, n) for n in self.branch_names], self.ref, self.show_graph_of)
+        pick.add_css_class("filter")
+        self.filter_box.append(pick)
 
     # ---- actions ---------------------------------------------------------------------------------
     def launch(self, *argv):
@@ -2078,34 +2130,51 @@ class Projects(View):
                          self.dialog_buttons(button("Remove", lambda: self.run_job("removing it from the list…", work), "danger-fill")), icon="\uf1f8")
 
     def git_job(self, start, work):
-        """say(start), run work(p) -> (ok, message) in a thread, report it and redraw the project."""
+        """say(start), run work(p) -> (ok, message) in a thread, report it, count the project again and redraw it. One at a
+        time per project: its buttons turn meanwhile."""
         p = self.current()
         if not p:
             return
+        if self.syncing or p.rel in self.working:
+            self.say(f"{p.name}: {'syncing every project' if self.syncing else self.working[p.rel]} first", "bad")
+            return
+        self.working[p.rel] = start
         self.say(start, seconds=300)
+        self.show_detail(fetch=False)
 
         def run_it():
-            ok, msg = work(p)
-            p.branch = pj.current_branch(p.path)
-            GLib.idle_add(lambda: (self.say(f"{p.name}: {msg}", "ok" if ok else "bad"), self.paint_tree(),
-                                   self.show_detail(fetch=False)) and False)
+            try:
+                with self.lock(p):
+                    ok, msg = work(p)
+                recount(p)
+            except Exception as e:   # (its buttons come back whatever happened)
+                ok, msg = False, str(e)
+            GLib.idle_add(done, ok, msg)
+
+        def done(ok, msg):
+            self.working.pop(p.rel, None)
+            self.say(f"{p.name}: {msg}", "ok" if ok else "bad", seconds=10)
+            self.paint_tree(keep_scroll=True)
+            if p.rel == self.selected and self.pages.get_visible_child_name() == "detail":
+                self.show_detail(fetch=False)
+            return False
         threading.Thread(target=run_it, daemon=True).start()
 
     # ---- Sync: GitHub's side down, never merging or pushing (pj.sync) -------------------------------
+    def synced(self, p):
+        """In a thread: pj.sync, and what it says about whether GitHub answers."""
+        rep = pj.sync(p.rel)
+        self.fetched[p.rel] = time.time()
+        (self.unreached.add if rep["error"] else self.unreached.discard)(p.rel)
+        return rep
+
     def sync_one(self):
         p = self.current()
-        if not p or p.kind != "repo":
-            return
-        self.say(f"syncing {p.name}…", seconds=300)
-
-        def go():
-            rep = pj.sync(p.rel)
-            set_health(p, pj.health(p.rel))
-            p.branch = pj.current_branch(p.path)
-            GLib.idle_add(lambda: (self.say(f"{p.name}: {sync_summary([rep])}", "bad" if rep["error"] else "ok",
-                                            seconds=12),
-                                   self.paint_tree(keep_scroll=True), self.show_detail(fetch=False)) and False)
-        threading.Thread(target=go, daemon=True).start()
+        if p and p.kind == "repo":
+            def work(p):
+                rep = self.synced(p)
+                return not rep["error"], sync_summary([rep])
+            self.git_job(f"syncing {p.name}\u2026", work)
 
     def sync_all(self):
         """Every repo, 8 at a time, the progress in the status line; then a summary."""
@@ -2117,9 +2186,12 @@ class Projects(View):
         lock = threading.Lock()
 
         def one(p):
-            rep = pj.sync(p.rel)
-            set_health(p, pj.health(p.rel))
-            p.branch = pj.current_branch(p.path)
+            try:
+                with self.lock(p):
+                    rep = self.synced(p)
+                recount(p)
+            except Exception as e:   # (one repo that can't be read doesn't stop the count)
+                rep = {"updated": [], "created": [], "deleted": [], "skipped": [], "diverged": [], "error": str(e), "note": ""}
             with lock:
                 reps.append(rep)
                 done[0] += 1
@@ -2129,11 +2201,20 @@ class Projects(View):
         def go():
             with ThreadPoolExecutor(8) as pool:
                 list(pool.map(one, repos))
+            self.fetched_all = self.counted_all = time.time()
+            GLib.idle_add(finished)
+
+        def finished():
             self.syncing = False
-            GLib.idle_add(lambda: (self.say(sync_summary(reps), "ok", seconds=15), self.paint_tree(keep_scroll=True),
-                                   self.current() and self.show_detail(fetch=False)) and False)
-        self.say(f"syncing {len(repos)} projects…", seconds=300)
+            self.say(sync_summary(reps), "bad" if any(r["error"] for r in reps) else "ok", seconds=15)
+            self.paint_tree(keep_scroll=True)
+            if self.current() and self.pages.get_visible_child_name() == "detail":
+                self.show_detail(fetch=False)
+            return False
+        self.say(f"syncing {len(repos)} projects\u2026", seconds=300)
         self.paint_filters()   # the button says so at once
+        if self.sync_here:
+            busy(self.sync_here, True)
         threading.Thread(target=go, daemon=True).start()
 
     def sync_progress(self, n, total):
@@ -2148,9 +2229,9 @@ class Projects(View):
         p = self.openable()
         if p and p.kind == "repo":
             def work(p):
-                ok, out = pj.git(p.path, "fetch", "--all", "--prune", "-q", timeout=300)
-                return ok, "fetched" if ok else pj.last_line(out, "fetch failed")
-            self.git_job(f"fetching {p.name}…", work)
+                ok = pj.fetch(p.path)[0]
+                return ok, "checked GitHub" if ok else "GitHub couldn't be reached"
+            self.git_job(f"checking {p.name}\u2026", work)
 
     def pull(self, branch=None):
         p = self.openable()
@@ -2158,10 +2239,11 @@ class Projects(View):
             b = branch or p.branch
             self.git_job(f"pulling {b}…", lambda p: pj.pull_ff(p.path, b))
 
-    def push(self):
+    def push(self, branch=None):
         p = self.openable()
         if p and p.kind == "repo":
-            self.git_job(f"pushing {p.branch}…", lambda p: pj.push(p.path))
+            b = branch or p.branch
+            self.git_job(f"pushing {b}…", lambda p: pj.push(p.path, b))
 
     def checkout(self, b):
         p = self.openable()
@@ -2708,7 +2790,7 @@ class Projects(View):
         elif keyval == Gdk.KEY_question:
             self.ask()
         elif keyval == Gdk.KEY_Tab and page == "detail" and self.tabs_bar.get_visible():
-            order = ["changes", "conflicts", "env", "graph", "branches"]
+            order = [n for n in self.tab_btns if self.tab_btns[n].get_visible()]
             self.switch_tab(order[(order.index(self.tab) + 1) % len(order)])
         elif keyval in (Gdk.KEY_Left, Gdk.KEY_Right) and row and row.kind in ("group", "project"):
             group = row.key if row.kind == "group" else os.path.dirname(row.key)
@@ -2730,6 +2812,12 @@ class Projects(View):
             self.start_stop()
         elif keyval == Gdk.KEY_s and page == "detail":
             self.sync_one()
+        elif keyval == Gdk.KEY_u and page == "detail":
+            p = self.current()
+            if p and p.kind == "repo" and getattr(self, "away_now", {}).get(p.branch):
+                self.push()
+            elif p:
+                self.say(f"{p.name}: nothing to push on {p.branch or 'this commit'}", "ok")
         elif keyval == Gdk.KEY_f:
             self.fetch()
         elif keyval == Gdk.KEY_g:

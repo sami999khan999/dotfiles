@@ -7,7 +7,7 @@
 import agentchat
 from gtkkit import GLib, Gtk, box, button, icon, label, scrolled
 
-TALL = 300   # px: as tall as the answers get, then they scroll
+TALL = 360   # px: as tall as the answers get, then they scroll
 
 
 class Asides(Gtk.Box):
@@ -69,16 +69,19 @@ class Asides(Gtk.Box):
         return False
 
     def row(self, i):
-        asked = agentchat.readable(label(i["q"], "am-aside-q", wrap=True))
+        # as the chat has them: your bubble at the right, the answer's own look
+        asked = box(True, 0, *agentchat.markdown(i["q"]), classes=("chat-user",))
+        asked.set_halign(Gtk.Align.END)
+        asked = box(True, 0, asked, classes=("chat-row", "chat-row-user"))
         said = []
         if i.get("a"):
-            said = [box(True, 0, *agentchat.markdown(i["a"]), classes=("chat-text", "am-aside-a"))]
+            said = [box(True, 0, *agentchat.markdown(i["a"], draws=i["state"] == "done"), classes=("chat-row", "chat-answer"))]
         elif i["state"] == "asking":
             wait = label("Answering\u2026", "am-aside-wait")
-            said = [box(False, 8, Gtk.Spinner(spinning=True, valign=Gtk.Align.CENTER), wait, classes=("am-aside-a",))]
+            said = [box(False, 8, Gtk.Spinner(spinning=True, valign=Gtk.Align.CENTER), wait, classes=("chat-answer",))]
         if i["state"] == "error":
             said.append(agentchat.readable(label(i.get("why") or "It gave no answer", "am-aside-why", wrap=True)))
-        return box(True, 6, asked, *said, classes=("am-aside-row",))
+        return box(True, 0, asked, *said, classes=("am-aside-row",))
 
     def copied(self):
         if self.items:

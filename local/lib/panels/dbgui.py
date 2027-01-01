@@ -311,6 +311,7 @@ class Databases(View):
         self.stack.connect("notify::visible-child-name", self.diagram_shown)
         self.paint_tree()
         self.show_empty()
+        self.wait_for("docker")   # which of them run decides what's folded, and the order
         self.scan_docker()
         GLib.idle_add(lambda: self.tree.grab_focus() and False)
         use = Gio.SimpleAction.new("use-query", GLib.VariantType.new("s"))   # Ask's "Put in query box"
@@ -907,6 +908,7 @@ class Databases(View):
                     self.docker_seen = True
                     self.fold_stopped()
                     self.paint_tree()
+                self.ready("docker")
                 return False
             new = {d["docker"] for d in found} - {c.get("docker") for c in self.conns}
             for cid in changed:
@@ -916,6 +918,7 @@ class Databases(View):
             self.docker_seen = True
             self.fold_stopped()
             self.paint_tree()
+            self.ready("docker")
             if self.group is not None:
                 self.picked_group(self.group)
             added = [c["name"] for c in self.conns if c.get("docker") in new]

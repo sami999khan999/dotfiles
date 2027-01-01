@@ -598,6 +598,7 @@ class Files(View):
         self.cols["type"].set_visible(not self.details.get_visible())   # the details say it: the names get its room
         self.details_btn.connect("toggled", lambda b: self.toggle_details(b.get_active()))
         self.paint_places()
+        self.wait_for("files")
         GLib.idle_add(lambda: self.go(self.start, remember=False) and False)
         self.info.set_visible(not self.manages)   # else beside the title: the path is in the bar already
         if MODERN:   # Files, and the file picker's dialog: the places on the window, the files on the page
@@ -840,6 +841,7 @@ class Files(View):
                 shown = set(first)
                 rest = [e for e in entries if e not in shown]
                 self.once_drawn(lambda: self.load_rest(gen, rest))
+                self.ready("files")
                 return False
         self.store.splice(0, self.store.get_n_items(), entries)
         if keep:   # a reload: the same files selected, the list where it was
@@ -853,6 +855,7 @@ class Files(View):
         self.details_soon()
         if not keep:
             self.lister.grab_focus()
+        self.ready("files")
         return False
 
     def once_drawn(self, fn):

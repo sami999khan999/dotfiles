@@ -69,6 +69,8 @@ class ControlCenter(View):
             grid.attach(self.card(v), col, row, width, 1)
         self.focus(self.current)
         GLib.idle_add(self.settle, grid)
+        # the focused card's mark goes with the keyboard at once: at the next refresh it hopped, a second after opening
+        self.window.connect("notify::focus-widget", lambda *_: self.follow_focus())
         if MODERN:   # a dashboard, after Overview: a greeting over the cards, the bigger windows a click away
             for edge in ("start", "end", "top", "bottom"):   # the same room on every side of the page
                 getattr(grid, f"set_margin_{edge}")(8)

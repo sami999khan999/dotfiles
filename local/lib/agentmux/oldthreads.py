@@ -378,7 +378,7 @@ def _delete_thread(t):
         if not UUID.fullmatch(sid) or os.path.basename(t["path"]) != f"{sid}.jsonl":
             raise OSError("not a conversation")
         base = t["path"][:-6]
-        for path in [base, f"{CLAUDE}/file-history/{sid}", f"{CLAUDE}/session-env/{sid}", f"{CLAUDE}/tasks/{sid}", *glob.glob(f"{lib.ACCOUNTS}/claude/*/tasks/{sid}"),
+        for path in [base, f"{CLAUDE}/file-history/{sid}", f"{CLAUDE}/session-env/{sid}", f"{CLAUDE}/tasks/{sid}", f"{lib.RUN}/prompts/{sid}.json", *glob.glob(f"{lib.ACCOUNTS}/claude/*/tasks/{sid}"),
                      *glob.glob(f"{base}.orphaned-*.jsonl"), *glob.glob(f"{base}.jsonl.superseded-*"), t["path"]]:   # itself last: cut short, it's still listed
             _drop(path)
     elif t["harness"] == "codex":

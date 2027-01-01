@@ -13,6 +13,7 @@ import json, os, re, shlex, subprocess, time
 from gi.repository import GLib
 
 import browsing
+import chat
 import lib
 import plans
 import prompts
@@ -47,6 +48,8 @@ class Thread:
         kind, cid = it.get("type"), it.get("id")
         mine = self.by_codex.get(cid)
         new = convert(it)
+        if kind == "contextCompaction" and not done:
+            new = chat.compaction("running")
         if new is None:
             return []
         if mine is None:
@@ -74,6 +77,11 @@ class Thread:
 
     def ended(self, turn):
         """How a turn ended, when that wasn't well."""
+        cut = [i for i in self.items[-20:] if i.get("compact") == "running"] if turn.get("error") or turn.get("status") == "interrupted" else []
+        for i in cut:   # (it never says that one ended)
+            i.update(chat.compaction("failed"))
+        if cut:
+            return [["update", i] for i in cut] + self.ended(turn)
         if turn.get("error"):
             return self.said(f"end:{turn.get('id')}", why(turn["error"]))
         if turn.get("status") != "interrupted":
@@ -199,7 +207,7 @@ def convert(it):
         return {"kind": "tool", "name": "Agent", "input": {"description": it["prompt"].split("\n")[0][:80], "prompt": it["prompt"]},
                 "result": "" if done else None, "error": it.get("status") == "failed"}
     if t == "contextCompaction":
-        return {"kind": "divider", "text": "Context compacted"}
+        return chat.compaction("done")
     return None
 
 
@@ -282,19 +290,19 @@ class Server:
     def thread(self, tid):
         return self.threads.setdefault(tid, Thread(tid))
 
-    def start(self, cwd, text, on_started, plan=False, on_untrusted=None, model=""):
-        """A new conversation in cwd, its first message what you wrote (plan: it plans first; model: on that one, not its usual). on_untrusted(tid): Codex may only
+    def start(self, cwd, text, on_started, plan=False, on_untrusted=None, model="", level=""):
+        """A new conversation in cwd, its first message what you wrote (plan: it plans first; model, level: on that one, thinking that hard, not its usual). on_untrusted(tid): Codex may only
         read there, as you never said it can trust that folder (its terminal asks as it starts): the message isn't sent yet."""
         def started(r):
             tid = ((r or {}).get("thread") or {}).get("id")
             if tid:
                 self.thread(tid).model = (r or {}).get("model") or ((r or {}).get("thread") or {}).get("model") or ""
-                self.thread(tid).effort = (r or {}).get("reasoningEffort") or ""
+                self.thread(tid).effort = level or (r or {}).get("reasoningEffort") or ""
             if not tid:
                 return on_started(None, (r or {}).get("error"))
             self.thread(tid).joined = True
             self.thread(tid).plan = True if plan else None
-            self.thread(tid).next_model = model or None
+            self.thread(tid).next_model, self.thread(tid).next_effort = model or None, level or None
             on_started(tid, None)
             if on_untrusted and (r.get("sandbox") or {}).get("type") == "readOnly":
                 self.request("config/read", {"cwd": cwd}, lambda c: self.send(tid, text) if ((c or {}).get("config") or {}).get("sandbox_mode")
@@ -338,6 +346,8 @@ class Server:
     def send(self, tid, text):
         """Your message as a turn. A conversation this server hasn't run yet is resumed first (thread/resume:
         loaded from Codex's own files; no turn of its own)."""
+        if text.strip() == "/compact":
+            return self.compact(tid)
         th = self.thread(tid)
         params = {"threadId": tid, "input": [{"type": "text", "text": text}]}
         note = self.note(tid, text)
@@ -370,6 +380,21 @@ class Server:
             return turn()
         th.joined = True
         self.request("thread/resume", {"threadId": tid}, turn)
+
+    def compact(self, tid):
+        """Its context made smaller, as /compact on Codex's own screen: a turn of its own, told like any other."""
+        th = self.thread(tid)
+
+        def begun(r):
+            if (r or {}).get("error"):
+                th.joined = False
+                self.on_event("ops", (tid, th.add(chat.compaction("failed", f"Not compacted: {why(r['error'])}"))))
+                self.on_event("state", (tid, th.state))
+        start = lambda r=None: begun(r) if (r or {}).get("error") else self.request("thread/compact/start", {"threadId": tid}, begun)
+        if getattr(th, "joined", False):
+            return start()
+        th.joined = True
+        self.request("thread/resume", {"threadId": tid}, start)
 
     def aside(self, tid, side, text, told):
         """A question beside conversation tid, as Codex's /side: a fork of it that's never saved and may only read, so
@@ -427,6 +452,24 @@ class Server:
             data = (r or {}).get("data") or (r or {}).get("models") or []
             done([(m.get("id") or m.get("model"), m.get("displayName") or m.get("id") or m.get("model")) for m in data
                   if isinstance(m, dict) and (m.get("id") or m.get("model"))])
+        self.request("model/list", {}, got)
+
+    def starts(self, done):
+        """done({"models": [[id, name, levels, its usual level]], "usual": id}): what a new thread can start on (starts.py), from
+        its model/list and your config."""
+        def got(r):
+            data = [m for m in (r or {}).get("data") or [] if isinstance(m, dict) and (m.get("id") or m.get("model"))]
+            def set_to(c):
+                c = (c or {}).get("config") or {}
+                level, models, usual = c.get("model_reasoning_effort"), [], ""
+                for m in data:
+                    levels = [o.get("reasoningEffort") for o in m.get("supportedReasoningEfforts") or [] if o.get("reasoningEffort")]
+                    mid = m.get("id") or m["model"]
+                    models.append([mid, m.get("displayName") or mid, levels, level if level in levels else m.get("defaultReasoningEffort") or ""])
+                    if c.get("model") in (mid, m.get("model")) if c.get("model") else m.get("isDefault"):
+                        usual = mid
+                done({"models": models, "usual": usual})
+            self.request("config/read", {}, set_to)
         self.request("model/list", {}, got)
 
     def efforts(self, model, done):
