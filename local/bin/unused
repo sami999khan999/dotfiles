@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""unused — what runs on this PC and isn't used: everything running, each with when it was last used.
+
+  unused                 the list: unused, standby, in use, system
+  unused check           (unused.timer, every 10 min) one look, so that "last used" is known; tells you once a day
+                         when what's unused holds over 1 GB
+  unused enable|disable  the timer (setup/install.sh enables it)
+
+It never stops anything by itself: the Unused panel does, when you press it (Super + Ctrl + Shift + U).
+How it's judged: local/lib/panels/unusedlib.py.
+"""
+import os, sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib", "panels"))
+import unusedlib
+
+unusedlib.main(sys.argv[1:])

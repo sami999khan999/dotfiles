@@ -65,10 +65,14 @@
     return "";
   }
 
+  // a wrapper with display: contents has no box of its own, so checkVisibility() says no, though what's in it is there.
+  // Asked from the top down: what such a wrapper is in was seen already
+  const visible = (el) => el.checkVisibility() || getComputedStyle(el).display === "contents";
+
   function text(el, depth = 0) {       // an element's words as a reader hears them
     if (el.nodeType === 3) return el.data;
     if (el.nodeType !== 1 || SKIP.has(el.tagName) || depth > 12) return "";
-    if (el.getAttribute("aria-hidden") === "true" || !el.checkVisibility()) return "";
+    if (el.getAttribute("aria-hidden") === "true" || !visible(el)) return "";
     const label = el.getAttribute("aria-label");
     if (label && depth) return ` ${label} `;
     if (el.tagName === "IMG") return ` ${el.alt} `;
@@ -101,7 +105,7 @@
   }
 
   // a component's inside, also when it's closed to the page's own scripts
-  const shadow = (el) => el.shadowRoot || (el instanceof HTMLElement ? chrome.dom.openOrClosedShadowRoot(el) : null);
+  const shadow = (el) => el.shadowRoot || (el instanceof HTMLElement ? (globalThis.chrome?.dom?.openOrClosedShadowRoot(el) || null) : null);      // (no chrome.dom on an extension's page)
 
   function kids(el) {
     if (el.tagName === "SLOT") {
@@ -165,7 +169,7 @@
       if (node.nodeType !== 1 || SKIP.has(node.tagName)) return;
       const el = node;
       if (el.tagName === "BR") { words += " "; return; }
-      if (el.tagName !== "SLOT" && (el.getAttribute("aria-hidden") === "true" || !el.checkVisibility())) return;
+      if (el.tagName !== "SLOT" && (el.getAttribute("aria-hidden") === "true" || !visible(el))) return;
       const style = getComputedStyle(el);
       if (aside(el, style)) return;
       const seen = style.visibility === "visible";
@@ -277,16 +281,20 @@
     if (!el) return { error: "gone" };
     if (approved && !same(about(el), approved)) return { error: "changed", now: about(el) };
     if (window !== top) el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });   // the frame too
-    let b = el.getBoundingClientRect();
-    if (b.top < 0 || b.left < 0 || b.bottom > innerHeight || b.right > innerWidth) {
-      el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-      b = el.getBoundingClientRect();
-    }
-    const box = [...el.getClientRects()].find((q) => q.width > 1 && q.height > 1) || b;
-    if (box.width < 1 || box.height < 1) return { error: "it has no size on the page" };
-    for (const [fx, fy] of [[.5, .5], [.2, .5], [.8, .5], [.5, .2], [.5, .8]]) {
-      const x = box.x + box.width * fx, y = box.y + box.height * fy;
-      if (holds(el, hitAt(x, y))) return { x, y, box: [b.x, b.y, b.width, b.height] };
+    let b = el.getBoundingClientRect(), box;
+    const inWindow = b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth;
+    // not reached where it is: it may be scrolled away in a list of its own, under what's below that
+    for (const scroll of inWindow ? [false, true] : [true]) {
+      if (scroll) {
+        el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        b = el.getBoundingClientRect();
+      }
+      box = [...el.getClientRects()].find((q) => q.width > 1 && q.height > 1) || b;
+      if (box.width < 1 || box.height < 1) return { error: "it has no size on the page" };
+      for (const [fx, fy] of [[.5, .5], [.2, .5], [.8, .5], [.5, .2], [.5, .8]]) {
+        const x = box.x + box.width * fx, y = box.y + box.height * fy;
+        if (holds(el, hitAt(x, y))) return { x, y, box: [b.x, b.y, b.width, b.height] };
+      }
     }
     const over = hitAt(box.x + box.width / 2, box.y + box.height / 2);
     return { error: `covered by ${over ? (role(over) || over.tagName.toLowerCase()) + " " + quote(clean(text(over)), 60) : "nothing visible"}` };

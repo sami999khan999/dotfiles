@@ -197,7 +197,8 @@ class Session:
         if self.no.get(key, 0) > time.monotonic():
             raise Refused("The user said no to this a moment ago. Don't try again; ask them in your reply. "
                           "If they change their mind, `my-chrome ask-again` is theirs to run.")
-        a = self.host.asker.ask(self, {"kind": kind, "agent": self.agent, "project": self.project, "why": self.why, **question})
+        a = self.host.asker.ask(self, {"kind": kind, "agent": self.agent, "project": self.project, "why": self.why, **question,
+                                        **({"site": rules.shown(question["site"])} if "site" in question else {})})
         log(self, asked=kind, about=question.get("site") or key, step=question.get("step"), answer=a)
         if self.gone.is_set():
             raise Refused("cancelled")
@@ -211,16 +212,16 @@ class Session:
         """The site of url may be used, or Refused. Asks when it's new."""
         name = rules.site(url)
         if not name:
-            raise Refused(f"Only http and https pages can be used, not {str(url)[:80]}")
+            raise Refused(f"Only http, https and extensions' pages can be used, not {str(url)[:80]}")
         mine = load_sites()
         if rules.blocked(name, **mine):
-            raise Refused(f"{name} is blocked for agents (passwords, banks, payments and the user's own list). "
+            raise Refused(f"{rules.shown(name)} is blocked for agents (passwords, banks, payments and the user's own list). "
                           "The user has to do this there themselves.")
         if self.once.get(tab) not in (None, name):
             del self.once[tab]
         if name in mine["always"] or name in self.allowed or self.once.get(tab) == name:
             return name
-        a = self.ask("site", name, site=name, url=url[:300], note=rules.look_alike(name), what=name)
+        a = self.ask("site", name, site=name, url=url[:300], note=rules.look_alike(name), what=rules.shown(name))
         if a == "always":
             save_always(name)
         elif a == "session":
@@ -321,6 +322,9 @@ class Session:
             if not re.match(r"[a-z][a-z0-9+.-]*:", url, re.I) or re.match(r"localhost:|[\w.-]+:\d+(/|$)", url):
                 url = ("http://" if re.match(r"localhost|127\.", url) else "https://") + url
             fresh = new or not self.tabs
+            # Chrome lets no extension send a tab to another one's page, only open a tab on it
+            if not fresh and (to := rules.site(url) or "").startswith(rules.EXT):
+                fresh = rules.site(self.ext("info", tab=self.current(tab))["url"]) != to
             name = self.allow(url, None if fresh else (tab or self.tab))
             log(self, step="open", site=name, url=url[:500])
             if fresh:

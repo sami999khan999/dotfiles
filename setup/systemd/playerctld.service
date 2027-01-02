@@ -1,0 +1,15 @@
+# playerctld: the bar's play / pause button follows it (waybar's mpris), and only it. It crashes now and then (2.4.1, when a
+# player goes while it's asked), and started by D-Bus alone nothing brought it back: the button was gone until the next
+# login. D-Bus starts it through this (local/share/dbus-1/services) when waybar asks for it. Linked by setup/install.sh.
+[Unit]
+Description=Which media player is in use (playerctld)
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=dbus
+BusName=org.mpris.MediaPlayer2.playerctld
+ExecStart=/usr/bin/playerctld
+Slice=session.slice
+Restart=on-failure
+RestartSec=1

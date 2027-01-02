@@ -14,6 +14,7 @@ import glob, json, os, re, urllib.request
 URL = "https://cdn.jsdelivr.net/npm/@iconify-json/solar@1.2.18/icons.json"
 STYLE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "config/themes/styles/modern")
 PHOSPHOR = ("-bold", "-fill")   # how a kept Phosphor icon's name ends
+KEPT = {"pin"}   # drawn by hand on 16 px: Solar's leans, and was a smudge in a list. Its file is kept
 FAINT = ".64"   # the lighter shade: Solar's .5 is dim at 16 px on a dark window
 LINES = {"minus", "add", "close", "check", "arrow-up", "arrow-down", "arrow-left", "arrow-right"}   # one shade: half of a cross looks broken
 # drawn here, as Solar has none: a terminal, its code-square with >_ in it (its "command" stood for one: that's the \u2318 key)
@@ -85,7 +86,7 @@ def main():
             os.remove(path)
     for name in sorted(want):
         out = f"{STYLE}/icons/{name}-symbolic.svg"
-        shapes = None if name.endswith(PHOSPHOR) else body(data, name)
+        shapes = None if name.endswith(PHOSPHOR) or name in KEPT else body(data, name)
         if shapes:
             with open(out, "w") as f:
                 f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">{shades(shapes)}</svg>\n')

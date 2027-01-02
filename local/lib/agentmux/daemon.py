@@ -30,6 +30,7 @@ Protocol: one JSON object per line, both ways.
             <- {"answer": ...} once a window answers (null: show the agent's own dialog)
   daemon -> {"ev": "threads", "threads": [{name, project, harness, kind, title, state, account, created, group
              (0 pinned, 1, 2 settled, 3 snoozed, 4 shelved), note, parent, worktree,
+             began (when the turn it's in started, 0: in none), took (seconds its last one took, 0: not known),
              pid (its pane's: its cgroup says what it uses), shares: [[another thread's number, [files both changed within the hour]]] (across.py)}],
              "projects": [paths]}   on hello and whenever a thread opens, closes, changes state or name
             {"ev": "reset", "thread", "items" (the newest SHOWN), "first" (the first one's id), "context", "model",
@@ -500,6 +501,7 @@ class Daemon:
         self.asides = {}   # thread -> its side questions: {"list": [...], "side": Codex's fork, "run": opencode's process}
         self.menus = {}   # (agy or opencode, account) -> its models, once known
         self.model_names = {}   # Codex: a model's id -> the name its /model lists
+        self.turns = {}   # thread -> {"began", "took", "ended"} (timed)
         self.began_at = {}   # a thread started from here -> (the level you chose for it, when): said until its log names one
         self.variants = {}   # opencode: model -> its effort levels, once read from its list
         self.listing = 0      # list_soon's timer
@@ -869,6 +871,16 @@ class Daemon:
             self.list_soon()
         p.communicate_utf8_async(None, None, done)
 
+    def timed(self, name, state, said=0):
+        """{"began", "took"} of a thread's turn. said: when its hooks say that it started (they know it from before this ran)."""
+        now = time.time()
+        t = self.turns.setdefault(name, {"began": 0, "took": 0, "ended": 0 if state == "working" else now})
+        if state == "working" or state == "needs" and t["began"]:   # (asking you something is a part of it)
+            t["began"] = t["began"] or (said if said > t["ended"] else int(now))   # (an older one: its last turn's, the new one isn't said yet)
+        elif t["began"]:
+            t.update(took=max(1, int(now - t["began"])), began=0, ended=now)
+        return {"began": t["began"], "took": t["took"]}
+
     def list_threads(self):
         """What the windows list: each thread with its state and name (yours, else its agent's title)."""
         if self.threads.value is None:
@@ -908,6 +920,11 @@ class Daemon:
                         "group": lib.group({"name": name}, st), "note": st.get("notes", {}).get(name, ""), "parent": "",
                         "worktree": bool(rec.get("worktree")), "app": True, "queue": lib.queued(name, st),
                         "plan": bool(th and th.state != "working" and th.waiting_plan())})
+        said = {t["name"]: int(t["turn_at"]) for t in self.threads.rows if t.get("turn_at", "").isdigit()}
+        for t in out:
+            t.update(self.timed(t["name"], t["state"], said.get(t["name"], 0)))
+        for gone in self.turns.keys() - {t["name"] for t in out}:
+            del self.turns[gone]
         self.files_of(out)
         same = across.shares({n: e["files"] for n, e in self.edited.items()}, {t["name"]: t["project"] for t in out})
         for t in out:

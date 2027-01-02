@@ -1,6 +1,8 @@
 """rules.py — what an agent may do in your Chrome without asking (my-chrome; host.py asks, the popup is
 panels/mychromegui.py). Plain functions of what the page says about an element (page.js `about`), so they can be
 tried without a browser. They catch mistakes and pages that try to steer an agent; in doubt they ask."""
+import json
+import os
 import re
 from urllib.parse import urlsplit
 
@@ -16,15 +18,60 @@ pay.google.com payments.google.com wallet.google.com
 chromewebstore.google.com chrome.google.com
 """.split()
 
+# an extension's pages are a site too, named by its id. These never: password managers, wallets, and Claude's own, which
+# keeps what it may do; any other whose name says it's one of the kind, unless you put it under "always" yourself
+EXT = "chrome-extension://"
+BLOCKED_EXT = """
+nngceckbapebfimnlniiiahkandclblb aeblfdkhhhdcdjpifhhbdiojplfjncoa hdokiejnpimakedhajhdlcegeplioahd fdjamakpfbbddfjaooikfcpapjohcfmg
+bfogiafebfohielmmehodmfbbebbbpei eiaeiblijfjekdanodkjadfinkhbfgcd ghmbeldphafepmbegfdlkpapadhbakde
+nkbihfbeogaeaoehlefnkodbefgpgknn bfnaelmomeimhlpmgjnjophhpkkoljpa hnfanknocfeofbddgcijnmhnfnkdnaad
+fcoeoabgfenejglbffodgkkbkcdhcgfn
+""".split()
+SECRETS = re.compile(r"pass ?(word|key|wd)|wallet|authenticator|vault|bitwarden|lastpass|dashlane|metamask", re.I)
+CHROME = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "google-chrome")
+
+
+_names = {}
+
+
+def extension(ext_id):
+    """The name of an installed extension, from Chrome's own list (or its folder, for one loaded from there); "" unknown."""
+    if ext_id in _names:
+        return _names[ext_id]
+    try:
+        with open(f"{CHROME}/Local State", encoding="utf-8") as f:
+            profile = json.load(f)["profile"].get("last_used") or "Default"
+        with open(f"{CHROME}/{profile}/Preferences", encoding="utf-8") as f:
+            known = json.load(f)["extensions"]["settings"][ext_id]
+        name = (known.get("manifest") or {}).get("name")
+        if not name:
+            with open(os.path.join(f"{CHROME}/{profile}/Extensions", known["path"], "manifest.json"), encoding="utf-8") as f:
+                name = json.load(f)["name"]
+        _names[ext_id] = " ".join(str(name).split())[:60]
+        return _names[ext_id]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return ""
+
+
+def shown(name):
+    """A site's name for people: an extension's own instead of its id."""
+    if not (name or "").startswith(EXT):
+        return name
+    ext_id = name.removeprefix(EXT)
+    return f"{extension(ext_id) or ext_id} (extension)"
+
 
 def site(url):
     """What permission is given to: the host (www. off, the port kept). http, unless on this PC, is a site of its
-    own: anyone on the way could be answering for it. None: not something an agent may open at all."""
+    own: anyone on the way could be answering for it. An extension's page: its id, with the scheme. None: not something an
+    agent may open at all."""
     try:
         u = urlsplit(url or "")
         host, port = (u.hostname or "").rstrip(".").lower(), u.port
     except ValueError:
         return None
+    if u.scheme == "chrome-extension":
+        return EXT + host if re.fullmatch("[a-p]{32}", host) and u.netloc.lower() == host else None
     if u.scheme not in ("http", "https") or not host or u.username or u.password:
         return None
     try:
@@ -37,6 +84,9 @@ def site(url):
 
 
 def blocked(name, blocked=(), always=()):
+    if name.startswith(EXT):
+        ext_id = name.removeprefix(EXT)
+        return ext_id in BLOCKED_EXT or name in blocked or (bool(SECRETS.search(extension(ext_id))) and name not in always)
     host = name.removeprefix("http://").split(":")[0]
     return any(host == b or host.endswith("." + b) for b in (*BLOCKED, *blocked)) or ("bank" in host and name not in always)
 
@@ -55,6 +105,12 @@ HARMLESS = re.compile(r"^((order by|sort)\b.*|(clear|remove|apply) (the )?(all )
                       r"(reject|decline) )", re.I)
 
 
+def elsewhere(about):
+    """Is its link to something that isn't a page: another app, or an extension other than the one it's on?"""
+    href, here = about.get("href") or "", site(about.get("url")) or ""
+    return bool(href) and not href.startswith(("http://", "https://", "javascript:")) and not (here.startswith(EXT) and site(href) == here)
+
+
 def click(about):
     """Why a click on this must be asked about, or None."""
     if not about:
@@ -69,12 +125,12 @@ def click(about):
     if about.get("field") and about.get("type") not in ("submit", "button", "image", "reset", "file"):
         words = STRONG if about.get("type") in ("checkbox", "radio") else None
         return f'says "{words.search(name)[0]}"' if words and words.search(name) else None
-    if href and not href.startswith(("http://", "https://")) and not href.startswith("javascript:"):
+    if elsewhere(about):
         return "opens another app"
     if HARMLESS.search(name):
         return None
     # a link to a page only goes there, whatever its words; but some do things on the way
-    goes = role == "link" and href.startswith("http") and not href.endswith("#")
+    goes = role == "link" and href.startswith(("http", EXT)) and not href.endswith("#")
     hit = (STRONG if goes else WORDS).search(name)
     if hit and (not goes or len(name.split()) <= 4):
         return f'says "{hit[0]}"'
@@ -124,10 +180,10 @@ ANEW = re.compile(EDGE % (r"yes|ok(?:ay)?|confirm|continue|proceed|agree|accept|
 def repeats(kind, about):
     """May the user be offered to allow this step again for a while (host.py Session.confirm)? Only where the same words
     are the same thing: something with a name, that can be seen from here and costs, ends or answers nothing."""
-    name, href = (about or {}).get("name") or "", (about or {}).get("href") or ""
+    name = (about or {}).get("name") or ""
     if kind not in ("click", "key", "upload") or not name.strip() or about.get("tag") == "iframe" or about.get("role") == "canvas":
         return False
-    if href and not href.startswith(("http://", "https://", "javascript:")):
+    if elsewhere(about):
         return False
     return not STRONG.search(name) and not ANEW.search(name)
 
@@ -145,9 +201,9 @@ WHOLE = re.compile(EDGE % (r"accounts?|profile|projects?|organi[sz]ation|workspa
 def groups(kind, about, reason):
     """Which of GROUPS a step that would be asked about is in, or None: it's asked about whatever was set. Paying, signing
     out, an account or a whole project deleted, a Yes / OK, and what can't be seen from here never are in one."""
-    name, href = (about or {}).get("name") or "", (about or {}).get("href") or ""
+    name = (about or {}).get("name") or ""
     if kind not in ("click", "key", "upload") or not name.strip() or about.get("tag") == "iframe" or about.get("role") == "canvas" \
-            or (href and not href.startswith(("http://", "https://", "javascript:"))) or "shortcut" in reason:
+            or elsewhere(about) or "shortcut" in reason:
         return None
     out = set()
     if kind == "upload":
@@ -174,5 +230,7 @@ def shareable(path, mime):
 
 
 def look_alike(name):
-    """A word for the popup when a site's name may fool the eye."""
+    """A word for the popup when a site's name may fool the eye, or says nothing."""
+    if name.startswith(EXT) and not extension(name.removeprefix(EXT)):
+        return "Chrome's list doesn't say which extension this is"
     return "its name uses look-alike letters" if "xn--" in name else None

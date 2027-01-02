@@ -405,7 +405,7 @@ button.am-foot { color: var(--text-2); min-width: 34px; min-height: 34px; paddin
 button.am-foot:hover { background: var(--hover); }
 button.am-foot .am-side-icon, button.am-view .am-side-icon { color: var(--text-2); }   /* the theme's grey, its accent under the pointer and while a filter is on */
 button.am-foot:hover .am-side-icon, button.am-view:hover .am-side-icon, button.am-view.on .am-side-icon { color: var(--accent); }
-.am-thread-age { color: var(--quiet); font-size: 13px; }
+.am-thread-age { color: var(--quiet); font-size: 13px; } .am-clock { font-weight: 400; font-feature-settings: "tnum"; }
 /* a thread's number, beside its age: there to look up, not to read each time */
 .am-num { color: var(--text-2); opacity: .5; font-size: 12px; font-feature-settings: "tnum"; } row:hover .am-num, row:selected .am-num, row.am-twin .am-num { opacity: .85; }
 .am-said-error, .am-said-error .icon { color: var(--danger); } .am-said-allow, .am-said-allow .icon, .am-said-limit, .am-said-limit .icon { color: var(--warning); }

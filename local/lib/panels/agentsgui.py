@@ -578,6 +578,12 @@ def ago(ts):
     return "now" if s < 60 else f"{int(s // 60)}m" if s < 3600 else f"{int(s // 3600)}h" if s < 86400 else f"{int(s // 86400)}d"
 
 
+def worked(secs):
+    """How long a turn goes on or took, as short as a row of the list needs it: "42s", "6m", "1h 05m"."""
+    secs = max(0, int(secs))
+    return f"{secs}s" if secs < 60 else f"{secs // 60}m" if secs < 3600 else f"{secs // 3600}h {secs % 3600 // 60:02d}m"
+
+
 def harness_name(h):
     return lib.HARNESSES.get(h, (h or "shell",))[0]
 
@@ -1066,6 +1072,7 @@ class Agents(View):
         self.stand_in = False   # the chat shows what you sent before the agent has it (paint_unanswered)
         self.counted = None    # what the counts over the list say (paint_counts)
         self.rooms = {}   # thread -> its chat as you left it (leave_chat), the oldest first
+        self.clocks, self.clock_tick, self.clock_due = [], 0, 0   # the list's running times: [(label, since when)]; when they're next looked at
         self.going = {}   # thread -> [what you sent that neither its chat nor its queue has yet: {"text", "at", "row"}]
         self.saying = "", None   # what the agent says that its log hasn't yet (the daemon's "saying"); its row
         self.status, self.compact_since = {}, 0   # what Claude Code's screen alone says it's at (compacting, trying again: saying.status)
@@ -1153,6 +1160,7 @@ class Agents(View):
                        "terms": self.terms.get_visible()}, f)
         os.chmod(RESUME, 0o600)
         self.terms.close()
+        self.code.keep_all()
         self.code.end_view()
         self.stop_term()
         hyprsock.request(f"eval hl.window_rule({{ name = 'agentmux-app-swap', match = {{ class = '^agentmux[.]app$' }}, no_anim = true }})")
@@ -2847,7 +2855,41 @@ class Agents(View):
                      sorted(self.folded_now), sorted(self.kids_open.items()), lib.read_state().get("app_logos"))), looks, (self.current, self.project)
 
     started_as = {}   # what a thread started -> its S1, S2 … (count_spawned)
-    LOOKS = "state", "title", "note", "queue", "plan", "shares"   # what changes on a thread's row, and nothing else of the list
+    LOOKS = "state", "began", "took", "title", "note", "queue", "plan", "shares"   # what changes on a thread's row, and nothing else of the list
+
+    def clock_of(self, t, state):
+        """How long a thread has worked, running (tick_clocks), or what its last turn took; None: neither is known."""
+        began = (t["created"] if t.get("side") else t.get("began")) if state == "working" else 0
+        if not began and not (state == "done" and t.get("took")):
+            return None
+        w = label(worked(time.time() - began if began else t["took"]), "am-thread-age", "am-clock", xalign=1.0)
+        if began:
+            self.clocks.append((w, began))
+            self.clock_in(1)   # (the others may have a minute to go)
+        return w
+
+    def clock_in(self, secs):
+        """tick_clocks() in that many seconds, or sooner if it's due before that."""
+        due = time.monotonic() + secs
+        if self.clock_tick and self.clock_due <= due:
+            return
+        if self.clock_tick:
+            GLib.source_remove(self.clock_tick)
+        self.clock_tick, self.clock_due = GLib.timeout_add(int(secs * 1000) + 20, self.tick_clocks), due
+
+    def tick_clocks(self):
+        """The list's running times: every second only while one is under a minute, else as the next minute comes; none while unseen."""
+        self.clock_tick = 0
+        self.clocks = [(w, began) for w, began in self.clocks if w.get_root()]   # (a row made again has another)
+        if not self.clocks or not getattr(self.host, "shown", True):
+            return False
+        now = time.time()
+        for w, began in self.clocks:
+            if w.get_text() != (text := worked(now - began)):
+                w.set_text(text)
+        wait = min(1 if now - began < 60 else 60 - (now - began) % 60 for _w, began in self.clocks)
+        self.clock_in(wait)
+        return False
 
     def touch_up(self, sign, asked):
         """The same rows, some looking different (an agent started or finished, another thread is shown): only those made again,
@@ -3254,7 +3296,7 @@ class Agents(View):
         if said:   # (on a line, the two that ask nothing of you are their picture alone: the title needs the room)
             short = (headed or t.get("depth")) and state in ("working", "done")
             aged = box(False, 5, gtkkit.icon(STATE_GLYPH["needs" if state == "allow" else state][0], "am-state", size=16 if short else 15),
-                       *([] if short else [label(said)]), classes=("am-said", f"am-said-{state}"))
+                       *([] if short else [label(said)]), *([clock] if (clock := self.clock_of(t, state)) else []), classes=("am-said", f"am-said-{state}"))
             aged.set_halign(Gtk.Align.END)
         elif state == "asleep":
             aged = box(False, 0, gtkkit.icon(STATE_GLYPH[state][0], "am-state", size=15), classes=("am-said", "am-said-asleep"))
@@ -3313,6 +3355,7 @@ class Agents(View):
         inner = box(True, 0, *lines, classes=("am-card",))
         r = Gtk.ListBoxRow(child=self.under(inner, last) if under else inner, css_classes=["am-card-row", *(["am-under-row"] if under else []), *(["am-headed"] if headed else []), *(["am-pinned"] if headed == "pinned" else [])],
                            tooltip_text=f"{title}\n{lib.project_name(t['project']) + ' \u00b7 ' if headed == 'pinned' else ''}{harness_name(t['harness'])} \u00b7 {STATE_WORD.get(state, 'needs you')} \u00b7 {ago(t['created'])}"
+                           + (f"\nIts last turn took {agentchat.lasted(t['took'])}" if t.get("took") and state != "working" else "")
                            + (" \u00b7 pinned" if t.get("group") == 0 else "")
                            + (f"\nSay \u201cthread {number}\u201d in another thread of this project and its agent can read this one" if number else ""))
         click = Gtk.GestureClick(button=3)
@@ -3383,8 +3426,8 @@ class Agents(View):
         if self.side_late:   # what came while a row was in your hand
             self.paint_side()
 
-    def menu(self, anchor, items):
-        """A small menu under anchor: [(glyph or a picture, text, fn)], with a fourth, True / False, for a choice (the
+    def menu(self, anchor, items, at=None):
+        """A small menu under anchor (at: at that place in it): [(glyph or a picture, text, fn)], with a fourth, True / False, for a choice (the
         chosen one has a tick). text may be (text, what the tooltip says)."""
         pop = Gtk.Popover(css_classes=["am-menu"], has_arrow=False)
         def act(fn):
@@ -3418,14 +3461,20 @@ class Agents(View):
                     tick.set_size_request(18, -1)
                     line.prepend(tick)
             b = Gtk.Button(child=line, css_classes=["flat", "am-menu-item", *(["chosen"] if ticked and ticked[0] else [])], tooltip_text=tip)
-            if text.startswith(("Close", "Remove")):
+            if text.startswith(("Close", "Remove", "Delete")):
                 b.add_css_class("danger")
             b.connect("clicked", lambda _b, fn=fn: act(fn)())
             rows.append(b)
         pop.set_child(rows)
         pop.set_parent(anchor)
+        if at:
+            spot = Gdk.Rectangle()
+            spot.x, spot.y, spot.width, spot.height = int(at[0]), int(at[1]), 1, 1
+            pop.set_pointing_to(spot)
+            pop.set_halign(Gtk.Align.START)
         pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
         pop.popup()
+        return pop
 
     def project_menu(self, path, anchor):
         put = path in self.archived
@@ -6030,6 +6079,8 @@ class Agents(View):
             self.look_soon(1)
         if shown:
             self.follow_stats()
+            if self.clocks and not self.clock_tick:
+                self.tick_clocks()
 
     # ---- what the thread used and uses, in the card ----
     def window_of(self, t):

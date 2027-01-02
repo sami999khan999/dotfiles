@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """trial.py — how fast the agents' two browser tools are, how much they send, and whether they read a page too early.
 
-    trial.py [browser | my-chrome] [another copy of the dotfiles]      both, of this copy, when not said
+    trial.py [browser | my-chrome] [extension] [another copy of the dotfiles]      both, of this copy, when not said;
+                                       extension: only the part on another extension's pages, a few seconds
 
 Run it before and after changing how either waits or what it sends (agents.js settle(), browsermcp.py look(),
 browserslim.py), e.g. with a git worktree of the version before. It opens pages of its own on localhost whose content
@@ -59,6 +60,32 @@ PAGES = {
 }
 
 
+def extension(tmp):
+    """Another extension, as one under development is: its page, with a way on inside it, a late answer and a script's world
+    of its own. -> its folder, its id"""
+    path = os.path.realpath(tmp) + "/other"
+    os.makedirs(path)
+    for name, words in {
+            "manifest.json": json.dumps({"manifest_version": 3, "name": "Other", "version": "1"}),
+            "index.html": "<title>Other</title><div style='display:contents'><h1 id=h>Home</h1></div><div style='display:none'><div style='display:contents'>"
+                          "Not there</div></div><button id=late>Later</button><a href='#/two'>Second</a>"
+                          "<a href='more.html'>More</a><input id=i placeholder=Words><p id=o>zero</p><p id=s></p>"
+                          "<div style='height:60px;overflow:auto'><div style='height:90px'></div><a href='#/deep'>Deep</a></div>"
+                          "<div style='height:200px;position:relative;background:#eee'>Under the list</div><script src=app.js></script>",
+            "more.html": "<title>More</title><h1>More here</h1><a href='index.html'>Return</a>",
+            "app.js": "late.onclick = (e) => setTimeout(() => o.textContent = 'later ' + e.isTrusted, 150);"
+                      "const show = () => h.textContent = location.hash ? 'Part ' + location.hash : 'Home'; onhashchange = show; show();"
+                      "i.oninput = () => s.textContent = 'written ' + i.value;"}.items():
+        with open(f"{path}/{name}", "w") as f:
+            f.write(words)
+    return path, folder_id(path)
+
+
+def folder_id(path):
+    """The id Chrome gives an extension loaded from this folder."""
+    return "".join(chr(97 + int(c, 16)) for c in hashlib.sha256(path.encode()).hexdigest()[:32])
+
+
 class Pages(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -85,7 +112,7 @@ class Browser:
         env = {**os.environ, "XDG_CACHE_HOME": tmp, "XDG_STATE_HOME": tmp, "PATH": os.path.expanduser("~/.local/share/mise/shims:") + os.environ["PATH"]}
         self.p = subprocess.Popen(
             ["/usr/bin/python3", "-I", "-S", "-B", f"{root}/local/lib/agentmux/browsermcp.py", SERVER, "--isolated", "--headless",
-             "--executablePath", "/usr/bin/google-chrome-stable", "--no-usage-statistics", "--viewport", "1366x768"],
+             "--categoryExtensions", "--executablePath", "/usr/bin/google-chrome-stable", "--no-usage-statistics", "--viewport", "1366x768"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
         self.ids = itertools.count(1)
         self.ask("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "trial", "version": "1"})
@@ -125,6 +152,12 @@ class Browser:
     def front(self, url):
         return False      # it has no other
 
+    def install(self, path):
+        return self.call("batch", calls=[{"tool": "install_extension", "args": {"path": path}}])
+
+    def picture(self):
+        return any(p["type"] == "image" for p in self.ask("tools/call", name="take_screenshot", arguments={})["content"])
+
     def close(self):
         self.p.stdin.close()
         self.p.wait(20)
@@ -137,8 +170,8 @@ class MyChrome:
         for d in ("run", "config/my-chrome", "state", "profile/NativeMessagingHosts"):
             os.makedirs(f"{tmp}/{d}", mode=0o700)
         with open(f"{tmp}/config/my-chrome/sites.json", "w") as f:
-            json.dump({"always": [f"localhost:{port}"], "blocked": []}, f)
-        ext_id = "".join(chr(97 + int(c, 16)) for c in hashlib.sha256(ext.encode()).hexdigest()[:32])      # Chrome's, of a folder
+            json.dump({"always": [f"localhost:{port}", "chrome-extension://" + folder_id(os.path.realpath(tmp) + "/other")], "blocked": []}, f)
+        ext_id = folder_id(ext)
         with open(f"{tmp}/profile/NativeMessagingHosts/sami.my_chrome.json", "w") as f:
             json.dump({"name": "sami.my_chrome", "description": "trial", "path": f"{root}/local/lib/mychrome/host.py",
                        "type": "stdio", "allowed_origins": [f"chrome-extension://{ext_id}/"]}, f)
@@ -154,7 +187,7 @@ class MyChrome:
         self.p = subprocess.Popen(
             ["bwrap", "--dev-bind", "/", "/", "--tmpfs", "/etc/opt/chrome", "--die-with-parent", "google-chrome-stable",
              "--headless=new", f"--user-data-dir={tmp}/profile", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
-             "--no-first-run", "--mute-audio", "--window-size=1366,768", "about:blank"],
+             "--extensions-on-extension-urls", "--no-first-run", "--mute-audio", "--window-size=1366,768", "about:blank"],
             env=env, preexec_fn=pipes, close_fds=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.close(theirs)
         os.close(back)
@@ -206,14 +239,21 @@ class MyChrome:
         self.chrome("Target.activateTarget", targetId=tab)
         return True
 
+    def install(self, path):
+        return self.chrome("Extensions.loadUnpacked", path=path)["id"]
+
+    def picture(self):
+        self.sock.sendall(b'{"id":1,"tool":"look","args":{}}\n')
+        return json.loads(self.lines.readline())["content"][0]["type"] == "image"
+
     def close(self):
         self.p.terminate()
         self.p.wait(20)
 
 
 # ---- the trial ----------------------------------------------------------------------------------------------
-def trial(kind, root, at, tmp, port):
-    tool, bad = kind(root, tmp, port), 0
+def trial(kind, root, at, tmp, port, only):
+    tool, bad, page = kind(root, tmp, port), 0, ""
 
     def timed(what, want, do, *args):
         nonlocal bad
@@ -221,12 +261,37 @@ def trial(kind, root, at, tmp, port):
         got = do(*args)
         early = want not in got
         bad += early
-        print(f"  {what:20}{(time.monotonic() - began) * 1000:6.0f} ms {len(got):6} characters{'   EARLY' if early else ''}", flush=True)
+        print(f"  {what:20}{(time.monotonic() - began) * 1000:6.0f} ms {len(got):6} characters{'   EARLY: ' + got[:300] if early else ''}", flush=True)
 
     def ref(name):
         return re.search(rf'(\w+) \w+ "{name}', page)[1]
 
+    def on_extension():
+        nonlocal page
+        path, ext_id = extension(tmp)
+        here = f"chrome-extension://{ext_id}/index.html"
+        timed("install an extension", ext_id, tool.install, path)
+        for where in ("behind", "in front"):
+            timed(f"its page, {where}", "Home", tool.open, here)
+            if where == "in front" and not tool.front(here):
+                break
+            page = tool.read()
+            timed("click Later", "later true", tool.click, ref("Later"))
+            timed("type", "written hello", tool.write, ref("Words"), "hello")
+            timed("click to a part of it", "Part #/two", tool.click, ref("Second"))
+            timed("click in a list, scrolled away", "Part #/deep", tool.click, ref("Deep"))
+            timed("open another part", "Part #/3", tool.open, here + "#/3")
+            timed("a picture", "True", lambda: str(tool.picture()))
+            page = tool.read()
+            timed("click to its next page", "More here", tool.click, ref("More"))
+            timed("open the first again", "Home", tool.open, here)
+        timed("a website after it", "Loaded", tool.open, f"{at}/a300")
+        timed("and back to it", "Home", tool.open, here)
+
     try:
+        if only:
+            on_extension()
+            return bad
         for name, want in (("a300", "Loaded"), ("a1000", "Loaded"), ("a2000", "Loaded"), ("words", "Loaded"),
                            ("hangs", "zero"), ("picture", "Picture")):
             timed("open " + name, want, tool.open, f"{at}/{name}")
@@ -249,6 +314,7 @@ def trial(kind, root, at, tmp, port):
         for name in ("swap10", "swap24", "swap39"):
             page = tool.open(f"{at}/{name}")
             timed(name + " of 40", "New item 9 ", tool.click, ref("Next"))
+        on_extension()
     finally:
         tool.close()
     return bad
@@ -256,6 +322,8 @@ def trial(kind, root, at, tmp, port):
 
 def main(argv):
     kinds = {"browser": Browser, "my-chrome": MyChrome}
+    only = "extension" in argv
+    argv = [a for a in argv if a != "extension"]
     names = [a for a in argv if a in kinds] or list(kinds)
     root = os.path.realpath(next((a for a in argv if a not in kinds), f"{HERE}/../../.."))
     server = ThreadingHTTPServer(("127.0.0.1", 0), Pages)
@@ -266,7 +334,7 @@ def main(argv):
         print(name)
         tmp = tempfile.mkdtemp(prefix="trial-")
         try:
-            bad += trial(kinds[name], root, f"http://localhost:{server.server_port}", tmp, server.server_port)
+            bad += trial(kinds[name], root, f"http://localhost:{server.server_port}", tmp, server.server_port, only)
         finally:
             for _ in range(20):      # Chrome may still be writing its profile
                 shutil.rmtree(tmp, ignore_errors=True)

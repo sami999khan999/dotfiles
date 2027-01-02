@@ -98,7 +98,7 @@ def put_site(name, where):
     """A site (or an address on it) to "always" or "blocked", or None: asked about again. -> its name.
     ValueError when it can't be."""
     name = rules.site(name if "://" in name else "https://" + name)
-    if not name or not re.fullmatch(r"(http://)?[\w.-]+(:\d+)?|\[[0-9a-f:]+\](:\d+)?", name):
+    if not name or not re.fullmatch(r"(http://)?[\w.-]+(:\d+)?|chrome-extension://[a-p]{32}|\[[0-9a-f:]+\](:\d+)?", name):
         raise ValueError("That isn't a site")
     if where == "always" and built_in(name):
         raise ValueError(f"{name} is one no agent may use")
@@ -116,6 +116,8 @@ def put_site(name, where):
 
 
 def built_in(name):
+    if name.startswith(rules.EXT):
+        return name.removeprefix(rules.EXT) in rules.BLOCKED_EXT
     bare = name.removeprefix("http://").split(":")[0]
     return any(bare == b or bare.endswith("." + b) for b in rules.BLOCKED)
 

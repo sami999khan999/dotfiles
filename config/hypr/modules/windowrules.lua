@@ -190,6 +190,7 @@ hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.(ask|dba
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.sysagent)$" }, size = { "rint(monitor_w*0.80)", "rint(monitor_h*0.86)" } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.ports)$" }, size = { 900, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.storage)$" }, size = { 900, 640 } })
+hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.unused)$" }, size = { 900, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.updates)$" }, size = { 900, 640 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.tokens)$" }, size = { 1120, 700 } })
 hl.window_rule({ match = { tag = "floating-window", class = "^(panels\\.env)$" }, size = { 1000, 640 } })

@@ -634,7 +634,17 @@ class Docker(View):
         self.stacks_up |= m.was_up
 
     def paint_list(self):
+        was = set(self.folded)
         self.fold_stopped()
+        opened = [dp.PROJECT + p for p in was - self.folded]
+        if len(opened) == 1 and self.shown_rows:   # a stack that started slides open, as with a click
+            at = next((i for i, (_, eid) in enumerate(self.shown_rows) if eid == opened[0]), None)
+            shape = [(k, i) for k, i, _ in self.layout()]
+            if at is not None and shape[:at + 1] == self.shown_rows[:at + 1]:   # (one that moved up the list too has no place to slide from)
+                return folds.fold(self.list.get_row_at_index(at), self.fill_list, opened[0])
+        self.fill_list()
+
+    def fill_list(self):
         m, rows = self.model, self.layout()
         shape = [(k, i) for k, i, _ in rows]
         if shape != self.shown_rows:          # new / removed / folded rows: build the list again

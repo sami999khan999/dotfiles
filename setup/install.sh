@@ -101,6 +101,9 @@ link "$REPO/setup/systemd/polkit-agent.service" "$HOME/.config/systemd/user/polk
 head_ "recently closed windows, for Super + Z (a user service)"
 link "$REPO/setup/systemd/closed-windows.service" "$HOME/.config/systemd/user/closed-windows.service"
 
+head_ "the bar's play button (playerctld, back after a crash: a user service D-Bus starts)"
+link "$REPO/setup/systemd/playerctld.service" "$HOME/.config/systemd/user/playerctld.service"
+
 head_ "the agents' MCP servers (a user socket: the service starts when one is used)"
 link "$REPO/setup/systemd/mcphub.socket" "$HOME/.config/systemd/user/mcphub.socket"
 link "$REPO/setup/systemd/mcphub.service" "$HOME/.config/systemd/user/mcphub.service"
@@ -151,15 +154,16 @@ fi
 
 # user timers, written by the tools themselves (idempotent, no questions): dotperf once a day, agentmux's
 # usage at midnight (the daily budget), stacks (idle Docker stacks) every 15 min where Docker is installed,
-# devservers (agents' dev servers nobody uses) every 15 min;
+# devservers (agents' dev servers nobody uses) every 15 min, unused (when everything running was last used) every 10 min;
 # lsend, the LocalSend service (receives from the phone); downloads, the download manager (and its Chrome extension)
 head_ "background checks (systemd user timers)"
 if (( DRY )); then
-  say "would enable dotperf.timer, agentmux-usage.timer, devservers.timer$(command -v docker >/dev/null && echo ', stacks.timer'), lsend.service, downloads.service, mcphub.socket"
+  say "would enable dotperf.timer, agentmux-usage.timer, devservers.timer, unused.timer$(command -v docker >/dev/null && echo ', stacks.timer'), lsend.service, downloads.service, mcphub.socket"
 else
   "$REPO/local/bin/dotperf" enable >/dev/null
   "$REPO/local/bin/agentmux" usage enable >/dev/null
   "$REPO/local/bin/devservers" enable >/dev/null
+  "$REPO/local/bin/unused" enable >/dev/null
   "$REPO/local/bin/lsend" enable >/dev/null
   "$REPO/local/bin/downloads" enable >/dev/null
   systemctl --user enable --now mcphub.socket 2>/dev/null

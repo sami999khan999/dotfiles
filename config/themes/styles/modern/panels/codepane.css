@@ -29,3 +29,9 @@ window.panel paned.code-halves > separator { background: var(--hairline); min-wi
 .file-table > listview > row:hover { background: var(--hover); } .file-table > listview > row > cell { border-bottom: 1px solid var(--hairline); }
 .file-cell { color: var(--text-2); } .file-nth { color: var(--quiet); }
 .file-shot { border-radius: 6px; }
+.code-tree > row.aimed { background: var(--selected); }
+.code-namer { background: var(--field); color: var(--text); border: 1px solid var(--accent); border-radius: 5px; padding: 0 6px; min-height: 20px; font-size: 13.5px; } .code-namer.wrong { border-color: var(--danger); }
+.code-wrong { background: var(--raised); color: var(--danger); border: 1px solid var(--field-line); border-radius: 7px; padding: 5px 9px; font-size: 12.5px; box-shadow: 0 6px 18px alpha(black, .4); }
+.code-clash { background: alpha(var(--warning), .1); border-radius: 8px; padding: 8px 8px 6px 12px; margin: 0 4px 8px 0; } window.panel .code-clash-said { font-family: inherit; color: var(--text); font-size: 13px; }
+.code-tab-dot { color: var(--text); font-size: 9px; }
+.code-makers button .icon { color: var(--text); }

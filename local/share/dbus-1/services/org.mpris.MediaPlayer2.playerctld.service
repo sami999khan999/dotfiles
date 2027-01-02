@@ -1,0 +1,5 @@
+# In front of the package's own file of this name: started as playerctld.service, which comes back after a crash.
+[D-BUS Service]
+Name=org.mpris.MediaPlayer2.playerctld
+Exec=/usr/bin/playerctld
+SystemdService=playerctld.service

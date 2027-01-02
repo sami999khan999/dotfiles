@@ -5,11 +5,15 @@
 //
 // The port keeps this worker alive, and host.py alive with it. Reading goes through chrome.scripting (page.js); clicks,
 // keys and pictures through chrome.debugger, because only those are real to a page, also in a tab that isn't in front.
+//
+// Another extension's pages (chrome-extension://) work too, if Chrome was started with --extensions-on-extension-urls
+// (config/chrome-flags.conf). chrome.scripting stays closed there, so page.js goes in through the debugger: inWorld().
 const HOST = "sami.my_chrome";
 const mine = new Map();          // tab id -> { session, attached, dialog, frames: prefix -> frame id, loading: request -> when }
 const groups = new Map();        // session -> group id
 let port = null, retry = 1000, letters = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const isExt = (url) => /^chrome-extension:\/\//i.test(url || "");
 const within = (p, ms, what) => Promise.race([p, sleep(ms).then(() => { throw new Error(what || "Chrome took too long"); })]);
 
 // ---- the connection ---------------------------------------------------------------------------------------------
@@ -77,7 +81,11 @@ function own(tab) {
 async function attach(tab) {
   const t = own(tab);
   if (t.attached) return;
-  await chrome.debugger.attach({ tabId: tab }, "1.3");
+  try { await chrome.debugger.attach({ tabId: tab }, "1.3"); } catch (e) {
+    if (!/URL of different extension/.test(e.message)) throw e;
+    throw new Error("Chrome doesn't let agents on extensions' pages yet: the user has to close it and open it again once, "
+      + "so that it starts with --extensions-on-extension-urls (chrome-flags.conf)");
+  }
   t.attached = true;
   badge();
   await cdp(tab, "Page.enable");
@@ -91,6 +99,9 @@ async function detach(tab) {
   const t = mine.get(tab);
   if (!t?.attached) return;
   t.attached = false;
+  // on an extension's page unglow() can't get in once this is gone
+  if (t.world) cdp(tab, "Runtime.evaluate", { contextId: t.world, expression: "globalThis.__mc?.show(null)" }).catch(() => {});
+  t.world = 0;
   await chrome.debugger.detach({ tabId: tab }).catch(() => {});
 }
 
@@ -122,6 +133,7 @@ chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   const t = mine.get(tabId);
   if (!t) return;
   t.attached = false;
+  t.world = 0;
   if (reason === "canceled_by_user") stop(); else badge();
 });
 chrome.debugger.onEvent.addListener(({ tabId }, method, p) => {
@@ -133,6 +145,7 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, p) => {
   if (/^Page\.frame(RequestedNavigation|StartedNavigating)$/.test(method) && p.frameId === t.top
       && !/^(sameDocument|historySameDocument)$/.test(p.navigationType || "") && !/^new/.test(p.disposition || "")) t.going = performance.now();
   if ((method === "Page.frameNavigated" && !p.frame.parentId) || (method === "Page.frameStoppedLoading" && p.frameId === t.top)) t.going = 0;
+  if (method === "Page.frameNavigated" && !p.frame.parentId) t.world = 0;
   if (method === "Page.domContentEventFired") glow(tabId);      // another page
   if (method === "Network.requestWillBeSent" && /^(XHR|Fetch|Document|Script)$/.test(p.type)) t.loading.set(p.requestId, performance.now());
   if (method === "Network.loadingFinished" || method === "Network.loadingFailed") t.loading.delete(p.requestId);
@@ -180,7 +193,7 @@ async function join(tab, session, title) {
     groups.set(session, id);
     await chrome.tabGroups.update(id, { title, color: "purple" });
   }
-  mine.set(tab, { session, label: title || names.get(session) || "Agent", attached: false, dialog: null, frames: {}, group: id, loading: new Map(), acted: 0, top: "", going: 0, worked: -Infinity, looking: false });
+  mine.set(tab, { session, label: title || names.get(session) || "Agent", attached: false, dialog: null, frames: {}, group: id, loading: new Map(), acted: 0, top: "", world: 0, going: 0, worked: -Infinity, looking: false });
 }
 
 chrome.tabs.onRemoved.addListener((id) => { held.delete(id); if (mine.delete(id)) { badge(); tell("closed", { tab: id }); } });
@@ -211,7 +224,29 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ tabId, sourc
 });
 
 // ---- the page ---------------------------------------------------------------------------------------------------
+// the same as run() on an extension's page, in an isolated world made through the debugger: one per document
+let pageJs = null;
+async function inWorld(tab, name, args) {
+  await attach(tab);
+  const t = own(tab);
+  const ask = async (expression) => {
+    const r = await cdp(tab, "Runtime.evaluate", { contextId: t.world, expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] || r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const call = `(async () => globalThis.__mc ? { v: await __mc[${JSON.stringify(name)}](...${JSON.stringify(args)}) } : null)()`;
+  let r = t.world ? await ask(call).catch((e) => { if (/context/i.test(e.message)) return null; throw e; }) : null;
+  if (!r) {
+    pageJs ||= await (await fetch(chrome.runtime.getURL("page.js"))).text();
+    t.world = (await cdp(tab, "Page.createIsolatedWorld", { frameId: t.top, worldName: "my-chrome-page" })).executionContextId;
+    await ask(pageJs + "\n;0");
+    r = await ask(call);
+  }
+  return r?.v;
+}
+
 async function run(tab, frame, name, ...args) {
+  if (!frame && mine.has(tab) && isExt((await chrome.tabs.get(tab)).url)) return inWorld(tab, name, args);
   const target = { tabId: tab, frameIds: [frame] };
   const go = () => chrome.scripting.executeScript({
     target, args: [name, args], func: (n, a) => (globalThis.__mc ? { v: globalThis.__mc[n](...a) } : null),
@@ -238,6 +273,7 @@ function letter() {
 async function read(tab, links) {
   const t = own(tab);
   const frames = (await chrome.webNavigation.getAllFrames({ tabId: tab })) || [];
+  if (!frames.some((f) => !f.frameId)) frames.unshift({ frameId: 0 });      // an extension's page isn't in that list
   const out = await Promise.all(frames.map(async (f) => {
     if (f.frameId && !/^https?:|^about:(blank|srcdoc)/.test(f.url)) return null;
     try {
@@ -282,7 +318,7 @@ async function offset(tab, frame) {      // of a frame in the tab, through its p
 async function onSite(tab, site) {      // still the site the step was approved for
   const { url, pendingUrl } = await chrome.tabs.get(tab);
   const now = new URL(url);
-  if (!/^https?:$/.test(now.protocol) || now.host !== site) throw new Error("the tab is on another site now");
+  if (!/^(https?|chrome-extension):$/.test(now.protocol) || now.host !== site) throw new Error("the tab is on another site now");
   return pendingUrl || url;
 }
 
@@ -478,9 +514,19 @@ const OPS = {
   async open({ session, title, url }) {
     const [f] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (f && !mine.has(f.id)) front = { tabId: f.id, windowId: f.windowId };
-    const tab = await chrome.tabs.create({ url: "about:blank", active: false, windowId: await windowFor() });
+    // an extension's page only opens as a tab's first one: sent there later, Chrome blocks it
+    const ext = isExt(url);
+    const tab = await chrome.tabs.create({ url: ext ? url : "about:blank", active: false, windowId: await windowFor() });
     await join(tab.id, session, title);
-    await attach(tab.id);
+    try { await attach(tab.id); } catch (e) {
+      if (ext) chrome.tabs.remove(tab.id).catch(() => {});
+      throw e;
+    }
+    if (ext) {
+      acted(tab.id);
+      await settle(tab.id, 1500, true);
+      return { tab: tab.id, ...(await OPS.info({ tab: tab.id })) };
+    }
     const r = await OPS.go({ tab: tab.id, url });
     return { tab: tab.id, ...r };
   },
@@ -489,7 +535,13 @@ const OPS = {
     own(tab).frames = {};
     acted(tab);
     if (url) {
-      if (!/^https?:\/\//i.test(url)) throw new Error("only http and https addresses");
+      if (isExt(url)) {      // within the same extension: the page goes there itself, which it may
+        if (new URL((await chrome.tabs.get(tab)).url).host !== new URL(url).host) throw new Error("that extension's page needs a new tab");
+        await cdp(tab, "Runtime.evaluate", { expression: `location.assign(${JSON.stringify(url)})` });
+        await settle(tab, 1500, true);
+        return OPS.info({ tab });
+      }
+      if (!/^https?:\/\//i.test(url)) throw new Error("only http, https and extensions' addresses");
       const r = await cdp(tab, "Page.navigate", { url }, 30000);
       if (r.errorText && r.errorText !== "net::ERR_ABORTED") throw new Error(`${url}: ${r.errorText}`);
     } else if (how === "reload") await chrome.tabs.reload(tab);
@@ -631,7 +683,7 @@ const OPS = {
   async front() {
     const all = await chrome.tabs.query({ active: true, windowType: "normal" });
     const t = all.find((x) => x.windowId === front?.windowId && !mine.has(x.id)) || all.find((x) => !mine.has(x.id));
-    return t && !t.incognito && /^https?:/.test(t.url || "") ? { tab: t.id, url: t.url, title: t.title } : null;
+    return t && !t.incognito && /^(https?|chrome-extension):/.test(t.url || "") ? { tab: t.id, url: t.url, title: t.title } : null;
   },
   async adopt({ tab, session, title, url }) {
     if (mine.has(tab)) throw new Error("already an agent's tab");

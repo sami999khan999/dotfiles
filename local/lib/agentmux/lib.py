@@ -8,7 +8,7 @@
 #             agentmux attaches to the same one from its middle pane: two clients, one process.
 #   agentmux  (tmux -L agentmux)  the workspace itself: projects pane, agents pane, the nested client
 #             showing the thread, the terminals column. Only layout; nothing runs here for long.
-import contextlib, copy, fcntl, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import contextlib, copy, datetime, fcntl, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 
 import limits
 
@@ -368,12 +368,12 @@ MARKS = per_harness([("claude", "errupt|◯ |sc to |  /btw |xit [Cc]laude|o back
                     "errupt|sc to cancel")
 SCREEN = "#{?#{C/r:" + MARKS + "}," + BUSY + "\t" + ASKS + ",0\t0}"
 # reported: the state the agent's hooks last reported (agentmux notify sets @agent_state); subs: how
-# many of its subagents run (@subagents)
+# many of its subagents run (@subagents); turn_at: when its turn started, from an agent whose hooks say so
 FIELDS = ["name", "project", "harness", "kind", "title", "attached", "command", "created", "activity", "busy",
-          "asks", "reported", "subs", "account", "pane"]
+          "asks", "reported", "subs", "account", "turn_at", "pane"]
 FORMAT = "\t".join(["#{session_name}", "#{@project}", "#{@harness}", "#{@kind}", "#{pane_title}",
                     "#{session_attached}", "#{pane_current_command}", "#{session_created}",
-                    "#{session_activity}", SCREEN, "#{@agent_state}", "#{@subagents}", "#{@account}", "#{pane_id}"])
+                    "#{session_activity}", SCREEN, "#{@agent_state}", "#{@subagents}", "#{@account}", "#{@turn_at}", "#{pane_id}"])
 
 
 def threads():
@@ -1400,6 +1400,39 @@ def side_agent_file(rec, aid):
     return conversation_file("claude", rec_dir(rec), rec["id"])[:-len(".jsonl")] + f"/subagents/agent-{aid}.jsonl"
 
 
+def side_agent_began(log):
+    """When an agent of Claude Code's own was given its task. Its log opens with what it got of the conversation that started it,
+    under the times that had there (a list read two hours before): the task is the first thing said to it. "": not written yet."""
+    with open(log) as f:
+        for line in f:
+            if not line.endswith("\n"):
+                break
+            m = json.loads(line)
+            if m.get("type") == "user":
+                return m.get("timestamp", "")
+    return ""
+
+
+def side_agent_cut(log):
+    """Was an agent of Claude Code's own interrupted? Its .meta.json never says so: the last line of its log does."""
+    at, key = os.stat(log).st_mtime, ("sideagent-cut", log)
+    if _memo.get(key, (0,))[0] != at:
+        with open(log, "rb") as f:
+            f.seek(max(0, os.path.getsize(log) - 8192))   # (that line is a short one)
+            last = (f.read().splitlines() or [b""])[-1]
+        cut = False
+        if b"[Request interrupted by user" in last:
+            try:
+                m = json.loads(last)
+                said = (m.get("message") or {}).get("content")
+                said = said if isinstance(said, str) else next((c.get("text", "") for c in said or [] if c.get("type") == "text"), "")
+                cut = m.get("type") == "user" and said.startswith("[Request interrupted by user")
+            except ValueError:   # longer than that: not it
+                pass
+        _memo[key] = at, cut
+    return _memo[key][1]
+
+
 def side_agents(rec, since, hidden=()):
     """The agents Claude Code started by itself in a thread's session, oldest first: [{"id", "title", "state", "at", "n"}],
     from the files it keeps on each. n: the how manieth it was, those hidden or no longer listed counted too. Only its own, not those of its agents. since: when the thread was opened (one that
@@ -1418,13 +1451,17 @@ def side_agents(rec, since, hidden=()):
             if _memo.get(key, (0,))[0] != at:
                 with open(e.path) as f:
                     meta = json.load(f)
-                with open(log) as f:
-                    began = json.loads(f.readline()).get("timestamp", "")
-                _memo[key] = at, meta, began
-            _at, meta, began = _memo[key]
+                began = side_agent_began(log)
+                if began:
+                    _memo[key] = at, meta, began
+                else:   # asked again the next time; until then, since its files are there
+                    began = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).isoformat()
+            else:
+                _at, meta, began = _memo[key]
             if meta.get("spawnDepth", 1) != 1:
                 continue
-            on = not meta.get("finished") and not meta.get("stoppedByUser") and os.stat(log).st_mtime > since
+            on = not meta.get("finished") and not meta.get("stoppedByUser") and os.stat(log).st_mtime > since \
+                and not side_agent_cut(log)
         except (OSError, ValueError, AttributeError):   # being written: listed the next time
             continue
         out.append({"id": e.name[len("agent-"):-len(".meta.json")], "title": meta.get("description") or "Agent",
@@ -2331,7 +2368,7 @@ def agent_script(harness, account, prompt_file=None, resume=False, session=None,
 # An agent waiting at its prompt takes ~85 MB (its MCP servers too), and most of the reopened ones aren't used that
 # day. So the thread's pane runs a small shell that waits on a pipe, then starts the agent as it would have been.
 # Opening it wakes it (a client attached to it: the workspace, a VS Code kitty; or the app shows it), so does typing
-# into it (type_message). An agent that runs is never put to sleep.
+# into it (type_message). An agent that runs is put to sleep only by you, in the Unused panel (put_to_sleep).
 def bell(name):
     return f"{RUN}/wake-{hashlib.sha1(name.encode()).hexdigest()[:12]}"
 
@@ -2341,6 +2378,50 @@ def doze(name, script):
     pipe = shlex.quote(bell(name))
     return f"printf '\\n  Asleep: it starts when you open it\\n'; rm -f {pipe}; mkfifo -m 600 {pipe}; trap : INT; read -r _ < {pipe}; " \
            f"trap - INT; rm -f {pipe}; clear; {script}"
+
+
+def cant_sleep(t, state=None):
+    """Why this thread's agent can't be ended now and started again later as it was ("": it can). Only Claude Code's: what's
+    written in its box can be read."""
+    s, name = state or load_state(), t["name"]
+    rec = s.get("sessions", {}).get(name) or {}
+    if t["harness"] != "claude":
+        return "Only Claude Code's threads can sleep"
+    if state_of(t) != "idle" or str(t.get("subs") or "0") != "0" or t.get("reported") == "background":
+        return "Its agent isn't done"
+    if t["attached"]:
+        return "It's open in a terminal"
+    if s.get("threads", {}).get(s.get("project", "")) == name:
+        return "It's the thread you have open"
+    if queued(name, s):
+        return "A message waits in its queue"
+    if not rec.get("id") or not session_exists(rec_dir(rec), "claude", rec["id"]):
+        return "It has no conversation yet to come back to"
+    box = claude_box(name)
+    return "" if box == "" else "Something is written in its box" if box else "Something is open on its screen"
+
+
+def put_to_sleep(name):
+    """An idle thread's agent ended, its pane waiting as after a restart: opening it starts it on its conversation again.
+    "" when it's done, else why not."""
+    with typing(name):   # (nothing is being typed into it)
+        t = next((t for t in threads() if t["name"] == name), None)
+        if not t or (why := cant_sleep(t)):
+            return why if t else "It isn't there any more"
+        account, sid = t["account"] or "main", load_state()["sessions"][name]["id"]
+        title = t.get("title", "")
+        # asleep is said first: a pane back at a shell is an agent that quit, and its conversation would be forgotten
+        agents("set-option", "-t", f"={name}:", "@agent_state", "asleep")
+        for hook in WAKERS:
+            agents("set-hook", "-t", f"={name}:", hook, f"run-shell -b {shlex.quote(shlex.join([BIN, 'wake', name]))}")
+        script = agent_script("claude", account, session=sid)
+        if agents("respawn-pane", "-k", "-t", f"={name}:", "sh", "-c", doze(name, script), "agentmux", "")[0]:
+            agents("set-option", "-t", f"={name}:", "@agent_state", "")
+            return "Its terminal couldn't be reached"
+        agents("set-option", "-t", f"={name}:", "@agent_state", "asleep")   # (its last hook may have said something else)
+        if title:
+            agents("select-pane", "-t", f"={name}:", "-T", title)
+    return ""
 
 
 def wake(name):

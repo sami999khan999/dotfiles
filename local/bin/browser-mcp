@@ -23,6 +23,7 @@ export PATH="$HOME/.local/share/mise/shims:$PATH"
 # a laptop-sized page (headless Chrome's own was 1905x2053): screenshots like a user sees; resize_page changes it
 args=(--isolated --executablePath /usr/bin/google-chrome-stable --no-usage-statistics --viewport 1366x768
   --screenshotFormat webp --screenshotQuality 85   # a quarter of PNG's bytes; an agent can still ask for png
+  --categoryExtensions   # an extension under development, loaded from its folder (behind tool_help: browserslim.py)
   --chromeArg=--disable-features=SpareRendererForSitePerProcess)   # no tab kept ready: ~25 MB
 [[ "${BROWSER_MCP_SHOW:-}" == 1 ]] || args+=(--headless)
 lib="$HOME/.local/lib/agentmux"

@@ -12,6 +12,8 @@
 # The list is CLOSED, in the runtime directory: this login's, never on disk, never synced. Popups, panels and the
 # kitty beside a VS Code window aren't kept (sessionlib.SKIP), nor is anything of an incognito window.
 #
+# It notes when each window was last in front, too (FOCUS, by address only), for the Unused panel.
+#
 # It also puts your Chrome before the hidden ones agents test with (setup/systemd/chrome-cpu.conf): a Chrome with
 # a window gets YOURS as its share of a busy CPU, as only what follows the windows can tell them apart.
 import fcntl, glob, json, os, re, subprocess, sys, threading, time, uuid
@@ -22,6 +24,7 @@ import sessionlib, usage
 from sessionlib import CHROME, CODE, RUNTIME
 from hyprsock import follow, query
 
+FOCUS = os.path.join(RUNTIME, "focus.json")     # {session, windows: {address: when it was last in front}}: what the Unused panel goes by
 CLOSED = os.path.join(RUNTIME, "closed.json")   # {session, windows: [{id, at, pid, item}]}, oldest first
 KEEP = 20          # windows remembered
 TOGETHER = 2       # seconds between two closes that count as one (a mass close comes back in one go)
@@ -46,6 +49,16 @@ def load():
         return kept["windows"] if kept["session"] == os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") else []
     except (OSError, ValueError, KeyError):
         return []
+
+
+def last_looked():
+    """{window's address: when it was last in front}, of this Hyprland session."""
+    try:
+        with open(FOCUS) as f:
+            kept = json.load(f)
+        return kept["windows"] if kept["session"] == os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") else {}
+    except (OSError, ValueError, KeyError):
+        return {}
 
 
 def change(fn):
@@ -80,12 +93,28 @@ class Watch:
         self.taken = set()  # Chrome's closed windows already matched to one of ours (their closing times)
         self.first = set()  # the scopes of Chromes put first
         self.lock = threading.RLock()   # Chrome's second look runs on a timer's thread
+        self.looked, self.front = last_looked(), None   # address -> when it was last in front; the one that is
 
     def catch_up(self):
         """Every open window, as the service starts or Hyprland's socket comes back."""
         with self.lock:
             self.open = {}
             self.read_clients()
+            there = {c["address"] for c in query("clients") or []}   # (one never looked at since: from now)
+            self.looked = {a: self.looked.get(a, time.time()) for a in there}
+            self.in_front((query("activewindow") or {}).get("address"))
+
+    def in_front(self, addr):
+        """Another window has the keyboard: the one before was looked at until now."""
+        now = time.time()
+        for a in (self.front, addr):
+            if a:
+                self.looked[a] = now
+        self.front = addr
+        os.makedirs(RUNTIME, mode=0o700, exist_ok=True)
+        with open(os.open(FOCUS + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump({"session": os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"), "windows": self.looked}, f)
+        os.replace(FOCUS + ".tmp", FOCUS)
 
     def read_clients(self):
         for c in query("clients") or []:
@@ -125,7 +154,12 @@ class Watch:
                     addr, _id, ws = data.split(",", 2)
                     if "0x" + addr in self.open:
                         self.open["0x" + addr]["workspace"] = ws
+                elif name == "activewindowv2":
+                    self.in_front("0x" + data if data else None)
                 elif name == "closewindow":
+                    self.looked.pop("0x" + data, None)
+                    if self.front == "0x" + data:
+                        self.front = None
                     win = self.open.pop("0x" + data, None)
                     if win:
                         self.closed(win)

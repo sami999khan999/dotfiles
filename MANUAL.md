@@ -1071,6 +1071,30 @@ SIGTERM to the process (its whole job when a shell started it, so `pnpm dev` and
 in its place (`Shift + D`: at once). It asks `ss` every 2 s while open
 (docker at most every 10 s), nothing when closed.
 
+## Unused
+
+`Super + Ctrl + Shift + U` (`panels/unusedgui.py`): what runs on this PC and isn't used, what it holds in memory, and stopping it. Everything
+that runs is in one of four lists (`f` goes to the next, `/` searches them all), each with why it's there. A row has the app's or agent's own logo, or its kind's icon, and its kind in that kind's colour:
+agent thread, app, panel (this desktop's own windows), terminal, background app, command, dev server, container, service (yours), system service (root's), desktop.
+The dropdown beside the search shows one kind only; the numbers, the line on top and *Stop all* are then that kind's.
+
+
+- **Unused:** nothing used it for an hour (the dropdown: 30 minutes to a day). An app is used while one of its windows is in view, it plays sound
+  or works hard; an agentmux thread when something was last said in it; a command an agent left running while it uses real CPU; a dev server
+  and a Docker stack as `devservers` and `stacks` say; Docker and the VM's services while a container or the VM runs.
+- **Standby:** quiet because that's its job (the code backup, LocalSend, downloads, the apps kept open on their workspaces), what you keep, and what
+  can't be told (containers while Docker is locked).
+- **In use**, and **System**: what the desktop and the PC need. Nothing there has a button.
+
+A row's button does what's right for it: **Sleep** ends a finished Claude Code thread's agent, and opening the thread starts it again on
+the same conversation (not while something is written in its box, queued, running or open on its screen); **Close** closes a window as you
+would, so it may ask you to save; **Stop** asks a program or service to end (one of root's asks for your password), and one that doesn't gets **Force**. **Keep** (`k`) never
+lists that one again. **Stop all** does those shown as unused in turn and forces nothing; each is looked at again right before, and left alone if it's in use since.
+
+Nothing is ever stopped by itself. `unused.timer` looks every 10 minutes (0.3 s), because "last used" must be seen to be known: after a restart most things can
+only be told after that hour. Once a day it tells you when unused things hold over 1 GB (the bell turns that off). `unused` prints the lists; how each is judged is in
+`local/lib/panels/unusedlib.py`, its memory in `~/.local/state/unused.json`.
+
 ## .env files
 
 `Super + Ctrl + K` (`panels/envgui.py`, or `projects env`): every project's `.env` files (`.env`, `.env.local`,
@@ -1384,6 +1408,7 @@ new one starts after each popup. Started at login; by hand: `panel --spare`. Wit
 | Voice (`voicegui.py`) | `Super + Alt + V` | what agentmux says out loud: the voice, the words, when it is quiet, each project |
 | MCP servers (`mcpgui.py`) | `Super + Ctrl + X` | the tool servers of every agent: add, sign in, switch off, choose their projects ("MCP servers" below) |
 | Browser (`browsergui.py`) | `Super + Ctrl + Shift + B` | the agents' browser tools: who uses your Chrome and what it did, stop one or all, sites, the activity of 30 days, the hidden browsers ("Your own Chrome" below) |
+| Unused (`unusedgui.py`) | `Super + Ctrl + Shift + U` | what runs and isn't used (apps, threads, dev servers, services), what it holds, and stopping it ("Unused") |
 | Threads (`threadsgui.py`) | `Super + Ctrl + Shift + A` | every conversation and plan the agents keep on this PC, by project: find, read a plan, delete, or let old ones go by themselves ("Old threads and plans" under agentmux) |
 | Notifications (`notifgui.py`) | `Super + .`, the bell beside the clock | see Notifications below |
 | Power (`powergui.py`) | `Super + Esc`, the power key, waybar power button | Lock, Suspend, Log out, Restart, Shutdown as tiles: a tile's letter (`L S O R P`), `←→` + `Enter` or a click. Before Suspend, Log out, Restart or Shutdown, everything shared with the other PC is pushed without asking (`endsync.py`): the dotfiles (`dotsync`: what changed is committed, the other PC's pulled, pushed), the project list (`projects scan`: a project cloned or made today is listed, so `projects clone` finds it there) and token usage (`tokens sync`) — Suspend waits for it in the popup (`Esc` cancels), the others in the session-end panel; if the dotfiles can't be pushed (offline, or both PCs changed the same lines) it stops there, says why, and offers **Try again** (`T` in the session-end panel) or **… anyway** (the same letter); the other two failing doesn't stop it. A project's own code is never committed for you: work only this PC has — uncommitted changes or commits not pushed, in any project in `~/code` or a worktree of one (`~/code/.wt/…`, an agent's in `/tmp`; there only files whose content no commit has yet), or commits on a `~/dotfiles` branch other than the one `dotsync` pushes — turns the popup into a warning first: each project and what it has, **Push** (its branches, there and then; what failed says why, and once nothing is left the tiles are back) or **Commit…** when files aren't committed (its Commit popup), **Back**, or the same letter / **… anyway** to go regardless; with nothing pending it goes on as before. Log out, Restart and Shutdown ask once (the tile turns red: the same again within 3 s does it), then a panel shows it happen (`sessionendgui.py`): every app is a row going closing… → closed (each window closed as `Super + W` would, an app with several windows such as Chrome or VS Code told to quit so it reopens all of them), then agentmux's threads end (they come back next time), the dotfiles, the project list and token usage sync with the other PC (each a row, started as the apps close, waited for), and the panel lists what systemd stops after that (your services, Docker's containers) as the system goes down. If an app is still open after 15 s (asking to save?) nothing goes down: it's focused with the panel beside it, Show / Force quit per app, `F` force quits them all, and once the last one closes it carries on. `Esc` cancels |
@@ -2098,6 +2123,11 @@ counts from that reading instead (its tooltip says since when). *this thread* ma
     below as it grows, by day, agent and browser; the search finds a site).
   - **Files**: it can upload to a file field or through the button that opens the file window (the window itself stays
     closed), and asks you each time, naming the files.
+  - **Extensions' pages** (`chrome-extension://…`, like DevFlow's) work the same, in front or behind: asked about like a site, by
+    the extension's name. Chrome allows it only when started with `--extensions-on-extension-urls` (`config/chrome-flags.conf`, read as
+    Chrome starts), which holds for every extension with the debugger permission. Password managers' and wallets' pages are blocked.
+    In the hidden browser an agent loads an unpacked extension from its project's folder itself (`install_extension`, through
+    `batch`): without your login or data.
   - **Never**: password, card and one-time-code fields (you fill those), incognito, Chrome's own pages, password
     managers, payment sites and banks (a starting list, it can't know them all: `my-chrome block <site>` adds one).
   - **Stop**: Desktop Companion's button in Chrome, `Alt+Shift+Q` (while Chrome has the keyboard), *Cancel* on Chrome's "started debugging" bar, or `my-chrome stop`. It
@@ -2266,7 +2296,7 @@ what you send. Codex threads started here run on Codex's own app-server.
   beside it the folders. It has the terminals' place, so opening one closes the other, each project its own. The line between is dragged
   to any width, over the chat too: past half of the narrowest chat it takes the whole width (`⛶` does the same), and dragging from the left
   edge brings the chat back. The folders' own line is dragged as well; *Keep the folders open* (`⋯`, on at first) keeps them
-  beside the file however narrow the column, and opens the same folders again the next time, each project its own; without it they step aside under 400 px. It shows the thread's own folder (its worktree) and only reads: `v` opens the file in VS Code, `⋯` in its own app.
+  beside the file however narrow the column, and opens the same folders again the next time, each project its own; without it they step aside under 400 px. It shows the thread's own folder (its worktree): `v` opens the file in VS Code, `⋯` in its own app.
   - *Find a file* finds one by its path (`/` or `Ctrl+P`), *Search in all files* looks for words in them (`Ctrl+Shift+F`, or `⋯`; a capital in it makes capitals
     count), *Not committed yet* (`⋯`) lists what isn't committed, under the words of the prompt that changed it (`#1 · 3`: thread 1, prompt 3; `Closed`: that thread is gone; a click or `←` / `→` folds it), each file with the folder it's in; `×` or `Ctrl+P` goes back to the folders. The two window icons at the top put the open file or the folders away: with only the folders the column is
     narrow (it keeps its own width), a click on a file brings its place back, and closing the last tab puts it away. Icons are VS Code's; a changed file has its letter and colour. What `.gitignore` names stays out.
@@ -2275,6 +2305,15 @@ what you send. Codex threads started here run on Codex's own app-server.
     pictures and links, PDF, pictures, CSV and Excel tables, Word and PowerPoint (their words, not their look), notebooks, archives, video and sound.
     Nothing is fetched from the web: a badge in a README is its words.
   - `Ctrl` with `+` `−` `0` or the wheel sizes it (code, pages, PDF and pictures each keep their own), `Ctrl+F` finds in it (in a PDF too), `w` wraps long lines.
+  - **Writing in a file**: click in *Code* and type, `Ctrl+S` saves (`Ctrl+Shift+S` all of them). Until then its tab has a dot; each file has its own undo, also
+    after you looked at another. What isn't saved is kept (agentmux's state folder, `unsaved/`, only yours to read) and is there again after the app closed or
+    restarted; closing its tab asks. If an agent writes to the same file meanwhile, a line over the text says so (*Use the new one*, *Keep yours*), and saving asks
+    before it goes over that. VS Code's keys: `Ctrl+/` comments, `Alt+↑` / `↓` moves a line, `Shift+Alt+↑` / `↓` copies it, `Ctrl+Shift+K` deletes it, `Ctrl+Enter` a line
+    under this one. Line ends, permissions and links stay as they were. A file that isn't UTF-8, is over 3 MB or has lines over 20,000 characters is only to read.
+  - **New, rename, delete…**: a right click in the folders (or the two buttons over them): *New file*, *New folder* (`a/b.ts` makes the folder too), *Rename* (`F2`), *Delete*
+    (`Del`, asks; to the Trash), *Cut*, *Copy*, *Paste* (`Ctrl+X` `C` `V`, also files from Files or to it), *Duplicate*, its path, Files or a terminal there. Drag a line onto a folder to move it
+    (`Ctrl`: a copy), or onto the chat's box to attach it. `Ctrl+Z` in the folders takes the last of these back. Nothing is ever written over: a name that's taken is said.
+    Open tabs follow a rename, and what isn't saved in them. A right click on a tab closes the others, those to the right or all. A deleted file leaves the folders; *Not committed yet* still has it.
   - A file the agent writes is shown again as it's saved. `codeopen.py <folder> [file]` opens one from a script.
 - **The box to write in** is as tall as its words, up to about fifteen lines. From the third line on, the button at its top right
   (or `Ctrl+Shift+E`) expands it over most of the chat, with buttons for bold, italic, code, a list and a quote; the button, `Esc` or sending makes it small again.
@@ -2364,7 +2403,7 @@ what you send. Codex threads started here run on Codex's own app-server.
 - **A thread with nothing said in it**, new or after `/clear`, shows its agent and project in the middle of the chat until the first message.
   The account under the box opens the list of them, a bar per limit; one that's signed out, and *Manage accounts…*, open Accounts.
   The card (branch, commit, changes) floats in its corner, over the chat, which never moves for it; the header's button (`Ctrl+B`) hides it.
-- **A thread** is a line under its project: its agent's mark, its title, what it's up to (a ring while it works, a tick when done, words when it needs you or failed) or its age; a second line only for a branch of its
+- **A thread** is a line under its project: its agent's mark, its title, what it's up to (a ring while it works, with how long it has so far; a tick when done, with how long that took; words when it needs you or failed) or, once you've looked, its age (its tooltip still says what its last turn took); a second line only for a branch of its
   own, what's queued or your note. The agents it started are a number beside its title: a click shows them under it, or folds them. Pinned ones are at the top too, under *Pinned* (a click on it folds them, kept for next time), a line each with its project's picture (the one that's open is lit in both places; while you search or filter, each is listed once, in its project); in another order every thread is a card with its project and account (a pinned one has a pin).
   Until the agent has named a thread, its title is what you first asked there (*New thread* before that). The agents it started
   hang under it on a branch.

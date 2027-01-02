@@ -36,6 +36,11 @@ EXTRA = {
     "drag": "drag an element onto another",
     "upload_file": "through a file input",
     "select_page": "bring a page to the front",
+    "install_extension": "load an unpacked Chrome extension; then open its chrome-extension:// pages",
+    "reload_extension": "after a build",
+    "trigger_extension_action": "click its toolbar button",
+    "list_extensions": "their ids",
+    "uninstall_extension": "remove one",
 }
 # the everyday tools: what they say, and the parameters worth an agent's reading (the others still work, and
 # tool_help shows them). A parameter's words: None = its name says it
@@ -262,7 +267,7 @@ def own_options(name, given):
         given.pop("includeSnapshot", None)
     if name == "navigate_page" and given.get("url") and "type" not in given:
         given["type"] = "url"
-    if name not in ("new_page", "list_pages"):
+    if name not in ("new_page", "list_pages") and "extension" not in name:
         if isinstance(given.get("pageId"), int):
             Page.used = given["pageId"]
         elif name != "close_page":

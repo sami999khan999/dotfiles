@@ -7,6 +7,7 @@
 #   framed(view)                          it, in what it's put in: scrolling, a mark per change beside the scrollbar
 #   paint(view, diff, empty, path)        a git diff (made with ALL: what's unchanged folds, a click opens it)
 #   paint_file(view, text, path, marks)   a whole file; marks (changed_lines(diff -U0)): its changed lines, barred at the left
+#   editing(path)                         a buffer to write in, for view.set_buffer (codeedit.py); dress(view, signs) marks its lines
 #   hop(view, ±1)                         to the next / previous change
 #   colours(text, path)                   a text's syntax colours alone, for one drawn as a label (agentcode.py)
 #   kind(xy)                              the letter + colour class for a file's git status (porcelain XY)
@@ -81,6 +82,7 @@ def scheme():
                          for k, v in SYNTAX.items())
         text = (f'<?xml version="1.0"?><style-scheme id="{name}" name="{name}" version="1.0">'
                 f'<style name="text" foreground="{recolor("#c0caf5")}"/><style name="selection" background="{recolor("#3b4261")}"/>'
+                f'<style name="current-line" background="{recolor("#1f2233")}"/><style name="bracket-match" background="{recolor("#3b4261")}"/>'
                 f'<style name="search-match" background="{recolor("#3b4261")}" foreground="{recolor("#c0caf5")}"/>{styles}</style-scheme>')
         os.makedirs(folder, mode=0o700, exist_ok=True)
         with open(f"{folder}/{name}.xml.{os.getpid()}", "w") as f:
@@ -187,6 +189,54 @@ def make():
     # the syntax's tags come as they're needed, each over the ones before: ours, which aren't code, stay on top
     table.connect("tag-added", lambda t, tag: tag not in own and [o.set_priority(t.get_size() - 1) for o in own] and None)
     return view
+
+
+def editing(path):
+    """A buffer to write in, which undoes: each open file has its own (codeedit.py), shown in the view made above."""
+    buf = GtkSource.Buffer(highlight_matching_brackets=True, enable_undo=True, implicit_trailing_newline=False)
+    buf.set_style_scheme(scheme())
+    buf.create_tag("add", paragraph_background_rgba=tint(GREEN, .1))
+    speak(buf, path)
+    return buf
+
+
+def speak(buf, path):
+    """Its language, by the file's name."""
+    buf.set_language(GtkSource.LanguageManager.get_default().guess_language(os.path.basename(path), None))
+
+
+def number(view, signs):
+    """The column at the left of a file being written in: signs has one per line."""
+    view.numbers.fill([(i, s) for i, s in enumerate(signs, 1)])
+    view.changes, view.folds, view.given = [i for i, s in enumerate(signs) if s and not (i and signs[i - 1])], {}, None
+    view.at = min(view.at, len(view.changes) - 1)
+    if view.marks:
+        view.marks.queue_draw()
+
+
+def dress(view, signs):
+    """The lines of a file to write in: the new ones tinted, a long one wrapped under its own indentation (as _put does)."""
+    buf, table = view.get_buffer(), view.get_buffer().get_tag_table()
+    ends = buf.get_start_iter(), buf.get_end_iter()
+    some = []
+    table.foreach(lambda t: some.append(t) if t.props.name == "add" or (t.props.name or "").startswith("in") else None)
+    for t in some:
+        buf.remove_tag(t, *ends)
+    wide = view.create_pango_layout("0" * 100).get_pixel_size()[0] / 100
+    for i, text in enumerate(buf.get_text(*ends, True).split("\n")):
+        new = i < len(signs) and signs[i] == "+"
+        if not new and len(text) <= 40:
+            continue
+        start = buf.get_iter_at_line(i)[1]
+        end = start.copy()
+        end.forward_line()
+        if new:
+            buf.apply_tag_by_name("add", start, end)
+        if len(text) > 40:
+            deep = min(len(text) - len(text.lstrip()), 24) + 2
+            if not table.lookup(f"in{deep}"):
+                buf.create_tag(f"in{deep}", indent=-round(deep * wide))
+            buf.apply_tag_by_name(f"in{deep}", start, end)
 
 
 def changed_words(lines):

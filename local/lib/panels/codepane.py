@@ -1,6 +1,6 @@
-# codepane.py — the files column of the agentmux app (agentsgui.py, Ctrl+E): the thread's folder to read, laid out as VS Code's:
+# codepane.py — the files column of the agentmux app (agentsgui.py, Ctrl+E): the thread's folder, laid out as VS Code's:
 # the open file at the left, the folders at the right. It takes the terminals' place beside the chat (one of the two at a time).
-# It only reads, VS Code is one key away. codeopen.py <folder> [file] opens a file here from anywhere (Commit, Changes).
+# Writing in a file, and making, naming, moving and deleting them: codeedit.py (Code is made of its two halves). codeopen.py <folder> [file] opens a file here from anywhere (Commit, Changes).
 #   the file     its changes (against the last commit, or the one asked for), the whole of it with its changed lines marked
 #                (diffview.py), or drawn to be read: PDF, Markdown, pictures, tables… (fileviews.py)
 #                tabs over it: a file only looked at (slanted) gives its place to the next, Enter or a double click keeps it
@@ -14,6 +14,8 @@ gi.require_version("GtkSource", "5")
 from gi.repository import GObject, GtkSource
 from gtkkit import (Gdk, Gio, GLib, Gtk, Pango, box, button, clear, icon, label, recolor, scrolled, themelib)
 import agentchat
+import codeedit
+import codefiles
 import diffview
 import fileicons
 import fileviews
@@ -45,6 +47,11 @@ CSS = diffview.CSS + """
 .code-by { color: #a9b1d6; font-size: 9pt; font-weight: 700; } .code-where { color: #565f89; font-size: 9pt; } .code-caret { color: #a9b1d6; min-width: 16px; margin-right: 2px; transition: none; } .code-caret.turning { transition: transform 200ms ease-out; }
 .code-guide { min-width: 7px; margin-left: 8px; border-left: 1px solid alpha(#3b4261, .9); }
 .code-dot { color: #e0af68; font-size: 7pt; }
+.code-tree > row.aimed { background: #292e42; } .code-tree .cut { opacity: .45; }
+.code-namer { background: #16161e; color: #c0caf5; border: 1px solid #6b8fe0; padding: 0 5px; min-height: 18px; margin: 1px 0; caret-color: #c0caf5; } .code-namer.wrong { border-color: #f7768e; }
+.code-wrong { background: #1a1b26; color: #f7768e; border: 1px solid #f7768e; padding: 4px 8px; font-size: 9pt; }
+.code-clash { background: alpha(#e0af68, .1); padding: 4px 6px 4px 10px; margin: 0 4px 6px 0; } .code-clash-said { color: #c0caf5; font-size: 9pt; }
+.code-tab-dot { color: #c0caf5; font-size: 8pt; } .code-tab.unsaved:not(:hover) button.code-tab-shut { opacity: 0; } .code-tab.unsaved:hover .code-tab-dot { opacity: 0; } textview.commit-diff { caret-color: #c0caf5; }
 .code-head { min-height: 30px; }
 .code-file { color: #c0caf5; font-weight: 700; }
 .code-tree .st { min-width: 14px; }
@@ -108,6 +115,33 @@ def read_folder(folder, against):
     return root, sorted(files | set(state)), state, was
 
 
+def empty_folders(root, files):
+    """The folders with no file in them: git knows nothing of them, so a new one wasn't there."""
+    full, out = {""}, []
+    for f in files:
+        while "/" in f:
+            f = f.rpartition("/")[0]
+            if f in full:
+                break
+            full.add(f)
+    if os.path.exists(os.path.join(root, ".git")):
+        some = [d.rstrip("/") for d in (git(root, "ls-files", "-o", "--directory", "--exclude-standard", "-z") or "").split("\0") if d.endswith("/")]
+    else:
+        some = [""]
+    for top in some[:400]:
+        for at, dirs, names in os.walk(os.path.join(root, top)):
+            rel = os.path.relpath(at, root)
+            if rel != "." and os.path.exists(os.path.join(at, ".git")):   # (another repository)
+                dirs[:] = []
+                continue
+            dirs[:] = [d for d in dirs if d not in SKIP]
+            if not dirs and not names and rel not in full and rel != ".":
+                out.append(rel + "/")
+            if len(out) > 1000:
+                return out
+    return out
+
+
 class NameFirst(Gtk.LayoutManager):
     """A line's words: the name has the room it needs, then the folder if it fits whole (cut, it was unreadable, and cut the
     name too). One with `cuts` takes what's left."""
@@ -157,7 +191,7 @@ class Node(GObject.Object):
         self.name = name or path.rstrip("/").rsplit("/", 1)[-1]
 
 
-class Code(Gtk.Box):
+class Code(codeedit.Editor, codeedit.Files, Gtk.Box):
     """The column. say(words, …) and menu(anchor, items) are the window's; closed() puts it away, on_fill(on) gives it the
     whole width (the chat hidden) or gives that back; sizes: {what: its zoom}, keep_sizes(them) when one changed; kept: the
     folder list, {"open": it stays open, "dirs": {a folder: those open in it}, "page": the file is shown beside it, "alone": its width
@@ -189,6 +223,7 @@ class Code(Gtk.Box):
         for i, c in enumerate((css, self.sized)):
             Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), c, Gtk.STYLE_PROVIDER_PRIORITY_USER + 2 + i)
         self.size_css()
+        self.locked, self.to_write = "", ""   # why the file shown can't be written in; the one to write in once it's shown
         self.build()
         self.connect("map", lambda *_: self.follow_window(True))
         self.connect("unmap", lambda *_: self.follow_window(False))
@@ -196,6 +231,8 @@ class Code(Gtk.Box):
     def follow_window(self, on):
         """Read again as the window comes back to the front: something else may have changed the files."""
         root = self.get_root()
+        if not on:
+            self.keep_all()
         if on and root and not self.asked:
             self.asked = root.connect("notify::is-active", lambda w, _p: w.is_active() and self.get_mapped() and self.folder and self.load())
         elif not on and self.asked and root:
@@ -204,6 +241,8 @@ class Code(Gtk.Box):
 
     def typing(self):
         at = self.get_root().get_focus() if self.get_root() else None
+        if at is self.code and self.doc:
+            return True
         while at is not None and at is not self:
             if isinstance(at, Gtk.Editable):
                 return True
@@ -237,15 +276,17 @@ class Code(Gtk.Box):
         self.stack.add_named(self.note, "note")
         over = Gtk.Overlay(child=self.stack)
         self.build_seek(over)
+        self.start_editor()
         # the line under it: what it is, to the changes, its size
         self.said = label("", "code-said", ellipsize=True)
         self.said.set_hexpand(True)
+        self.place = label("", "code-said", xalign=0)   # the caret's line and column
         self.up = button("", lambda: self.hop(-1), "flat", tooltip="Previous change (p)", icon="\uf062")
         self.down = button("", lambda: self.hop(1), "flat", tooltip="Next change (n)", icon="\uf063")
         self.size_btn = button("100%", lambda: self.zoom(0), "flat", "code-size", tooltip="Its usual size (Ctrl+0)")
         self.sizing = box(False, 0, button("", lambda: self.zoom(-1), "flat", tooltip="Smaller (Ctrl+\u2212)", icon="\uf068"), self.size_btn,
                           button("", lambda: self.zoom(1), "flat", tooltip="Larger (Ctrl++)", icon="\uf067"))
-        self.status = box(False, 4, self.said, self.up, self.down, self.sizing, classes=("code-status",))
+        self.status = box(False, 4, self.said, self.place, self.up, self.down, self.sizing, classes=("code-status",))
         # the tabs, level with the chat's head
         self.tab_row = box(False, 2, classes=("code-tabs",))
         self.tab_row.set_valign(Gtk.Align.CENTER)
@@ -254,6 +295,8 @@ class Code(Gtk.Box):
         wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES)
         wheel.connect("scroll", lambda _c, dx, dy: self.tab_room.get_hadjustment().set_value(self.tab_room.get_hadjustment().get_value() + (dx or dy) * 60) or True)
         self.tab_room.add_controller(wheel)
+        self.on_tab = None   # the open file's: kept in sight as the row is laid out, too (new, or as wide as its name became)
+        self.tab_room.get_hadjustment().connect("changed", lambda *_: self.on_tab and GLib.idle_add(self.tab_seen, self.on_tab))
         self.more = button("", self.show_menu, "flat", "am-more", tooltip="More", icon="\uf141")
         self.page_btn = button("", self.toggle_page, "flat", "am-more", tooltip="The open file, shown or away", icon="\uebf3")
         self.tree_btn = button("", self.toggle_tree, "flat", "am-more", tooltip="The folders, shown or away", icon="\uebf4")
@@ -267,7 +310,14 @@ class Code(Gtk.Box):
                 b.get_child().set_pixel_size(16)
         self.strip = box(False, 8, self.tab_room, classes=("code-strip",))   # the buttons at its end, or over the folders: place_tools
         self.side_head = box(False, 0, classes=("code-side-head",))
-        self.page = page = box(True, 0, self.strip, box(True, 0, self.head, over, self.status, classes=("code-page",)))
+        self.makers = box(False, 2, button("", self.new, "flat", tooltip="New file", icon="\uea7f"),
+                          button("", lambda: self.new(folder=True), "flat", tooltip="New folder", icon="\U000f0257"), classes=("code-tools", "code-makers"))
+        for b in agentchat.children_of(self.makers):
+            b.set_valign(Gtk.Align.CENTER)
+            if isinstance(b.get_child(), Gtk.Image):
+                b.get_child().set_pixel_size(16)
+        self.side_head.append(self.makers)
+        self.page = page = box(True, 0, self.strip, box(True, 0, self.head, self.clash, over, self.status, classes=("code-page",)))
         page.set_hexpand(True)
         wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL, propagation_phase=Gtk.PropagationPhase.CAPTURE)
 
@@ -311,7 +361,12 @@ class Code(Gtk.Box):
         self.lists = Gtk.Stack(vexpand=True, hhomogeneous=False)
         self.lists.add_named(scrolled(self.list), "files")
         self.lists.add_named(box(True, 6, self.found_said, scrolled(self.found)), "found")
-        self.side = box(True, 0, self.side_head, box(True, 8, self.find_row, self.lists, classes=("code-lists",)))
+        self.start_files()
+        under = Gtk.Overlay(child=self.lists)
+        under.add_overlay(self.wrong)
+        under.connect("get-child-position", self.wrong_at)
+        self.list.get_vadjustment().connect("value-changed", lambda *_: self.wrong.get_visible() and under.queue_allocate())
+        self.side = box(True, 0, self.side_head, box(True, 8, self.find_row, under, classes=("code-lists",)))
         self.place_tools()
         self.side.set_size_request(SIDE_LEAST, -1)
         self.side.set_hexpand(False)
@@ -417,6 +472,8 @@ class Code(Gtk.Box):
         room = (self.halves.get_position() if self.side.get_visible() else self.halves.get_width()) > 330
         for w in (self.counts, self.seek_steps, self.name, self.gap):   # (the tab has the name; then what's left starts at the left)
             w.set_visible(room)
+        self.said.set_visible(room or not self.doc)   # (written in, the caret's place is what's left)
+        self.place.set_hexpand(not room)
         self.picture.set_visible(room and self.picture.get_gicon() is not None)
 
     def side_moved(self, *_):
@@ -448,6 +505,11 @@ class Code(Gtk.Box):
 
     def show_menu(self):
         items = [("\uf07c", "Open with its own app", self.open_out), ("\uf121", "Open in VS Code\tv", self.vscode), ("\uf0c5", "Copy its path", self.copy_path)] if self.shown else []
+        if self.is_dirty(self.shown):
+            some = len(self.unsaved())
+            items = [("\uf0c7", ("Save", None, "Ctrl+S"), self.save), *([("\uf0c7", f"Save all {some}", self.save_all)] if some > 1 else []),
+                     *([("\uf0e2", "Back to what's saved", self.revert)] if self.doc is self.doc_of(self.shown) else []), ("", None, None), *items]
+        items = [("\uea7f", "New file\u2026", self.new), ("\U000f0257", "New folder\u2026", lambda: self.new(folder=True)), ("", None, None), *items]
         items += [("\uf002", "Search in all files", lambda: self.look_in("found")),
                   *([("\uf126", f"Not committed yet ({len(self.state)})", lambda: self.look_in("changed"))] if self.state else []), ("\uf021", "Read it all again", self.load)]
         if self.only == "all" and self.open_dirs:
@@ -455,7 +517,7 @@ class Code(Gtk.Box):
         items.append(("\uf08d", "Keep the folders open", self.keep_open, self.kept["open"]))
         if self.stack.get_visible_child_name() == "code" and not self.alone():
             items.append(("\uf036", "Wrap long lines", self.wrap, self.code.get_wrap_mode() != Gtk.WrapMode.NONE))
-        self.menu(self.more, [(g, x.partition("\t")[0], *rest) for g, x, *rest in items])
+        self.menu(self.more, [(g, x.partition("\t")[0] if isinstance(x, str) else x, *rest) for g, x, *rest in items])
 
     def empty(self, words, under="", *buttons):
         clear(self.note)
@@ -515,9 +577,7 @@ class Code(Gtk.Box):
 
     def build_seek(self, over):
         """Ctrl+F: find in the file, at the code's top right; Enter the next, Shift+Enter the one before."""
-        buf = self.code.get_buffer()
         self.seeking = GtkSource.SearchSettings(case_sensitive=False, wrap_around=True)
-        self.seeker = GtkSource.SearchContext.new(buf, self.seeking)
         self.seek_box = Gtk.SearchEntry(placeholder_text="Find in this file", width_chars=5, max_width_chars=20)
         self.seek_said = label("", "code-where")
         self.seek_said.set_width_chars(6)
@@ -536,7 +596,23 @@ class Code(Gtk.Box):
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", lambda _c, k, _n, st: k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and bool(st & Gdk.ModifierType.SHIFT_MASK) and (self.seek(-1) or True))
         self.seek_box.add_controller(keys)
-        self.seeker.connect("notify::occurrences-count", lambda *_: self.seek_count())
+        self.seek_in(self.code.get_buffer())
+
+    def seek_in(self, buf):
+        """The text looked in: each file being written in has its own."""
+        self.seeker = seeker = GtkSource.SearchContext.new(buf, self.seeking)
+        seeker.connect("notify::occurrences-count", lambda *_: seeker is self.seeker and self.seek_count())
+        if not getattr(buf, "told", False):
+            buf.told = True
+            buf.connect("notify::cursor-position", lambda b, _p: b is self.code.get_buffer() and self.tell_place())
+
+    def tell_place(self):
+        """Ln 12, Col 5, as VS Code says it; with a selection, how much."""
+        if not self.doc:
+            return self.place.set_text("")
+        buf = self.doc.buf
+        at, some = buf.get_iter_at_mark(buf.get_insert()), buf.get_selection_bounds()
+        self.place.set_text(f"Ln {at.get_line() + 1}, Col {at.get_line_offset() + 1}" + (f" ({some[1].get_offset() - some[0].get_offset():,} selected)" if some else ""))
 
     def in_pdf(self):
         return self.viewer if isinstance(self.viewer, fileviews.Pdf) and self.stack.get_visible_child_name() == "view" else None
@@ -565,7 +641,7 @@ class Code(Gtk.Box):
         self.seeking.set_search_text(None)
         if self.in_pdf():
             self.in_pdf().find("", lambda: None)
-        self.stack.get_visible_child().child_focus(Gtk.DirectionType.TAB_FORWARD)
+        self.code.grab_focus() if self.doc else self.stack.get_visible_child().child_focus(Gtk.DirectionType.TAB_FORWARD)
 
     def seek(self, by):
         if self.in_pdf():
@@ -610,26 +686,54 @@ class Code(Gtk.Box):
             if names.count(name) > 1:   # which of them
                 parts.append(label(os.path.basename(os.path.dirname(path)) or ".", "code-where"))
             shut = button("", lambda p=path: self.shut_tab(p), "flat", "code-tab-shut", tooltip="Close (Ctrl+W)", icon="\uf00d")
-            tab = box(False, 6, *parts, shut, classes=("code-tab", *(["on"] if path == self.shown else [])))
-            tab.set_tooltip_text(path)
+            end, unsaved = Gtk.Overlay(child=shut), self.is_dirty(path)
+            if unsaved:   # (a dot in the cross's place until it's pointed at, as VS Code's: the tab stays as wide)
+                end.add_overlay(Gtk.Label(label="\u25cf", css_classes=["code-tab-dot"], can_target=False))
+            tab = box(False, 6, *parts, end, classes=("code-tab", *(["on"] if path == self.shown else []), *(["unsaved"] if unsaved else [])))
+            tab.set_tooltip_text(path + "\nNot saved yet (Ctrl+S)" * self.is_dirty(path))
             press = Gtk.GestureClick(button=0)
-            press.connect("released", lambda g, n, _x, _y, p=path: self.shut_tab(p) if g.get_current_button() == 2 else self.tab_to(p, n > 1))
+            press.connect("released", lambda g, n, x, y, p=path: self.shut_tab(p) if g.get_current_button() == 2 else
+                          self.tab_menu(p, g.get_widget(), (x, y)) if g.get_current_button() == 3 else self.tab_to(p, n > 1))
             tab.add_controller(press)
             self.tab_row.append(tab)
             if path == self.shown:
+                self.on_tab = tab
                 GLib.idle_add(self.tab_seen, tab)
 
     def tab_to(self, path, keep=False):
         self.show(path, keep=keep)
         self.fill()   # the folders go to it too
 
+    def tab_menu(self, path, tab, at):
+        full, i = os.path.join(self.root, path), self.tabs.index(path)
+        items = [("\uf0c7", ("Save", None, "Ctrl+S"), lambda: self.save(path)), ("", None, None)] if self.is_dirty(path) else []
+        items += [("\uf00d", ("Close", None, "Ctrl+W"), lambda: self.shut_tab(path))]
+        if len(self.tabs) > 1:
+            items += [("\uf00d", "Close the others", lambda: self.shut_tabs([t for t in self.tabs if t != path])),
+                      *([("\uf00d", "Close those to the right", lambda: self.shut_tabs(self.tabs[i + 1:]))] if self.tabs[i + 1:] else []),
+                      ("\uf00d", "Close all", lambda: self.shut_tabs(list(self.tabs)))]
+        items += [("", None, None), ("\uf0c5", "Copy its path", lambda: self.copy_words(full)), ("\uf0c5", "Copy its relative path", lambda: self.copy_words(path))]
+        if os.path.lexists(full):
+            items += [("", None, None), ("\uf044", "Rename\u2026", lambda: (self.tab_to(path, True), self.rename(path))),
+                      ("\uf1f8", ("Delete", "To the Trash"), lambda: self.delete(path))]
+        self.menu_at(tab, items, at)
+
+    def shut_tabs(self, paths):
+        """One after the other: each that isn't saved asks."""
+        if paths:
+            self.shut_tab(paths[0], lambda: self.shut_tabs(paths[1:]))
+
     def tab_seen(self, tab):
-        ok, r = tab.compute_bounds(self.tab_row)
+        ok, r = tab.compute_bounds(self.tab_row) if tab.get_parent() is self.tab_row else (False, None)
         if ok:
             self.tab_room.get_hadjustment().clamp_page(r.get_x(), r.get_x() + r.get_width())
         return False
 
-    def shut_tab(self, path):
+    def shut_tab(self, path, then=None):
+        if path in self.tabs:
+            self.may_shut(path, lambda: (self.shut_now(path), then and then()))
+
+    def shut_now(self, path):
         if path not in self.tabs:
             return
         i = self.tabs.index(path)
@@ -645,6 +749,8 @@ class Code(Gtk.Box):
 
     def none_open(self):
         self.shown = self.last = None
+        self.use(None)
+        self.clash.set_visible(False)
         self.end_view()
         self.paint_tabs()
         self.head.set_visible(False)
@@ -678,17 +784,27 @@ class Code(Gtk.Box):
         guides, picture = box(False, 0), Gtk.Image(pixel_size=16, margin_end=6)
         row = box(False, 0, guides, caret, picture, words, dot, st)
         row.parts = guides, caret, picture, name, where, said, dot, st
+        row.words = words
         item.set_child(row)
 
     def row_filled(self, _f, item):
         node, row = item.get_item(), item.get_child()
         row.node = node
+        naming = bool(self.naming and self.naming["row"] == node.path)
+        if naming and self.namer.get_parent() is not row:
+            if old := self.namer.get_parent():
+                old.remove(self.namer)
+            row.insert_child_after(self.namer, row.parts[2])
+        elif not naming and self.namer.get_parent() is row:
+            row.remove(self.namer)
+        row.words.set_visible(not naming)
+        (row.add_css_class if self.is_cut(node.path) else row.remove_css_class)("cut")
         self.bound[node.path] = item
         guides, caret, picture, name, where, said, dot, st = row.parts
         clear(guides)
         for _ in range(node.deep):   # a line down from each folder it's in
             guides.append(Gtk.Box(css_classes=["code-guide"]))
-        self.pictured(picture, node.path)
+        self.pictured(picture, node.path if not node.path.endswith(codeedit.NEW) else "new" + "/" * self.naming["folder"] if self.naming else "new")
         if node.head:
             picture.set_visible(False)
         caret.set_opacity(1 if node.opens else 0)
@@ -720,7 +836,7 @@ class Code(Gtk.Box):
         folder, against = self.folder, self.against
         def go():
             got = read_folder(folder, against)
-            GLib.idle_add(self.loaded, folder, *got)
+            GLib.idle_add(self.loaded, folder, *got, empty_folders(got[0], got[1]))
             if got[2]:   # (in a process of its own: threads' logs are long)
                 try:
                     said = subprocess.run(["nice", lib.BIN, "prompts", got[0], "--said"], capture_output=True, text=True, timeout=30).stdout
@@ -737,24 +853,32 @@ class Code(Gtk.Box):
                 self.fill()
         return False
 
-    def loaded(self, folder, root, files, state, was):
+    def grow(self):
+        """The folders, made of the files' paths. What's gone from the disk isn't there, as in VS Code: Not committed yet has it."""
+        self.tree, self.dirty = {}, set()
+        for f in (*self.files, *self.folders):
+            if f in self.state and diffview.kind(self.state[f])[0] == "D":
+                continue
+            at = self.tree
+            for part in f.split("/")[:-1]:
+                at = at.setdefault(part + "/", {})
+            if not f.endswith("/"):
+                at[f.rsplit("/", 1)[-1]] = None
+        for f in self.state:
+            while "/" in f:
+                f = f.rsplit("/", 1)[0]
+                self.dirty.add(f + "/")
+
+    def loaded(self, folder, root, files, state, was, folders):
         if folder != self.folder:   # (another one since)
             return False
-        same = (root, files, state) == (self.root, self.files, self.state)
-        self.root, self.files, self.state, self.was = root, files, state, was
-        there = lambda f: f in state or os.path.isfile(os.path.join(root, f))
+        same = (root, files, state, folders) == (self.root, self.files, self.state, self.folders)
+        self.root, self.files, self.state, self.was, self.folders = root, files, state, was, folders
+        self.revive()
+        there = lambda f: f in state or os.path.isfile(os.path.join(root, f)) or self.is_dirty(f)
         self.tabs = [t for t in self.tabs if there(t)]
         if not same:
-            self.tree, self.dirty = {}, set()
-            for f in files:
-                at = self.tree
-                for part in f.split("/")[:-1]:
-                    at = at.setdefault(part + "/", {})
-                at[f.rsplit("/", 1)[-1]] = None
-            for f in state:
-                while "/" in f:
-                    f = f.rsplit("/", 1)[0]
-                    self.dirty.add(f + "/")
+            self.grow()
             if not state and self.only == "changed":
                 self.only = "all"
                 self.told_kind()
@@ -768,7 +892,7 @@ class Code(Gtk.Box):
             want = os.path.relpath(os.path.join(root, want), root) if want else next(iter(self.tabs), "") or \
                 next((f for f in files if f.lower() == "readme.md"), "") or next(iter(sorted(state)), "")
             if want and there(want):
-                self.show(want, again=True, keep=True, mode=mode if want in state else None)
+                self.show(want, again=True, keep=True, mode=mode if want in state or mode == "file" else None)
             else:
                 if want:
                     self.say(f"{want} isn't there any more", "bad", 6)
@@ -909,21 +1033,24 @@ class Code(Gtk.Box):
             def walk(at, path, deep):
                 for name in sorted(at, key=lambda n: (at[n] is None, n.lower())):
                     sub = at[name]
-                    while sub and len(sub) == 1 and next(iter(sub)).endswith("/"):   # a folder with only a folder in it: one line
-                        name += next(iter(sub))
-                        sub = next(iter(sub.values()))
-                    nodes.append(Node(path + name, deep, name=name.rstrip("/").replace("/", " / ")))
+                    nodes.append(Node(path + name, deep))
                     if sub is not None and path + name in self.open_dirs:
                         walk(sub, path + name, deep + 1)
+            naming = self.naming and not self.naming["was"] and self.naming
             walk(self.tree, "", 0)
+            if naming:   # the line the new one's name is typed in, first in its folder
+                i, deep = next(((i + 1, n.deep + 1) for i, n in enumerate(nodes) if n.path == naming["base"]), (0, 0))
+                nodes.insert(i, Node(naming["row"], deep, name=" "))
         return nodes
 
-    def fill(self):
-        """Every line made again, the open file selected."""
+    def fill(self, to=""):
+        """Every line made again, the open file selected, or the line picked since (to: that one)."""
+        if self.naming and not to:   # (not under a name being typed: once it's done)
+            return
         nodes, self.rest = self.lines(), None
         self.painting = True
         self.store.splice(0, self.store.get_n_items(), nodes)
-        at = next((i for i, n in enumerate(nodes) if n.path == self.shown), None)
+        at = next((i for some in (to, self.marked, self.shown) if some for i, n in enumerate(nodes) if n.path == some), None)
         self.pick.set_selected(Gtk.INVALID_LIST_POSITION if at is None else at)
         self.painting = False
         if at is not None:
@@ -1006,8 +1133,12 @@ class Code(Gtk.Box):
             return False
         self.list.add_tick_callback(tick)
 
-    def tree_key(self, _c, key, *_):
+    def tree_key(self, _c, key, *_state):
         node = self.pick.get_selected_item()
+        if self.naming:
+            return False
+        if self.file_key(key, _state[1] if len(_state) > 1 else 0):
+            return True
         if key == Gdk.KEY_Right and node and node.opens:
             self.fold(node, True)
         elif key == Gdk.KEY_Left and node and node.opens and self.is_open(node):
@@ -1023,7 +1154,9 @@ class Code(Gtk.Box):
 
     def selected(self, *_):
         node = self.pick.get_selected_item()
-        if node and not node.folder and not node.head and not self.painting:
+        if node and not self.painting:
+            self.marked = node.path if node.folder else ""
+        if node and not node.folder and not node.head and not self.painting and not self.naming:
             if self.alone():   # (a click opens it; the arrows only go by)
                 if GLib.get_monotonic_time() - self.pointed > 1_000_000:
                     return
@@ -1060,7 +1193,10 @@ class Code(Gtk.Box):
             self.show(os.path.relpath(path, self.root))
             self.fill()
         elif os.path.isdir(path):
-            self.open_dirs.add(os.path.relpath(path, self.root) + "/")
+            up = os.path.relpath(path, self.root)
+            while up and up != ".":   # (and each folder it's in, or its line isn't there)
+                self.open_dirs.add(up + "/")
+                up = os.path.dirname(up)
             self.fill()
         else:
             self.say("It isn't there", "bad", 4)
@@ -1095,6 +1231,8 @@ class Code(Gtk.Box):
         if path == self.shown and not again and not mode:
             return keep and self.paint_tabs()
         moved, self.shown = path != self.shown, path
+        if moved and not again:
+            self.marked = ""
         self.paint_tabs()
         if moved and self.seek_bar.get_visible():
             self.seek_shut()
@@ -1108,7 +1246,11 @@ class Code(Gtk.Box):
             self.watched(full)
         kind, changed = fileviews.kind(path), path in self.state
         gone = changed and diffview.kind(self.state[path])[0] == "D"
-        ways = [("view", "Preview")] * bool(kind and not gone) + [("file", "Code")] * bool(fileviews.is_text(path) and not gone) \
+        doc = self.doc_of(path)
+        mine = bool(doc and doc.dirty)
+        lost = mine and not os.path.exists(full)   # what you wrote is all there is of it
+        gone = gone and not mine
+        ways = [("file", "Code")] if lost else [("view", "Preview")] * bool(kind and not gone) + [("file", "Code")] * bool(fileviews.is_text(path) and not gone) \
             + [("diff", "Changes")] * bool(changed and (fileviews.is_text(path) or gone))
         if mode and moved or mode and not again:
             self.mode = mode
@@ -1133,16 +1275,22 @@ class Code(Gtk.Box):
         for b in (self.up, self.down):
             b.set_visible(changed and mode != "view")
         root, state, was, against = self.root, self.state.get(path), self.was.get(path), self.against or "HEAD"
+        live = doc.text() if mine and mode == "view" and kind == "md" else None   # the preview is of what you've written
+        base = doc and doc.raw
 
         def read():
-            text, why, diff, new, data, stamp = "", "", "", False, None, None
+            text, why, diff, new, data, stamp, raw = "", "", "", False, None, None, None
             try:
-                if not gone:
+                if not gone and not lost:
                     st = os.stat(full)
                     stamp = st.st_mtime_ns, st.st_size
                     if not os.path.isfile(full):
                         why = "Another repository" if os.path.isdir(full) else "Not a file"   # (a submodule; a dangling link)
-                if mode == "view" and not why:
+                if live is not None:
+                    data, stamp = fileviews.tidy(live), (stamp, hash(live))
+                elif lost:
+                    pass
+                elif mode == "view" and not why:
                     if not (again and self.last and self.last[:3] == (path, mode, stamp)):   # (the same as it's drawn: not read again)
                         data = fileviews.read(kind, full)
                 elif not why:
@@ -1159,13 +1307,16 @@ class Code(Gtk.Box):
                 why = f"Can't read it: {e.strerror}"
             except ValueError as e:
                 why = str(e)
-            GLib.idle_add(self.showed, (root, path, mode), stamp, new, diff, text, why, data, again, priority=GLib.PRIORITY_DEFAULT)   # (before a long file's layout is done)
+            GLib.idle_add(self.showed, (root, path, mode), stamp, new, diff, text, why, data, again, raw, base, priority=GLib.PRIORITY_DEFAULT)   # (before a long file's layout is done)
         threading.Thread(target=read, daemon=True).start()
 
-    def showed(self, asked, stamp, new, diff, text, why, data, again):
+    def showed(self, asked, stamp, new, diff, text, why, data, again, raw, base):
         root, path, mode = asked
         if asked != (self.root, self.shown, self.mode):
             return False
+        doc = self.doc_of(path)
+        if doc and doc.raw != base:   # (saved since it was read: what was read is the text from before)
+            return self.show(path, again=True, line=self.at_line) and False
         what = path, mode, stamp, diff, text, why
         if again and what == self.last and self.at_line is None:   # nothing moved in it: the place in it stays
             return False
@@ -1173,12 +1324,16 @@ class Code(Gtk.Box):
         was_code = self.code.get_vadjustment().get_value() if self.last and self.last[:2] == (path, mode) and self.stack.get_visible_child_name() == "code" else None
         self.last = what
         self.end_view()
+        self.clash.set_visible(False)
+        self.place.set_text("")
         clear(self.counts)
         full = os.path.join(root, path)
         if why:
+            self.use(None)
             self.said.set_text("")
             self.empty(why, "", button("Open with its own app", self.open_out))
         elif mode == "view":
+            self.use(None)
             kind = fileviews.kind(path)
             self.viewer = fileviews.make(kind, data, full, self.sizes[{"pdf": "page", "image": "image"}.get(kind, "read")], self.said.set_text, self.open_near)
             self.stack.add_named(self.viewer, "view")
@@ -1192,12 +1347,25 @@ class Code(Gtk.Box):
                 if n:
                     self.counts.append(label(f"{sign}{n:,}", cls))
             self.stack.set_visible_child_name("code")
+            marks, self.locked = {} if new else diffview.changed_lines(diff), ""
             if mode == "diff" and not new:
+                self.use(None)
                 diffview.paint(self.code, diff, path=path)
+            elif self.edit(path, raw, None if new or not os.path.exists(os.path.join(root, ".git")) else marks):
+                was_code = None   # (its place in it is its own)
             else:   # (a new file: all of it is, so it's shown as it is)
-                diffview.paint_file(self.code, text, path, {} if new else diffview.changed_lines(diff), top=True)
-            language, n = self.code.get_buffer().get_language(), len(text.splitlines())
-            self.said.set_text(" \u00b7 ".join([language.get_name() if language else "Text", *([f"{n:,} line{'s' * (n != 1)}"] if text else [])]))
+                self.use(None)
+                diffview.paint_file(self.code, text, path, marks, top=True)
+            buf = self.code.get_buffer()
+            language, n = buf.get_language(), len(text.splitlines()) if not self.doc else buf.get_line_count() - buf.get_end_iter().starts_line()
+            self.said.set_text(" \u00b7 ".join([language.get_name() if language else "Text", *([f"{n:,} line{'s' * (n != 1)}"] if n else []),
+                                                *(["CRLF"] if self.doc and self.doc.kind.crlf else []), *([f"Only to read: {self.locked}"] if self.locked else [])]))
+            self.said.set_tooltip_text(self.said.get_text())
+            self.tell_place()
+            self.fit()
+            if self.to_write == path and self.doc:
+                self.code.grab_focus()
+            self.to_write = ""
             if self.at_line and mode == "file":
                 GLib.idle_add(self.to_line, self.at_line)
             elif was_code is not None:
@@ -1230,6 +1398,8 @@ class Code(Gtk.Box):
     def key(self, keyval, state):
         """The keys while the column has the keyboard; False for the window's own."""
         ctrl, shift, alt = (bool(state & m) for m in (Gdk.ModifierType.CONTROL_MASK, Gdk.ModifierType.SHIFT_MASK, Gdk.ModifierType.ALT_MASK))
+        if self.writing() and self.edit_key(keyval, state):
+            return True
         if alt:
             return False
         low = Gdk.keyval_to_lower(keyval)
@@ -1240,6 +1410,10 @@ class Code(Gtk.Box):
             self.find.grab_focus()
         elif ctrl and low == Gdk.KEY_f:
             self.seek_open()
+        elif ctrl and low == Gdk.KEY_s:
+            self.save_all() if shift else self.save()
+        elif keyval == Gdk.KEY_Escape and self.writing() and self.seek_bar.get_visible():
+            self.seek_shut()
         elif ctrl and low == Gdk.KEY_w:
             self.shut_tab(self.shown)
         elif ctrl and keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):

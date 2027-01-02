@@ -1,0 +1,19 @@
+/* Unused (unusedgui.py) in Modern */
+.un-total { color: var(--text); font-feature-settings: "tnum"; }
+.un-list > row { border-radius: var(--r); padding: 6px 10px; }
+.un-list .un-tile, .un-logo { min-width: 32px; min-height: 32px; border-radius: 8px; }
+.un-name { color: var(--text); }
+.un-mem { color: var(--text); font-weight: 500; font-feature-settings: "tnum"; }
+.un-acts button { min-height: 28px; }
+.un-bell > .icon.icon { color: var(--quiet); -gtk-icon-palette: success currentColor, warning alpha(currentColor, .6), error currentColor; }
+/* an icon is drawn as an app's is, filled, in the thing's own colour, so it stands beside the real logos */
+.un-tile { --hue: var(--quiet); background: linear-gradient(to bottom, mix(var(--hue), var(--bg), .22), mix(var(--hue), var(--bg), .5)); }
+.un-tile.grey { background: linear-gradient(to bottom, mix(var(--quiet), var(--bg), .45), mix(var(--quiet), var(--bg), .68)); }
+.un-tile.green { --hue: var(--success); } .un-tile.blue { --hue: mix(var(--accent), var(--info), .35); } .un-tile.cyan { --hue: var(--info); }
+.un-tile.violet { --hue: var(--special); } .un-tile.red { --hue: var(--danger); } .un-tile.pink { --hue: mix(var(--special), var(--danger), .6); }
+.un-tile > .icon.icon { color: var(--text); -gtk-icon-palette: success currentColor, warning alpha(currentColor, .7), error currentColor; }
+.un-tile.bare > .icon.icon { -gtk-icon-palette: success currentColor, warning transparent, error currentColor; }   /* (a square in a square: only what's in it) */
+/* its kind, one colour each; what the PC needs stays grey */
+.un-kind.agent .pill { color: var(--warning); } .un-kind.app .pill { color: var(--accent-text); } .un-kind.panel .pill { color: var(--special); }
+.un-kind.terminal .pill { color: var(--text-2); } .un-kind.background .pill { color: var(--icon-pink); } .un-kind.command .pill { color: var(--icon-rose); }
+.un-kind.server .pill { color: var(--success); } .un-kind.container .pill { color: var(--info); } .un-kind.service .pill { color: var(--icon-sky); }

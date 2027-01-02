@@ -213,13 +213,13 @@ class Browser(View):
         rows = []
         for p in pages:
             now = [uiframe.pill("Current tab", "quiet")] if len(pages) > 1 and p["tab"] == s.get("current") else []
-            row = line(p["title"] or "A page", rules.site(p["url"]) or p["url"], *now, button("Go to tab", lambda t=p["tab"]: self.reveal(t)))
+            row = line(p["title"] or "A page", rules.shown(rules.site(p["url"])) or p["url"], *now, button("Go to tab", lambda t=p["tab"]: self.reveal(t)))
             row.set_tooltip_text(p["url"] or None)
             rows.append(row)
         rows += self.refused(s)
         for g in s.get("grants", []):
             if g["until"] > time.time():
-                rows.append(line(f"Doesn't ask for: {g['what']}", f"On {g['site']}, until {clock(g['until'])}",
+                rows.append(line(f"Doesn't ask for: {g['what']}", f"On {rules.shown(g['site'])}, until {clock(g['until'])}",
                                  button("Ask me again", lambda g=g: self.do(lambda: state.tell("end", session=sid, grant=g["id"])))))
         for w in rows:
             w.get_first_child().set_margin_start(20)
@@ -274,15 +274,15 @@ class Browser(View):
         how = next((k for k in ("blocked", "always") if site in mine[k]), "")
         pick = dropdown(HOW, how, lambda v: self.put(site, v or None))
         if how == "blocked":
-            return [line(site, None, pick)]
+            return [line(rules.shown(site), None, pick)]
         said = ["Doesn't ask to " + ", ".join(free)] if free else []
         if now and not how:
             said.append(f"Allowed for {', '.join(s['agent'] for s in now)} until its session ends")
-        again = [button("Ask again", lambda: self.do(lambda: [state.tell("forget", session=s["id"], site=site) for s in now] and None, f"{site} is asked about again"))] \
+        again = [button("Ask again", lambda: self.do(lambda: [state.tell("forget", session=s["id"], site=site) for s in now] and None, f"{rules.shown(site)} is asked about again"))] \
             if now and not how else []
         on = self.at == site
         more = Gtk.Button(child=folds.caret(f"site:{site}", on), css_classes=["flat"], tooltip_text="What agents may do there without asking")
-        row = line(site, " \u00b7 ".join(said) or None, *again, pick, more)
+        row = line(rules.shown(site), " \u00b7 ".join(said) or None, *again, pick, more)
 
         def turn(*_):
             self.at = None if on else site
@@ -295,7 +295,7 @@ class Browser(View):
 
     def allow(self, site, kind, on):
         name = next(n for k, n, _ in KINDS if k == kind)
-        self.do(lambda: host.set_free(site, [kind], on), f"{name}: {'not asked' if on else 'asked'} on {site}")
+        self.do(lambda: host.set_free(site, [kind], on), f"{name}: {'not asked' if on else 'asked'} on {rules.shown(site)}")
 
     def adding(self):
         name = Gtk.Entry(placeholder_text="github.com", hexpand=True)
@@ -308,7 +308,8 @@ class Browser(View):
                                 button("Block", lambda: put("blocked"), "danger", tooltip="No agent may use it, nor ask"), classes=("setting",)))
 
     def put(self, site, where):
-        self.do(lambda: state.put_site(site, where) and None, {"always": f"{site}: allowed for every agent", "blocked": f"{site}: blocked", None: f"{site}: asked about first"}[where])
+        name = rules.shown(site)
+        self.do(lambda: state.put_site(site, where) and None, {"always": f"{name}: allowed for every agent", "blocked": f"{name}: blocked", None: f"{name}: asked about first"}[where])
 
     def written(self, *_):
         """A step was logged: shown with those that come right after it."""
@@ -375,7 +376,7 @@ class Browser(View):
             text = label(what, ellipsize=True)
             text.set_tooltip_text("\n".join([what, *(e.get("files") or []), *([e["url"]] if e.get("url") else [])]))
             answer = SAID.get(e.get("answer")) or ((e["by"].capitalize(), "quiet") if e.get("by") else None)
-            place = label(e.get("site") or (e.get("about") if e.get("asked") != "resume" else "") or "", "dim", ellipsize=True)
+            place = label(rules.shown(e.get("site")) or (e.get("about") if e.get("asked") != "resume" else "") or "", "dim", ellipsize=True)
             # (the pill in a box: a cell is as wide as its column)
             rows.append((None, [e.get("at", "")[:5], text, place, label("Hidden" if e.get("browser") else "Yours", "dim"), box(False, 0, uiframe.pill(*answer)) if answer else ""]))
         clear(self.table)
